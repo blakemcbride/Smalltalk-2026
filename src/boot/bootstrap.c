@@ -5248,6 +5248,7 @@ static int
 install_subclass_graph(void)
 {
     st_oop      behavior = BOOT_global("Behavior");
+    st_oop      class_class = BOOT_global("Class");
     st_oop      add;
     unsigned    i;
 
@@ -5265,7 +5266,32 @@ install_subclass_graph(void)
         if (!OM_is_present(c->class_oop))
             continue;
         super = superclass_of(c);
-        if (!super || !OM_is_present(super->class_oop))
+        /*
+         *  A root class -- Object, with no superclass -- has a metaclass
+         *  that DOES have one: `Object class superclass' is Class.  That
+         *  is the one link that hangs the whole metaclass tree off the
+         *  class tree, and it was the one link never made, because the
+         *  loop below needs a superclass to send addSubclass: to and a
+         *  root has none.  So `Class subclasses' was an empty Set, and
+         *  SystemDictionary>>allBehaviorsDo: -- `aBlock value: Object.
+         *  Object allSubclassesDo: aBlock', which in Smalltalk-80 reaches
+         *  every metaclass through Class -- visited 383 behaviors and not
+         *  one metaclass.  condenseChanges is built on it, and left every
+         *  class-side method pointing into the changes file it had just
+         *  replaced; allImplementorsOf:, allCallsOn: and
+         *  recompileCallsOn: (the Browser's implementors and senders)
+         *  never saw a class-side method (Bugs08 FILES-14).  Metaclass>>
+         *  subclasses answers its own from its class's, so this one Set
+         *  entry is all the graph lacked.
+         */
+        if (!super) {
+            if (OM_is_present(c->metaclass_oop) && OM_is_present(class_class)) {
+                args[0] = c->metaclass_oop;
+                run_method_with(add, class_class, args, 1, 2000000);
+            }
+            continue;
+        }
+        if (!OM_is_present(super->class_oop))
             continue;
         args[0] = c->class_oop;
         run_method_with(add, super->class_oop, args, 1, 2000000);

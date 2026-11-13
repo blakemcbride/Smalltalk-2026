@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3556
+#define LIB_METHODS             3557
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3201742);
+    check_integer("(SourceFiles at: 1) contents size", 3203608);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14678,7 +14678,92 @@ test_bugs8_lib(void)
                  "Smalltalk removeKey: #Bugs8LibG; removeKey: #Bugs8LibH. "
                  "^r printString",
                  "(true true true Bugs8LibRnNew false false "
-                 "('Bugs8LibRnUser fwd' 'Bugs8LibRnUser old' ) true 2222 3333 false )");
+                 "('Bugs8LibRnNew class me' 'Bugs8LibRnUser fwd' 'Bugs8LibRnUser old' ) "
+                 "true 2222 3333 false )");
+
+    /*
+     *  FILES-14.  The bootstrap wired every class into its superclass's
+     *  subclasses but one: Object has no superclass, so `Object class',
+     *  whose superclass is Class, never went into Class's -- and that is
+     *  the link through which allBehaviorsDo: reaches every metaclass.
+     *  condenseChanges, allImplementorsOf:, allCallsOn: and
+     *  recompileCallsOn: never saw a class-side method.  The first check
+     *  is the graph and the searches on it: every metaclass once, the
+     *  metaclass of every class reached (not "every class once": the
+     *  Bugs07 test of elementsForwardIdentityTo: forwards one class of
+     *  its own to another, which leaves Object's subclasses naming that
+     *  one twice), Class class subclasses answering (it raised: Object
+     *  class was not in Class's subclasses to be taken out), and
+     *  FileDirectory class>>expandTilde: found as an implementor and as a
+     *  sender.  The second is the two 1983 walks that, given the
+     *  metaclasses, would list them wrongly: Behavior>>allCallsOn: (each
+     *  method once) and a hierarchy browser on Object (classes only);
+     *  it held before the graph was fixed and is here so that it goes on
+     *  holding after.  Before: (true false false 'Object is not in the
+     *  collection.' () false ) for the first.
+     */
+    check_string("| all metas set r | all := OrderedCollection new. "
+                 "Smalltalk allBehaviorsDo: [:b | all add: b]. "
+                 "metas := all select: [:b | b isMeta]. "
+                 "set := IdentitySet withAll: metas. "
+                 "r := {metas size = set size. "
+                 "  (all reject: [:b | b isMeta]) allSatisfy: [:c | set includes: c class]. "
+                 "  (all includes: Object class) & (all includes: FileDirectory class). "
+                 "  [Class class subclasses isEmpty] on: Error do: [:e | e messageText]. "
+                 "  (Smalltalk allImplementorsOf: #expandTilde:) asArray. "
+                 "  (Smalltalk allCallsOn: #homeDirectoryName) includes: "
+                 "    'FileDirectory class expandTilde:'}. "
+                 "^r printString",
+                 "(true true true true ('FileDirectory class expandTilde:' ) true )");
+    check_string("| c l | c := Object allCallsOn: #yourself. "
+                 "l := (Browser new onClass: Object) browseHierarchy; classList. "
+                 "^{c size - c asSet size. "
+                 "  {l size > 300. "
+                 "   l first. (l select: [:x | (x indexOf: $ ) > 0]) size. "
+                 "   l includes: #Collection}} printString",
+                 "(0 (true Object 0 true ) )");
+
+    /*
+     *  And condenseChanges itself, which needs an image with a changes
+     *  file of its own: twenty class-side and twenty instance-side
+     *  versions accepted, the changes condensed, and the last of each
+     *  read back.  Before: the class side read past the end of the new,
+     *  shorter file and raised.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs8-condense-XXXXXX";
+        char        command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL FILES-14: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE " -startup"
+                " \"Compiler evaluate: (Smalltalk arguments isEmpty"
+                " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])\""
+                " -o %s/c.im >/dev/null 2>&1 && " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -serve %s/c.im -workers 1 \"| a t |"
+                " a := Object subclass: #Bugs8Cz instanceVariableNames: ''"
+                " classVariableNames: '' poolDictionaries: '' category: 'Bugs8'."
+                " 1 to: 20 do: [:i | a class compile: 'classSide ^', i printString"
+                " classified: 'x'. a compile: 'instSide ^', i printString"
+                " classified: 'x']. t := [:b | [b value] on: Error do: [:e |"
+                " e return: 'ERR ', e messageText]]. Smalltalk condenseChanges."
+                " ({t value: [a class sourceCodeAt: #classSide]. t value:"
+                " [a sourceCodeAt: #instSide]} printString) displayNl\"",
+                dir, dir);
+            if (!bugs5_sys_output_has(dir, command,
+                                      "('classSide ^20' 'instSide ^20' )")) {
+                ++st_test_failures;
+                printf("  FAIL FILES-14: condenseChanges should leave a"
+                       " class-side method's source readable\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

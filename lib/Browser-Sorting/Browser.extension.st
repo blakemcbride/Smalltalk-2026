@@ -23,9 +23,10 @@ highlighted row by matching what the model answers against the list rather
 than by index -- `itemList findFirst: [:x | x = item]' in list: -- so the
 selection follows the row it is on rather than the position it was at.
 
-classList is left alone.  Its ordinary answer is already sorted, and its
+classList is not sorted.  Its ordinary answer is already sorted, and its
 other one, the list a spawned hierarchy browser shows, is in superclass
-order on purpose.
+order on purpose; that one is overridden here for another reason, given in
+the method.
 "
 Extension { #name : 'Browser' }
 
@@ -44,4 +45,30 @@ Browser >> protocolList [
 
 	className == nil ifTrue: [^nil].
 	^self selectedClass organization categories asSortedCollection asArray
+]
+
+{ #category : '*Browser-Sorting' }
+Browser >> classList [
+	"1983's, with a hierarchy made of classes only.
+
+	 A spawned hierarchy browser lists, by name, the selected class's
+	 superclasses and its allSubclasses.  For Object, Behavior,
+	 ClassDescription and Class, allSubclasses holds every metaclass too
+	 -- `Object class superclass' is Class, and the subclass graph has
+	 that link (Bugs08 FILES-14) -- and a metaclass's name, `Foo class',
+	 is not a global: choosing one sent `Smalltalk at:' a name it does
+	 not hold.  So the list is classes only, as it is for every other
+	 class, and the browser's class switch reaches each metaclass.  The
+	 hierarchy is the class's even when its class side is showing; 1983
+	 walked the metaclass chain then, which lists Class, ClassDescription
+	 and Behavior among the superclasses and metaclass names below."
+	| class |
+	category == nil ifTrue: [^nil].
+	category = '**Hierarchy**' ifTrue: [
+		class := self selectedClass.
+		class isMeta ifTrue: [class := class soleInstance].
+		^((class withAllSuperclasses reverse , class allSubclasses)
+			reject: [:each | each isMeta])
+				collect: [:each | each name]].
+	^organization listAtCategoryNamed: category
 ]

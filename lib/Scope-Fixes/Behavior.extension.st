@@ -35,18 +35,31 @@ Extension { #name : 'Behavior' }
 
 { #category : '*Scope-Fixes' }
 Behavior >> allCallsOn: aLiteral [
-	"Answer a SortedCollection of all the methods that call on aLiteral."
+	"Answer a SortedCollection of all the methods in my hierarchy, both
+	 sides of it, that call on aLiteral -- each method once.
 
-	| aSortedCollection special byte |
+	 1983's walks my superclasses and allSubclasses and searches each one
+	 and its metaclass.  For Object, Behavior, ClassDescription and Class
+	 allSubclasses holds every METACLASS as well: `Object class
+	 superclass' is Class, and the subclass graph has that link (Bugs08
+	 FILES-14).  So each class-side method was listed twice, once as the
+	 metaclass and once as the class's `class class', and every method of
+	 Metaclass once for each metaclass in the system.  A metaclass in the
+	 walk is taken as its class here, and each class is searched, with
+	 its metaclass, the first time it is met."
+
+	| aSortedCollection special byte seen |
 	aSortedCollection := SortedCollection new.
 	special := Smalltalk hasSpecialSelector: aLiteral ifTrueSetByte: [:b | byte := b].
+	seen := IdentitySet new.
 	(self withAllSuperclasses reverse) , self allSubclasses do:
-		[:class |
-		(class whichSelectorsReferTo: aLiteral special: special byte: byte) do:
-			[:sel | sel ~~ #DoIt ifTrue: [aSortedCollection add: class name , ' ' , sel]].
-		(class class whichSelectorsReferTo: aLiteral special: special byte: byte) do:
-			[:sel | sel ~~ #DoIt ifTrue: [aSortedCollection add: class class name , ' ' , sel]].
-		].
+		[:each | | class |
+		class := each isMeta ifTrue: [each soleInstance] ifFalse: [each].
+		(seen includes: class) ifFalse: [
+			seen add: class.
+			(Array with: class with: class class) do: [:behavior |
+				(behavior whichSelectorsReferTo: aLiteral special: special byte: byte) do:
+					[:sel | sel ~~ #DoIt ifTrue: [aSortedCollection add: behavior name , ' ' , sel]]]]].
 	^aSortedCollection
 ]
 
