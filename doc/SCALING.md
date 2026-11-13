@@ -231,6 +231,21 @@ that fits in cache is swept several times faster per entry than one that does no
 million entries is eight megabytes walked three times; 128k is one megabyte, and stays
 resident.
 
+Entries are not the only thing a heap is short of. Counting nothing else, garbage made of
+a few **large** objects never reached the bound: copying a 100,000-element Array over and
+over, one copy alive at a time, grew the process to 1.9 GB in 2,500 copies and the kernel
+killed it, and a server held every request's body until about 7,000 requests later,
+whatever they weighed. So the same rule is applied to bytes: a collection also happens
+when the bytes objects hold have grown, since the last collection, by what that
+collection found alive, and by at least **64 MB**. The growth counted is net of what
+reference counts free, so a program in a steady state still never collects; only memory
+kept, or left in cycles for the collector, moves it. Each worker keeps its share beside
+its other deferred counts and publishes it a megabyte at a time, so the allocation path
+gains no shared write. Floors of 16, 32, 64 and 128 MB ran a loop of nothing but cyclic
+garbage in the same time (683 MB resident with no byte bound, 61 to 150 MB with one);
+64 MB is about thirteen times a booted image's 4.8 MB, as the entry floor is eight times
+its objects.
+
 A side effect worth knowing: because nothing had ever collected during the bootstrap,
 every image ever written carried the garbage. Images are now **a tenth of the size**
 (28.6 MB → 2.9 MB) with the same 4,521 methods, the same 15,599 live objects and the

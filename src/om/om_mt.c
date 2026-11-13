@@ -152,6 +152,54 @@ static void         rebuild_free_chain(uint32_t limit);
 static uint32_t     gc_threshold = GC_THRESHOLD_FLOOR;
 
 /*
+ *  And when to collect by BYTES (Bugs08 KERNA-14).
+ *
+ *  The bound above counts table entries and nothing else, so garbage made
+ *  of a few LARGE objects never reached it.  Copying one 100,000-element
+ *  Array again and again, one copy alive at a time, cost 0.76 MB a copy
+ *  that waited for a collector that never came: 1,945 MB after 2,500
+ *  copies, and then the kernel killed the process.  A server kept every
+ *  request's body and reply until 131,072 more entries had been used,
+ *  about 7,000 requests whatever they weighed, and 250 POSTs of 4 MB took
+ *  it to its 2 GB ceiling (Bugs08 NET-1).  An object whose count falls to
+ *  zero gives its bytes back at once; what waits for a collection is
+ *  cyclic garbage -- a context and the blocks made in it, a parent and a
+ *  child that name each other -- and whatever no count reached zero for.
+ *
+ *  So the rule the table follows is applied to bytes as well: collect when
+ *  the bytes objects hold have grown, since the last collection, by as
+ *  much as that collection found alive -- the heap may reach twice what
+ *  survived -- and by at least the floor.  NET growth, made less what was
+ *  freed by its count, so a program in a steady state still never
+ *  collects: a context made and dropped adds and takes away the same
+ *  bytes, and only memory that is kept, or left for the collector, moves
+ *  the total.  (On a worker an object whose count falls to zero is freed
+ *  by the epoch a few dozen retirements later.  Until then it is memory
+ *  held and counted as such, which is noticed only when those objects are
+ *  megabytes each, and then a collection is what frees them soonest.)
+ *
+ *  Kept per worker beside bytes_delta and published to bytes_grown a
+ *  megabyte at a time, so the hottest path in the system adds no shared
+ *  write -- the reason bytes_delta exists -- and the bound is seen within
+ *  a megabyte a worker.  Looked at where an allocation begins, where
+ *  nothing is held yet: the moment the calloc failure already collects.
+ *
+ *  The floor is 64 MB.  A booted image holds 4.8 MB in 38,700 objects and
+ *  a collection of it takes 3 to 5 ms, so the floor is some thirteen
+ *  times the image, as the table's is eight.  Measured on a loop whose
+ *  garbage is all cycles -- `(1 to: 5) inject: 0 into: [...]' a million
+ *  times, which the table's bound alone left at 683 MB resident -- floors
+ *  of 16, 32, 64 and 128 MB made 40, 20, 10 and 6 collections, finished
+ *  at 61 to 150 MB, and took the same time within the run's noise.  The
+ *  copying loop above stays between 43 and 85 MB with this one.
+ */
+#define GC_BYTES_FLOOR      ((int64_t) 64 << 20)
+#define GC_BYTES_CHUNK      ((int64_t) 1 << 20)
+
+static st_atomic_i64    bytes_grown;
+static st_atomic_i64    gc_bytes_threshold = GC_BYTES_FLOOR;
+
+/*
  *  Guards the table's own bookkeeping -- the free chain, the used limit, and
  *  growth.  It is deliberately narrow: it is never held while an object's
  *  fields are released, because that release recurses back into
@@ -307,6 +355,8 @@ typedef struct {
      */
     int64_t     live_delta;
     int64_t     bytes_delta;
+    /*  bytes_delta's part not yet published to bytes_grown (KERNA-14).  */
+    int64_t     bytes_unflushed;
     /*
      *  Identity hashes, handed out in blocks.
      *
@@ -324,6 +374,19 @@ typedef struct {
 #define HASH_BLOCK  4096
 
 static om_magazine  magazines[ST_MAX_WORKERS];
+
+/*  A worker's change in bytes held, published a megabyte at a time.  */
+static void
+note_bytes(om_magazine *mag, int64_t delta)
+{
+    mag->bytes_delta     += delta;
+    mag->bytes_unflushed += delta;
+    if (mag->bytes_unflushed >= GC_BYTES_CHUNK
+     || mag->bytes_unflushed <= -GC_BYTES_CHUNK) {
+        ST_fetch_add_relaxed(&bytes_grown, mag->bytes_unflushed);
+        mag->bytes_unflushed = 0;
+    }
+}
 
 /*
  *  The next identity hash for this worker, from its own block.
@@ -418,6 +481,9 @@ magazines_drain(void)
                                     + magazines[i].bytes_delta);
         magazines[i].live_delta  = 0;
         magazines[i].bytes_delta = 0;
+        /*  And the part of it bytes_grown has not been told of (KERNA-14). */
+        ST_fetch_add_relaxed(&bytes_grown, magazines[i].bytes_unflushed);
+        magazines[i].bytes_unflushed = 0;
         /*
          *  Onto the global chain, not merely forgotten.  "The rebuild is
          *  about to find them" is true only when the collection moves the
@@ -737,6 +803,8 @@ OM_init(void)
     ST_store_seq(&st_om_table_limit, 1);
     free_head         = FREE_END;
     gc_threshold      = GC_THRESHOLD_FLOOR;
+    ST_store_relaxed(&bytes_grown, 0);
+    ST_store_relaxed(&gc_bytes_threshold, GC_BYTES_FLOOR);
     memset(magazines, 0, sizeof magazines);
     memset((void *) worker_epoch, 0, sizeof worker_epoch);
     memset((void *) worker_quiescent, 0, sizeof worker_quiescent);
@@ -1245,6 +1313,56 @@ OM_take_table_refused(void)
     return was;
 }
 
+/*
+ *  The byte bound, set from what is alive now: at the end of a collection,
+ *  and after an image is loaded.  Every worker is parked or there are none.
+ */
+static void
+bytes_bound_from_survivors(void)
+{
+    int64_t     bound = (int64_t) live_bytes
+                      * (int64_t) (GC_THRESHOLD_GROWTH - 1);
+
+    if (bound < GC_BYTES_FLOOR)
+        bound = GC_BYTES_FLOOR;
+    ST_store_relaxed(&gc_bytes_threshold, bound);
+    ST_store_relaxed(&bytes_grown, 0);
+}
+
+/*
+ *  A collection for the byte bound, once however many ask.
+ *
+ *  Every worker that allocates past the bound asks, and each OM_collect is
+ *  a whole collection, run one after another (Bugs08 OM-5): eight workers
+ *  crossing it together would collect eight times, seven of them for
+ *  nothing.  So
+ *  the bound is looked at again with the world stopped, and a collection
+ *  somebody else has just made -- which set bytes_grown back to zero -- is
+ *  not made again.  Never asked for while a safepoint is pending: that is
+ *  either another thread's, which is about to park this one anyway, or
+ *  this thread's own, running something at a safepoint that allocates,
+ *  and a safepoint cannot be requested from inside one.
+ */
+static uint32_t collect_at_safepoint(void *unused);
+
+static uint32_t
+collect_if_bytes_due(void *unused)
+{
+    (void) unused;
+    if (ST_load_relaxed(&bytes_grown) < ST_load_relaxed(&gc_bytes_threshold))
+        return 0;
+    return collect_at_safepoint(NULL);
+}
+
+static void
+collect_for_bytes(void)
+{
+    if (WORKER_poll_needed())
+        return;
+    (void) WORKER_at_safepoint(collect_if_bytes_due, NULL);
+    OM_mourn_wake();
+}
+
 static st_oop
 instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
             size_t bytes)
@@ -1255,6 +1373,10 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
     /*  The test oracle above: nothing is held yet, so collecting is safe.  */
     if (gc_at_class && class_pointer == gc_at_class)
         (void) OM_collect();
+    /*  The byte bound (KERNA-14): the same moment, for the same reason.  */
+    if (ST_load_relaxed(&bytes_grown) + (int64_t) bytes
+            >= ST_load_relaxed(&gc_bytes_threshold))
+        collect_for_bytes();
 
     /*
      *  Before anything else: a recycled entry whose body is already big
@@ -1287,7 +1409,7 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
                 ST_store_relaxed(&st_om_refcounts[index], 0);
                 reuse->hash      = next_identity_hash(mag);
                 mag->live_delta  += 1;
-                mag->bytes_delta += (int64_t) bytes;
+                note_bytes(mag, (int64_t) bytes);
                 OM_increase_ref(class_pointer);
                 return (st_oop) index << 1;
             }
@@ -1344,7 +1466,7 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
                 OM_table_set(index, head);
                 ST_store_relaxed(&st_om_refcounts[index], 0);
                 mag->live_delta  += 1;
-                mag->bytes_delta += (int64_t) bytes;
+                note_bytes(mag, (int64_t) bytes);
                 OM_increase_ref(class_pointer);
                 return (st_oop) index << 1;
             }
@@ -1438,6 +1560,7 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
     live_bytes += bytes;
     ++live_objects;
     ST_mutex_unlock(&table_lock);
+    ST_fetch_add_relaxed(&bytes_grown, (int64_t) bytes);
 
     OM_increase_ref(class_pointer);
     return (st_oop) index << 1;
@@ -1682,7 +1805,7 @@ release_one(st_oop p)
                             : ((head->flags & ST_FMT_WORDS)
                                 ? (uint64_t) head->size * sizeof(uint16_t)
                                 : head->size);
-            mag->bytes_delta -= (int64_t) freed_bytes;
+            note_bytes(mag, -(int64_t) freed_bytes);
             mag->live_delta -= 1;
 
             /*
@@ -1709,12 +1832,17 @@ release_one(st_oop p)
         }
     }
 
-    ST_mutex_lock(&table_lock);
-    live_bytes -= (head->flags & ST_FMT_POINTERS)
-                    ? (uint64_t) head->size * sizeof(st_oop)
-                    : ((head->flags & ST_FMT_WORDS)
-                        ? (uint64_t) head->size * sizeof(uint16_t)
-                        : head->size);
+    {
+        uint64_t    freed = (head->flags & ST_FMT_POINTERS)
+                            ? (uint64_t) head->size * sizeof(st_oop)
+                            : ((head->flags & ST_FMT_WORDS)
+                                ? (uint64_t) head->size * sizeof(uint16_t)
+                                : head->size);
+
+        ST_fetch_add_relaxed(&bytes_grown, -(int64_t) freed);
+        ST_mutex_lock(&table_lock);
+        live_bytes -= freed;
+    }
     --live_objects;
 
     /*
@@ -3187,6 +3315,7 @@ collect_at_safepoint(void *unused)
                         : limit * GC_THRESHOLD_GROWTH;
         if (gc_threshold < GC_THRESHOLD_FLOOR)
             gc_threshold = GC_THRESHOLD_FLOOR;
+        bytes_bound_from_survivors();
         /*
          *  And take the emergency reserve back if this collection put the
          *  image comfortably under the ceiling it was lifted from.  Here
@@ -3209,8 +3338,10 @@ collect_at_safepoint(void *unused)
      */
     ST_memory_trim();
     if (getenv("ST_GC_LOG"))
-        fprintf(stderr, "  gc #%u reclaimed %u; %u live objects\n",
-                st_om_collections, reclaimed, live_objects);
+        fprintf(stderr, "  gc #%u reclaimed %u; %u live objects holding"
+                        " %llu bytes\n",
+                st_om_collections, reclaimed, live_objects,
+                (unsigned long long) live_bytes);
     if (report) {
         t3 = ST_time_monotonic_ns();
         fprintf(stderr, "st2026: collect %u entries (now %u), %llu live: "
@@ -3367,4 +3498,10 @@ OM_recount_live(void)
                             ? (uint64_t) head->size * sizeof(uint16_t)
                             : head->size);
     }
+    /*
+     *  And now that a decision rests on live_bytes (KERNA-14), the loaded
+     *  image is what the first byte bound grows from, as a collection's
+     *  survivors are for every later one.
+     */
+    bytes_bound_from_survivors();
 }

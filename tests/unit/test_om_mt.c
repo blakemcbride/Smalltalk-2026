@@ -21,6 +21,7 @@
 #include "finalize.h"
 #include "st_port.h"
 #include "st_sched.h"
+#include "worker.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1434,6 +1435,84 @@ test_bugs7f_om_timer(void)
 }
 
 /*
+ *  Bugs08 KERNA-14: a collection when the bytes left for the collector pass
+ *  a bound, not only when the object table must grow.
+ *
+ *  Objects here are made into a cycle by naming themselves in their first
+ *  slot, which no count ever frees, or dropped by their count the moment
+ *  they are made.  256 cycles of a megabyte are 256 MB of garbage in 256
+ *  table entries: the table's bound is 131,072 entries, so nothing
+ *  collected, and a program whose garbage was large objects grew until it
+ *  was killed.  The same 256 MB dropped by count, in 4,096 objects of 64
+ *  KB, is the steady state, which must still never collect.  Each is run
+ *  on this thread, which has no magazine and counts its bytes under the
+ *  table lock, and on two workers, which count them per worker.
+ *
+ *  The steady objects are 64 KB rather than a megabyte because of the
+ *  workers: there a count that reaches zero retires the object and the
+ *  epoch frees it a few dozen retirements later, and a few dozen
+ *  megabytes a worker waiting for their epoch are memory held, which the
+ *  byte bound rightly collects.
+ */
+#define KERNA14_BIG     (1u << 17)          /*  slots: a megabyte  */
+#define KERNA14_SMALL   (1u << 13)          /*  slots: 64 KB  */
+
+static uint32_t kerna14_count;
+static uint32_t kerna14_slots;
+static int      kerna14_cycles;
+
+static void
+kerna14_allocate(void)
+{
+    uint32_t    i;
+
+    for (i = 0; i < kerna14_count; ++i) {
+        st_oop  p;
+
+        /*  What the interpreter does between two sends.  */
+        WORKER_poll();
+        OM_epoch_step();
+        p = OM_instantiate_pointers(ST_CLASS_ARRAY, kerna14_slots);
+        if (!OM_is_object(p))
+            continue;
+        if (kerna14_cycles)
+            OM_store_pointer(0, p, p);
+        else {
+            OM_increase_ref(p);
+            OM_decrease_ref(p);
+        }
+    }
+}
+
+static void
+kerna14_worker(st_worker *self, void *user)
+{
+    (void) self;
+    (void) user;
+    kerna14_allocate();
+}
+
+/*  How many collections 256 MB of one kind or the other brought.  */
+static uint32_t
+kerna14_collections(int cycles, int on_workers)
+{
+    uint32_t    before;
+
+    kerna14_cycles = cycles;
+    kerna14_slots  = cycles ? KERNA14_BIG : KERNA14_SMALL;
+    kerna14_count  = (256u << 20) / (kerna14_slots * (uint32_t) sizeof(st_oop))
+                   / (on_workers ? 2u : 1u);
+    (void) OM_collect();                /*  from a known start  */
+    before = st_om_collections;
+    if (on_workers) {
+        CHECK_EQ_INT(WORKER_start(2, kerna14_worker, NULL), 0);
+        WORKER_stop();
+    } else
+        kerna14_allocate();
+    return st_om_collections - before;
+}
+
+/*
  *  Bugs08 INTERP-1, the collector's half.  The mark walks a context's slots
  *  only as far as its stack pointer, and narrowed the pointer to 32 bits to
  *  do it: an sp of 2^32 became 0 and the walk stopped at the temporaries,
@@ -1460,6 +1539,22 @@ test_bugs8_om(void)
     CHECK(OM_fetch_pointer(OM_CTX_TEMP_FRAME_START + 4, root_object) == held);
     OM_set_root_provider(NULL);
     OM_decrease_ref(root_object);
+
+    printf("  Bugs08 KERNA-14: large garbage brings a collection, and only that\n");
+    {
+        uint32_t    steady  = kerna14_collections(0, 0);
+        uint32_t    cycles  = kerna14_collections(1, 0);
+        uint32_t    wsteady = kerna14_collections(0, 1);
+        uint32_t    wcycles = kerna14_collections(1, 1);
+
+        printf("    256 MB through: %u and %u collections dropped by count,"
+               " %u and %u left in cycles\n", steady, wsteady, cycles,
+               wcycles);
+        CHECK_EQ_INT(steady, 0);
+        CHECK_EQ_INT(wsteady, 0);
+        CHECK(cycles >= 2);
+        CHECK(wcycles >= 2);
+    }
 }
 
 int
