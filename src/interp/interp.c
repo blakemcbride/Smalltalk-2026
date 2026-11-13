@@ -4159,11 +4159,44 @@ ST_interp_run(uint64_t limit)
         }
     }
     /*
-     *  A nominee this worker was about to run, and now never will: back on
-     *  its ready list for whoever is still running.  See
-     *  SCHED_check_process_switch.
+     *  Two ways out of the loop, and a pending nomination means something
+     *  different on each.
+     *
+     *  The run has ENDED -- its process returned off the bottom, or a stop
+     *  was asked for: the nominee this worker was about to run now never
+     *  will be, and goes back on its ready list for whoever is still
+     *  running.  See SCHED_check_process_switch.
+     *
+     *  The run has only reached its LIMIT -- which is every slice of the
+     *  desktop, where do_run calls this 20,000 bytecodes at a time between
+     *  pumps of the window: the switch the slice's last bytecode asked for
+     *  is completed here, as the check at the top of the loop would have
+     *  completed it before the next bytecode.  Handing the nominee back
+     *  instead, as this used to do on both paths, left the process that
+     *  bytecode had parked -- on a ready list after `Processor yield', on a
+     *  Semaphore after `wait' -- with its registers still loaded and no
+     *  nomination to replace them, so the next slice went on running it
+     *  while it was queued.  Its next yield queued it a second time, the
+     *  other process later resumed its stale suspendedContext and ran its
+     *  frames twice, and a process parked by `wait' ran on past the wait
+     *  unsignalled: any background process beside the UI process corrupted
+     *  both within seconds (Bugs08 GUI-2).  -serve and -eval run without a
+     *  limit, which is why only the desktop saw it.
+     *
+     *  Completed rather than left pending for the next call, because not
+     *  every caller makes one: -eval, the bootstrap's initializers and the
+     *  trace mode stop at their budget and go on to other work, and a
+     *  nomination left over would be switched to by whatever context the
+     *  next run of the interpreter was given.  Completed, the state on the
+     *  way out is the one every other limit leaves -- the active process's
+     *  registers loaded and the process on no list -- whoever the caller.
+     *  The check can still end the run (a stop asked for meanwhile), and
+     *  then it is the first case after all.
      */
-    SCHED_release_nomination();
+    if (st_vm.running && st_vm.new_process_waiting)
+        SCHED_check_process_switch();
+    if (!st_vm.running)
+        SCHED_release_nomination();
     return executed;
 }
 

@@ -40,6 +40,7 @@
 #include "st_test.h"
 #include "om.h"
 #include "interp.h"
+#include "compiler.h"
 #include "bootstrap.h"
 #include "profile.h"
 #include "gfx.h"
@@ -1043,6 +1044,102 @@ test_no_button_is_left_held(void)
     }
 }
 
+/*
+ *  A process switch asked for by the last bytecode of a slice (Bugs08
+ *  GUI-2).
+ *
+ *  The desktop runs the interpreter in slices and pumps the window between
+ *  them, and a slice that ended on a `Processor yield' with a second process
+ *  ready used to throw the switch away: the yielding process was parked on
+ *  the ready list, the process it nominated was put back beside it, and
+ *  the next slice went on running the parked one -- queued and running at
+ *  once.  The stock desktop never showed it, having one user process; any
+ *  process forked beside it corrupted both within seconds.
+ *
+ *  Slices of ONE bytecode make every bytecode the last of its slice, so
+ *  every yield below lands on the boundary rather than one in however many
+ *  the period of the loop beats against 20,000.  Two processes at one
+ *  priority on one worker must strictly take turns: each records that it
+ *  ran, and counts a turn where it finds its own mark still there -- which
+ *  is what running on after a yield that should have switched looks like.
+ *  Run last: the doIt takes the place of the desktop's own process, and the
+ *  forked loop is left on the ready list when it returns.
+ */
+static void
+test_a_switch_at_the_end_of_a_slice_is_kept(void)
+{
+    static const char  *source =
+        "doIt | last twice |"
+        " last := 0. twice := 0."
+        " [[true] whileTrue: [last = 1 ifTrue: [twice := twice + 1]."
+        "   last := 1. Processor yield]] fork."
+        " 1 to: 2000 do: [:i | last = 2 ifTrue: [twice := twice + 1]."
+        "   last := 2. Processor yield]."
+        " ^twice";
+    st_compile_context  ctx;
+    st_compile_result   res;
+    st_oop              context;
+    uint64_t            slices = 0;
+
+    printf("---- a switch at the end of a slice is kept ----\n");
+
+    memset(&ctx, 0, sizeof ctx);
+    ctx.intern_symbol      = BOOT_intern_symbol;
+    ctx.make_string        = BOOT_make_string;
+    ctx.make_float         = BOOT_make_float;
+    ctx.make_large_integer = BOOT_make_large_integer;
+    ctx.make_large_integer_digits = BOOT_make_large_integer_digits;
+    ctx.make_array         = BOOT_make_array;
+    ctx.make_byte_array    = BOOT_make_byte_array;
+    ctx.make_method_state  = BOOT_make_method_state;
+    ctx.make_character     = BOOT_make_character;
+    ctx.lookup_global      = BOOT_lookup_global;
+    ctx.dialect            = ST_DIALECT_CLOSURES;
+    ++st_test_checks;
+    if (COMPILE_method(source, &ctx, &res) != 0) {
+        ++st_test_failures;
+        printf("  FAIL cannot compile the two processes: %s\n", res.error);
+        return;
+    }
+    context = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT,
+                                      ST_LARGE_CONTEXT_SLOTS);
+    OM_store_pointer(ST_CTX_SENDER, context, ST_NIL);
+    OM_store_pointer(ST_CTX_METHOD, context, res.method);
+    OM_store_pointer(ST_CTX_RECEIVER, context, ST_NIL);
+    OM_store_pointer(ST_CTX_IP, context,
+                     OM_int_oop((st_int)
+                        (BOOT_method_initial_ip(res.method) + 1)));
+    OM_store_pointer(ST_CTX_SP, context,
+                     OM_int_oop((st_int) ST_header_temporary_count(
+                                    OM_fetch_pointer(0, res.method))));
+    memset(&st_vm, 0, sizeof st_vm);
+    st_vm.active_context = ST_NIL;
+    ST_set_active_context(context);
+    st_vm.running      = 1;
+    st_vm.return_value = ST_NIL;
+    while (st_vm.running && slices < 2000000) {
+        ST_interp_run(1);
+        ++slices;
+    }
+    ++st_test_checks;
+    if (st_vm.running) {
+        ++st_test_failures;
+        printf("  FAIL two yielding processes did not finish in %llu "
+               "one-bytecode slices\n", (unsigned long long) slices);
+        return;
+    }
+    ++st_test_checks;
+    if (!OM_is_int(st_vm.return_value)
+     || OM_int_value(st_vm.return_value) != 0) {
+        char    text[64];
+
+        ++st_test_failures;
+        ST_print_object(st_vm.return_value, text, sizeof text);
+        printf("  FAIL a process ran on after its yield: %s turns out of "
+               "4000 were taken twice\n", text);
+    }
+}
+
 int
 main(void)
 {
@@ -1072,6 +1169,7 @@ main(void)
     test_the_window_menu_closes_a_window();
     test_closing_a_window_restores_the_desktop();
     test_no_button_is_left_held();
+    test_a_switch_at_the_end_of_a_slice_is_kept();
 
     return ST_TEST_END();
 }
