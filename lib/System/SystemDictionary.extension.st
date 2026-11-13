@@ -111,15 +111,118 @@ SystemDictionary >> lockedAt: aKey put: anObject [
 SystemDictionary >> add: anAssociation [
 	"Under the same lock as at:put:; the two are the only ways in.
 
-	 The Association becomes the binding, so its key is the name, made
-	 a Symbol first as at:put: makes it (Bugs07 KERNB-8); and the class
-	 names are flushed after it, as at:put: flushes them (KERNB-9)."
+	 A new name's Association becomes the binding, so its key is the
+	 name, made a Symbol first as at:put: makes it (Bugs07 KERNB-8); and
+	 the class names are flushed after it, as at:put: flushes them
+	 (KERNB-9).  The body is lockedAdd:, which says what happens when a
+	 binding for the name already exists, here or in Undeclared."
 	| name |
 	name := self globalNameFor: anAssociation key.
 	name == anAssociation key ifFalse: [anAssociation key: name].
-	LibraryLocks holdingGlobals: [super add: anAssociation].
+	LibraryLocks holdingGlobals: [self lockedAdd: anAssociation].
 	self flushClassNameCache.
 	^anAssociation
+]
+
+{ #category : '*System' }
+SystemDictionary >> lockedAdd: anAssociation [
+	"add:'s body, to be run with the globals lock held: file
+	 anAssociation, unless a binding for its name already exists, in
+	 which case that binding takes anAssociation's value and stays.
+
+	 A binding that already exists is held by every method compiled
+	 against the name, so it is the one the name must go on meaning.
+	 Dictionary>>add: knew that for a binding in the table -- both 1983's
+	 and Pharo's copy the value into the Association they hold rather
+	 than replace it -- and that is super add: below.  It did not know
+	 the other place one waits: Undeclared, where removeKey: puts a
+	 removed global's binding (Bugs6 KERNB-11) and the compiler puts a
+	 name nobody has declared yet.  lockedAt:put: adopts that binding;
+	 add: filed a fresh Association beside it, so after `Smalltalk
+	 removeKey: #G' and `Smalltalk add: #G -> 1111' a method saying `^G'
+	 answered nil, and a name first compiled as undeclared and then
+	 declared by add: stayed nil in every method that named it (Bugs08
+	 KERNB-11).  Now the waiting binding is taken out of Undeclared,
+	 given the value and filed, as lockedAt:put: files it.
+
+	 super's associationAt:ifAbsent: and add:, because mine take the
+	 lock this already holds; Undeclared is written only under it (see
+	 declare:from:)."
+	| key pending |
+	key := anAssociation key.
+	(super associationAt: key ifAbsent: [nil]) isNil ifTrue: [
+		pending := Undeclared isNil
+			ifTrue: [nil]
+			ifFalse: [Undeclared associationAt: key ifAbsent: [nil]].
+		pending isNil ifFalse: [
+			Undeclared removeKey: key ifAbsent: [nil].
+			pending value: anAssociation value.
+			^super add: pending]].
+	^super add: anAssociation
+]
+
+{ #category : '*System' }
+SystemDictionary >> renameClass: aClass as: newName [
+	"Rename the class, aClass, to have the title newName, keeping the
+	 binding every compiled reference to it holds.
+
+	 1983's takes the class's Association out with removeKey:, re-keys
+	 it and adds it back -- `Preserve old reference', its comment says
+	 -- because a method that names a class holds that Association, and
+	 it is the one object that must still answer the class under its new
+	 name.  removeKey: no longer answers it: it moves the binding to
+	 Undeclared with its value nilled, which is right for a removal
+	 (Bugs6 KERNB-11), and answers a NEW key -> value.  So 1983's body
+	 re-keyed and filed the copy, and every method compiled against the
+	 class was left holding the original, in Undeclared, holding nil:
+	 `^KbR new' raised new-not-understood by nil after `KbR rename:
+	 ''KbRenamed''', the Browser's search for references that follows a
+	 rename found none of them, and the next class given the old name
+	 adopted that binding, so those methods quietly used an unrelated
+	 class (Bugs08 KERNB-11).
+
+	 So the binding is moved here, with the unlocked insides, under the
+	 globals lock -- out under the old name, re-keyed, in under the new
+	 one -- and never passes through Undeclared.  One lock, so no other
+	 worker sees the class under neither name.
+
+	 The new name may have a binding of its own already: in Undeclared,
+	 when something was compiled against it before the class had it, or
+	 in the table, when this is sent directly with a name rename: would
+	 refuse.  1983 kept that one and dropped the class's (`self at:
+	 newName put: aClass'), so one set of methods or the other was cut
+	 off.  Here the class's binding is filed and the other is FORWARDED
+	 to it, after the lock is given back (becomeForward: sweeps the
+	 object memory at a safepoint): every method that named either name
+	 holds the one binding afterwards.  Until the forward the displaced
+	 binding already holds the class."
+	| oldName name binding displaced |
+	oldName := aClass name.
+	name := self globalNameFor: newName.
+	(self includesKey: oldName) ifFalse: [
+		^self error: oldName printString, ' is not a global, so there is no binding to rename'].
+	SystemOrganization classify: name under: aClass category.
+	SystemOrganization removeElement: oldName.
+	SystemChanges renameClass: aClass as: name.
+	LibraryLocks holdingGlobals: [
+		binding := super associationAt: oldName ifAbsent: [nil].
+		binding isNil ifFalse: [
+			super removeKey: oldName ifAbsent: [nil].
+			displaced := super associationAt: name ifAbsent: [nil].
+			displaced isNil
+				ifTrue: [
+					displaced := Undeclared isNil
+						ifTrue: [nil]
+						ifFalse: [Undeclared associationAt: name ifAbsent: [nil]].
+					displaced isNil ifFalse: [Undeclared removeKey: name ifAbsent: [nil]]]
+				ifFalse: [super removeKey: name ifAbsent: [nil]].
+			displaced isNil ifFalse: [displaced value: aClass].
+			binding key: name.
+			super add: binding]].
+	self flushClassNameCache.
+	binding isNil ifTrue: [
+		^self error: oldName printString, ' was removed while it was being renamed'].
+	displaced isNil ifFalse: [displaced becomeForward: binding]
 ]
 
 { #category : '*System' }

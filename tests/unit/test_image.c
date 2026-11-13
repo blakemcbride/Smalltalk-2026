@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3554
+#define LIB_METHODS             3556
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3196629);
+    check_integer("(SourceFiles at: 1) contents size", 3201572);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14636,6 +14636,49 @@ test_bugs8_lib(void)
                  "^{s size. objs allSatisfy: [:o | s includes: o]. "
                  "  s includes: (Array new: 2)} printString",
                  "(6000 true false )");
+
+    /*
+     *  KERNB-11.  Class>>rename: went through 1983's renameClass:as:,
+     *  which re-keys the Association removeKey: answers -- and removeKey:
+     *  now moves the binding to Undeclared, nilled, and answers a copy.
+     *  So every method compiled against the class held nil afterwards,
+     *  the reference search found none of them, and the next class given
+     *  the old name was picked up by them.  The binding is moved in
+     *  place now; a binding the new name already had in Undeclared is
+     *  forwarded to it.  And SystemDictionary>>add:, the other way in,
+     *  adopts a binding waiting in Undeclared as at:put: does: after
+     *  removeKey: and add:, and for a name compiled before it was
+     *  declared.  Before: (false true false Bugs8LibRnNew false false
+     *  ('Bugs8LibRnUser fwd' ) false nil nil true ).
+     */
+    check_string("| a u r def | "
+                 "def := [:n | Object subclass: n instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8'].  "
+                 "def value: #Bugs8LibRn. u := def value: #Bugs8LibRnUser. "
+                 "u compile: 'old ^Bugs8LibRn' classified: 'probe' notifying: nil. "
+                 "u compile: 'fwd ^Bugs8LibRnNew' classified: 'probe' notifying: nil. "
+                 "a := Smalltalk at: #Bugs8LibRn. "
+                 "a class compile: 'me ^Bugs8LibRn' classified: 'probe' notifying: nil. "
+                 "a rename: 'Bugs8LibRnNew'. "
+                 "r := {u new old == a. u new fwd == a. a me == a. a name. "
+                 "  Smalltalk includesKey: #Bugs8LibRn. "
+                 "  Undeclared includesKey: #Bugs8LibRnNew. "
+                 "  ((Smalltalk allCallsOn: (Smalltalk associationAt: #Bugs8LibRnNew)) "
+                 "    select: [:s | s size > 5 and: [(s copyFrom: 1 to: 5) = 'Bugs8']]) asArray}. "
+                 "def value: #Bugs8LibRn. "
+                 "r := r, {u new old == a}. "
+                 "Smalltalk at: #Bugs8LibG put: 1. "
+                 "u compile: 'g ^Bugs8LibG' classified: 'probe' notifying: nil. "
+                 "Smalltalk removeKey: #Bugs8LibG. Smalltalk add: #Bugs8LibG -> 2222. "
+                 "u compile: 'h ^Bugs8LibH' classified: 'probe' notifying: nil. "
+                 "Smalltalk add: #Bugs8LibH -> 3333. "
+                 "r := r, {u new g. u new h. Undeclared includesKey: #Bugs8LibH}. "
+                 "#(Bugs8LibRn Bugs8LibRnNew Bugs8LibRnUser) do: [:n | "
+                 "  Smalltalk removeClassNamed: n]. "
+                 "Smalltalk removeKey: #Bugs8LibG; removeKey: #Bugs8LibH. "
+                 "^r printString",
+                 "(true true true Bugs8LibRnNew false false "
+                 "('Bugs8LibRnUser fwd' 'Bugs8LibRnUser old' ) true 2222 3333 false )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
