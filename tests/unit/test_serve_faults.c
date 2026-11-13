@@ -6347,6 +6347,152 @@ bugs8_fixes4(void)
     }
 }
 
+/*
+ *  Bugs08 NET-1.  An HttpServer kept every request's body and reply until
+ *  the next collection, and a collection came only when the object table
+ *  had to grow past its bound -- about 7,000 requests, whatever they
+ *  weighed.  The request and the reply are held by serveOne's activation,
+ *  which the blocks it makes point back at, so no count frees them; 250
+ *  POSTs of 4 MB on one kept-alive connection took a server to its 2 GB
+ *  ceiling and the kernel killed it.  The collector's byte bound (KERNA-14)
+ *  is what bounds this: here 120 echoes of 4 MB, after which the server
+ *  must have collected more than once and, where /proc says, be resident
+ *  in under 400 MB -- it grew by about 3.9 MB a request, to near 500, and
+ *  collected only at load.
+ */
+#define NET1_BODY       4000000
+#define NET1_REQUESTS   120
+
+/*
+ *  One POST of `len' bytes to /echo on a kept-alive connection; the length
+ *  of the reply's body, or -1.
+ */
+static long
+net1_echo(int fd, const char *body, size_t len, char *reply, size_t cap)
+{
+    char        head[256];
+    int         n = snprintf(head, sizeof head,
+                             "POST /echo HTTP/1.1\r\nHost: x\r\n"
+                             "Content-Length: %zu\r\n\r\n", len);
+    size_t      sent = 0;
+    size_t      got = 0;
+    size_t      want = 0;
+    char       *end = NULL;
+    int64_t     deadline = net_now_ms() + 30000;
+
+    if (send(fd, head, (size_t) n, MSG_NOSIGNAL) != n)
+        return -1;
+    while (sent < len) {
+        ssize_t k = send(fd, body + sent, len - sent, MSG_NOSIGNAL);
+
+        if (k <= 0)
+            return -1;
+        sent += (size_t) k;
+    }
+    for (;;) {
+        struct pollfd   p;
+        ssize_t         k;
+
+        if (end && got - (size_t) (end + 4 - reply) >= want)
+            return (long) want;
+        if (got >= cap - 1 || net_now_ms() > deadline)
+            return -1;
+        p.fd = fd;
+        p.events = POLLIN;
+        p.revents = 0;
+        if (poll(&p, 1, 1000) <= 0)
+            continue;
+        k = recv(fd, reply + got, cap - 1 - got, 0);
+        if (k <= 0)
+            return -1;
+        got += (size_t) k;
+        reply[got] = '\0';
+        if (!end && (end = strstr(reply, "\r\n\r\n")) != NULL) {
+            const char *cl = strstr(reply, "Content-Length: ");
+
+            if (!cl || cl > end)
+                return -1;
+            want = (size_t) strtoul(cl + strlen("Content-Length: "), NULL, 10);
+        }
+    }
+}
+
+static void
+bugs8_net1(void)
+{
+    const char *log = fixture("bugs8-net1.log");
+    const char *batch =
+        "Smalltalk at: #Net1Server put: (HttpServer new port: 0; "
+        "bindAddress: '127.0.0.1'; yourself)\n"
+        "Net1Server at: '/echo' put: [:r | HttpResponse text: r body]\n"
+        "Net1Server start\n"
+        "'listening on port ', Net1Server port printString\n"
+        "Semaphore new wait\n";
+    const char *args[] = { "-serve", IMAGE, "-workers", "4", batch, NULL };
+    char       *body  = (char *) malloc(NET1_BODY);
+    size_t      cap   = NET1_BODY + 4096;
+    char       *reply = (char *) malloc(cap);
+    char        statm[64];
+    long        rss_mb = -1;
+    unsigned    answered = 0;
+    unsigned    i;
+    pid_t       pid;
+    int         port;
+    int         fd = -1;
+
+    if (!body || !reply) {
+        free(body);
+        free(reply);
+        net_check(0, "NET-1 no memory for the bodies", NULL);
+        return;
+    }
+    memset(body, 'x', NET1_BODY);
+    pid = net_spawn(args, log, "ST_GC_LOG=1", 0, 0);
+    net_check(pid > 0 && net_log_wait(log, "listening on port ", 1, 60000),
+              "NET-1 the echo server came up", log);
+    port = net_log_port(log);
+    if (pid > 0 && port > 0)
+        fd = net_connect(port);
+    for (i = 0; fd >= 0 && i < NET1_REQUESTS; ++i) {
+        if (net1_echo(fd, body, NET1_BODY, reply, cap) != NET1_BODY)
+            break;
+        ++answered;
+    }
+    snprintf(statm, sizeof statm, "/proc/%ld/statm", (long) pid);
+    {
+        FILE           *f = pid > 0 ? fopen(statm, "r") : NULL;
+        unsigned long   size;
+        unsigned long   resident;
+
+        if (f) {
+            if (fscanf(f, "%lu %lu", &size, &resident) == 2)
+                rss_mb = (long) (resident * (unsigned long) sysconf(_SC_PAGESIZE)
+                                 >> 20);
+            fclose(f);
+        }
+    }
+    printf("  NET-1: %u echoes of 4 MB, %u collections, %ld MB resident\n",
+           answered, om_collections_logged(net_log(log)), rss_mb);
+    net_check(answered == NET1_REQUESTS, "NET-1 every echo answered whole", log);
+    net_check(om_collections_logged(net_log(log)) >= 3,
+              "NET-1 the bodies brought collections, not only the load's",
+              log);
+    ++st_test_checks;
+    if (rss_mb > 400) {
+        ++st_test_failures;
+        printf("  FAIL NET-1 the server holds %ld MB after %u echoes of 4 MB,"
+               " want under 400\n", rss_mb, answered);
+    }
+    if (fd >= 0)
+        close(fd);
+    if (pid > 0) {
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+    }
+    free(body);
+    free(reply);
+}
+
 int
 main(void)
 {
@@ -7034,6 +7180,7 @@ main(void)
     bugs7f_om();
     bugs7f_kern();
     bugs8_fixes4();
+    bugs8_net1();
 
     unlink(IMAGE);
     unlink(BATCH);
