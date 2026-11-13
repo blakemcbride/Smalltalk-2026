@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3195169);
+    check_integer("(SourceFiles at: 1) contents size", 3196629);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14596,6 +14596,51 @@ test_bugs7f_kern(void)
 }
 
 /*
+ *  Bugs08, the LIB group.  Image-side, in-process doIts.  A check about
+ *  time is a SHAPE under evaluate()'s twenty-million-bytecode budget, as
+ *  test_bugs3_hashing explains: the old code cannot finish inside it and
+ *  the new uses a fraction, and no clock is read.
+ */
+static void
+test_bugs8_lib(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  OM-6.  IdentitySet>>findElementOrNil: compared with == and chose
+     *  its bucket with `hash', which an Array, an OrderedCollection or a
+     *  Point computes from its contents: one that changed after add: was
+     *  no longer found, and was added a second time; equal but distinct
+     *  objects all shared one cluster, so 8,000 empty Arrays took 23 s.
+     *  The bucket is the identity hash now.  The first check mutates
+     *  three members and asks for each, adds two again, removes all
+     *  three, and tells two equal Strings, SmallIntegers, nil and a
+     *  Symbol apart as before; the second adds and finds six thousand
+     *  equal Arrays, out of the old cluster walk's reach in the budget.
+     */
+    check_string("| s a oc p e f | "
+                 "a := Array new: 3. oc := OrderedCollection new. p := 3 @ 4. "
+                 "s := IdentitySet new. s add: a; add: oc; add: p. "
+                 "a at: 1 put: 99. oc add: 7. p x: 5. "
+                 "e := {s includes: a. s includes: oc. s includes: p}. "
+                 "s add: oc; add: p. e := e, {s size}. "
+                 "s remove: a; remove: oc; remove: p. e := e, {s size}. "
+                 "f := IdentitySet new. f add: 'ab' copy; add: 'ab' copy; add: 3; add: 3; "
+                 "  add: nil; add: nil; add: #ab; add: #ab; add: (2 raisedTo: 40). "
+                 "e := e, {f size. f includes: 3. f includes: nil. f includes: #ab. "
+                 "  f includes: 'ab' copy. f includes: (2 raisedTo: 40)}. "
+                 "^e printString",
+                 "(true true true 3 0 6 true true true false true )");
+    check_string("| objs s | objs := (1 to: 6000) collect: [:i | Array new: 2]. "
+                 "s := IdentitySet new. objs do: [:o | s add: o]. "
+                 "^{s size. objs allSatisfy: [:o | s includes: o]. "
+                 "  s includes: (Array new: 2)} printString",
+                 "(6000 true false )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs07 round 6, NET.  Image-side, in-process doIts: an HttpServer of
  *  the check's own on 127.0.0.1 and a port the system picks; no outside
  *  host.
@@ -15999,6 +16044,7 @@ main(void)
     test_bugs7e_net();
     test_bugs7e_vm();
     test_bugs7f_kern();
+    test_bugs8_lib();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

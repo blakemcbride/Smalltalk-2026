@@ -33,14 +33,40 @@ IdentitySet >> findElementOrNil: anObject [
 	length = 0 ifTrue: [^super findElementOrNil: anObject].
 	pass := 1.
 	"
-	 The hash is mixed before it picks a bucket, in exactly the arithmetic
-	 Set>>findElementOrNil: uses and for the reason given there (Bugs3
-	 B33).  An IdentitySet of SmallIntegers has the same round-number
-	 fault as a Set of them, and an IdentitySet of objects buckets by
-	 identityHash, which is an allocation number: sequential, and the
-	 better for being spread.
+	 The bucket comes from the IDENTITY hash, because identity is what
+	 this class compares by.  1983 took `anObject hash', copying Set's
+	 loop and changing only the comparison, and for every class with value
+	 equality -- Array, OrderedCollection, Point, Date, a model object with
+	 its own = and hash -- that hash is computed from the object's
+	 contents.  Two things went wrong, both silently (Bugs08 OM-6):
+
+	 * An element whose contents change after add: now hashes elsewhere,
+	   so includes: and remove: probe the wrong cluster and miss it, and
+	   add: of the same object stores it a second time.  An Array, an
+	   OrderedCollection and a Point were each `not included' once each
+	   had changed, and adding two of them again gave a size of 5 for
+	   three objects.
+
+	 * Distinct objects that are EQUAL -- precisely what an IdentitySet
+	   exists to tell apart -- share one hash, so they share one cluster,
+	   and every add: walks all of it: 8,000 empty Arrays took 23 seconds
+	   to add, 8,000 Objects 50 ms.
+
+	 identityHash is primitive 75, the number the object memory gives the
+	 object for its life, so neither can happen.  A SmallInteger, which
+	 has no object to number, answers itself -- its identity IS its value
+	 (Object>>basicIdentityHash) -- so an IdentitySet of integers buckets
+	 exactly as it did.  This is the hash IdentityDictionary (asOop, the
+	 same primitive) and WeakIdentityKeyDictionary already probe by, and
+	 the one Pharo's IdentitySet>>scanFor: takes.
+
+	 The hash is then mixed before it picks a bucket, in exactly the
+	 arithmetic Set>>findElementOrNil: uses and for the reason given there
+	 (Bugs3 B33).  An IdentitySet of SmallIntegers has the same
+	 round-number fault as a Set of them, and an identity hash is an
+	 allocation number: sequential, and the better for being spread.
 	"
-	hash := anObject hash.
+	hash := anObject identityHash.
 	index := (((hash + (hash bitShift: -30) bitAnd: 16r3FFFFFFF) * 16r9E3779B1)
 				bitShift: -16) \\ length + 1.
 	[(probe := self basicAt: index) == nil
