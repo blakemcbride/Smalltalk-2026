@@ -225,7 +225,12 @@ arithmetic:
 (3 @ 4) + (1 @ 1)           "4@5"
 (3 @ 4) x                   "3"
 (3 @ 4) * 2                 "6@8"
+2 * (3 @ 4)                 "6@8"
 \end{st}
+
+The number can come first because Point joins in the coercion above: its
+generality is higher than any number's, and its \ct{coerce:} makes \ct{2}
+into \ct{2 @ 2}.
 
 Points are used everywhere in the graphics classes---see
 Chapter~\ref{ch:graphics}---and a surprising amount of interface code reads

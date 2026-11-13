@@ -281,13 +281,30 @@ Number >> retry: aSymbol coercing: aNumber [
 	 exact, and it is the case that arrives ten thousand times for every
 	 other: `aFloat < 0', `aFloat = 1'.  That case costs what it always
 	 cost.  Arithmetic selectors are not touched; `3 + 0.5' still coerces,
-	 because a Float sum is what that means."
+	 because a Float sum is what that means.
 
-	(aNumber isKindOf: Number) ifFalse: [
+	 AND A POINT IS LET THROUGH, because 1983 made it the most general
+	 `number' there is: Point>>generality answers 90, above Float's, and
+	 Point>>coerce: makes `n@n' of a Number, so `2 * (3@4)' fails the
+	 SmallInteger primitive, arrives here, and is answered as `(2@2) *
+	 (3@4)'.  The refusal above was written for nil and Strings and stood
+	 in front of the generality comparison, so it refused every Point as
+	 well -- `2 * (3@4)', `(1/2) * (4@6)', `2 < (3@4)', `2 max: (3@4)' all
+	 raised, and Spline>>computeCurve, which scales a Point by `6.0 *',
+	 could not draw any spline of four or more knots (Bugs08 GUI-1).  The
+	 test is for the protocol rather than for Point: anything that answers
+	 generality and coerce: is what this method was written to coerce.  A
+	 Point is never equal to a Number, as 1983 has it, and the exact
+	 comparison with a Float below is for two Numbers only."
+
+	| numeric |
+	numeric := aNumber isKindOf: Number.
+	numeric ifFalse: [
 		aSymbol == #= ifTrue: [^false].
-		^self error: 'a ' , aNumber class name , ' is not a Number, so '
-			, self printString , ' ' , aSymbol , ' it has no answer'].
-	((self isFloat or: [aNumber isFloat])
+		((aNumber respondsTo: #generality) and: [aNumber respondsTo: #coerce:]) ifFalse: [
+			^self error: 'a ' , aNumber class name , ' is not a Number, so '
+				, self printString , ' ' , aSymbol , ' it has no answer']].
+	((numeric and: [self isFloat or: [aNumber isFloat]])
 	 and: [aSymbol == #= or: [aSymbol == #< or: [aSymbol == #> or: [
 		aSymbol == #<= or: [aSymbol == #>= or: [aSymbol == #~=]]]]]])
 		ifTrue: [ | exact |

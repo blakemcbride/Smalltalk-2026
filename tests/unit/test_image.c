@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3203608);
+    check_integer("(SourceFiles at: 1) contents size", 3204636);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14764,6 +14764,33 @@ test_bugs8_lib(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  GUI-1.  Number>>retry:coercing: refused any argument that is not a
+     *  Number before it compared generalities, and so refused a Point,
+     *  which 1983 makes the most general `number' of all (generality 90,
+     *  coerce: making n@n): `2 * (3@4)' and every other Number op Point
+     *  raised, and Spline>>computeCurve, which scales Points by `6.0 *',
+     *  could not compute a spline of four or more knots.  An argument
+     *  that answers generality and coerce: is coerced now; nil and a
+     *  String are still refused, and a Point is still not = a Number.
+     *  Before: the spline and each Point operation answered an error of
+     *  its own, 'ERR a Point is not a Number, so 6.0 * it has no answer'
+     *  and so on; the rest was as it is now.
+     */
+    check_string("| s e | s := Spline new. s form: (Form extent: 2@2) black. "
+                 "s add: 10@10; add: 50@80; add: 100@10; add: 30@30. "
+                 "e := [:b | [b value] on: Error do: [:x | 'ERR ', x messageText]]. "
+                 "^{e value: [s computeCurve. (s derivativePointsAt: 2) collect: [:p | p rounded]]. "
+                 "  e value: [2 * (3@4)]. e value: [2 + (3@4)]. e value: [10 - (3@4)]. "
+                 "  e value: [12 / (3@4)]. e value: [(1/2) * (4@6)]. "
+                 "  e value: [(2 raisedTo: 70) * (1@2) = ((2 raisedTo: 70) @ (2 raisedTo: 71))]. "
+                 "  e value: [2.5 < (3@4)]. e value: [2 max: (3@4)]. 2 = (3@4). 2 ~= (3@4). "
+                 "  e value: [3 + nil]. e value: [3 + 'abc']. 3 = nil. e value: [2.5 < nil]} printString",
+                 "((61@-17 64@-260 -260@460 ) 6@8 5@6 7@6 4@3 2@3 true true 3@4 false true "
+                 "'ERR a UndefinedObject is not a Number, so 3 + it has no answer' "
+                 "'ERR a String is not a Number, so 3 + it has no answer' false "
+                 "'ERR a UndefinedObject is not a Number, so 2.5 < it has no answer' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
