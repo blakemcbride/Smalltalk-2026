@@ -251,6 +251,28 @@ test_super(void)
                112, 133, 0, 16, 176, 16, 225, 124);
     CHECK_CODE("foo: n ^super bar: n", "keyword super send",
                112, 16, 133, 32, 124);
+
+    /*
+     *  And super as the receiver of a message in ARGUMENT position (Bugs08
+     *  KERNB-6).  The argument paths compiled their primary with the flag
+     *  hard-wired to zero, so each of these was an ordinary send of bar to
+     *  the receiver -- inside a method of the same name, a recursion with
+     *  no end -- and only `(super bar)' was right.
+     */
+    CHECK_CODE("foo: n ^n baz: super bar", "super as a keyword argument",
+               16, 112, 133, 0, 225, 124);
+    CHECK_CODE("foo: n ^n + super bar", "super as a binary argument",
+               16, 112, 133, 0, 176, 124);
+    CHECK_CODE("foo: n ^n baz: super bar + 1", "super, then binary, as argument",
+               16, 112, 133, 0, 118, 176, 225, 124);
+    CHECK_CODE("foo: n ^n baz: super + 1", "a binary super send as argument",
+               16, 112, 118, 133, 32, 225, 124);
+    CHECK_CODE("foo: n ^n baz: (super bar)", "parenthesised, as before",
+               16, 112, 133, 0, 225, 124);
+    CHECK_CODE("foo: n ^n baz: super", "bare super as an argument",
+               16, 112, 224, 124);
+    CHECK_CODE("foo: n n baz: n; qux: super bar", "super in a cascade argument",
+               16, 136, 16, 224, 135, 112, 133, 1, 226, 135, 120);
 }
 
 static void

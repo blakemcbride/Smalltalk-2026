@@ -3536,6 +3536,23 @@ compile_unary_sequence(st_compiler *c, int receiver_is_super)
     return sent;
 }
 
+/*
+ *  Whether the primary about to be compiled is the bare pseudo-variable
+ *  `super', so that the messages sent to it are super sends.
+ *
+ *  Asked of the TOKEN, before the primary is compiled, which is how the
+ *  statement path in compile_expression has always asked it: compile_primary
+ *  pushes the receiver either way and reports nothing about which word it
+ *  read.  A parenthesised `(super bar)' is not super -- its own statement
+ *  inside the parentheses makes the super send, and the result is an
+ *  ordinary object.
+ */
+static int
+at_super(st_compiler *c)
+{
+    return at(c, ST_TOK_IDENTIFIER) && strcmp(c->token.text, "super") == 0;
+}
+
 static int
 compile_binary_sequence(st_compiler *c, int receiver_is_super)
 {
@@ -3579,8 +3596,17 @@ compile_binary_sequence(st_compiler *c, int receiver_is_super)
                  at(c, ST_TOK_BAR) ? "|" : c->token.text);
         start = c->token.offset;
         advance(c);
-        compile_primary(c, NULL);
-        compile_unary_sequence(c, 0);
+        /*
+         *  The argument's own receiver may be super too: `x + super size'
+         *  is a super send of size (Bugs08 KERNB-6; see
+         *  compile_binary_expression).
+         */
+        {
+            int     argument_is_super = at_super(c);
+
+            compile_primary(c, NULL);
+            compile_unary_sequence(c, argument_is_super);
+        }
         emit_send(c, selector, 1, receiver_is_super);
         note_source(c, start, c->last_end);
         receiver_is_super = 0;
@@ -3598,11 +3624,24 @@ compile_binary_sequence(st_compiler *c, int receiver_is_super)
  *  receiver of a message but wrong for an argument -- an argument has to
  *  parse its own primary first.
  */
+/*
+ *  And an argument's primary can be super, which the hard zero here said it
+ *  never was (Bugs08 KERNB-6).  The flag the statement path carries from
+ *  its receiver into the messages after it was not carried into an
+ *  argument at all, so in `x foo: super bar' the pseudo-variable pushed the
+ *  receiver and bar was an ordinary send, looked up from the receiver's own
+ *  class: `describe ^'derived from ', super describe' called itself until
+ *  the stack ran out, and `^Array with: super who' answered the subclass's
+ *  who.  Only an argument in parentheses compiled right, which is why
+ *  nothing in the tree showed it.
+ */
 static void
 compile_binary_expression(st_compiler *c)
 {
+    int     is_super = at_super(c);
+
     compile_primary(c, NULL);
-    compile_binary_sequence(c, 0);
+    compile_binary_sequence(c, is_super);
 }
 
 static void
