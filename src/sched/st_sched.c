@@ -3365,6 +3365,49 @@ must_give_way(st_oop process)
     return process < me && is_named(me);
 }
 
+/*
+ *  Give a Semaphore's excess signals to the processes on its list, as the
+ *  signals would have been given had they found them.
+ *
+ *  A Semaphore must never hold an excess signal and a waiter at once: the
+ *  stripe lock exists to make that state impossible, and a waiter in it
+ *  sleeps until somebody signals again -- for a Delay's or a Socket's own
+ *  Semaphore, never.  The one way left into it is a signal that lands
+ *  while a detacher has the only waiter NAMED: take_first_runnable passes
+ *  a named process by, so the signal is recorded as an excess, on the
+ *  understanding that the detacher is about to take the process off the
+ *  list.  A detacher that then leaves it there instead -- suspend, which
+ *  refuses a process waiting on a Semaphore, or one that gives way or is
+ *  stopped -- has to hand those signals on after it lets go of the name,
+ *  and this is that hand-over (Bugs08 SCHED-2).  Under the stripe lock,
+ *  one waiter at a time, resumed outside it as every signal path resumes.
+ */
+static void
+spend_excess_on_waiters(st_oop semaphore)
+{
+    st_mutex   *lock = stripe_for(semaphore);
+
+    for (;;) {
+        st_oop  excess;
+        st_oop  woken = ST_NIL;
+
+        stripe_lock(lock);
+        excess = OM_fetch_pointer(ST_SEMAPHORE_EXCESS_SIGNALS, semaphore);
+        if (OM_is_int(excess) && OM_int_value(excess) > 0
+         && !SCHED_is_empty_list(semaphore)) {
+            woken = take_first_runnable(semaphore);
+            if (OM_is_present(woken))
+                OM_store_pointer(ST_SEMAPHORE_EXCESS_SIGNALS, semaphore,
+                                 OM_int_oop(OM_int_value(excess) - 1));
+        }
+        stripe_unlock(lock);
+        if (!OM_is_present(woken))
+            return;
+        SCHED_resume(woken);
+        OM_decrease_ref(woken);
+    }
+}
+
 int
 SCHED_primitive_detach(void)
 {
@@ -3373,6 +3416,7 @@ SCHED_primitive_detach(void)
     int     where   = 0;
     int     seen_in_hands = 0;
     st_oop  taken_off = ST_NIL;     /*  counted while held here  */
+    st_oop  left_on = ST_NIL;       /*  the same, for a Semaphore it is left on  */
 
     if (!OM_is_object(process) || !OM_pointer_bit(process)
      || OM_fetch_word_length(process) <= ST_PROCESS_MY_LIST)
@@ -3511,9 +3555,32 @@ SCHED_primitive_detach(void)
      *  the process is neither; and let go again here when nothing was
      *  done to it -- left in its wait (4), or given way to (5).
      */
+    /*
+     *  A process LEFT on a Semaphore -- by suspend, which takes nothing off
+     *  one (4), or by a detach that gave way (5) or was stopped -- may have
+     *  had signals spent as excess while it was named: see
+     *  spend_excess_on_waiters.  Read and counted while it is still named,
+     *  when nothing can take it off the Semaphore, and the excess handed
+     *  on once the name is gone, so that the process can receive it.  A
+     *  process taken off (3) is in the caller's hands, and the caller's
+     *  `where wait' spends the excess itself.  Bugs08 SCHED-2.
+     */
+    if (where != 3) {
+        st_oop  list = OM_fetch_pointer(ST_PROCESS_MY_LIST, process);
+
+        if (OM_is_present(list) && !is_ready_list(list)
+         && SCHED_is_semaphore(list)) {
+            left_on = list;
+            OM_increase_ref(left_on);
+        }
+    }
     if (where >= 4)
         unhold_process(process);
     unname_process(process);
+    if (OM_is_present(left_on)) {
+        spend_excess_on_waiters(left_on);
+        OM_decrease_ref(left_on);
+    }
     ST_pop_n(2);
     if (where == 3) {
         ST_push(taken_off);

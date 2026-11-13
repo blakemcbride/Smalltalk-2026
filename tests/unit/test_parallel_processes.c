@@ -737,6 +737,56 @@ main(void)
      */
     CHECK_EQ_INT(ST_load_seq(&mem1_nowhere), 0);
 
+    /*  ----------  Bugs08 SCHED-2: suspend hands on an eaten signal  ------- */
+
+    /*
+     *  A signal that lands while a detacher has a Semaphore's only waiter
+     *  named passes the waiter by and is recorded as an excess, because
+     *  the detacher is expected to take the waiter off.  suspend does not:
+     *  it answers 4, "left there", and the Semaphore was left holding an
+     *  excess signal AND a waiter, which nothing ever wakes -- 6 rounds in
+     *  2,000 on eight workers, a Delay that never returned.  The window is
+     *  a few instructions wide, so this starts from the state it leaves
+     *  rather than aiming at it: one waiter, one excess, and the detach
+     *  that suspend makes.  The waiter must come out of it woken, onto its
+     *  ready list, with the excess spent on it.
+     */
+    {
+        st_oop      s       = make_semaphore();
+        st_oop      waiter  = make_process(2);
+        st_oop      caller  = make_process(2);
+        st_oop      saved_active = st_vm.active_process;
+        st_oop      answer;
+
+        st_vm.active_process = caller;
+        SCHED_add_last_link(waiter, s);
+        OM_store_pointer(ST_SEMAPHORE_EXCESS_SIGNALS, s, OM_int_oop(1));
+        ST_push(waiter);
+        ST_push(ST_FALSE);
+        CHECK(SCHED_primitive_detach());
+        answer = ST_stack_top();
+        ST_pop_n(1);
+        CHECK_EQ_INT((int) (answer == OM_int_oop(4)), 1);
+        CHECK_EQ_INT((int) excess_of(s), 0);
+        CHECK(SCHED_is_empty_list(s));
+        /*  On its ready list -- behind MEM-1's processes, which are there. */
+        CHECK(OM_is_present(OM_fetch_pointer(ST_PROCESS_MY_LIST, waiter)));
+        CHECK_EQ_INT(SCHED_remove_ready_process(waiter), 1);
+
+        /*  And with no excess, suspend still leaves a waiter waiting.  */
+        SCHED_add_last_link(waiter, s);
+        ST_push(waiter);
+        ST_push(ST_FALSE);
+        CHECK(SCHED_primitive_detach());
+        answer = ST_stack_top();
+        ST_pop_n(1);
+        CHECK_EQ_INT((int) (answer == OM_int_oop(4)), 1);
+        CHECK_EQ_INT((int) (OM_fetch_pointer(ST_PROCESS_MY_LIST, waiter) == s),
+                     1);
+        CHECK_EQ_INT((int) excess_of(s), 0);
+        st_vm.active_process = saved_active;
+    }
+
     ST_interp_unregister();
     OM_shutdown();
     return ST_TEST_END();
