@@ -193,6 +193,8 @@ typedef struct {
     char        unfinished_names[512];
     unsigned    symbols_seeded;     /*  entries placed in the library table */
     unsigned    symbols_total;
+    /*  What failed when the answer is -2: which send, and how.  */
+    char        filing_failure[384];
 } st_boot_init_report;
 
 /*
@@ -208,7 +210,11 @@ typedef struct {
  *  report, not a reason to refuse the image, so that answers 0 too.
  *  Answers -1 when there was no room to seed the symbol table the
  *  initializers need, and then none has run: the caller must stop rather
- *  than build on it (Bugs07 X-12; this said "Answers 0 always").
+ *  than build on it (Bugs07 X-12; this said "Answers 0 always").  Answers
+ *  -2 when filing a method under its protocol or a class under its
+ *  category did not finish or raised, which leaves whatever lock it held
+ *  held: filing_failure says which, and the caller must stop then too
+ *  (Bugs08 FIXES-4).
  */
 int BOOT_run_initializers(st_boot_init_report *out);
 

@@ -4524,17 +4524,40 @@ run_method_on(st_oop method, st_oop receiver, uint64_t budget)
  *  #foo == 'foo' asSymbol holds.
  */
 /*
- *  How many buckets the library's symbol table is SEEDED with.
+ *  How many buckets the library's symbol table is SEEDED with: the smallest
+ *  power of two that holds every symbol the build has made, and never
+ *  fewer than USTABLE_MIN_BUCKETS.
  *
- *  The seed count only, not the count: Symbol class>>basicIntern: grows
- *  USTable and rehashes when its buckets get long, and 512 buckets for the
- *  five and a half thousand symbols a fresh image holds is eleven deep --
- *  so the first symbol the image interns for itself grows it (Bugs4
- *  COLL-1).  Nothing on this side may take a modulus from this number;
+ *  That is the size Symbol class>>growTable would choose for those symbols,
+ *  so the table starts at the size its first grow would give it and the
+ *  build is left no grow to do.  It was 512 whatever the count -- eleven
+ *  deep for a fresh image -- and the first symbol the image interned for
+ *  itself grew it: inside classify:under:, under the Symbol lock, in one
+ *  of the bootstrap's budgeted sends.  Up to 8,192 symbols that grow fitted
+ *  the budget.  One symbol more and the new table was 16,384
+ *  OrderedCollections to make, fill and turn into Arrays, the budget ran
+ *  out in the middle, nothing unwound, and the lock stayed held for good:
+ *  every classify after it raised, no method was filed, and in the image
+ *  that was written every process but the first waited for ever at its
+ *  first compile (Bugs08 FIXES-4).  The shipped profiles hold six to seven
+ *  thousand symbols, so one application was enough to cross it.
+ *
+ *  Growing while the image runs is still Symbol's business (Bugs4 COLL-1),
+ *  and nothing on this side may take a modulus from this number:
  *  live_symbol_table answers the Array's own length, which is the only
  *  thing that stays true.
  */
-#define USTABLE_BUCKETS 512
+#define USTABLE_MIN_BUCKETS 512
+
+static uint32_t
+symbol_table_buckets(uint32_t symbols)
+{
+    uint32_t    buckets = USTABLE_MIN_BUCKETS;
+
+    while (buckets < symbols && buckets < (UINT32_C(1) << 30))
+        buckets *= 2;
+    return buckets;
+}
 
 
 /*
@@ -4649,9 +4672,10 @@ BOOT_string_hash(st_oop string)
 /*
  *  Add one symbol to the library's hash table, in the bucket the image's own
  *  String>>hash chooses.  Buckets are Arrays grown by copying, which is what
- *  Symbol class>>intern: does; there are 3601 symbols over 512 buckets, so
- *  the copies are of seven elements and the shape stays what the library
- *  expects rather than something faster that it cannot read.
+ *  Symbol class>>intern: does; the table is seeded with a bucket per symbol
+ *  or more, so the copies are of an element or two and the shape stays
+ *  what the library expects rather than something faster that it cannot
+ *  read.
  */
 static int
 place_in_symbol_table(st_oop sym)
@@ -4696,13 +4720,15 @@ seed_symbol_table(st_boot_init_report *out)
     st_oop      intern;
     unsigned    i;
     st_held     held;
+    /*  The 128 one-character symbols made below are counted in advance.  */
+    uint32_t    buckets = symbol_table_buckets(symbol_count + 128);
 
     if (!symbol || !OM_is_present(symbol->metaclass_oop))
         return 1;               /*  a kernel without Symbol: nothing to do */
 
     /*
      *  Both Arrays are held until the class variables have them: 128
-     *  Symbols and 512 buckets are made in between, and the collection the
+     *  Symbols and the buckets are made in between, and the collection the
      *  second Array alone could run freed the first -- the check below then
      *  failed and every initializer was silently skipped, or, past it, the
      *  table was filled into freed bodies (Bugs07 OM-5).
@@ -4711,7 +4737,7 @@ seed_symbol_table(st_boot_init_report *out)
     ST_hold(&held, &single);
     ST_hold(&held, &table);
     single = OM_instantiate_pointers(ST_CLASS_ARRAY, 128);
-    table  = OM_instantiate_pointers(ST_CLASS_ARRAY, USTABLE_BUCKETS);
+    table  = OM_instantiate_pointers(ST_CLASS_ARRAY, buckets);
     if (!OM_is_present(single) || !OM_is_present(table)) {
         ST_hold_leave(&held);
         return 0;
@@ -4726,7 +4752,7 @@ seed_symbol_table(st_boot_init_report *out)
         text[1] = '\0';
         OM_store_pointer(i, single, BOOT_intern_symbol_n(text, 1, NULL));
     }
-    for (i = 0; i < USTABLE_BUCKETS; ++i) {
+    for (i = 0; i < buckets; ++i) {
         st_oop  bucket = OM_instantiate_pointers(ST_CLASS_ARRAY, 0);
 
         if (!OM_is_present(bucket)) {
@@ -5257,6 +5283,40 @@ install_subclass_graph(void)
 }
 
 /*
+ *  One send of the bootstrap's filing -- a method under its protocol, a
+ *  class under its category -- and whether it did what it was sent to do.
+ *
+ *  Each runs under a budget, and the answer used to be dropped.  A send
+ *  that runs out of budget stops wherever it is, with nothing unwound: a
+ *  lock it took is held for good, and the next send that wants the lock
+ *  raises.  That is how a Symbol table grow that did not fit left the
+ *  Symbol lock held, ten thousand classify:under: sends after it each
+ *  printed `Mutex is already held by this process', and the build said
+ *  `0 unfinished', wrote an image every process of which but the first
+ *  hung, and exited 0 (Bugs08 FIXES-4).  So a send that did not finish,
+ *  or that raised an Error nobody caught, fails the filing, and the
+ *  filing fails the build: what was written is named in `failure', the
+ *  rest is not attempted, and the caller writes no image (the rule Bugs07
+ *  X-12 made for the symbol table, applied to what comes after it).
+ */
+static int
+file_one(st_oop method, st_oop receiver, st_oop *args, unsigned argc,
+         st_boot_init_report *out, const char *what)
+{
+    unsigned    errors = st_vm.unhandled_errors;
+    int         finished = run_method_with(method, receiver, args, argc,
+                                           2000000);
+
+    if (finished && st_vm.unhandled_errors == errors)
+        return 1;
+    snprintf(out->filing_failure, sizeof out->filing_failure,
+             "%s %s", what,
+             finished ? "raised an error nothing handled"
+                      : "did not finish within its budget");
+    return 0;
+}
+
+/*
  *  Give every class an organization: its methods grouped by protocol.
  *
  *  The Browser's third pane lists them, and its fourth lists the selectors
@@ -5265,7 +5325,7 @@ install_subclass_graph(void)
  *  is classified under the protocol its "methodsFor:" named.
  */
 static int
-install_class_organization(void)
+install_class_organization(st_boot_init_report *out)
 {
     st_oop      org_class = BOOT_global("ClassOrganizer");
     st_oop      make;
@@ -5300,7 +5360,25 @@ install_class_organization(void)
         }
         args[0] = method_protocols[i].selector;
         args[1] = BOOT_make_string(method_protocols[i].protocol, NULL);
-        run_method_with(classify, organization, args, 2, 2000000);
+        if (!file_one(classify, organization, args, 2, out,
+                      "classify:under: of a method")) {
+            st_oop      name = method_protocols[i].selector;
+            char        selector[128];
+            size_t      used = strlen(out->filing_failure);
+            uint32_t    k;
+            uint32_t    n = OM_is_object(name)
+                            ? (uint32_t) OM_fetch_byte_length(name) : 0;
+
+            for (k = 0; k < n && k + 1 < sizeof selector; ++k)
+                selector[k] = (char) OM_fetch_byte(k, name);
+            selector[k] = '\0';
+            snprintf(out->filing_failure + used,
+                     sizeof out->filing_failure - used,
+                     " (%s%s>>%s under '%s')", c->name,
+                     method_protocols[i].class_side ? " class" : "",
+                     selector, method_protocols[i].protocol);
+            return 0;
+        }
     }
     return 1;
 }
@@ -5649,7 +5727,7 @@ out:
  *  classify:under:, which is how a class says where it belongs.
  */
 static int
-install_system_organization(void)
+install_system_organization(st_boot_init_report *out)
 {
     st_oop      org_class = BOOT_global("SystemOrganizer");
     st_oop      make;
@@ -5687,7 +5765,18 @@ install_system_organization(void)
                 continue;
             args[0] = BOOT_intern_symbol(classes[i].name, NULL);
             args[1] = BOOT_make_string(classes[i].category, NULL);
-            run_method_with(classify, organization, args, 2, 2000000);
+            if (!file_one(classify, organization, args, 2, out,
+                          "classify:under: of a class")) {
+                size_t  used = strlen(out->filing_failure);
+
+                snprintf(out->filing_failure + used,
+                         sizeof out->filing_failure - used,
+                         " (%s under '%s')", classes[i].name,
+                         classes[i].category);
+                OM_decrease_ref(organization);
+                ST_hold_leave(&held);
+                return 0;
+            }
         }
     }
     define_global("SystemOrganization", organization);
@@ -6948,10 +7037,12 @@ BOOT_run_initializers(st_boot_init_report *out)
     install_user_interface();
     install_trait_compositions();
     install_subclass_graph();
-    install_class_organization();
+    if (!install_class_organization(out))
+        return -2;
     install_class_comments();
     install_sources();
-    install_system_organization();
+    if (!install_system_organization(out))
+        return -2;
     return 0;
 }
 

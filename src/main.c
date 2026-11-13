@@ -2450,6 +2450,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
 
     {
         st_boot_init_report init;
+        int                 status;
 
         if (out_path) {
             char    changes[1024];
@@ -2465,11 +2466,23 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
          *  against a library with no Smalltalk, and an image written or
          *  an expression evaluated in it as if nothing had happened.
          */
-        if (BOOT_run_initializers(&init) != 0) {
+        status = BOOT_run_initializers(&init);
+        if (status == -1) {
             fprintf(stderr, "st2026: the class initializers could not run:"
                             " there was no room to set up the symbol table"
                             " they need; no image is written and nothing is"
                             " evaluated\n");
+            return 1;
+        }
+        /*
+         *  And a filing send that did not finish (Bugs08 FIXES-4): the lock
+         *  it was holding is held for good, so the image would hang at its
+         *  first compile.  Stopped here, before the image is written.
+         */
+        if (status != 0) {
+            fprintf(stderr, "st2026: the library could not be organized: %s;"
+                            " no image is written and nothing is"
+                            " evaluated\n", init.filing_failure);
             return 1;
         }
         fprintf(stderr, "st2026: %u class initializers, %u ran, %u skipped,"

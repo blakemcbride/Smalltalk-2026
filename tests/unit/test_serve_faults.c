@@ -6194,6 +6194,159 @@ bugs7f_kern(void)
     expect(out, "\nUTC-5:45 LT5:45\n", "KERNA-12 five and three quarters east is LT5:45");
 }
 
+/*
+ *  Bugs08 FIXES-4.  An application with enough selectors to take the image
+ *  past 8,192 symbols was built broken and reported as built.  The symbol
+ *  table was seeded with 512 buckets whatever the count, the first intern
+ *  the image made for itself grew it -- inside classify:under:, under the
+ *  Symbol lock, in one of the bootstrap's budgeted sends -- and a grow to
+ *  16,384 buckets did not fit the budget.  The lock stayed held: ten
+ *  thousand classify sends each printed `Mutex is already held by this
+ *  process', the build said `0 unfinished', wrote the image and exited 0,
+ *  and serving it said `every process is blocked' without printing a word.
+ *
+ *  So: 2,400 one-line methods, built and served; and then the check that
+ *  stands behind the seed -- a filing send that does not finish, or that
+ *  raises, ends the build with a line naming it, exit 1 and no image.
+ *  ClassOrganizer>>classify:under: is replaced in those two profiles by
+ *  one that loops, or raises, for one heading and files nothing else, so
+ *  that a build that ignores the answer runs to the end quickly.
+ */
+static void
+bugs8_fixes4(void)
+{
+    static char out[65536];
+    const char *big_dir   = fixture("bugs8-fixes4-big");
+    const char *big_prof  = fixture("bugs8-fixes4-big.profile");
+    const char *big_image = fixture("bugs8-fixes4-big.im");
+    const char *big_hello = fixture("bugs8-fixes4-hello.st");
+    const char *dirs[2]   = { fixture("bugs8-fixes4-loop"),
+                              fixture("bugs8-fixes4-raise") };
+    const char *profs[2]  = { fixture("bugs8-fixes4-loop.profile"),
+                              fixture("bugs8-fixes4-raise.profile") };
+    const char *images[2] = { fixture("bugs8-fixes4-loop.im"),
+                              fixture("bugs8-fixes4-raise.im") };
+    static const char *const bodies[2] = { "[true] whileTrue: []",
+                                           "self error: 'refused'" };
+    static const char *const hows[2] = {
+        "classify:under: of a method did not finish within its budget"
+        " (Fx4>>one under 'fixes4'); no image is written",
+        "classify:under: of a method raised an error nothing handled"
+        " (Fx4>>one under 'fixes4'); no image is written" };
+    char        file[1024];
+    char        command[4096];
+    char       *text;
+    size_t      cap = 2400 * 80 + 256;
+    size_t      used;
+    int         status;
+    unsigned    i;
+
+    mkdir(big_dir, 0755);
+    text = (char *) malloc(cap);
+    if (!text) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL FIXES-4 no memory for the package text\n");
+        return;
+    }
+    used = (size_t) snprintf(text, cap,
+                "Class {\n\t#name : 'Big',\n\t#superclass : 'Object',\n"
+                "\t#category : 'Big'\n}\n");
+    for (i = 0; i < 2400 && used < cap; ++i)
+        used += (size_t) snprintf(text + used, cap - used,
+                    "\n{ #category : 'accessing' }\nBig >> bigSelector%u [\n"
+                    "\t^%u\n]\n", i, i);
+    snprintf(file, sizeof file, "%s/Big.class.st", big_dir);
+    write_file(file, text);
+    free(text);
+    snprintf(file, sizeof file, "%s/package.st", big_dir);
+    write_file(file, "Package { #name : 'Big' }\n");
+    write_probe_profile(big_prof, "zzbig", big_dir);
+    write_file(big_hello, "'big image says hello' displayNl. Smalltalk quit\n");
+
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 300 %s -bootstrap -profile %s -o %s "
+             "-startup \"Compiler evaluate: (FileStream fileNamed: Smalltalk "
+             "arguments first) contentsOfEntireFile. Smalltalk quit\" 2>&1",
+             st2026, big_prof, big_image);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status != 0) {
+        ++st_test_failures;
+        printf("  FAIL FIXES-4 the big profile's build exited %d, want 0\n",
+               status);
+    }
+    expect_absent(out, "Mutex is already held",
+                  "FIXES-4 the big profile files its methods");
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s -serve %s -workers 2 "
+             "%s 2>&1", st2026, big_image, big_hello);
+    run(command, out, sizeof out);
+    expect(out, "\nbig image says hello\n",
+           "FIXES-4 the big image compiles a doit");
+    expect_absent(out, "every process is blocked",
+                  "FIXES-4 the big image is not stuck on the Symbol lock");
+
+    for (i = 0; i < 2; ++i) {
+        char    extension[1024];
+
+        mkdir(dirs[i], 0755);
+        snprintf(extension, sizeof extension,
+                 "Extension { #name : 'ClassOrganizer' }\n\n"
+                 "{ #category : '*Fx4' }\n"
+                 "ClassOrganizer >> classify: element under: heading [\n"
+                 "\theading = 'fixes4' ifTrue: [%s].\n\t^self\n]\n",
+                 bodies[i]);
+        snprintf(file, sizeof file, "%s/ClassOrganizer.extension.st",
+                 dirs[i]);
+        write_file(file, extension);
+        snprintf(file, sizeof file, "%s/Fx4.class.st", dirs[i]);
+        write_file(file,
+            "Class {\n\t#name : 'Fx4',\n\t#superclass : 'Object',\n"
+            "\t#category : 'Fx4'\n}\n\n"
+            "{ #category : 'fixes4' }\nFx4 >> one [\n\t^1\n]\n");
+        snprintf(file, sizeof file, "%s/package.st", dirs[i]);
+        write_file(file, "Package { #name : 'Fx4' }\n");
+        write_probe_profile(profs[i], i ? "zzfx4raise" : "zzfx4loop",
+                            dirs[i]);
+        snprintf(command, sizeof command,
+                 ST_TEST_TIMEOUT " -k 2 300 %s -bootstrap -profile %s -o %s "
+                 "-startup \"Smalltalk quit\" 2>&1",
+                 st2026, profs[i], images[i]);
+        status = run(command, out, sizeof out);
+        ++st_test_checks;
+        if (status != 1) {
+            ++st_test_failures;
+            printf("  FAIL FIXES-4 a filing send that %s: the build exited"
+                   " %d, want 1\n", i ? "raises" : "never ends", status);
+        }
+        expect(out, hows[i], i ? "FIXES-4 a raising classify is named"
+                               : "FIXES-4 an unfinished classify is named");
+        ++st_test_checks;
+        if (access(images[i], F_OK) == 0) {
+            ++st_test_failures;
+            printf("  FAIL FIXES-4 an image was written after a filing send"
+                   " %s\n", i ? "raised" : "ran out of its budget");
+        }
+    }
+
+    /*  The directories: fixtures_remove takes files only.  */
+    snprintf(file, sizeof file, "%s/Big.class.st", big_dir);
+    unlink(file);
+    snprintf(file, sizeof file, "%s/package.st", big_dir);
+    unlink(file);
+    rmdir(big_dir);
+    for (i = 0; i < 2; ++i) {
+        snprintf(file, sizeof file, "%s/ClassOrganizer.extension.st", dirs[i]);
+        unlink(file);
+        snprintf(file, sizeof file, "%s/Fx4.class.st", dirs[i]);
+        unlink(file);
+        snprintf(file, sizeof file, "%s/package.st", dirs[i]);
+        unlink(file);
+        rmdir(dirs[i]);
+    }
+}
+
 int
 main(void)
 {
@@ -6880,6 +7033,7 @@ main(void)
     bugs7f_sched();
     bugs7f_om();
     bugs7f_kern();
+    bugs8_fixes4();
 
     unlink(IMAGE);
     unlink(BATCH);

@@ -41,9 +41,9 @@ Symbol class >> basicIntern: aString [
 	 A bucket is an Array replaced by a copy one longer, so interning a new
 	 name costs the LENGTH OF ITS BUCKET, and the bucket count was fixed:
 	 512, chosen in C where the table is seeded (src/boot/bootstrap.c) and
-	 never changed afterwards by anything.  A fresh image already holds
-	 five and a half thousand symbols, so the buckets start eleven long,
-	 and every symbol a running program interns makes every later one
+	 never changed afterwards by anything.  A fresh image already held
+	 five and a half thousand symbols, so the buckets started eleven long,
+	 and every symbol a running program interned made every later one
 	 dearer.  Ten thousand new symbols took 0.85 seconds and forty thousand
 	 took 10.3 -- twelve times the work for four times the symbols, which
 	 is quadratic with the ordinary constant (Bugs4 COLL-1).  A parser
@@ -112,12 +112,14 @@ Symbol class >> growTable [
 	 OrderedCollection rather than by copyWith: per symbol, which is the
 	 quadratic this method exists to end.
 
-	 A newly seeded image is the one case where the table can already be
-	 over its threshold before a single symbol is interned by the image
-	 itself: the C fills 512 buckets with five and a half thousand
-	 symbols, eleven deep.  Dozens of those buckets sit at exactly twelve,
-	 so the first handful of interns finds one and the table grows to
-	 8192 once and for all."
+	 The C that seeds the table in a new image sizes it by this same rule
+	 -- the smallest power of two that holds the symbols, and never fewer
+	 than 512 -- so a new image starts with the table its first grow would
+	 have made, and the build is left no grow to do.  The build files
+	 every method with classify:under:, which interns, and runs each of
+	 those sends under a budget; a grow of a big table did not fit one,
+	 stopped with the Symbol lock held, and every process in the image
+	 waited on that lock for ever (Bugs08 FIXES-4)."
 	| old count size new lists index |
 	old := USTable.
 	count := 0.

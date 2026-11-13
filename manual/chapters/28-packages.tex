@@ -261,6 +261,22 @@ st2026: 53 class initializers, 50 ran, 3 skipped, 0 unfinished;
   then two of it exist and \ct{==} is no longer the whole story.
 \end{description}
 
+After the initializers the bootstrap files every method under its protocol
+and every class under its category, by sending the library's own
+\ct{classify:under:} for each. A send that does not finish, or that raises an
+error nothing handles, ends the build:
+
+\begin{plain}
+st2026: the library could not be organized: classify:under: of a method did
+      not finish within its budget (Foo>>bar under 'accessing'); no image is
+      written and nothing is evaluated
+\end{plain}
+
+The exit status is 1, and the line names the first send that failed. Such a
+send can stop while it holds one of the library's locks, and an image written
+after it would wait on that lock for ever at its first compile, so none is
+written.
+
 \section{Vendoring somebody else's code}
 
 Every imported package carries a \ct{PROVENANCE.md} recording the upstream
