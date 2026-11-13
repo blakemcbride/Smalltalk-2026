@@ -842,15 +842,22 @@ fetch_context_registers(void)
             st_vm.literal_limit =
                 ST_header_literal_count(method_header(st_vm.method));
             st_vm.method_end = OM_fetch_byte_length(st_vm.method);
-            /*  One-relative, and never inside the header and literals.  */
-            if (ip < 1 || (uint32_t) (ip - 1) > st_vm.method_end
-             || (uint32_t) (ip - 1) < method_initial_ip(st_vm.method))
+            /*
+             *  One-relative, and never inside the header and literals.
+             *  Both fields are compared as the whole SmallInteger the
+             *  image stored and narrowed only once they are in range: a
+             *  context whose ip was 2^32 + k ran from byte k - 1, and one
+             *  whose sp was 2^32 + 3 ran with three slots on its stack
+             *  (Bugs08 INTERP-1, the same narrowing as the primitives').
+             */
+            if (ip < 1 || (uint64_t) (ip - 1) > st_vm.method_end
+             || (uint64_t) (ip - 1) < method_initial_ip(st_vm.method))
                 fault = "a context whose instruction pointer is outside "
                         "its method's bytecodes";
         }
         /*  Zero is an empty stack; the top must stay inside the object.  */
         if (!fault && (sp < 0
-         || (uint32_t) sp + ST_CTX_TEMP_FRAME_START - 1 >= st_vm.stack_limit))
+         || (uint64_t) sp + ST_CTX_TEMP_FRAME_START - 1 >= st_vm.stack_limit))
             fault = "a context whose stack pointer is outside the context";
 
         if (fault) {
@@ -3642,7 +3649,7 @@ ST_interp_init(char *errbuf, size_t errlen)
             return -1;
         }
         first = method_initial_ip(method);
-        if ((uint32_t) OM_int_value(ip_field) <= first) {
+        if (OM_int_value(ip_field) <= (st_int) first) {
             if (errbuf)
                 snprintf(errbuf, errlen,
                          "the saved process resumes inside its method's "

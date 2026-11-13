@@ -150,7 +150,9 @@ copy_across(const migrate_args *a, st_oop old, st_oop fresh)
 
             if (!OM_is_int(where))
                 continue;
-            if (OM_int_value(where) <= 0)
+            /*  Whole, then narrowed (Bugs08 INTERP-1).  */
+            if (OM_int_value(where) <= 0
+             || (uint64_t) OM_int_value(where) > (uint64_t) UINT32_MAX)
                 continue;
             from = (uint32_t) OM_int_value(where);
             if (from > a->old_named || from > have)
@@ -360,8 +362,9 @@ ST_prim_migrate_instances(void)
     args.news = ST_stack_value(2);
     args.map  = ST_stack_value(1);
 
-    if (!OM_is_int(named) || OM_int_value(named) < 0)
-        return 0;
+    if (!OM_is_int(named) || OM_int_value(named) < 0
+     || (uint64_t) OM_int_value(named) > (uint64_t) UINT32_MAX)
+        return 0;                       /*  not narrowed: INTERP-1  */
     args.old_named = (uint32_t) OM_int_value(named);
 
     if (!OM_is_object(args.olds) || !OM_pointer_bit(args.olds))

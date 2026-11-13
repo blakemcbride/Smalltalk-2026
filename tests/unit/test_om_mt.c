@@ -1433,6 +1433,35 @@ test_bugs7f_om_timer(void)
     OM_decrease_ref(timed);
 }
 
+/*
+ *  Bugs08 INTERP-1, the collector's half.  The mark walks a context's slots
+ *  only as far as its stack pointer, and narrowed the pointer to 32 bits to
+ *  do it: an sp of 2^32 became 0 and the walk stopped at the temporaries,
+ *  so an object held only in a slot above them -- one the image can still
+ *  read with instVarAt: -- was reclaimed while the slot still named it.
+ *  An sp past the context's end means every slot, as one of 2^32 - 1 did.
+ */
+static void
+test_bugs8_om(void)
+{
+    st_oop      held;
+
+    printf("  Bugs08 INTERP-1: an sp of 2^32 does not hide a context's slots\n");
+    root_object = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT,
+                                          OM_CTX_TEMP_FRAME_START + 8);
+    OM_increase_ref(root_object);
+    OM_set_root_provider(provide_root);
+    OM_store_pointer(OM_CTX_SP_FIELD, root_object,
+                     OM_int_oop((st_int) INT64_C(4294967296)));
+    held = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+    OM_store_pointer(OM_CTX_TEMP_FRAME_START + 4, root_object, held);
+    OM_collect();
+    CHECK(OM_is_object(held));
+    CHECK(OM_fetch_pointer(OM_CTX_TEMP_FRAME_START + 4, root_object) == held);
+    OM_set_root_provider(NULL);
+    OM_decrease_ref(root_object);
+}
+
 int
 main(void)
 {
@@ -1459,6 +1488,7 @@ main(void)
     test_bugs7f_om();
     test_bugs7f_om8();
     test_bugs7f_om_timer();
+    test_bugs8_om();
     test_full_table_collects();
 
     printf("  table holds %u entries, %u free\n", st_om_table_limit,

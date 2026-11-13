@@ -24,6 +24,9 @@
 #include "prim.h"
 #include "survey.h"
 #include "compiler.h"
+#include "om.h"
+#include "interp.h"
+#include "st_sched.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -417,6 +420,213 @@ test_bugs7g_kern(void)
     CHECK(!ST_primitive_fits(211, 1));
 }
 
+#ifdef ST_OM_MT
+/*
+ *  ----------  Indices compared whole (Bugs08 INTERP-1)  ----------
+ *
+ *  Every primitive that converted its index by hand tested `index < 1' on
+ *  the 62-bit SmallInteger and the upper bound on `(uint32_t) index', so an
+ *  index whose low 32 bits were in range named that field instead of
+ *  failing -- `(3@4) instVarAt: 4294967297' answered 3 -- and a multiple of
+ *  2^32 narrowed to 0 and reached field 0 - 1, a segmentation fault.  These
+ *  run the primitives themselves on objects built by hand, as the image
+ *  would reach them, so each refusal below is the C answering and not a
+ *  Smalltalk fallback.  The ones that crashed before come last.
+ */
+#define BUGS8_2_32      ((st_int) INT64_C(4294967296))
+
+static uint32_t bugs8_base;
+
+static st_oop
+bugs8_int(st_int v)
+{
+    return OM_int_oop(v);
+}
+
+/*  Run primitive `number' on receiver and arguments; 1 and *answer if it
+ *  succeeded.  The stack is put back either way.  */
+static int
+bugs8_call(unsigned number, st_oop receiver, unsigned argc,
+           const st_oop *args, st_oop *answer)
+{
+    unsigned    i;
+    int         ok;
+
+    st_vm.stack_pointer = bugs8_base;
+    ST_push(receiver);
+    for (i = 0; i < argc; ++i)
+        ST_push(args[i]);
+    st_vm.argument_count = argc;
+    st_vm.success = 1;
+    ok = ST_primitive_dispatch(number);
+    if (ok && answer)
+        *answer = ST_stack_top();
+    st_vm.stack_pointer = bugs8_base;
+    return ok;
+}
+
+static void
+bugs8_world(void)
+{
+    st_oop      context;
+    st_oop      lists;
+    st_oop      scheduler;
+    int         i;
+
+    /*  The guaranteed pointers, in order, pinned (see test_om_mt.c).  */
+    for (i = 1; i <= ST_SELECTOR_CANNOT_INTERPRET / 2; ++i)
+        OM_increase_ref(OM_instantiate_pointers(ST_NIL, 0));
+    ST_interp_register();
+    context = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT,
+                                      ST_LARGE_CONTEXT_SLOTS);
+    OM_increase_ref(context);
+    st_vm.active_context = ST_NIL;
+    ST_set_active_context(context);
+    st_vm.corrupt_reason = NULL;        /*  it has no method; it is a frame  */
+    bugs8_base = ST_CTX_TEMP_FRAME_START;
+    /*  A Processor with eight ready lists, where SCHED_scheduler finds it.  */
+    lists = OM_instantiate_pointers(ST_NIL, 8);
+    OM_increase_ref(lists);
+    for (i = 0; i < 8; ++i)
+        OM_store_pointer((uint32_t) i, lists, OM_instantiate_pointers(ST_NIL, 2));
+    scheduler = OM_instantiate_pointers(ST_NIL, 2);
+    OM_increase_ref(scheduler);
+    OM_store_pointer(ST_SCHEDULER_PROCESS_LISTS, scheduler, lists);
+    OM_store_pointer(ST_ASSOCIATION_VALUE, ST_SCHEDULER_ASSOCIATION, scheduler);
+}
+
+static st_oop
+bugs8_process(st_int priority)
+{
+    st_oop  p = OM_instantiate_pointers(ST_NIL, 4);
+
+    OM_increase_ref(p);
+    OM_store_pointer(ST_LINK_NEXT, p, ST_NIL);
+    OM_store_pointer(ST_PROCESS_PRIORITY, p, bugs8_int(priority));
+    OM_store_pointer(ST_PROCESS_MY_LIST, p, ST_NIL);
+    return p;
+}
+
+static void
+test_bugs8_vm(void)
+{
+    st_oop      point;
+    st_oop      method;
+    st_oop      text;
+    st_oop      answer = ST_NIL;
+    st_oop      args[3];
+    st_oop      header = ST_NIL;
+    st_oop      queued;
+    st_oop      stray;
+    st_oop      context;
+    st_int      v;
+
+    printf("  Bugs08 INTERP-1: an index is compared before it is narrowed\n");
+    if (OM_init() != 0) {
+        CHECK(0);
+        return;
+    }
+    bugs8_world();
+
+    /*  73, 74, 245 on a two-field object holding 3 and 4.  */
+    point = OM_instantiate_pointers(ST_NIL, 2);
+    OM_increase_ref(point);
+    OM_store_pointer(0, point, bugs8_int(3));
+    OM_store_pointer(1, point, bugs8_int(4));
+    args[0] = bugs8_int(1);
+    CHECK(bugs8_call(73, point, 1, args, &answer) && answer == bugs8_int(3));
+    args[0] = bugs8_int(BUGS8_2_32 + 1);
+    CHECK(!bugs8_call(73, point, 1, args, NULL));
+    args[0] = bugs8_int(BUGS8_2_32 + 2);
+    args[1] = bugs8_int(99);
+    CHECK(!bugs8_call(74, point, 2, args, NULL));
+    CHECK(OM_fetch_pointer(1, point) == bugs8_int(4));
+    args[0] = bugs8_int(BUGS8_2_32 + 1);
+    args[1] = bugs8_int(3);
+    args[2] = bugs8_int(77);
+    CHECK(!bugs8_call(245, point, 3, args, NULL));
+    CHECK(OM_fetch_pointer(0, point) == bugs8_int(3));
+
+    /*  68 and 69 on a method with two literals, 10 and 20.  */
+    for (v = 0; v < 256; ++v)
+        if (ST_header_literal_count(bugs8_int(v)) == 2
+         && ST_header_temporary_count(bugs8_int(v)) == 0) {
+            header = bugs8_int(v);
+            break;
+        }
+    method = OM_instantiate_bytes(ST_CLASS_COMPILED_METHOD,
+                                  3 * (uint32_t) sizeof(st_oop) + 4);
+    OM_increase_ref(method);
+    OM_store_pointer(0, method, header);
+    OM_store_pointer(1, method, bugs8_int(10));
+    OM_store_pointer(2, method, bugs8_int(20));
+    args[0] = bugs8_int(2);
+    CHECK(bugs8_call(68, method, 1, args, &answer) && answer == bugs8_int(10));
+    args[0] = bugs8_int(BUGS8_2_32 + 2);
+    CHECK(!bugs8_call(68, method, 1, args, NULL));
+    args[0] = bugs8_int(BUGS8_2_32 + 3);
+    args[1] = bugs8_int(5);
+    CHECK(!bugs8_call(69, method, 2, args, NULL));
+    CHECK(OM_fetch_pointer(2, method) == bugs8_int(20));
+
+    /*  168 on 'hello': a count of 2^32 + 2 is not a count of 2.  */
+    text = OM_instantiate_bytes(ST_CLASS_STRING, 5);
+    OM_increase_ref(text);
+    args[0] = bugs8_int(BUGS8_2_32 + 2);
+    CHECK(!bugs8_call(168, text, 1, args, NULL));
+
+    /*  The ready lists: priority 2^32 + 1 is not priority 1.  */
+    queued = bugs8_process(1);
+    SCHED_sleep(queued);
+    CHECK(SCHED_first_ready_process_at(1) == queued);
+    CHECK(SCHED_first_ready_process_at(BUGS8_2_32 + 1) == ST_NIL);
+    stray = bugs8_process(BUGS8_2_32 + 2);
+    SCHED_sleep(stray);
+    CHECK(OM_fetch_pointer(ST_PROCESS_MY_LIST, stray) == ST_NIL);
+    args[0] = bugs8_int(BUGS8_2_32 + 5);
+    CHECK(!bugs8_call(237, queued, 1, args, NULL));
+    CHECK(OM_fetch_pointer(ST_PROCESS_PRIORITY, queued) == bugs8_int(1));
+
+    /*
+     *  A context's own registers, which the image can write with
+     *  instVarAt:put:: an ip of 2^32 + k is not byte k - 1, and an sp of
+     *  2^32 is not an empty stack.  The method has no literals and one
+     *  return-self bytecode at one-relative 9.
+     */
+    method = OM_instantiate_bytes(ST_CLASS_COMPILED_METHOD,
+                                  (uint32_t) sizeof(st_oop) + 1);
+    OM_increase_ref(method);
+    OM_store_pointer(0, method, bugs8_int(0));
+    CHECK_EQ_INT(ST_header_literal_count(bugs8_int(0)), 0);
+    context = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT,
+                                      ST_LARGE_CONTEXT_SLOTS);
+    OM_increase_ref(context);
+    OM_store_pointer(ST_CTX_SENDER, context, ST_NIL);
+    OM_store_pointer(ST_CTX_METHOD, context, method);
+    OM_store_pointer(ST_CTX_RECEIVER, context, ST_NIL);
+    OM_store_pointer(ST_CTX_SP, context, bugs8_int(0));
+    OM_store_pointer(ST_CTX_IP, context, bugs8_int(9));
+    st_vm.corrupt_reason = NULL;
+    ST_set_active_context(context);
+    CHECK(st_vm.corrupt_reason == NULL);            /*  the honest one  */
+    OM_store_pointer(ST_CTX_IP, context, bugs8_int(BUGS8_2_32 + 9));
+    st_vm.corrupt_reason = NULL;
+    ST_set_active_context(context);
+    CHECK(st_vm.corrupt_reason != NULL);
+    OM_store_pointer(ST_CTX_IP, context, bugs8_int(9));
+    OM_store_pointer(ST_CTX_SP, context, bugs8_int(BUGS8_2_32));
+    st_vm.corrupt_reason = NULL;
+    ST_set_active_context(context);
+    CHECK(st_vm.corrupt_reason != NULL);
+    st_vm.corrupt_reason = NULL;
+
+    /*  The two that were a segmentation fault: multiples of 2^32.  */
+    args[0] = bugs8_int(BUGS8_2_32);
+    CHECK(!bugs8_call(73, point, 1, args, NULL));
+    CHECK(SCHED_first_ready_process_at(BUGS8_2_32) == ST_NIL);
+}
+#endif
+
 int
 main(void)
 {
@@ -427,6 +637,9 @@ main(void)
     test_bugs7f_vm();
     test_bugs7f_kern();
     test_bugs7g_kern();
+#ifdef ST_OM_MT
+    test_bugs8_vm();
+#endif
     test_the_report_counts_what_source_asks_for();
     test_a_named_primitive_is_not_just_117();
     test_class_side_methods_are_labelled();

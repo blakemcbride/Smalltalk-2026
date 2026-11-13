@@ -1498,8 +1498,13 @@ SCHED_sleep(st_oop process)
     lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, SCHED_scheduler());
     if (!OM_is_present(lists))
         return;
+    /*
+     *  Compared whole, then narrowed: `(uint32_t)' first queued a process
+     *  of priority 2^32 + 5 on list 5, and one of 2^32 on list 0 - 1, 32 GB
+     *  past the Array (Bugs08 INTERP-1).
+     */
     if (OM_int_value(priority) < 1
-     || (uint32_t) OM_int_value(priority) > OM_fetch_word_length(lists))
+     || (uint64_t) OM_int_value(priority) > OM_fetch_word_length(lists))
         return;
     list = OM_fetch_pointer((uint32_t) OM_int_value(priority) - 1, lists);
     /*
@@ -2708,8 +2713,8 @@ ready_list_at(st_int priority)
                                      SCHED_scheduler());
 
     if (!OM_is_present(lists) || priority < 1
-     || (uint32_t) priority > OM_fetch_word_length(lists))
-        return ST_NIL;
+     || (uint64_t) priority > OM_fetch_word_length(lists))
+        return ST_NIL;                  /*  whole, not narrowed: INTERP-1  */
     return OM_fetch_pointer((uint32_t) priority - 1, lists);
 }
 
@@ -2915,8 +2920,8 @@ SCHED_primitive_yield(void)
     lists    = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, SCHED_scheduler());
     if (!OM_is_int(priority) || !OM_is_present(lists)
      || OM_int_value(priority) < 1
-     || (uint32_t) OM_int_value(priority) > OM_fetch_word_length(lists))
-        return 0;
+     || (uint64_t) OM_int_value(priority) > OM_fetch_word_length(lists))
+        return 0;                       /*  whole, not narrowed: INTERP-1  */
     /*
      *  Only worth a switch if something at my priority or above is ready:
      *  a yield with nothing to yield to answers at once, as Chapter 29's

@@ -61,6 +61,65 @@ integer_arg(uint32_t from_top, st_int *out)
 }
 
 /*
+ *  A one-relative field index, checked against `length' and answered
+ *  zero-relative, for the primitives that name a field by number.
+ *
+ *  Compared as the whole 62-bit SmallInteger and only then narrowed.  These
+ *  used to test `index < 1' on the st_int and the upper bound on
+ *  `(uint32_t) index', so any index whose low 32 bits were in range passed
+ *  and named that field instead: `(3@4) instVarAt: 4294967297' answered 3,
+ *  `instVarAt: 4294967298 put: 99' wrote y, and an index that is a multiple
+ *  of 2^32 narrowed to 0, passed `0 > length' as in range, and was used as
+ *  field 0 - 1 -- a read or write 32 GB past the body, and a segmentation
+ *  fault (Bugs08 INTERP-1).  Bugs01 B4 repaired the same truncation in
+ *  positive_16bit_value for at:, at:put: and new:; the primitives that
+ *  converted their index by hand kept it, and they all come here now.
+ */
+static int
+field_index_arg(uint32_t from_top, uint32_t length, uint32_t *field)
+{
+    st_int  index;
+
+    if (!integer_arg(from_top, &index))
+        return 0;
+    if (index < 1 || (uint64_t) index > (uint64_t) length)
+        return 0;
+    *field = (uint32_t) (index - 1);
+    return 1;
+}
+
+/*
+ *  A SmallInteger that fits in a C int, for the primitives that hand one to
+ *  the host -- an event mask, a socket option, an address index, an ODBC
+ *  column, an errno.  `(int)' alone made 2^32 + 1 into 1 and chose a
+ *  different option or column instead of failing (Bugs08 INTERP-1).
+ *  Widened before the comparison so that the Blue Book memory, whose
+ *  st_int is already 32 bits, compares without a warning.
+ */
+static int
+int_value_ok(st_oop p, int *out)
+{
+    int64_t v;
+
+    if (!OM_is_int(p))
+        return 0;
+    v = (int64_t) OM_int_value(p);
+    if (v < INT32_MIN || v > INT32_MAX)
+        return 0;
+    *out = (int) v;
+    return 1;
+}
+
+/*  The same, clamped into an int instead of refused: a coordinate.  */
+static int
+clamped_int_value(st_oop p)
+{
+    int64_t v = (int64_t) OM_int_value(p);
+
+    return v < INT32_MIN ? INT32_MIN : v > INT32_MAX ? INT32_MAX : (int) v;
+}
+
+/*
  *  Sizes and indices routinely exceed the 15-bit SmallInteger range -- a
  *  640x480 bitmap is 19200 words -- so the Blue Book carries values up to
  *  65535 as either a SmallInteger or a two-byte LargePositiveInteger.  Every
@@ -1058,30 +1117,28 @@ inst_var_receiver_ok(st_oop object)
 static int
 primitive_inst_var_at(void)
 {
-    st_oop  object = ST_stack_value(1);
-    st_int  index;
+    st_oop      object = ST_stack_value(1);
+    uint32_t    field;
 
-    if (!inst_var_receiver_ok(object) || !integer_arg(0, &index))
-        return 0;
-    if (index < 1 || (uint32_t) index > OM_fetch_word_length(object))
+    if (!inst_var_receiver_ok(object)
+     || !field_index_arg(0, OM_fetch_word_length(object), &field))
         return 0;
     ST_pop_n(2);
-    ST_push(OM_fetch_pointer((uint32_t) index - 1, object));
+    ST_push(OM_fetch_pointer(field, object));
     return 1;
 }
 
 static int
 primitive_inst_var_at_put(void)
 {
-    st_oop  object = ST_stack_value(2);
-    st_oop  value  = ST_stack_value(0);
-    st_int  index;
+    st_oop      object = ST_stack_value(2);
+    st_oop      value  = ST_stack_value(0);
+    uint32_t    field;
 
-    if (!inst_var_receiver_ok(object) || !integer_arg(1, &index))
+    if (!inst_var_receiver_ok(object)
+     || !field_index_arg(1, OM_fetch_word_length(object), &field))
         return 0;
-    if (index < 1 || (uint32_t) index > OM_fetch_word_length(object))
-        return 0;
-    OM_store_pointer((uint32_t) index - 1, object, value);
+    OM_store_pointer(field, object, value);
     ST_pop_n(3);
     ST_push(value);
     return 1;
@@ -1584,7 +1641,7 @@ primitive_closure_value(uint32_t argc)
     if (!ST_is_block_closure(closure))
         return 0;
     want = OM_fetch_pointer(ST_CLOSURE_NUM_ARGS, closure);
-    if (!OM_is_int(want) || (uint32_t) OM_int_value(want) != argc)
+    if (!OM_is_int(want) || OM_int_value(want) != (st_int) argc)
         return 0;                   /*  the Smalltalk body reports it  */
     return ST_activate_closure(closure, argc);
 }
@@ -1621,7 +1678,7 @@ primitive_value_with_arguments(int closure_form)
             return 0;
         want = OM_fetch_pointer(ST_CTX_BLOCK_ARG_COUNT, block);
     }
-    if (!OM_is_int(want) || (uint32_t) OM_int_value(want) != argc)
+    if (!OM_is_int(want) || OM_int_value(want) != (st_int) argc)
         return 0;
     /*
      *  And only if they fit (Bugs3 B1).  The elements go onto the SENDER'S
@@ -1678,7 +1735,7 @@ primitive_value(uint32_t argc)
     {
         st_oop  want = OM_fetch_pointer(ST_CTX_BLOCK_ARG_COUNT, block);
 
-        if (!OM_is_int(want) || (uint32_t) OM_int_value(want) != argc)
+        if (!OM_is_int(want) || OM_int_value(want) != (st_int) argc)
             return 0;
     }
     activation = copy_block_for_activation(block);
@@ -2543,6 +2600,16 @@ st_dir_close(st_dir *d)
 #define PAGE_NUMBER_FIELD       3
 #define PAGE_BYTES_FIELD        4
 #define POSIX_PAGE_SIZE         512
+/*
+ *  The highest page number a FilePage may carry: the fd_page bookkeeping
+ *  below holds it in an int, and a page past that is 1 TB into the file.
+ *
+ *  The number used to be cast to `long' and then stored as `(int) n', so
+ *  page 2^32 + 1 was page 1 to the bookkeeping -- the same narrowing as
+ *  Bugs08 INTERP-1's field indices -- and `long' is 32 bits on Windows,
+ *  where the cast alone did it.  A page beyond this fails its primitive.
+ */
+#define POSIX_MAX_PAGE          INT32_MAX
 
 /*
  *  The errno of the last file primitive that failed ON THIS THREAD
@@ -3002,7 +3069,7 @@ posix_fd_of(st_oop file)
     if (!OM_is_int(fd))
         return -1;
     {
-        long    n = (long) OM_int_value(fd);
+        st_int  n = OM_int_value(fd);     /*  not long: 32 bits on Windows  */
 
         if (n < 0 || n >= POSIX_MAX_FD || !ST_load_relaxed(&fd_is_ours[n]))
             return -1;                  /*  not ours: from another life  */
@@ -3072,7 +3139,7 @@ posix_own(int fd, st_oop file)
  *  refused, the file being 13 bytes and not the 512 the note would claim.
  */
 static void
-posix_note_read(int fd, long n, uint32_t bytes, int64_t got)
+posix_note_read(int fd, st_int n, uint32_t bytes, int64_t got)
 {
     if (got == 0 && n > 1)
         return;
@@ -3174,13 +3241,13 @@ primitive_file_command(void)
     st_oop      name = ST_stack_value(1);
     st_oop      cmd  = ST_stack_value(2);
     st_oop      file = ST_stack_value(3);
-    long        command;
+    st_int      command;
     int         fd;
     st_oop      answer = ST_FALSE;
 
     if (!OM_is_int(cmd))
         return 0;
-    command = (long) OM_int_value(cmd);
+    command = OM_int_value(cmd);
     fd = (command == 1 || command == 2 || command == 8) ? posix_fd_for(file, 1)
        : (command == 0 || command == 3 || command == 6) ? posix_fd_for(file, 0)
        : posix_fd_of(file);
@@ -3314,7 +3381,7 @@ primitive_file_command(void)
     case 0: {                                   /*  read a page  */
         st_oop      buffer;
         st_oop      number;
-        long        n;
+        st_int      n;
         int64_t     got;
         uint32_t    room;
         uint32_t    i;
@@ -3328,9 +3395,11 @@ primitive_file_command(void)
         if (!OM_is_int(number) || !OM_is_object(buffer)
          || OM_pointer_bit(buffer))
             return 0;
-        n = (long) OM_int_value(number);
+        n = OM_int_value(number);
         if (n < 1)
             n = 1;
+        if (n > POSIX_MAX_PAGE)
+            return 0;
         /*
          *  A page at or past the stream's own end, while an append of its
          *  has landed beyond that end (Bugs6 FILES-4): what the disk holds
@@ -3405,7 +3474,8 @@ primitive_file_command(void)
         st_oop      buffer;
         st_oop      number;
         st_oop      count;
-        long        n;
+        st_int      n;
+        st_int      wanted;
         uint32_t    len;
         uint32_t    i;
         char        bytes[POSIX_PAGE_SIZE];
@@ -3419,11 +3489,20 @@ primitive_file_command(void)
         if (!OM_is_int(number) || !OM_is_object(buffer)
          || OM_pointer_bit(buffer))
             return 0;
-        n   = (long) OM_int_value(number);
-        len = OM_is_int(count) ? (uint32_t) OM_int_value(count)
-                               : OM_fetch_byte_length(buffer);
-        if (len > sizeof bytes)
-            len = sizeof bytes;
+        n = OM_int_value(number);
+        if (n > POSIX_MAX_PAGE)
+            return 0;
+        /*
+         *  The count clamped as a whole SmallInteger, as the truncate
+         *  below clamps it, rather than narrowed first: `(uint32_t)' made
+         *  2^32 + 5 five bytes and -1 a whole page (Bugs08 INTERP-1).
+         */
+        wanted = OM_is_int(count) ? OM_int_value(count)
+                                  : (st_int) OM_fetch_byte_length(buffer);
+        if (wanted < 0)
+            wanted = 0;
+        len = wanted > (st_int) sizeof bytes ? (uint32_t) sizeof bytes
+                                             : (uint32_t) wanted;
         /*
          *  And never more than the buffer holds (Bugs6 FILES-6).  The
          *  count is the page's bytesInPage, which FilePage>>size: sets to
@@ -3628,12 +3707,14 @@ primitive_file_command(void)
         if (fd < 0)
             return 0;
         if (OM_is_int(number)) {
-            long    n = (long) OM_int_value(number);
+            st_int  n = OM_int_value(number);
             int64_t len = OM_is_int(count) ? (int64_t) OM_int_value(count)
                                            : POSIX_PAGE_SIZE;
 
             if (n < 1)
                 n = 1;
+            if (n > POSIX_MAX_PAGE)
+                return 0;
             if (len < 0)
                 len = 0;
             if (len > POSIX_PAGE_SIZE)
@@ -3692,7 +3773,7 @@ primitive_file_command(void)
         }
         ST_store_relaxed(&fd_believed[fd], end);
         if (OM_is_int(number)
-         && ST_load_relaxed(&fd_page[fd]) == (int) OM_int_value(number))
+         && (st_int) ST_load_relaxed(&fd_page[fd]) == OM_int_value(number))
             ST_store_relaxed(&fd_page_bytes[fd],
                              (int) (end - (int64_t) (OM_int_value(number) - 1)
                                           * POSIX_PAGE_SIZE));
@@ -3733,14 +3814,14 @@ primitive_directory_command(void)
     st_oop      arg2 = ST_stack_value(0);
     st_oop      arg1 = ST_stack_value(1);
     st_oop      code = ST_stack_value(2);
-    long        what;
+    st_int      what;
     st_oop      answer = ST_FALSE;
     char        a[ST_PATH_BUFFER];
     char        b[ST_PATH_BUFFER];
 
     if (!OM_is_int(code))
         return 0;
-    what = (long) OM_int_value(code);
+    what = OM_int_value(code);
 
     switch (what) {
     case 1:                                     /*  remove a file  */
@@ -4114,10 +4195,11 @@ primitive_error_string(void)
     st_oop      code = ST_stack_value(0);
     const char *text;
     st_oop      s;
+    int         number;
 
-    if (!OM_is_int(code))
+    if (!int_value_ok(code, &number))
         return 0;
-    text = strerror((int) OM_int_value(code));
+    text = strerror(number);
     s = string_from_c(text, strlen(text));
     if (!OM_is_present(s))
         return 0;
@@ -4224,7 +4306,7 @@ primitive_cursor_loc_put(void)
     y = OM_fetch_pointer(ST_POINT_Y, point);
     if (!OM_is_int(x) || !OM_is_int(y))
         return 0;               /*  let the image round it and come back  */
-    GFX_warp_pointer((int) OM_int_value(x), (int) OM_int_value(y));
+    GFX_warp_pointer(clamped_int_value(x), clamped_int_value(y));
     ST_pop_n(1);
     return 1;                   /*  receiver remains as the result  */
 }
@@ -4647,13 +4729,12 @@ primitive_object_at(void)
 {
     st_oop      method = ST_stack_value(1);
     st_oop      word;
-    st_int      index;
+    uint32_t    field;
 
-    if (!object_at_receiver_ok(method) || !integer_arg(0, &index))
+    if (!object_at_receiver_ok(method)
+     || !field_index_arg(0, method_word_slots(method), &field))
         return 0;
-    if (index < 1 || (uint32_t) index > method_word_slots(method))
-        return 0;
-    word = OM_fetch_pointer((uint32_t) index - 1, method);
+    word = OM_fetch_pointer(field, method);
     if (!OM_is_int(word) && !OM_is_object(word))
         return 0;
     ST_pop_n(2);
@@ -4696,14 +4777,11 @@ primitive_object_at_put(void)
 {
     st_oop      method = ST_stack_value(2);
     st_oop      value  = ST_stack_value(0);
-    st_int      index;
     uint32_t    field;
 
-    if (!object_at_receiver_ok(method) || !integer_arg(1, &index))
+    if (!object_at_receiver_ok(method)
+     || !field_index_arg(1, method_word_slots(method), &field))
         return 0;
-    if (index < 1 || (uint32_t) index > method_word_slots(method))
-        return 0;
-    field = (uint32_t) index - 1;
     if (field == ST_METHOD_HEADER_INDEX
      && (!OM_is_int(value)
       || ST_header_literal_count(value)
@@ -6188,10 +6266,19 @@ primitive_copy_from(void)
 
     if (!OM_is_object(receiver) || !OM_is_int(count) || OM_int_value(count) < 0)
         return 0;
+    /*
+     *  Bounded before it is narrowed, and so is the sum below (Bugs08
+     *  INTERP-1): `#(1 2 3) cf168: 4294967297' kept one element, and a
+     *  count of 2^32 - 1 on a Point wrapped `want + shape.fixed' to one
+     *  less than the fixed fields and made a Point with none.  No receiver
+     *  has 2^32 fields, so a count that does not fit beside them fails.
+     */
+    if ((uint64_t) OM_int_value(count) > (uint64_t) UINT32_MAX)
+        return 0;
     want  = (uint32_t) OM_int_value(count);
     shape = shape_of_class(OM_fetch_class(receiver));
     if (OM_pointer_bit(receiver)) {
-        if (want + shape.fixed > OM_fetch_word_length(receiver))
+        if ((uint64_t) want + shape.fixed > OM_fetch_word_length(receiver))
             return 0;
         copy = OM_instantiate_pointers(OM_fetch_class(receiver),
                                        shape.fixed + want);
@@ -6413,7 +6500,7 @@ primitive_clipboard(void)
 
     if (!OM_is_int(cmd))
         return 0;
-    switch ((long) OM_int_value(cmd)) {
+    switch (OM_int_value(cmd)) {
 
     case 0:
         ST_pop_n(3);
@@ -6806,20 +6893,15 @@ static int
 primitive_compare_and_swap_slot(void)
 {
     st_oop      receiver = ST_stack_value(3);
-    st_oop      slot = ST_stack_value(2);
     st_oop      expected = ST_stack_value(1);
     st_oop      wanted = ST_stack_value(0);
-    st_int      index;
+    uint32_t    field;
 
     if (!OM_is_object(receiver) || !OM_pointer_bit(receiver)
-     || !OM_is_int(slot))
+     || !field_index_arg(2, OM_fetch_word_length(receiver), &field))
         return 0;
-    index = OM_int_value(slot);
-    if (index < 1 || (uint32_t) index > OM_fetch_word_length(receiver))
-        return 0;
-    return answer_boolean(OM_compare_and_swap_pointer((uint32_t) (index - 1),
-                                                      receiver, expected,
-                                                      wanted), 4);
+    return answer_boolean(OM_compare_and_swap_pointer(field, receiver,
+                                                      expected, wanted), 4);
 }
 
 /*
@@ -6954,7 +7036,7 @@ primitive_crypto_command(void)
     if (!OM_is_int(cmd))
         return 0;
 
-    switch ((long) OM_int_value(cmd)) {
+    switch (OM_int_value(cmd)) {
 
     case CRYPTO_CMD_SHA256:
         if (!crypto_is_bytes(a))
@@ -7241,11 +7323,11 @@ primitive_net_command(void)
     st_oop  b   = ST_stack_value(1);
     st_oop  a   = ST_stack_value(2);
     st_oop  cmd = ST_stack_value(3);
-    long    command;
+    st_int  command;
 
     if (!OM_is_int(cmd))
         return 0;
-    command = (long) OM_int_value(cmd);
+    command = OM_int_value(cmd);
 
 #ifndef ST_OM_MT
     /*
@@ -7308,7 +7390,7 @@ primitive_net_command(void)
             return 0;
         if ((port = net_port_arg(b)) < 0)
             return 0;
-        backlog = OM_is_int(c) ? (int) OM_int_value(c) : 0;
+        backlog = OM_is_int(c) ? clamped_int_value(c) : 0;
         handle  = NET_listen(host, port, backlog);
         return net_answer(handle < 0 ? ST_NIL : OM_int_oop((st_int) handle));
     }
@@ -7357,9 +7439,10 @@ primitive_net_command(void)
          || OM_int_value(c) < 1)
             return 0;
         length = OM_fetch_byte_length(b);
-        start  = (uint32_t) OM_int_value(c) - 1;       /*  1-based in  */
-        if (start >= length)
+        /*  Compared whole before it is narrowed (Bugs08 INTERP-1).  */
+        if ((uint64_t) OM_int_value(c) > (uint64_t) length)
             return net_answer(OM_int_oop(0));
+        start  = (uint32_t) OM_int_value(c) - 1;       /*  1-based in  */
         count = length - start;
         if (count > NET_SCRATCH_BYTES)
             count = NET_SCRATCH_BYTES;
@@ -7434,19 +7517,21 @@ primitive_net_command(void)
 
     case NET_CMD_ARM: {
         int64_t handle = net_handle_arg(a);
+        int     events;
 
-        if (handle < 0 || !OM_is_int(b))
+        if (handle < 0 || !int_value_ok(b, &events))
             return 0;
-        return net_answer(NET_arm(handle, (int) OM_int_value(b)) == 0
+        return net_answer(NET_arm(handle, events) == 0
                           ? ST_TRUE : ST_NIL);
     }
 
     case NET_CMD_DISARM: {
         int64_t handle = net_handle_arg(a);
+        int     events;
 
-        if (handle < 0 || !OM_is_int(b))
+        if (handle < 0 || !int_value_ok(b, &events))
             return 0;
-        return net_answer(NET_disarm(handle, (int) OM_int_value(b)) == 0
+        return net_answer(NET_disarm(handle, events) == 0
                           ? ST_TRUE : ST_NIL);
     }
 
@@ -7458,7 +7543,9 @@ primitive_net_command(void)
         if (!c_from_string(a, host, sizeof host) || net_port_arg(b) < 0)
             return 0;
         /*  c: which of the host's addresses, from 0; nil is the first.  */
-        index = OM_is_int(c) ? (int) OM_int_value(c) : 0;
+        index = 0;
+        if (OM_is_int(c) && !int_value_ok(c, &index))
+            return 0;
         if (index < 0)
             return 0;
         handle = NET_connect(host, (int) OM_int_value(b), index);
@@ -7550,10 +7637,11 @@ primitive_net_command(void)
 
     case NET_CMD_SET_OPTION: {
         int64_t handle = net_handle_arg(a);
+        int     option;
 
-        if (handle < 0 || !OM_is_int(b))
+        if (handle < 0 || !int_value_ok(b, &option))
             return 0;
-        return net_answer(NET_set_option(handle, (int) OM_int_value(b),
+        return net_answer(NET_set_option(handle, option,
                                          c == ST_TRUE) == 0
                           ? ST_TRUE : ST_NIL);
     }
@@ -7890,9 +7978,9 @@ odbc_integer(int64_t value)
 static int
 odbc_int_arg(st_oop p)
 {
-    if (!OM_is_int(p))
-        return -1;
-    return (int) OM_int_value(p);
+    int     v;
+
+    return int_value_ok(p, &v) ? v : -1;
 }
 
 /*
@@ -8094,11 +8182,11 @@ primitive_odbc_command(void)
     st_oop  b   = ST_stack_value(1);
     st_oop  a   = ST_stack_value(2);
     st_oop  cmd = ST_stack_value(3);
-    long    command;
+    st_int  command;
 
     if (!OM_is_int(cmd))
         return 0;
-    command = (long) OM_int_value(cmd);
+    command = OM_int_value(cmd);
 
     switch (command) {
 
@@ -8215,11 +8303,15 @@ primitive_odbc_command(void)
         return odbc_answer(odbc_bind_value(odbc_handle_arg(a), odbc_int_arg(b),
                                            c) == 0 ? ST_TRUE : ST_FALSE);
 
-    case ODBC_BIND_NULL:
+    case ODBC_BIND_NULL: {
+        int     sql_type = 0;
+
+        if (OM_is_int(c) && !int_value_ok(c, &sql_type))
+            return odbc_answer(ST_FALSE);
         return odbc_answer(ST_odbc_bind_null(odbc_handle_arg(a), odbc_int_arg(b),
-                                             OM_is_int(c)
-                                             ? (int) OM_int_value(c) : 0) == 0
+                                             sql_type) == 0
                            ? ST_TRUE : ST_FALSE);
+    }
 
     /*
      *  A ByteArray, bound as SQL_C_BINARY and at its real length.  Sent as

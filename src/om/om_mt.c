@@ -2792,13 +2792,18 @@ drain_mark_stack(void)
 
                 if (OM_is_int(sp)) {
                     st_int      n = OM_int_value(sp);
-                    uint32_t    want;
 
+                    /*
+                     *  Compared whole, then narrowed (Bugs08 INTERP-1).
+                     *  `(uint32_t) n' made an sp of 2^32 into 0, and the
+                     *  walk stopped at the temporaries: every slot above
+                     *  was a reference the collector did not visit, in a
+                     *  context the image could still read with instVarAt:.
+                     */
                     if (n < 0)
                         n = 0;
-                    want = (uint32_t) n + OM_CTX_TEMP_FRAME_START;
-                    if (want < live)
-                        live = want;
+                    if ((uint64_t) n + OM_CTX_TEMP_FRAME_START < live)
+                        live = (uint32_t) n + OM_CTX_TEMP_FRAME_START;
                 }
             }
             for (i = 0; i < live; ++i)
