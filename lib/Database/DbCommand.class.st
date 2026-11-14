@@ -91,9 +91,9 @@ DbCommand >> bind: index to: value [
 	(value isKindOf: DbTimestamp) ifTrue:
 		[^Odbc statement: statement bind: index toTimestamp: value].
 	"A Fraction is an exact number the database has no exact form for in a
-	 parameter, so it goes as the digits it prints -- which every database
-	 will read back into its own DECIMAL without going through a binary
-	 float on the way."
+	 parameter, so it goes as its digits -- which every database will read
+	 back into its own DECIMAL without going through a binary float on the
+	 way.  Every digit, whenever it has a decimal form; see digitsOf:."
 	(value isKindOf: Fraction) ifTrue:
 		[^Odbc statement: statement bind: index to: (self digitsOf: value)].
 	^Odbc statement: statement bind: index to: value
@@ -101,15 +101,40 @@ DbCommand >> bind: index to: value [
 
 { #category : 'private' }
 DbCommand >> digitsOf: aFraction [
-	"An exact Fraction as the characters a DECIMAL column will accept.
+	"A Fraction as the characters a DECIMAL column will accept: exactly,
+	 whenever it has an exact decimal form, and rounded to 38 places when
+	 it has none.
 
-	 Twelve places, then trailing zeros trimmed.  A Fraction whose
-	 denominator is not a power of ten -- one third -- cannot be written
-	 exactly in decimal at any length, so a limit has to exist; twelve is
-	 past every scale a database column actually declares."
+	 EXACT WHEN IT CAN BE (Bugs08 FILES-17).  This multiplied every
+	 Fraction by 10^12 and rounded, on the grounds that twelve places was
+	 past every scale a column declares -- which it is not: PostgreSQL's
+	 NUMERIC takes a scale up to a thousand, SQL Server's DECIMAL 38,
+	 MySQL's 30, Oracle's NUMBER 127, and eighteen places is the everyday
+	 scale of token amounts and of rate and conversion columns.  So a
+	 value read exactly from a NUMERIC(38,18) and written back stored a
+	 different number, 1/10^18 and -1/10^13 were bound as 0, and nothing
+	 said so -- the failure the package's exact decimals exist to
+	 prevent.  A Fraction whose denominator has no prime factor but 2 and
+	 5, which is every one Odbc class>>numberFromDigits: makes, has a
+	 terminating decimal expansion with as many places as the larger of
+	 the two exponents, and it is written with exactly those places and
+	 no rounding.
 
-	| places scaled digits point |
-	places := 12.
+	 ONLY A FRACTION WITH NO SUCH FORM IS ROUNDED.  One third has no
+	 decimal form at any length, so it is rounded half away from zero to
+	 38 places: the largest precision SQL Server and Oracle declare, and
+	 more than DB2's or MySQL's largest scale, so a column of any of them
+	 rounds it again to its own scale from digits it could not have held
+	 anyway.  A caller who wants a column's own rounding rule rounds
+	 first -- (x roundTo: 1/100) is exact again."
+
+	| denominator twos fives places scaled digits point |
+	denominator := aFraction denominator.
+	twos := 0.
+	[denominator even] whileTrue: [denominator := denominator // 2. twos := twos + 1].
+	fives := 0.
+	[denominator \\ 5 = 0] whileTrue: [denominator := denominator // 5. fives := fives + 1].
+	places := denominator = 1 ifTrue: [twos max: fives] ifFalse: [38].
 	scaled := (aFraction * (10 raisedTo: places)) rounded.
 	digits := scaled abs printString.
 	[digits size <= places] whileTrue: [digits := '0', digits].

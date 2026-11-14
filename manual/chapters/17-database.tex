@@ -390,6 +390,15 @@ anybody cares about, and wrong quietly. Smalltalk has exact arithmetic, so the
 only place the exactness could be lost is this boundary---and the boundary is
 where it is easiest not to lose it.
 
+The way back is as exact. A \ct{Fraction} bound to a parameter goes as its
+digits, every one of them, whenever it has a decimal form---its denominator
+has no prime factor but 2 and 5, as every one \ct{numberFromDigits:} makes---so
+a value read from a \ctp{NUMERIC(38,18)} column and written back stores what
+was read. One third has no decimal form at any length, so a \ct{Fraction} like
+it is rounded half away from zero to 38 places and the column rounds that to
+its own scale; round it first, with \ct{roundTo: 1/100}, when the column's
+rule is not the one you want.
+
 The image's own \ct{Number class>>readFrom:} converts the fractional part with
 \ct{asFloat} and divides. That is 1983's behaviour and it stays; this package
 does not go through it.

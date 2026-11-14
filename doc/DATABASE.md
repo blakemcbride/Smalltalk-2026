@@ -134,7 +134,14 @@ a real `DECIMAL` and report it as one.
 A bound value goes as its own class: `nil`, `true`/`false`, `Integer`, `Float`,
 `String`, `Symbol`, `ByteArray`, `Date`, `Time`, `DbTimestamp` and `Fraction` —
 the last as its digits, so a `DECIMAL` column receives an exact decimal rather
-than a binary float.
+than a binary float. Every digit, at any scale, whenever the `Fraction` has a
+decimal form — its denominator has no prime factor but 2 and 5, as every one
+`numberFromDigits:` makes — so a value read from a `NUMERIC(38,18)` goes back
+as it came. One with no decimal form, `1/3`, is rounded half away from zero to
+38 places, more than any of PostgreSQL's everyday scales and the largest
+precision SQL Server and Oracle declare, and the column rounds that to its own
+scale; round it yourself first (`x roundTo: 1/100`, which is exact again) when
+the column's rule is not the one wanted.
 
 An `Integer` parameter is **64 bits**, because `SQL_C_SBIGINT` is the widest
 integer ODBC has: anything outside −2^63 … 2^63−1 is a `DbError` naming the

@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3220082);
+    check_integer("(SourceFiles at: 1) contents size", 3221638);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15024,6 +15024,8 @@ test_bugs8_lib(void)
 static void
 test_bugs8m_lib(void)
 {
+    char expression[2048];
+
     test_dialect = ST_DIALECT_CLOSURES;
 
     /*
@@ -15103,6 +15105,61 @@ test_bugs8m_lib(void)
                  "Smalltalk removeKey: #Bugs8N17State. "
                  "^r asArray printString",
                  "(0 1 1 2 2 'Invalid login.' 3 )");
+
+    /*
+     *  FILES-17.  DbCommand>>digitsOf:, which every Fraction parameter
+     *  goes through, multiplied by 10^12 and rounded: a DECIMAL read
+     *  exactly at eighteen places went back at twelve, and 1/10^18 and
+     *  -1/10^13 as 0.  A Fraction whose denominator has no prime factor
+     *  but 2 and 5 is written with every place it has now, and only one
+     *  with no decimal form is rounded, half away from zero, at 38.  The
+     *  first check asks digitsOf: itself; the second is the finding's own
+     *  round trip through SQLite's text column, skipped where there is no
+     *  driver.  Before: ('0' '1.123456789012' '0' '-2.5' '0.000000953674'
+     *  '-12345678901234567890.123456789012' '0.333333333333'
+     *  '-0.666666666667' '0' '0.875' ), and through SQLite ('0'
+     *  '1.123456789012' '0' '0.333333333333' ).
+     */
+    check_string("| c | c := DbCommand new. "
+                 "^{c digitsOf: 1 / (10 raisedTo: 18). "
+                 "  c digitsOf: (Odbc numberFromDigits: '1.123456789012345678'). "
+                 "  c digitsOf: -1 / (10 raisedTo: 13). c digitsOf: -5/2. "
+                 "  c digitsOf: 1 / (2 raisedTo: 20). "
+                 "  c digitsOf: (Odbc numberFromDigits: "
+                 "    '-12345678901234567890.12345678901234567890123'). "
+                 "  c digitsOf: 1/3. c digitsOf: -2/3. "
+                 "  c digitsOf: 1 / (3 * (10 raisedTo: 40)). c digitsOf: 7/8} printString",
+                 "('0.000000000000000001' '1.123456789012345678' '-0.0000000000001' '-2.5' "
+                 "'0.00000095367431640625' '-12345678901234567890.12345678901234567890123' "
+                 "'0.33333333333333333333333333333333333333' "
+                 "'-0.66666666666666666666666666666666666667' '0' '0.875' )");
+    {
+        const char *db = st_test_path("bugs8-files17.db");
+
+        unlink(db);
+        snprintf(expression, sizeof expression,
+                 "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s;') close. true] "
+                 "on: Error do: [:e | false]", db);
+        if (evaluate(expression) == ST_TRUE) {
+            snprintf(expression, sizeof expression,
+                     "| db r | db := DbConnection open: 'DRIVER=SQLITE3;Database=%s;'. "
+                     "db execute: 'create table t (id integer primary key, txt text)'. "
+                     "#(1 2 3 4) with: {1 / (10 raisedTo: 18). "
+                     "  Odbc numberFromDigits: '1.123456789012345678'. "
+                     "  -1 / (10 raisedTo: 13). 1/3} "
+                     "  do: [:i :v | db execute: 'insert into t (id, txt) values (?, ?)' "
+                     "    with: (Array with: i with: v)]. "
+                     "db commit. "
+                     "r := (db fetchAll: 'select txt from t order by id') "
+                     "  collect: [:row | row at: 'txt']. "
+                     "db close. ^r asArray printString", db);
+            check_string(expression,
+                         "('0.000000000000000001' '1.123456789012345678' "
+                         "'-0.0000000000001' '0.33333333333333333333333333333333333333' )");
+        } else
+            printf("  skipped FILES-17 through SQLite: no SQLITE3 driver\n");
+        unlink(db);
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
