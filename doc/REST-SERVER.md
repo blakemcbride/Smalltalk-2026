@@ -370,6 +370,14 @@ has, are not here yet.
 
 `maxSessions` caps the users logged in at once (10,000); the three after
 `keepAliveSeconds` are the HTTP server's limits above, and may be left out.
+`maxJsonBytes` (8 MB by default) caps the JSON one request to `/rest` may
+carry — the body, or the text fields of a multipart form, its files not
+counted — and a larger request is answered 413 before any of it is parsed.
+The document is parsed before the login is checked, because the session token
+is inside it, and a document of small numbers is read at about 80 KB a
+second, so this limit is what one request from anyone can cost a worker:
+about a hundred seconds at the default. `maxRequestBytes` (64 MB) still
+bounds the whole body, uploads included.
 
 Every name in the file is also in `request environment`, so a service reads
 its own settings from the same place. `RestServer class>>serve` starts the

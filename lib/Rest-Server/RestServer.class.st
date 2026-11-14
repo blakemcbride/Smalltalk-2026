@@ -55,7 +55,7 @@ and a class that defines only one of the two is sent only that one.
 Class {
 	#name : 'RestServer',
 	#superclass : 'Object',
-	#instVars : [ 'port', 'bindAddress', 'backendDirectory', 'documentRoot', 'connectionString', 'requireAuthentication', 'userInactiveSeconds', 'maxSessions', 'keepAliveSeconds', 'maxRequestBytes', 'poolSize', 'environment', 'environmentLock', 'allowed', 'allowedLock', 'bootId', 'httpServer', 'loader', 'userCache', 'pool', 'name', 'requestSeconds', 'writeSeconds', 'maxConnections' ],
+	#instVars : [ 'port', 'bindAddress', 'backendDirectory', 'documentRoot', 'connectionString', 'requireAuthentication', 'userInactiveSeconds', 'maxSessions', 'keepAliveSeconds', 'maxRequestBytes', 'maxJsonBytes', 'poolSize', 'environment', 'environmentLock', 'allowed', 'allowedLock', 'bootId', 'httpServer', 'loader', 'userCache', 'pool', 'name', 'requestSeconds', 'writeSeconds', 'maxConnections' ],
 	#category : 'Rest-Server'
 }
 
@@ -120,6 +120,7 @@ RestServer class >> fromConfig: aJsonObject [
 	(aJsonObject at: 'maxSessions') notNil ifTrue: [server maxSessions: (aJsonObject integerAt: 'maxSessions')].
 	(aJsonObject at: 'keepAliveSeconds') notNil ifTrue: [server keepAliveSeconds: (aJsonObject numberAt: 'keepAliveSeconds')].
 	(aJsonObject at: 'maxRequestBytes') notNil ifTrue: [server maxRequestBytes: (aJsonObject integerAt: 'maxRequestBytes')].
+	(aJsonObject at: 'maxJsonBytes') notNil ifTrue: [server maxJsonBytes: (aJsonObject integerAt: 'maxJsonBytes')].
 	"The HttpServer's three limits (Bugs5 NET-1), settable from the file
 	 since Bugs6 DOCS-13; left out, the HttpServer's defaults stand."
 	(aJsonObject at: 'requestSeconds') notNil ifTrue: [server requestSeconds: (aJsonObject numberAt: 'requestSeconds')].
@@ -228,6 +229,31 @@ RestServer >> keepAliveSeconds: aNumber [
 { #category : 'configuration' }
 RestServer >> maxRequestBytes: anInteger [
 	maxRequestBytes := anInteger
+]
+
+{ #category : 'configuration' }
+RestServer >> maxJsonBytes: anInteger [
+	"The most JSON one request to /rest may carry; see maxJsonBytes."
+	maxJsonBytes := anInteger
+]
+
+{ #category : 'configuration' }
+RestServer >> maxJsonBytes [
+	"The most JSON one request to /rest may carry -- its body, or the text
+	 fields of a multipart form -- before RestDispatcher refuses it with
+	 413, unparsed.  8 MB unless set: the document is parsed before the
+	 login is checked, and RestDispatcher>>jsonBytesIn: says what that
+	 costs (Bugs08 NET-8).  A server made before the variable existed has
+	 it nil, and gets the default as well."
+	^maxJsonBytes ifNil: [self class defaultMaxJsonBytes]
+]
+
+{ #category : 'configuration' }
+RestServer class >> defaultMaxJsonBytes [
+	"8 MB: about a hundred seconds of a worker for a document of small
+	 numbers, the worst JSON parse one request from anyone may cost; see
+	 RestDispatcher>>jsonBytesIn:."
+	^8 * 1024 * 1024
 ]
 
 { #category : 'configuration' }

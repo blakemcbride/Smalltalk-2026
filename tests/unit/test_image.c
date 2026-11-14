@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3590
+#define LIB_METHODS             3595
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3234961);
+    check_integer("(SourceFiles at: 1) contents size", 3237713);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15396,6 +15396,41 @@ test_bugs8m_lib(void)
                      "((true true ) (true ) (true true true true true true false ) (false true ) "
                      "'refused' false (false false ) )");
     }
+
+    /*
+     *  NET-8, the rest of it.  The JSON a request to /rest carries is
+     *  parsed before the login is checked, and was bounded only by the
+     *  64 MB maxRequestBytes: 64 MB of `7,' was thirteen minutes of a
+     *  worker.  RestServer>>maxJsonBytes, 8 MB by default and settable from
+     *  server.json, refuses a larger document with 413 before it is
+     *  parsed: a JSON body, or a form's text fields, its files not
+     *  counted.  Here the limit is 100: a body of 100 bytes is parsed and
+     *  answered, 101 is 413, a form whose field is 150 bytes is 413, and a
+     *  form whose 150 bytes are a file is not.  Before: maxJsonBytes: was
+     *  not understood, and each was parsed whatever its size.
+     */
+    check_string("| crlf srv d run json form r | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "srv := RestServer new maxJsonBytes: 100; yourself. "
+                 "d := RestDispatcher on: srv. "
+                 "run := [:type :body | (d handle: (HttpRequest readFrom: (ReadStream on: "
+                 "  'POST /rest HTTP/1.1', crlf, 'Host: x', crlf, 'Content-Type: ', type, crlf, "
+                 "  'Content-Length: ', body size printString, crlf, crlf, body) "
+                 "  maxBodyBytes: 100000)) status]. "
+                 "json := [:n | '{\"a\":\"', (String new: n - 8 withAll: $x), '\"}']. "
+                 "form := [:file | '--b', crlf, 'Content-Disposition: form-data; name=\"f\"', "
+                 "  (file ifTrue: ['; filename=\"f.txt\"'] ifFalse: ['']), crlf, crlf, "
+                 "  'S', (String new: 149 withAll: $y), crlf, '--b--', crlf]. "
+                 "r := OrderedCollection new. "
+                 "r add: (json value: 100) size; add: (run value: 'application/json' value: (json value: 100)); "
+                 "  add: (run value: 'application/json' value: (json value: 101)); "
+                 "  add: (run value: 'multipart/form-data; boundary=b' value: (form value: false)); "
+                 "  add: (run value: 'multipart/form-data; boundary=b' value: (form value: true)); "
+                 "  add: RestServer new maxJsonBytes; "
+                 "  add: (RestServer fromConfig: (JSONObject fromString: '{\"maxJsonBytes\":1234}')) "
+                 "    maxJsonBytes. "
+                 "^r asArray printString",
+                 "(100 200 413 413 200 8388608 1234 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

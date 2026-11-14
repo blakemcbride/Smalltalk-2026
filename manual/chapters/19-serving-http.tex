@@ -149,7 +149,11 @@ answers it; a connection the process has no descriptor left for is still
 answered 503, through one descriptor kept spare for the purpose.
 \ct{requestSeconds:}, \ct{writeSeconds:} and \ct{maxConnections:} on the
 server change the three, and \ct{server.json} takes them under the same names;
-\ct{maxSessions} there (10,000) caps the users logged in at once. A multipart body is taken apart within limits of its own: a boundary longer
+\ct{maxSessions} there (10,000) caps the users logged in at once. \ct{maxJsonBytes} (8 MB) caps the JSON one request to \ct{/rest} may
+carry---its body, or the text fields of a multipart form, not its files---and a
+larger request is answered 413 before any of it is parsed: the document is read
+before the login is checked, since the session token is inside it, so this is
+what one request from anyone can cost a worker. A multipart body is taken apart within limits of its own: a boundary longer
 than the seventy characters RFC 2046 permits, or empty, is 400 before a byte of
 the body is looked at, a body of more than ten thousand parts is 400 where the
 cap is passed, and the search for each boundary is linear in the body, so a

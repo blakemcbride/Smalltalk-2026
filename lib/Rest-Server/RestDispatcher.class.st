@@ -87,11 +87,52 @@ RestDispatcher >> handle: anHttpRequest [
 	| injson outjson |
 	anHttpRequest method = 'POST'
 		ifFalse: [^HttpResponse error: 405 reason: 'POST to /rest'].
+	(self jsonBytesIn: anHttpRequest) > self maxJsonBytes
+		ifTrue: [^HttpResponse error: 413
+			reason: 'the JSON document is larger than ', self maxJsonBytes printString, ' bytes'].
 	outjson := JSONObject new.
 	injson := [self injsonFrom: anHttpRequest]
 		on: JSONError
 		do: [:e | ^self failure: 'Invalid JSON format' code: -1 in: outjson].
 	^self dispatch: injson into: outjson from: anHttpRequest
+]
+
+{ #category : 'private - envelope' }
+RestDispatcher >> maxJsonBytes [
+	"The server's maxJsonBytes; the default when there is no server, as for
+	 a dispatcher made with new and handed a request directly."
+	^server isNil
+		ifTrue: [RestServer defaultMaxJsonBytes]
+		ifFalse: [server maxJsonBytes]
+]
+
+{ #category : 'private - envelope' }
+RestDispatcher >> jsonBytesIn: anHttpRequest [
+	"How much of anHttpRequest injsonFrom: is going to read as JSON: the
+	 whole body, or every field of a multipart form -- the parts that are
+	 not files.  handle: refuses the request with 413 when this is over the
+	 server's maxJsonBytes.
+
+	 A SMALLER LIMIT THAN THE BODY'S, AND BEFORE THE PARSE (Bugs08 NET-8).
+	 The document is parsed before anyone is authenticated -- the session
+	 token is inside it -- and the only bound on it was maxRequestBytes,
+	 64 MB, which is sized for uploads.  An ordinary document is cheap to
+	 hold and dear to parse: an array of small integers is read at about
+	 80 KB a second even with JSONParser's fast path for them, so 64 MB of
+	 `7,' was thirteen minutes of a worker, from anyone, and a handful of
+	 such requests held every worker.  maxJsonBytes, 8 MB unless the
+	 configuration says otherwise, makes the worst of one request about a
+	 hundred seconds and refuses the rest before a character is parsed.
+	 Files are not counted: they are copied, never parsed, and are what
+	 the larger limit is for.  A form's text fields are all counted, the
+	 ones decodeFormValue:named:work: leaves as Strings with the rest,
+	 since no form a front end sends has megabytes of them."
+	| bytes |
+	anHttpRequest isMultipart ifFalse: [^anHttpRequest body size].
+	bytes := 0.
+	anHttpRequest parts do: [:part |
+		part isFile ifFalse: [bytes := bytes + part body size]].
+	^bytes
 ]
 
 { #category : 'private - envelope' }
