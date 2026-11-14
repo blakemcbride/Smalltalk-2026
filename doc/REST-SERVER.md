@@ -87,7 +87,7 @@ and the application's `backend/Login.class.st` does the actual checking:
 Login class >> login: username password: password outjson: out request: request
     ...answer a RestUserData from request server userCache newUser:..., or nil
 Login class >> checkLogin: aUser request: request
-    ...answer whether the user is still allowed in; asked again after two minutes
+    ...answer whether the user is still allowed in; asked again every two minutes
 ```
 
 ## A service is a class, and its method has no arguments
@@ -103,14 +103,17 @@ on this system.
 
 Only a unary method defined in a subclass of `RestService` can be reached
 from outside. `printString`, `halt`, the package's own `requireLogin`, and
-anything with a colon in it answer *No such method*. The three faults in
+anything with a colon in it answer *No such method*. The four faults in
 Kiss's dispatcher this one does not repeat: a request without `_class` hung
 the client for ever (an error reply here); a method registered as allowed
 without authentication converted its dots to slashes on the way in and not on
 the way out, so the exemption could never match (matched as registered here);
-and a call that failed the login check when no login was required ran the
+a call that failed the login check when no login was required ran the
 service anyway after writing a failure (here it runs, on purpose, with no
-user).
+user); and `checkLogin` was asked again only after two minutes of
+*idleness*, so a user disabled while their session was busy was never
+logged out (here it is asked two minutes after its last answer, busy or
+not).
 
 ## Loaded on first use, reloaded on change, written back on edit
 

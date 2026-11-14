@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3573
+#define LIB_METHODS             3575
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3217959);
+    check_integer("(SourceFiles at: 1) contents size", 3220082);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15034,6 +15034,50 @@ test_bugs8m_lib(void)
                  "  (r uploadPart: 4) rawFileName} printString",
                  "(('escaped.txt' 'Probe.class.st' 'a b.txt' 'report.txt' nil nil nil nil nil "
                  "nil nil 'y.st' 'a..b' ) '../backend/services/Probe.class.st' true '' )");
+
+    /*
+     *  NET-17.  RestDispatcher>>checkLogin:request: asked the application's
+     *  Login class>>checkLogin:request: again only when secondsSinceAccess
+     *  passed 120, and every request reset that: a session used at least
+     *  every two minutes was never re-checked, so a user disabled while
+     *  logged in stayed in.  The session keeps the time of the last yes
+     *  now, and is asked once that is 120 seconds old.  The check runs a
+     *  RestUserData whose clock it sets, through a RestServer whose Login
+     *  class counts the questions: a request every 60 s from t = 1000,
+     *  then the application says no.  Before: (0 0 0 0 0 'still in' 0 ).
+     */
+    check_string("| def srv d u req r clock calls | "
+                 "def := [:sup :n | sup subclass: n instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8']. "
+                 "Smalltalk at: #Bugs8N17State put: (Array with: 1000 with: 0 with: true). "
+                 "(def value: RestUserData value: #Bugs8N17User) compile: "
+                 "  'clockSeconds ^(Smalltalk at: #Bugs8N17State) at: 1' "
+                 "  classified: 'probe' notifying: nil. "
+                 "(def value: Object value: #Bugs8N17Login) class compile: "
+                 "  'checkLogin: u request: r | s | s := Smalltalk at: #Bugs8N17State. "
+                 "  s at: 2 put: (s at: 2) + 1. ^s at: 3' classified: 'probe' notifying: nil. "
+                 "(def value: RestServer value: #Bugs8N17Server) compile: "
+                 "  'loginClass ^Smalltalk at: #Bugs8N17Login' classified: 'probe' notifying: nil. "
+                 "srv := (Smalltalk at: #Bugs8N17Server) new requireAuthentication: true; yourself. "
+                 "d := RestDispatcher on: srv. "
+                 "u := (Smalltalk at: #Bugs8N17User) username: 'u' password: 'p' userId: 1. "
+                 "req := RestRequest server: srv httpRequest: nil injson: JSONObject new "
+                 "  outjson: JSONObject new. "
+                 "clock := [:t | (Smalltalk at: #Bugs8N17State) at: 1 put: t]. "
+                 "calls := [(Smalltalk at: #Bugs8N17State) at: 2]. "
+                 "r := OrderedCollection new. "
+                 "#(1060 1120 1180 1240 1300) do: [:t | clock value: t. "
+                 "  d checkLogin: u request: req. r add: calls value]. "
+                 "(Smalltalk at: #Bugs8N17State) at: 3 put: false. "
+                 "clock value: 1360. "
+                 "r add: ([d checkLogin: u request: req. 'still in'] "
+                 "  on: RestError do: [:e | e messageText]). "
+                 "r add: calls value. "
+                 "#(Bugs8N17User Bugs8N17Login Bugs8N17Server) do: [:n | "
+                 "  Smalltalk removeClassNamed: n]. "
+                 "Smalltalk removeKey: #Bugs8N17State. "
+                 "^r asArray printString",
+                 "(0 1 1 2 2 'Invalid login.' 3 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

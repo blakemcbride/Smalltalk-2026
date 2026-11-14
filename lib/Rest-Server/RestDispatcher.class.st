@@ -55,12 +55,14 @@ RestLogError is a line; a RestServerError and every other Error is a line
 naming the class, the method and the fault.  Nothing about a fault reaches
 the client but the message.
 
-Kiss's ProcessServlet has three faults this does not repeat: a request
+Kiss's ProcessServlet has four faults this does not repeat: a request
 without _class hung the client for ever (here it is an error reply); a
 method registered as allowed without authentication could never match
-(here the name is matched as it was registered); and a call that failed the
+(here the name is matched as it was registered); a call that failed the
 login check when no login was required ran the service anyway (here it
-runs, on purpose, without a user).
+runs, on purpose, without a user); and checkLogin was asked again only
+after two IDLE minutes, so a busy session was never re-checked (here it
+is two minutes after the last answer; see checkLogin:request:).
 "
 Class {
 	#name : 'RestDispatcher',
@@ -345,16 +347,31 @@ RestDispatcher >> login: username password: password request: request [
 
 { #category : 'private - login' }
 RestDispatcher >> checkLogin: user request: request [
-	"Raise unless the user is logged in and, if long enough has passed,
-	 the application still agrees; Kiss re-asks after two minutes."
+	"Raise unless the user is logged in and, if two minutes have passed
+	 since the application last said so, it still agrees.
+
+	 TWO MINUTES SINCE THE LAST CHECK, NOT SINCE THE LAST REQUEST (Bugs08
+	 NET-17).  This asked when secondsSinceAccess passed 120 -- Kiss's
+	 test, lastAccessDate plus 120 seconds -- and every request that
+	 passed reset that clock, so a session used at least every two
+	 minutes was never asked about again: a user disabled, deleted or
+	 given a new password in the Users screen kept the session already
+	 issued for as long as the front end kept polling, where every
+	 document here promises a logout within two minutes.  The session
+	 keeps a second time now, the application's last yes, and asks again
+	 once that is 120 seconds old however busy the session has been; an
+	 idle session is asked too, as it was, since its last yes is older
+	 still.  touch and secondsSinceAccess stay the idle measure the
+	 purge reads."
 	user isNil ifTrue: [
 		RestLoginRequiredError new signal: 'You have been logged out due to inactivity. Please log in again.'].
-	(server requiresAuthentication and: [user secondsSinceAccess > 120]) ifTrue: [ | good |
+	(server requiresAuthentication and: [user secondsSinceLoginCheck >= 120]) ifTrue: [ | good |
 		good := self withConnection: request do: [
 			(server loginClass) checkLogin: user request: request].
 		good == true ifFalse: [
 			server userCache removeUser: user uuid.
-			RestLoginRequiredError new signal: 'Invalid login.']].
+			RestLoginRequiredError new signal: 'Invalid login.'].
+		user noteLoginChecked].
 	user touch
 ]
 

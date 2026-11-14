@@ -365,7 +365,7 @@ Login class >> login: username password: password outjson: outjson request: requ
     ...answer a RestUserData from request server userCache newUser:..., or nil
 
 Login class >> checkLogin: aUser request: request
-    ...answer whether the user is still allowed in; asked again after two minutes
+    ...answer whether the user is still allowed in; asked again every two minutes
 \end{st}
 
 Login is required when the configuration says so, and otherwise whenever
@@ -389,7 +389,9 @@ makes---which on this system means between workers---so every \ct{at:} and
 \ct{at:put:} takes its Mutex. \ct{request isLoggedIn} asks without raising.
 A user is forgotten by \ct{Logout}, or after \ct{userInactiveSeconds} of
 silence, and \ct{Login class>>checkLogin:request:} is asked again every two
-minutes whether they are still welcome.
+minutes whether they are still welcome---two minutes from its last answer,
+however often the user has been heard from since, so a user disabled while
+logged in is out within two minutes even if the session is never idle.
 
 \subsection{Errors, uploads, binary replies}
 

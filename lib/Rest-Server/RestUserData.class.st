@@ -1,7 +1,7 @@
 "
 One logged-in user: who they are, the uuid the front end sends with every
-request, when they were last heard from, and whatever the application wants
-to keep beside them.
+request, when they were last heard from, when the application last agreed
+they may stay, and whatever the application wants to keep beside them.
 
 Shared between every request that user makes, which on this system means
 between workers; the last-access time is one word and a torn read is
@@ -25,7 +25,7 @@ first, then the data lock, and nothing takes them the other way round.
 Class {
 	#name : 'RestUserData',
 	#superclass : 'Object',
-	#instVars : [ 'username', 'password', 'userId', 'uuid', 'lastAccess', 'data', 'lock', 'requestLock' ],
+	#instVars : [ 'username', 'password', 'userId', 'uuid', 'lastAccess', 'lastChecked', 'data', 'lock', 'requestLock' ],
 	#category : 'Rest-Server'
 }
 
@@ -41,6 +41,7 @@ RestUserData >> setUsername: aName password: aPassword userId: anId [
 	userId := anId.
 	uuid := RestUuid new.
 	lastAccess := self clockSeconds.
+	lastChecked := lastAccess.
 	data := Dictionary new.
 	lock := Mutex new.
 	requestLock := Mutex new
@@ -108,6 +109,32 @@ RestUserData >> touch [
 { #category : 'accessing' }
 RestUserData >> secondsSinceAccess [
 	^self clockSeconds - lastAccess
+]
+
+{ #category : 'accessing' }
+RestUserData >> noteLoginChecked [
+	"The application's Login class>>checkLogin:request: has just agreed
+	 that this user may stay.  A login is such an agreement, so this
+	 starts out as the time the session was made.
+
+	 A SECOND TIMESTAMP, NOT lastAccess (Bugs08 NET-17).  The two-minute
+	 re-check was gated on secondsSinceAccess, the time since the last
+	 REQUEST, which every request resets: a session used at least every
+	 two minutes was never re-checked at all, so a user disabled,
+	 deleted or given a new password stayed logged in for as long as
+	 the tab kept polling.  lastAccess measures idleness, for the purge;
+	 this measures how long the application's last word has stood.
+	 One word, written under the session's request lock, as the
+	 dispatcher holds it for the whole of a request."
+	lastChecked := self clockSeconds
+]
+
+{ #category : 'accessing' }
+RestUserData >> secondsSinceLoginCheck [
+	"Seconds since the login, or since the application last agreed in
+	 checkLogin:request: that this user may stay, whichever is later;
+	 see noteLoginChecked."
+	^self clockSeconds - lastChecked
 ]
 
 { #category : 'data' }

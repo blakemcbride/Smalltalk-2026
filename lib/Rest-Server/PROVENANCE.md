@@ -16,7 +16,7 @@ is a message and a request is a green process on a native worker.
   document. `Server.js` needs no change.
 - The three core methods on the empty class, `LoginRequired`, `Login`,
   `Logout`, and the application-supplied `Login` with `login` and
-  `checkLogin`, re-asked after two minutes.
+  `checkLogin`, re-asked every two minutes.
 - The multipart convention: `_file-N` parts, scalars prefixed with `S`.
 - The binary reply: JSON, byte 3, bytes.
 - The error tiers and their logging: user errors silent, log errors a line,
@@ -51,11 +51,16 @@ start. `UserCache`'s statics are a `RestUserCache` the server owns.
 no pool at all, by design. `RestConnectionPool` is a `SharedQueue` of open
 connections, which is the idiom this system points to.
 
-**Three faults were not ported.** A request without `_class` hung the client
+**Four faults were not ported.** A request without `_class` hung the client
 (`_className.isEmpty()` on null, swallowed, no response); the exemption check
 converted dots to slashes on registration and not on lookup, so nothing ever
-matched; and when no login was required, a call that failed the login check
-wrote a failure and then ran the service anyway. Eight more — an
+matched; when no login was required, a call that failed the login check
+wrote a failure and then ran the service anyway; and `checkLogin` was
+re-asked only once the session had been IDLE for 120 seconds
+(`getLastAccessDate().plusSeconds(120)`), so a session in use was never
+re-checked and a user disabled while logged in stayed in. Here the
+interval is counted from the application's last yes, however busy the
+session has been. Eight more — an
 unsynchronized lazy `QueueManager`, a static class loader nulled under
 running threads, a one-shot init flag two threads could both take, a dead
 `AtomicInteger` — are JVM matters with no counterpart here.
