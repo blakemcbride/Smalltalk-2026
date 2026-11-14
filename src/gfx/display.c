@@ -1376,6 +1376,24 @@ GFX_geometry(char *out, size_t len)
  *  and the mask is the shape itself: ink where a bit is set, transparent
  *  everywhere else, which is exactly what a one-plane cursor meant in 1983.
  *
+ *  And SDL is told the hot spot is the top left, 0,0, whatever the offset
+ *  (Bugs08 GUI-4).  The 1983 display drew the cursor with its TOP LEFT at
+ *  the mouse coordinates, and the image is written for that machine:
+ *  Sensor cursorPoint is `mousePoint - CurrentCursor offset', the top left
+ *  plus the hot spot, and currentCursor: moves the mouse by the difference
+ *  of two offsets so that the hot spot stays where it was when the shape
+ *  changes.  The hot spot was handed to SDL as well, which draws the
+ *  shape with its hot-spot pixel AT the position it reports -- and that
+ *  position is what primitive 90 answers as mousePoint, to which the image
+ *  added the hot spot again.  Two corrections stacked: the corner cursor's
+ *  tip was at P and the image acted at P + 14@14, so a framed window's
+ *  corner landed fourteen pixels past the tip, a cross-hair picked a point
+ *  seven pixels off; and the warp that kept 1983's hot spot still moved
+ *  the visible pointer by the difference at every change of shape.  With
+ *  0,0 SDL's position is the shape's top left, as the image assumes, and
+ *  the tip it draws is the point the image acts at.  Nothing in the image
+ *  changes, nor anything a -inject script sends.
+ *
  *  Only ever called with a window open, so it is only ever called from the
  *  thread that pumps SDL.  A headless run -- which is every test -- reaches
  *  the stub above and touches nothing.
@@ -1448,6 +1466,10 @@ GFX_warp_pointer(int x, int y)
     }
 }
 
+/*  Where SDL is told a cursor's hot spot is: its top left, always.  */
+#define CURSOR_HOT_X   0
+#define CURSOR_HOT_Y   0
+
 void
 GFX_set_cursor(st_oop form)
 {
@@ -1478,6 +1500,8 @@ GFX_set_cursor(st_oop form)
     if (hot_y < 0)  hot_y = 0;
     if (hot_x > 15) hot_x = 15;
     if (hot_y > 15) hot_y = 15;
+    /*  hot_x and hot_y are kept, to tell one shape from another and for the
+     *  trace; SDL is given the top left (see above).  */
 
     /*  The same shape twice running is the common case: Cursor normal show
      *  goes past here after every menu.  Rebuilding it would be a syscall
@@ -1492,7 +1516,7 @@ GFX_set_cursor(st_oop form)
         plane[y * 2]     = (Uint8) (row >> 8);
         plane[y * 2 + 1] = (Uint8) (row & 0xFF);
     }
-    made = SDL_CreateCursor(plane, plane, 16, 16, hot_x, hot_y);
+    made = SDL_CreateCursor(plane, plane, 16, 16, CURSOR_HOT_X, CURSOR_HOT_Y);
     if (!made)
         return;
     SDL_SetCursor(made);
@@ -1500,8 +1524,9 @@ GFX_set_cursor(st_oop form)
         SDL_DestroyCursor(sdl_cursor);
     sdl_cursor = made;
     if (getenv("ST_DISPLAY_TRACE"))
-        fprintf(stderr, "st2026: cursor shape changed, hot spot %d,%d\n",
-                hot_x, hot_y);
+        fprintf(stderr, "st2026: cursor shape changed, offset %d@%d,"
+                " SDL hot spot %d,%d\n",
+                -hot_x, -hot_y, CURSOR_HOT_X, CURSOR_HOT_Y);
     memcpy(cursor_bits, shape.bits, sizeof cursor_bits);
     cursor_hot_x = hot_x;
     cursor_hot_y = hot_y;

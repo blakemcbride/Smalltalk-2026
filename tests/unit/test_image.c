@@ -16086,6 +16086,53 @@ test_bugs8n_lib(void)
                  "^ok asArray printString",
                  "(true true true true true true )");
 
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-4.  GFX_set_cursor handed SDL the cursor's hot spot with its
+     *  shape, and SDL draws the hot-spot pixel AT the pointer position
+     *  that primitive 90 answers as mousePoint -- to which the image adds
+     *  the hot spot again, since 1983's display drew a cursor with its
+     *  top left at the mouse and Sensor cursorPoint is `mousePoint -
+     *  offset'.  The image acted 14 pixels past the corner cursor's
+     *  visible tip, 7 past the cross-hair's.  SDL is told 0,0 now: the
+     *  shape's top left at the position, as the image's arithmetic
+     *  assumes.  The check shows the corner, the cross-hair and the
+     *  arrow in a window under SDL's dummy driver and reads the trace.
+     *  Before: `cursor shape changed, hot spot 14,14', then `7,7'.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs8-gui4-XXXXXX";
+        char        command[2048];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL GUI-4: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE " -startup"
+                " \"Display beDisplay. [Clipboard isAvailable] whileFalse:"
+                " [(Delay forMilliseconds: 10) wait]. Cursor corner show."
+                " (Delay forMilliseconds: 100) wait. Cursor crossHair show."
+                " (Delay forMilliseconds: 100) wait. Cursor normal show."
+                " (Delay forMilliseconds: 100) wait. Smalltalk quit\""
+                " -o %s/cursor.im >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_TRACE=1 " ST_TEST_TIMEOUT " 60 \"$ST2026\" -run"
+                " %s/cursor.im 50000000", dir, dir);
+            if (!bugs5_sys_output_has(dir, command,
+                    "st2026: cursor shape changed, offset -14@-14, SDL hot spot 0,0\n"
+                    "st2026: cursor shape changed, offset -7@-7, SDL hot spot 0,0\n")) {
+                ++st_test_failures;
+                printf("  FAIL GUI-4: SDL should be given a cursor's top left"
+                       " as its hot spot (output in %s)\n", dir);
+            } else {
+                snprintf(command, sizeof command, "rm -rf %s", dir);
+                (void) system(command);
+            }
+        }
+    }
+#endif
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

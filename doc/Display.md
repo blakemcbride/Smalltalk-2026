@@ -353,7 +353,10 @@ cursor turning into a top-left corner, then a bottom-right corner while you drag
 to the arrow when the window appears. Primitive 101 used to discard the Form and let the
 host draw its own arrow, so there was no signal at all — a frozen screen and a vanished
 menu, which reads exactly like a hang. It now hands the image's 16x16 Form to the window
-system, hot spot and all. `ST_DISPLAY_TRACE=1` reports each change.
+system, drawn from its top left: the image puts the hot spot in itself, as `Sensor
+cursorPoint` is the mouse position minus the cursor's offset, so the window system's
+position is the shape's top left and the tip it draws is where the image acts.
+`ST_DISPLAY_TRACE=1` reports each change.
 
 Measured end to end — load a 31 MB image, open the menu, choose `browser`, frame it, and
 draw the whole System Browser — **1.1 seconds**. The browser's model builds in 0 ms.
