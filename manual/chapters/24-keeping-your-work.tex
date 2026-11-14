@@ -113,6 +113,16 @@ for every method you wrote. The methods still run; their \emph{source} was in
 the file you left behind.
 \end{stwarn}
 
+A changes file only grows, and a method's pointer into it can reach four
+megabytes and no further. \ct{Smalltalk condenseChanges} rewrites it with only
+the source the image still uses, and keeps the file it replaces beside it as
+\ct{<changes>.old}. Save the image afterwards: the image on disk was written
+against the old file. If it is started again without that save---a quit
+without saving, a server stopped---\ct{st2026} sees that the changes file is
+newer than the image, puts \ct{.old} back in its place and says so on the
+terminal, and the saved image goes on working with the file it was saved
+with.
+
 \section{Filing out}
 
 \ct{file out} appears on the category, class and message menus in the Browser.

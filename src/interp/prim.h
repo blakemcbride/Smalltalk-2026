@@ -44,6 +44,16 @@ int     ST_primitive_dispatch(unsigned index);
 extern int  ST_changes_lock_fd;
 
 /*
+ *  Rename `from' over `to' in one step, and when `to' is the changes file
+ *  this process holds the lock on, carry the lock onto `from' first --
+ *  primitive 131's replace, for the driver's own use: an image saved
+ *  before its changes file was condensed gets the file it was saved with
+ *  put back at start-up (src/main.c, put_back_the_changes_file; Bugs08
+ *  FILES-15).  Zero, or -1 with errno.
+ */
+int     ST_replace_changes_file(const char *from, const char *to);
+
+/*
  *  Run the primitive implied by a special-selector bytecode (176 to 207).
  *  Returns 1 if it answered, in which case no send takes place.
  */

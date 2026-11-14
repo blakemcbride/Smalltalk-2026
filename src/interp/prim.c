@@ -2638,6 +2638,13 @@ static _Thread_local int    posix_errno;
 /*  See prim.h, and st_replace_carrying_lock.  Never set on Windows.  */
 int ST_changes_lock_fd = -1;
 
+/*  See prim.h.  */
+int
+ST_replace_changes_file(const char *from, const char *to)
+{
+    return st_replace_carrying_lock(from, to);
+}
+
 /*
  *  Which descriptors are OURS, in THIS process.
  *

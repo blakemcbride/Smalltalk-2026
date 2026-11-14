@@ -638,7 +638,13 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 second, but NOT installed: this image goes on running as itself and
 	 keeps logging where it was.  The copy is made before the files are
 	 released and the image written, and is exactly the file the saved
-	 methods were written into, up to this moment."
+	 methods were written into, up to this moment.
+
+	 And once the image is written, noteChangesSavedAs: records it when
+	 the file a start of it will open is this image's own changes file:
+	 the image on disk and the file agree again, which is what lets
+	 condenseChanges keep the file as `.old' once more (Bugs08
+	 FILES-15)."
 	| justSnapped imageFile finalizer clocks held |
 	Cursor execute show.
 	self logChange: '''----SNAPSHOT----'''.
@@ -658,6 +664,8 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 justSnapped := self snapshotPrimitive isNil.
 	 justSnapped & quitIfTrue ifTrue: [self quitPrimitive]]
 		ensure: [(held at: 1) == true ifTrue: [Delay postSnapshot: clocks]].
+	(justSnapped and: [imageFile notNil])
+		ifTrue: [self noteChangesSavedAs: imageFilePrefix].
 	justSnapped ifFalse: [
 		finalizer := self at: #Finalizer ifAbsent: [nil].
 		(finalizer notNil and: [finalizer process notNil])
@@ -732,15 +740,41 @@ SystemDictionary >> condenseChanges [
 	 the lock onto the new one before it takes the name.  It is not the
 	 rename:newName: protocol, which must refuse a name that is taken
 	 (Bugs5 FILES-8); replacing is the whole point here.  The File is told
-	 its new name, as rename:newName: tells it."
+	 its new name, as rename:newName: tells it.
 
-	| old temp name |
+	 And the old file is kept, as `<changes>.old', and the new one says
+	 which condense made it (Bugs08 FILES-15).  The replace is right for
+	 the files and was wrong for the pair that matters, the image ON DISK
+	 and its changes file: every method this renumbers still has, in the
+	 saved image, its offset into the old file, and the old file was gone.
+	 Saved straight after, all was well; quit without saving, or a server
+	 stopped or killed, and the next start read each such method's source
+	 at an old offset in the much shorter new file -- `position out of
+	 bounds', or another method's text -- with nothing on disk that could
+	 undo it.  So the old file is copied to `<changes>.old' first, the new
+	 one begins with the chunk '----CONDENSED <id>----', and the global
+	 ChangesFileStamps holds the id of the file the methods point into and
+	 the id the saved image was written with.  A start of an image whose
+	 id is not its changes file's puts `.old' back in its place
+	 (src/main.c, put_back_the_changes_file), so the saved image goes on
+	 working with the file it was saved with until it is saved again.
+	 The copy is made only while the two ids agree: a second condense
+	 before a save would otherwise replace the file the saved image needs
+	 with the first condense's.  snapshotAs:thenQuit: makes them agree
+	 again when it writes this image beside this changes file."
+
+	| old temp name stamps id |
 	"Under the source-file lock throughout: a compile writing to the old
 	 file while this copies it would be lost with it (Bugs5 FILES-2)."
 	LibraryLocks holdingSources: [
 		old := SourceFiles at: 2.
 		name := old file fileName.
+		stamps := self changesFileStamps.
+		id := Time utcMicroseconds printString.
+		(stamps at: 1) = (stamps at: 2)
+			ifTrue: [self copyChangesFileTo: name , '.old'].
 		temp := Disk file: name , '.condensing'.
+		temp nextChunkPut: '''----CONDENSED ' , id , '----'''; cr; cr.
 		temp timeStamp.
 		Smalltalk allBehaviorsDo: [:class | class moveChangesTo: temp].
 		temp close.
@@ -751,7 +785,43 @@ SystemDictionary >> condenseChanges [
 			ifFalse: [^self error: 'cannot put ' , temp file fileName ,
 				' in the place of ' , name , ', '
 				, (temp file errorString: temp file lastError)].
-		temp file fileName: name]
+		temp file fileName: name.
+		stamps at: 1 put: id]
+]
+
+{ #category : '*System' }
+SystemDictionary >> changesFileStamps [
+	"The global ChangesFileStamps, made when first asked for: an Array of
+	 the id of the condense that wrote the changes file the methods point
+	 into, and the id the image on disk was saved with -- each nil for a
+	 file no condense wrote.  See condenseChanges (Bugs08 FILES-15); the
+	 VM reads the first at start-up and sets the second to it."
+	^self at: #ChangesFileStamps
+		ifAbsent: [self at: #ChangesFileStamps put: (Array new: 2)]
+]
+
+{ #category : '*System-Snapshot' }
+SystemDictionary >> noteChangesSavedAs: imageFilePrefix [
+	"The image has just been written as imageFilePrefix, '.im'.  If the
+	 changes file a start of that image will open is this image's own,
+	 the image on disk now agrees with it, and condenseChanges may keep a
+	 copy of it as `.old' again (Bugs08 FILES-15).  A start opens
+	 <prefix>.im.changes when there is one and <prefix>.changes when there
+	 is not (src/main.c, changes_file_of); a snapshot to another name
+	 writes another image against a copy, and leaves this one's saved
+	 image where it was."
+	| stamps changes mine target |
+	stamps := self at: #ChangesFileStamps ifAbsent: [^self].
+	SourceFiles == nil ifTrue: [^self].
+	changes := SourceFiles at: 2.
+	(changes isKindOf: FileStream) ifFalse: [^self].
+	mine := Disk realPathNamed: changes name.
+	mine isNil ifTrue: [^self].
+	target := Disk pathFor: imageFilePrefix , '.im.changes'.
+	(Disk includesKey: target)
+		ifFalse: [target := Disk pathFor: imageFilePrefix , '.changes'].
+	((Disk includesKey: target) and: [(Disk realPathNamed: target) = mine])
+		ifTrue: [stamps at: 2 put: (stamps at: 1)]
 ]
 
 { #category : '*System' }

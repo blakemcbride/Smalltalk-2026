@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3599
+#define LIB_METHODS             3601
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3243002);
+    check_integer("(SourceFiles at: 1) contents size", 3246560);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15507,6 +15507,35 @@ test_bugs8m_lib(void)
 }
 
 /*
+ *  Whether the output bugs5_sys_output_has last left in `dir' contains
+ *  `want' -- a second question about one run, without running it again.
+ */
+static int
+bugs8n_output_has(const char *dir, const char *want)
+{
+    char    out[320];
+    char   *text;
+    long    length;
+    FILE   *f;
+    int     found = 0;
+
+    snprintf(out, sizeof out, "%s/out.txt", dir);
+    f = fopen(out, "rb");
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) == 0 && (length = ftell(f)) >= 0
+     && fseek(f, 0, SEEK_SET) == 0
+     && (text = malloc((size_t) length + 1)) != NULL) {
+        length = (long) fread(text, 1, (size_t) length, f);
+        text[length] = '\0';
+        found = strstr(text, want) != NULL;
+        free(text);
+    }
+    fclose(f);
+    return found;
+}
+
+/*
  *  Bugs08, group D's mediums: library, files, the REST server and the
  *  desktop.  Image-side, in-process doIts like test_bugs8m_lib's, with
  *  scratch files under st_test_path.
@@ -15620,6 +15649,93 @@ test_bugs8n_lib(void)
         snprintf(sub, sizeof sub, "%s/services", dir2);
         rmdir(sub);
         rmdir(dir2);
+    }
+
+    /*
+     *  FILES-15.  condenseChanges replaced the changes file the image ON
+     *  DISK was written against and kept no copy, so a quit without
+     *  saving after it left every renumbered method of the saved image
+     *  reading its source at an old offset in the much shorter file:
+     *  `position out of bounds', or another method's text.  The old file
+     *  is kept as `.old' now, the new one carries the condense's id, and
+     *  a start of an image saved before the condense puts `.old' back.
+     *  The check saves an image with five methods accepted thirty times,
+     *  condenses and quits without saving, and starts it again; then
+     *  condenses TWICE before quitting -- the second condense must not
+     *  replace the `.old' the saved image needs -- and starts it again;
+     *  then condenses and saves, and starts once more, when nothing is to
+     *  be put back.  Before: the second start answered `ERR Attempt to
+     *  set the position of a PositionableStream out of bounds' for all
+     *  five.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs8-files15-XXXXXX";
+        char        command[4096];
+        const char *want = "('m0 ^30' 'm1 ^26' 'm2 ^27' 'm3 ^28' 'm4 ^29' )";
+        /*  What a saved image runs when it is started: the startup does not
+         *  run again, the doIt that saved it carries on from the save.  */
+        const char *resume =
+            " Compiler evaluate: Smalltalk arguments first";
+        const char *read_back =
+            " ((0 to: 4) collect: [:i | [(Smalltalk at: #Bugs8F15)"
+            " sourceCodeAt: ('m', i printString) asSymbol] on: Error do: [:e |"
+            " e return: 'ERR ', e messageText]]) printString displayNl";
+        int         ok;
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL FILES-15: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE " -startup"
+                " \"Compiler evaluate: (Smalltalk arguments isEmpty"
+                " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])\""
+                " -o %s/s0.im >/dev/null 2>&1 && " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -serve %s/s0.im -workers 1 \"| a |"
+                " a := Object subclass: #Bugs8F15 instanceVariableNames: ''"
+                " classVariableNames: '' poolDictionaries: '' category: 'Bugs8'."
+                " 1 to: 30 do: [:i | a compile: 'm', (i rem: 5) printString, ' ^',"
+                " i printString classified: 'x']. Smalltalk snapshotAs: '%s/s'"
+                " thenQuit: true.%s\" && echo made",
+                dir, dir, dir, resume);
+            ok = bugs5_sys_output_has(dir, command, "made");
+            /*  condensed, quit without saving, started again.  `;' and not
+             *  `&&' after a run that does not quit: an image that stops on
+             *  its own exits 1.  */
+            snprintf(command, sizeof command,
+                "(" ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/s.im -workers 1"
+                " \"Smalltalk condenseChanges.%s\"; test -s %s/s.changes.old"
+                " && " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/s.im"
+                " -workers 1 \"%s\")", dir, read_back, dir, dir, read_back);
+            ok = ok && bugs5_sys_output_has(dir, command, want)
+                    && bugs8n_output_has(dir, "is put back in its place");
+            /*  twice, quit without saving, started again  */
+            snprintf(command, sizeof command,
+                "(" ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/s.im -workers 1"
+                " \"Smalltalk condenseChanges; condenseChanges.%s\"; "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/s.im"
+                " -workers 1 \"%s\")", dir, read_back, dir, read_back);
+            ok = ok && bugs5_sys_output_has(dir, command, want)
+                    && bugs8n_output_has(dir, "is put back in its place");
+            /*  condensed and saved: nothing to put back  */
+            snprintf(command, sizeof command,
+                "(" ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/s.im -workers 1"
+                " \"Smalltalk condenseChanges. Smalltalk snapshotAs: '%s/s'"
+                " thenQuit: true.%s\" && " ST_TEST_TIMEOUT " 120 \"$ST2026\""
+                " -serve %s/s.im -workers 1 \"%s\")",
+                dir, dir, resume, dir, read_back);
+            ok = ok && bugs5_sys_output_has(dir, command, want)
+                    && !bugs8n_output_has(dir, "condensed after");
+            if (!ok) {
+                ++st_test_failures;
+                printf("  FAIL FILES-15: an image saved before condenseChanges"
+                       " should get its changes file back (output in %s)\n", dir);
+            } else {
+                snprintf(command, sizeof command, "rm -rf %s", dir);
+                (void) system(command);
+            }
+        }
     }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;

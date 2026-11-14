@@ -784,6 +784,131 @@ name_changes_file_after(const char *image_path)
     store_named(stream, "closed", ST_TRUE);
 }
 
+/*
+ *  An image saved before its changes file was condensed gets the file it
+ *  was saved with back (Bugs08 FILES-15).
+ *
+ *  condenseChanges writes the source still reachable into a new, shorter
+ *  file, renumbers every method it moved IN MEMORY, and puts the new file
+ *  in the old one's place.  From that instant the image on disk and its
+ *  changes file disagree: every method the condense renumbered has, on
+ *  disk, an offset into the old file.  Saved straight away, all is well.
+ *  Not saved -- a quit without saving, a server stopped or killed, a
+ *  crash -- the next start read each such method's source from its old
+ *  offset in the condensed file: `position out of bounds', or, once the
+ *  history was long, another method's text.  And nothing on disk could
+ *  undo it: the old file was gone.
+ *
+ *  So the condense keeps the old file beside the new as `<changes>.old',
+ *  and writes into the head of the new one the id it gave it; the image
+ *  carries, in the global ChangesFileStamps, the id of the file its
+ *  methods point into (nil for a file no condense wrote).  Here, with the
+ *  image loaded and before anything runs, the two are compared.  They
+ *  agree for every image saved since the last condense, and for every
+ *  image never condensed at all.  When they do not, this image was saved
+ *  before the condense, and if `<changes>.old' carries the image's id it
+ *  is the file the image was saved with: it is put back in the changes
+ *  file's place, and the condensed file goes, as the save that would have
+ *  kept it never happened.  One line says so.  When there is no such
+ *  file, nothing is moved and a line says that the source of methods
+ *  changed before the condense may read wrong.
+ *
+ *  The replace goes through ST_replace_changes_file, which carries this
+ *  process's lock on the changes file (Bugs4 FILES-B) onto the file put
+ *  back, as condenseChanges' own replace does (Bugs5 FILES-9):
+ *  hold_the_changes_file has locked the condensed file by the time the
+ *  image is loaded, and a lock left on it would admit a second st2026.
+ *
+ *  And the second element of ChangesFileStamps is set to the first: it is
+ *  the id the image ON DISK was saved with, which for a run just started
+ *  is the one it was loaded with.  condenseChanges keeps a `.old' only
+ *  while the two agree -- a second condense before a save would otherwise
+ *  replace the very file the saved image needs with the first condense's.
+ */
+#define CONDENSED_MARK  "'----CONDENSED "
+
+/*  The id in the head of a condensed changes file, or "" (no file, or a
+ *  file no condense wrote).  */
+static void
+condensed_id_of(const char *path, char *out, size_t out_len)
+{
+    char    head[96];
+    size_t  mark = strlen(CONDENSED_MARK);
+    size_t  n;
+    size_t  k;
+    FILE   *f;
+
+    out[0] = '\0';
+    f = ST_fopen(path, "rb");
+    if (!f)
+        return;
+    n = fread(head, 1, sizeof head - 1, f);
+    fclose(f);
+    head[n] = '\0';
+    if (n < mark || memcmp(head, CONDENSED_MARK, mark) != 0)
+        return;
+    for (k = 0; mark + k < n && head[mark + k] >= '0' && head[mark + k] <= '9'
+             && k + 1 < out_len; ++k)
+        out[k] = head[mark + k];
+    out[k] = '\0';
+}
+
+static void
+put_back_the_changes_file(const char *image_path)
+{
+    st_oop  stamps = image_global("ChangesFileStamps");
+    st_oop  id = ST_NIL;
+    char    path[1024];
+    char    old[1040];
+    char    want[64];
+    char    have[64];
+    char    kept[64];
+
+    if (changes_file_of(image_path, path, sizeof path) <= 0)
+        return;
+    want[0] = '\0';
+    if (is_instance(stamps) && OM_pointer_bit(stamps)
+     && OM_fetch_word_length(stamps) >= 2) {
+        id = OM_fetch_pointer(0, stamps);
+        if (is_instance(id) && !OM_pointer_bit(id))
+            OM_string_of(id, want, sizeof want);
+        else
+            id = ST_NIL;
+        OM_store_pointer(1, stamps, id);
+    }
+    if (file_size_of(path) <= 0)
+        return;                 /*  no source to disagree with  */
+    condensed_id_of(path, have, sizeof have);
+    if (strcmp(have, want) == 0)
+        return;
+    snprintf(old, sizeof old, "%s.old", path);
+    condensed_id_of(old, kept, sizeof kept);
+    if (file_size_of(old) > 0 && strcmp(kept, want) == 0) {
+        if (ST_replace_changes_file(old, path) == 0)
+            fprintf(stderr,
+                    "st2026: %s\n"
+                    "st2026: was condensed after the image was saved; the file the\n"
+                    "st2026: image was saved with is put back in its place from\n"
+                    "st2026: %s\n",
+                    path, old);
+        else
+            fprintf(stderr,
+                    "st2026: %s\n"
+                    "st2026: was condensed after the image was saved, and the file\n"
+                    "st2026: the image was saved with cannot be put back (%s):\n"
+                    "st2026: methods changed before the condense may show the\n"
+                    "st2026: wrong source.\n",
+                    path, strerror(errno));
+    } else
+        fprintf(stderr,
+                "st2026: %s\n"
+                "st2026: was condensed after the image was saved, and the file\n"
+                "st2026: the image was saved with is not beside it as `.old':\n"
+                "st2026: methods changed before the condense may show the\n"
+                "st2026: wrong source.\n",
+                path);
+}
+
 static st_oop
 make_point(int x, int y)
 {
@@ -1157,6 +1282,7 @@ do_run(const char *path, uint64_t max_cycles)
         return 1;
     if (load(path) != 0)
         return 1;
+    put_back_the_changes_file(path);
     GFX_set_screen_hook(screen_follows_display);
     report_font_age(path);
     SCHED_reset();
@@ -1664,6 +1790,7 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
         return 1;
     if (load(path) != 0)
         return 1;
+    put_back_the_changes_file(path);
     SCHED_reset();
     if (ST_net_init() != 0)
         return 1;
