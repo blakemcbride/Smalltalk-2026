@@ -9112,16 +9112,3 @@ ST_special_selector_primitive(uint8_t code)
     default:  return 0;
     }
 }
-
-void
-ST_must_be_boolean(st_oop value)
-{
-    char    buf[256];
-
-    ST_print_object(value, buf, sizeof buf);
-    if (ST_errors_reported())
-        fprintf(stderr, "st2026: %s is not a boolean at cycle %llu\n", buf,
-                (unsigned long long) st_vm.cycle);
-    ST_report_backtrace();
-    st_vm.running = 0;
-}

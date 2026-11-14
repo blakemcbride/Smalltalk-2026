@@ -2797,20 +2797,29 @@ send_cannot_return(st_oop ctx, st_oop result)
  *  mustBeBoolean answered a non-Boolean, which is why the override in
  *  lib/ answers one of exactly two objects whatever a handler does.
  *
- *  With no mustBeBoolean anywhere in the receiver's chain -- during the
- *  bootstrap, before Object has any methods -- there is nobody to tell,
- *  and stopping is still what to do.
+ *  And it is sent whether or not the receiver's chain has one (Bugs08
+ *  INTERP-6).  A chain with no mustBeBoolean was taken to mean the
+ *  bootstrap, before Object has any methods, and the image was stopped:
+ *  ST_must_be_boolean printed the line and cleared st_vm.running, and
+ *  under -serve one worker leaving ends the pool.  But every class whose
+ *  superclass is nil has such a chain -- it is how a forwarding proxy is
+ *  written, `superclass: nil' and a doesNotUnderstand: -- and ordinary
+ *  sends to one worked while the first `ifTrue:' on it took every other
+ *  process with it, through no `on: Error do:'.  So the send is an
+ *  ordinary send, and a receiver that does not understand it gets what
+ *  any not-understood send gets from send_does_not_understand: its own
+ *  doesNotUnderstand: (a proxy forwards mustBeBoolean, its target answers
+ *  -- Boolean>>mustBeBoolean answers itself -- and the retested jump
+ *  takes the target's arm), then cannotInterpret:, then nil's class's
+ *  doesNotUnderstand:, a MessageNotUnderstood the process can catch; and
+ *  only where the image has none of those, the end of this process and
+ *  not of the pool.  A doesNotUnderstand: that answers another object
+ *  with no mustBeBoolean is asked again by the retest, as a mustBeBoolean
+ *  answering a non-Boolean would be: that loop is the receiver's to end.
  */
 static void
 send_must_be_boolean(st_oop value, uint32_t ip_at_start)
 {
-    st_oop  found = ST_NIL;
-
-    if (!OM_is_present(lookup_method(ST_SELECTOR_MUST_BE_BOOLEAN,
-                                     OM_fetch_class(value), &found))) {
-        ST_must_be_boolean(value);
-        return;
-    }
     st_vm.instruction_pointer = ip_at_start;
     ST_push(value);
     ST_send_selector(ST_SELECTOR_MUST_BE_BOOLEAN, 0);

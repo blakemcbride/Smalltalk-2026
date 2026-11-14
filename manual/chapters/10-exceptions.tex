@@ -210,7 +210,13 @@ simply gone along with every other worker's work. It arrives almost always
 from an instance variable that \ct{new} never set, so \ct{e object} answers
 the value and the message text names it. \ct{Object>>mustBeBoolean} answers
 \ct{true} when nobody handles it, which is 1983's `proceed for truth', and
-the interpreter retests what it answers.
+the interpreter retests what it answers. The value is sent
+\ct{mustBeBoolean} whatever its class, so an object whose class does not
+inherit from \ct{Object}---a forwarding proxy made with
+\ct{superclass: nil}---receives it through its own \ct{doesNotUnderstand:}:
+a proxy forwards it, \ct{Boolean>>mustBeBoolean} answers the target itself,
+and the conditional takes the target's arm. One with no
+\ct{doesNotUnderstand:} of its own raises \ct{MessageNotUnderstood}.
 
 \ct{SyntaxErrorNotification} is what \ct{Compiler evaluate:} raises when the
 text will not parse and there is no editor to put the complaint into.

@@ -121,9 +121,6 @@ uint32_t ST_string_hash_object(st_oop string);
 /*  Is this an instance of Symbol?  migrate.c refuses to move one.  */
 int     ST_is_symbol(st_oop p);
 
-/*  Report a non-boolean where the compiler guaranteed one.  */
-void    ST_must_be_boolean(st_oop value);
-
 /*
  *  Bring the network up, with its hooks into the scheduler.  Done on the
  *  first socket primitive, and by `st2026 -serve' before its workers start;

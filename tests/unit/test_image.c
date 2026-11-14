@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3575
+#define LIB_METHODS             3576
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3111,10 +3111,13 @@ test_browsing(void)
      *  starred protocol on the same class.  This check moves whenever a
      *  package extends Boolean, and that is the point of it: an extension
      *  the Browser does NOT show is a method nobody can find.
+     *
+     *  Seven with lib/Kernel-Exceptions' Boolean>>mustBeBoolean, which a
+     *  proxy forwards a conditional's question to (Bugs08 INTERP-6).
      */
     check_integer("| b | b := Browser new on: SystemOrganization."
                   " b category: #'Kernel-Objects'. b className: #Boolean."
-                  " ^b protocolList size", 6);
+                  " ^b protocolList size", 7);
     /*
      *  Named rather than taken by position.  The pane is in alphabetical
      *  order since lib/Browser-Sorting, so `at: 1' now answers the starred
@@ -3495,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3221638);
+    check_integer("(SourceFiles at: 1) contents size", 3222244);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14662,6 +14665,40 @@ test_bugs8m_vm(void)
                  "log add: u size; add: (u first isKindOf: Process); add: (t instVarAt: 2). "
                  "^log asArray printString",
                  "(1 1 'a primitive has failed' refused 1 false nil )");
+
+    /*
+     *  INTERP-6.  A conditional on an object whose class chain has no
+     *  mustBeBoolean -- any class with a nil superclass, the proxy idiom --
+     *  stopped the image: no send, nothing to catch.  It is sent
+     *  mustBeBoolean now whatever its class, through doesNotUnderstand:
+     *  where it has none, so a forwarding proxy decides ifTrue:ifFalse:,
+     *  and: and whileTrue by its target (Boolean>>mustBeBoolean answers
+     *  itself), an object with no doesNotUnderstand: raises
+     *  MessageNotUnderstood, and a proxy for 5 the NonBooleanReceiver 5
+     *  would.  Before: nil, and `aBugs8mProxy is not a boolean'.
+     */
+    check_string("| cls r | cls := Object subclass: #Bugs8mProxy "
+                 "  instanceVariableNames: 'target' classVariableNames: '' "
+                 "  poolDictionaries: '' category: 'Bugs8m'. "
+                 "cls compile: 'doesNotUnderstand: aMessage ^target perform: "
+                 "  aMessage selector withArguments: aMessage arguments' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'setTarget: t target := t' classified: 'probe' notifying: nil. "
+                 "cls superclass: nil. r := OrderedCollection new. "
+                 "r add: ([(cls basicNew setTarget: true) ifTrue: [1] ifFalse: [2]] "
+                 "    on: Error do: [:e | e return: e class name]); "
+                 "  add: ([(cls basicNew setTarget: false) ifTrue: [1] ifFalse: [2]] "
+                 "    on: Error do: [:e | e return: e class name]); "
+                 "  add: ([(cls basicNew setTarget: true) and: [#second]] "
+                 "    on: Error do: [:e | e return: e class name]); "
+                 "  add: ([| n | n := 0. [(cls basicNew setTarget: n < 3)] whileTrue: [n := n + 1]. n] "
+                 "    on: Error do: [:e | e return: e class name]); "
+                 "  add: ([Behavior new new ifTrue: [1] ifFalse: [2]] "
+                 "    on: Error do: [:e | e return: e class name]); "
+                 "  add: ([(cls basicNew setTarget: 5) ifTrue: [1] ifFalse: [2]] "
+                 "    on: Error do: [:e | e return: e class name]). "
+                 "^r asArray printString",
+                 "(1 2 second 3 MessageNotUnderstood NonBooleanReceiver )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

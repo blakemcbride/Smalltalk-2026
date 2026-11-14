@@ -175,8 +175,9 @@ Object >> mustBeBoolean [
 	 return anything at all, so whatever comes back is reduced here to one
 	 of exactly two objects and the retest is guaranteed to terminate.
 
-	 The interpreter halts only when no mustBeBoolean can be found at all,
-	 which happens during the bootstrap before Object has methods."
+	 A receiver whose class does not reach Object is sent this all the
+	 same, and gets it through its doesNotUnderstand: (Bugs08 INTERP-6):
+	 a proxy forwards it, and Boolean>>mustBeBoolean answers the target."
 	| answer |
 	answer := NonBooleanReceiver new
 		object: self;
