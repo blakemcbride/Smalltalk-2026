@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3604
+#define LIB_METHODS             3605
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3252170);
+    check_integer("(SourceFiles at: 1) contents size", 3254369);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16132,6 +16132,56 @@ test_bugs8n_lib(void)
         }
     }
 #endif
+
+    /*
+     *  GUI-6.  paste chose the system clipboard's text into
+     *  CurrentSelection and then sent closeTypeIn, which ends a run of
+     *  typing by making the characters just typed the shared buffer and
+     *  selecting them: text copied in a terminal, `abc' typed, paste --
+     *  and `abc' was replaced by itself and selected, and a second paste
+     *  replaced it with the clipboard.  The type-in is closed first now,
+     *  and text taken from the clipboard after typing goes in at the
+     *  caret; Clipboard keeps the text the image put there last
+     *  (LastPut), so its own copy pastes with its emphasis.  The check
+     *  drives a ParagraphEditor whose display methods do nothing, through
+     *  a Clipboard whose primitive is a variable: `abc' typed after
+     *  `xyz' and then a paste of text from outside; of the image's own
+     *  bold copy; and with no clipboard, which is 1983's paste.  Answers
+     *  are the text, the selection, and the emphasis of character 8.
+     *  Before: ('xyzabc' 4 7 1 ) all three times.
+     */
+    check_string(
+        "| e c | e := ParagraphEditor subclass: #Bugs8G6Editor "
+        "instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' "
+        "category: 'Bugs8'. #('deselect' 'selectAndScroll' 'updateMarker') do: "
+        "[:m | e compile: m, ' ^self' classified: 'x']. e compile: 'typed: "
+        "aString at: i  self selectAt: i. self replaceSelectionWith: aString "
+        "asText. startBlock := stopBlock copy. beginTypeInBlock := paragraph "
+        "characterBlockForIndex: i' classified: 'x'. e compile: 'state ^Array "
+        "with: paragraph text asString with: startBlock stringIndex with: "
+        "stopBlock stringIndex with: (paragraph text emphasisAt: 8)' "
+        "classified: 'x'. c := Clipboard subclass: #Bugs8G6Clip "
+        "instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' "
+        "category: 'Bugs8'. c class instanceVariableNames: 'held'. c class "
+        "compile: 'primCommand: n with: x  n = 2 ifTrue: [held := x. ^true]. n "
+        "= 1 ifTrue: [^held]. ^held notNil' classified: 'x'. c class compile: "
+        "'held: x  held := x' classified: 'x'. ^'ok'",
+        "ok");
+    check_string(
+        "| c real saved cur r ed | real := Smalltalk at: #Clipboard. saved := "
+        "Clipboard classPool at: #LastPut ifAbsent: [nil]. cur := "
+        "ParagraphEditor classPool at: #CurrentSelection. c := Smalltalk at: "
+        "#Bugs8G6Clip. r := OrderedCollection new. ed := [:held | | x | x := "
+        "(Smalltalk at: #Bugs8G6Editor) newParagraph: 'xyz' asParagraph. x "
+        "typed: 'abc' at: 4. c held: held. x paste. x state]. [Smalltalk at: "
+        "#Clipboard put: c. r add: (ed value: 'OUTSIDE'). c text: (Text string: "
+        "'COPIED' emphasis: 2). r add: (ed value: 'COPIED'); add: (ed value: "
+        "nil)] ensure: [Smalltalk at: #Clipboard put: real. (Clipboard "
+        "classPool includesKey: #LastPut) ifTrue: [Clipboard classPool at: "
+        "#LastPut put: saved]. ParagraphEditor classPool at: #CurrentSelection "
+        "put: cur]. #(#Bugs8G6Editor #Bugs8G6Clip) do: [:n | Smalltalk "
+        "removeClassNamed: n]. ^r asArray printString",
+        "(('xyzabcOUTSIDE' 7 14 1 ) ('xyzabcCOPIED' 7 13 2 ) ('xyzabc' 4 7 1 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

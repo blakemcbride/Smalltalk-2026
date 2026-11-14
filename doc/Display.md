@@ -295,8 +295,10 @@ when they disagree.
 of `ParagraphEditor`, and nothing outside the image could see or fill it.
 `lib/Clipboard` makes `copy` and `cut` put the selection on the system's
 clipboard too (SDL3's `SDL_SetClipboardText`) and `paste` take the system's
-when it holds text the image did not put there itself, so the last thing
-copied on either side of the window is what pastes. Primitive 210 is the
+whenever it holds text — the image's own copy with its emphasis, anyone
+else's as it comes, and straight after typing at the caret rather than over
+what was typed — so the last thing copied on either side of the window is
+what pastes. Primitive 210 is the
 whole of the VM's part — is there a window, what is on it, put this on it —
 and it calls SDL only from the thread that runs the window, which under
 `-run` is the one running bytecodes; under `-serve` there is no window and

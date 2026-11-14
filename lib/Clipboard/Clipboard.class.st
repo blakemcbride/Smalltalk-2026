@@ -29,10 +29,18 @@ Under -serve there is no window, and under a headless build no SDL, and
 then text answers nil and text: answers false, and the editor is left with
 its own buffer -- which is 1983's behaviour, unchanged.  Primitive 210 is
 the whole of the VM's side.
+
+LastPut is the text the image itself put here last, emphasis and all, so
+that paste can tell the image's own copy from one made elsewhere without
+asking ParagraphEditor's CurrentSelection, which typing rewrites (Bugs08
+GUI-6; see pasteText).  One pointer, stored and read whole: two processes
+copying at once leave one of their texts there, and a paste that reads it
+as the other's is told the outside string, which is the same characters.
 "
 Class {
 	#name : 'Clipboard',
 	#superclass : 'Object',
+	#classVars : [ 'LastPut' ],
 	#category : 'Clipboard'
 }
 
@@ -83,9 +91,27 @@ Clipboard class >> text: aStringOrText [
 	| outside |
 	outside := self toOutside: aStringOrText asString.
 	(outside includes: (Character value: 0)) ifTrue:
-		[self primCommand: 2 with: ''.
+		[LastPut := nil.
+		 self primCommand: 2 with: ''.
 		 ^false].
-	^(self primCommand: 2 with: outside) == true
+	(self primCommand: 2 with: outside) == true ifFalse: [^false].
+	LastPut := aStringOrText.
+	^true
+]
+
+{ #category : 'accessing' }
+Clipboard class >> pasteText [
+	"What paste should paste from here, as a Text: nil when there is
+	 nothing, or no window; the text the image put here itself, emphasis
+	 and all, when the system's clipboard still holds those characters;
+	 and otherwise what somebody copied elsewhere since (Bugs08 GUI-6)."
+
+	| outside mine |
+	outside := self text.
+	(outside isNil or: [outside isEmpty]) ifTrue: [^nil].
+	mine := LastPut.
+	(mine notNil and: [mine asString = outside]) ifTrue: [^mine asText].
+	^outside asText
 ]
 
 { #category : 'translating' }
