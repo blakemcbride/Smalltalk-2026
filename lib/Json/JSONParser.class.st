@@ -128,7 +128,7 @@ Class {
 	#name : 'JSONParser',
 	#superclass : 'Object',
 	#instVars : [ 'stream', 'depth', 'maxDepth', 'maxDigits', 'numberWork' ],
-	#classVars : [ 'PowersOfTen', 'PowersOfTenBy64' ],
+	#classVars : [ 'PowersOfTen', 'PowersOfTenBy64', 'DigitsPerChunk' ],
 	#category : 'Json'
 }
 
@@ -152,7 +152,7 @@ JSONParser class >> initialize [
 	 socket and collector path that test exercises, and an image with
 	 more in it to collect simply meets it more often -- and it is not
 	 fixed here; this keeps the table out of its way."
-	| powers |
+	| powers digits |
 	powers := Array new: 65.
 	powers at: 1 put: 1.
 	2 to: powers size do: [:i | powers at: i put: (powers at: i - 1) * 10].
@@ -161,7 +161,17 @@ JSONParser class >> initialize [
 	powers at: 1 put: 1.
 	2 to: powers size do: [:i |
 		powers at: i put: (powers at: i - 1) * (PowersOfTen at: 65)].
-	PowersOfTenBy64 := powers
+	PowersOfTenBy64 := powers.
+	"How many decimal digits a SmallInteger of this build always holds
+	 -- eighteen in a 62-bit one, nine in a 30-bit one -- for integerFrom:
+	 and nextNumber, which read that many at a time with the arithmetic a
+	 bytecode.  It is a property of the build, so it is computed rather
+	 than written as 18, and computed here once rather than in every
+	 call, which was eighteen trips round a loop for each number in a
+	 document (Bugs08 NET-8)."
+	digits := 1.
+	[(PowersOfTen at: digits + 2) <= SmallInteger maxVal] whileTrue: [digits := digits + 1].
+	DigitsPerChunk := digits
 ]
 
 { #category : 'private' }
@@ -188,7 +198,14 @@ JSONParser class >> workPerCharacter [
 	 spend all of it parses no slower than a list of prices does; and
 	 because at thirty-two a double printed in full, seventeen digits and
 	 an exponent, pays for itself at any negative exponent and at any
-	 positive one up to about 260."
+	 positive one up to about 260.
+
+	 Those costs were measured before nextNumber read a short whole
+	 number straight into a SmallInteger (Bugs08 NET-8); `12345,' costs
+	 about a third of what it did now, and a fraction or an exponent a
+	 little under half.  The allowance is left at
+	 thirty-two: it is what a document of doubles has to be able to pay,
+	 and that has not changed."
 	^32
 ]
 
@@ -456,17 +473,40 @@ JSONParser >> nextNumber [
 	 Bugs3 B53, which the digit cap alone does not reach because the
 	 exponent may still be 400."
 
-	| negative wholeText whole digits exponent scale value |
+	| negative wholeText whole digits exponent scale value count limit digit |
 	negative := stream peekFor: $-.
-	(stream atEnd not and: [stream peek isDigit])
-		ifFalse: [self error: 'a number needs at least one digit'].
-	(stream peek = $0)
+	"THE COMMON NUMBER FIRST.  A whole number short enough for a
+	 SmallInteger is read straight off the stream into one -- the digit's
+	 value and a multiply-add, both bytecodes -- and answered when what
+	 follows it is not a point, an exponent or another digit.  That is
+	 most of the numbers in most documents, a count or an id or a price in
+	 cents, and the path below makes each of them a String, a chunked
+	 conversion of it, and two trips through the allowance: a document of
+	 small integers was read at about twenty kilobytes a second, on a
+	 worker, before /rest knows who sent it (Bugs08 NET-8).  Nothing here
+	 needs the allowance's protection -- its arithmetic is at most eighteen
+	 SmallInteger steps -- but the number still earns for its characters,
+	 so a document's allowance is what it was.  The digits are bounded by
+	 maxDigits as before, and anything longer, or with more after it,
+	 goes on below from the digits already read."
+	limit := maxDigits min: DigitsPerChunk.
+	value := 0.
+	count := 0.
+	[count < limit and: [stream atEnd not
+		and: [(digit := stream peek asciiValue - 48) >= 0 and: [digit <= 9]]]]
+			whileTrue: [
+				(count = 1 and: [value = 0]) ifTrue: [
+					self error: 'a number may not have a leading zero'].
+				value := value * 10 + digit.
+				stream next.
+				count := count + 1].
+	count = 0 ifTrue: [self error: 'a number needs at least one digit'].
+	(stream atEnd or: [(stream peek isDigit or: [
+			stream peek = $. or: [stream peek = $e or: [stream peek = $E]]]) not])
 		ifTrue: [
-			stream next.
-			wholeText := '0'.
-			(stream atEnd not and: [stream peek isDigit]) ifTrue: [
-				self error: 'a number may not have a leading zero']]
-		ifFalse: [wholeText := self nextDigitString].
+			self earn: count.
+			^negative ifTrue: [value negated] ifFalse: [value]].
+	wholeText := self nextDigitStringAfter: value printString.
 	digits := ''.
 	(stream peekFor: $.) ifTrue: [
 		(stream atEnd not and: [stream peek isDigit])
@@ -644,19 +684,18 @@ JSONParser >> integerFrom: aString [
 	 because that number is a property of the build: this system's
 	 SmallInteger is 62 bits and holds 18 digits, a 30-bit one holds 9, and
 	 a chunk too large for the receiving build would silently become a
-	 LargeInteger and undo the whole point.  The loop that sizes it runs
-	 eighteen times and costs nothing beside the multiplications it saves.
-
-	 No shared state, deliberately: eight workers parse eight documents at
-	 once and a class variable holding the chunk size would be one more
-	 thing to lock for a value that is cheaper to recompute than to read."
+	 LargeInteger and undo the whole point.  It is DigitsPerChunk, worked
+	 out once by the class initializer and only read after that, like the
+	 table of powers beside it: eight workers parsing at once read it
+	 without a lock because nothing ever writes it again.  It was worked
+	 out here, eighteen trips round a loop for every number, and on a
+	 document of short numbers that loop was a fifth of the parse (Bugs08
+	 NET-8).  A short last chunk is scaled from the same table rather than
+	 by raisedTo:."
 
 	| perChunk scale value index end chunk |
-	perChunk := 1.
-	scale := 10.
-	[scale * 10 <= SmallInteger maxVal] whileTrue: [
-		scale := scale * 10.
-		perChunk := perChunk + 1].
+	perChunk := DigitsPerChunk.
+	scale := PowersOfTen at: perChunk + 1.
 	value := 0.
 	index := 1.
 	[index <= aString size] whileTrue: [
@@ -665,7 +704,7 @@ JSONParser >> integerFrom: aString [
 		index to: end do: [:k | chunk := chunk * 10 + (aString at: k) digitValue].
 		value := end - index + 1 = perChunk
 			ifTrue: [value * scale + chunk]
-			ifFalse: [value * (10 raisedTo: end - index + 1) + chunk].
+			ifFalse: [value * (PowersOfTen at: end - index + 2) + chunk].
 		index := end + 1].
 	^value
 ]
@@ -689,9 +728,18 @@ JSONParser >> nextDigitString [
 	 and integerFrom: can then read them in chunks, which the one-at-a-time
 	 loop this replaced could not.  See the class comment, Bugs3 B53."
 
+	^self nextDigitStringAfter: ''
+]
+
+{ #category : 'private' }
+JSONParser >> nextDigitStringAfter: leadingDigits [
+	"nextDigitString, for a run whose first digits nextNumber has read
+	 already: leadingDigits are those, and count towards maxDigits."
+
 	| out count |
 	out := WriteStream on: (String new: 32).
-	count := 0.
+	out nextPutAll: leadingDigits.
+	count := leadingDigits size.
 	[stream atEnd not and: [stream peek isDigit]] whileTrue: [
 		count := count + 1.
 		count > maxDigits ifTrue: [

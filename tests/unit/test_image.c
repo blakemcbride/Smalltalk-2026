@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3571
+#define LIB_METHODS             3572
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3213014);
+    check_integer("(SourceFiles at: 1) contents size", 3215619);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14898,6 +14898,49 @@ test_bugs8_lib(void)
                  "  (Set new addAll: (1 to: 50) asSet; yourself) size. j at: 'a'. "
                  "  #(nil 1 nil) asSet size} printString",
                  "(150 150 true true 45150 3 301 1 'one' true 301 4 3 true 3 15 50 1 2 )");
+
+    /*
+     *  NET-8.  An ordinary JSON number was read as a String of its digits,
+     *  converted by integerFrom: -- which worked out its chunk size with
+     *  an eighteen-step loop on every call -- and charged to the
+     *  document's allowance twice: a one-digit integer in an array cost
+     *  about 90 microseconds, and /rest parses the body before it knows
+     *  who sent it.  A whole number short enough for a SmallInteger is
+     *  read straight into one now, and integerFrom: reads the chunk size
+     *  the class initializer computed.  The check counts integerFrom:
+     *  through a subclass, over a thousand small integers and the shapes
+     *  that still take the long way -- a fraction, an exponent, nineteen
+     *  and twenty-four digits -- and holds the values and the refusals to
+     *  what they were.  Before: (false ... ), the rest as it is now; a
+     *  thousand and twelve calls where there are now seven.
+     */
+    check_string("| p doc r n e | "
+                 "p := JSONParser subclass: #Bugs8N8Parser instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8'. "
+                 "Smalltalk at: #Bugs8N8Count put: (Array with: 0). "
+                 "p compile: 'integerFrom: s  | c | c := Smalltalk at: #Bugs8N8Count. "
+                 "  c at: 1 put: (c at: 1) + 1. ^super integerFrom: s' classified: 'probe' notifying: nil. "
+                 "doc := WriteStream on: String new. doc nextPut: $[. "
+                 "1 to: 1000 do: [:i | doc print: i * 7919 \\\\ 1000000; nextPut: $,]. "
+                 "doc nextPutAll: '-42,0,-0,1.5,1.25e3,123456789012345678,1234567890123456789,"
+                 "123456789012345678901234,7]'. "
+                 "r := p parse: doc contents. "
+                 "n := (Smalltalk at: #Bugs8N8Count) at: 1. "
+                 "e := [:s | [JSONParser parse: s] on: Error do: [:x | x messageText]]. "
+                 "r := {n < 20. r size. (1 to: 3) collect: [:i | r at: i]. "
+                 "  (r inject: 0 into: [:a :b | a + b]) truncated. "
+                 "  (r size - 8 to: r size) collect: [:i | r at: i]. "
+                 "  e value: '[01]'. e value: '[-]'. e value: '[1.]'. e value: '[-x]'. "
+                 "  e value: '7'. e value: '-12 '}. "
+                 "Smalltalk removeClassNamed: #Bugs8N8Parser. Smalltalk removeKey: #Bugs8N8Count. "
+                 "^r printString",
+                 "(true 1009 (7919 15838 23757 ) 123458147037025310164417 "
+                 "(-42 0 0 (3/2) 1250 123456789012345678 1234567890123456789 "
+                 "123456789012345678901234 7 ) "
+                 "'a number may not have a leading zero at character 2' "
+                 "'a number needs at least one digit at character 2' "
+                 "'a decimal point needs a digit after it at character 3' "
+                 "'a number needs at least one digit at character 2' 7 -12 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
