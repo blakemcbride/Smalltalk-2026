@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3588
+#define LIB_METHODS             3590
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3233741);
+    check_integer("(SourceFiles at: 1) contents size", 3234961);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14731,6 +14731,26 @@ test_bugs8m_vm(void)
                      "(true true true )");
         ST_interp_set_max_call_depth(saved);
     }
+
+    /*
+     *  OM-7.  `aSemaphore copy' was LinkedList>>copy, which copies the
+     *  links -- here the waiting Processes, so the copy held a second
+     *  schedulable Process over the waiter's own stack, and signalling
+     *  both ran that stack twice and stopped the image; shallowCopy was
+     *  SequenceableCollection's, an OrderedCollection.  Both answer a
+     *  Semaphore with the excess signals and no waiters now, and the one
+     *  waiter is run once.  Before: nil, the activation abandoned.
+     */
+    check_string("| s c d m log | log := OrderedCollection new. s := Semaphore new. "
+                 "[s wait. log add: #waiter] fork. Processor yield. "
+                 "c := s copy. d := s shallowCopy. "
+                 "log add: c isEmpty; add: d isEmpty; add: c class name; "
+                 "  add: d class name; add: s size. "
+                 "s signal. Processor yield. c signal. d signal. Processor yield. "
+                 "log add: (c instVarAt: 3); add: (d instVarAt: 3); add: s isEmpty. "
+                 "m := Semaphore forMutualExclusion copy. log add: (m instVarAt: 3). "
+                 "^log asArray printString",
+                 "(true true Semaphore Semaphore 1 waiter 1 1 true 1 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
