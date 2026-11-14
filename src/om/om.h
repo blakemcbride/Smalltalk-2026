@@ -118,7 +118,23 @@ OM_is_present(st_oop p)
  *  activation is abandoned and this is sent to its receiver in place of
  *  the answer, exactly as the two above are sent in place of a send.
  */
-#define ST_VM_STATE_SLOTS               7
+/*
+ *  And an eighth, the holds a snapshot was taken across (Bugs08 SCHED-6).
+ *
+ *  Between primitive 231 and primitive 235 a stopper holds the process it
+ *  stopped, in a table that lives in C (st_sched.c, held_table).  A
+ *  snapshot can catch a stopper there -- frozen on its ready list by the
+ *  freeze, preempted by the process saving the image, or the saver itself
+ *  -- and the image then has the stopper still inside detach:thenDo: and
+ *  the process it stopped on no list, with nothing to say that one holds
+ *  the other.  Started, the stopper's release found no hold and failed,
+ *  and the stopped process was never resumed.  So the snapshot publishes
+ *  the table here for the write, as an Array of process-and-holder pairs,
+ *  and empties the slot afterwards; a run that loads an image with pairs
+ *  in it takes the holds again before any process runs (SCHED_reset).
+ *  Nil, or never set, when nothing was held.
+ */
+#define ST_VM_STATE_SLOTS               8
 #define ST_VM_INPUT_SEMAPHORE           0
 #define ST_VM_DISPLAY                   1
 #define ST_VM_CLASS_BLOCK_CLOSURE       2
@@ -126,6 +142,7 @@ OM_is_present(st_oop p)
 #define ST_VM_SELECTOR_OUT_OF_MEMORY    4
 #define ST_VM_SELECTOR_DEPTH_EXCEEDED   5
 #define ST_VM_SELECTOR_CORRUPT_METHOD   6
+#define ST_VM_HELD_PROCESSES            7
 
 extern st_oop   st_om_vm_state[ST_VM_STATE_SLOTS];
 

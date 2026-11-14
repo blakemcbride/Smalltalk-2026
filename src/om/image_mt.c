@@ -48,7 +48,16 @@ uint32_t    st_om_image_ot_words;
  *  5 -> 6: a seventh VM-state slot, the #corruptMethod selector (Bugs3
  *  B11).  Refused by version for the same reason as the two before it.
  */
-#define IMAGE_VERSION   6
+/*
+ *  6 -> 7: an eighth VM-state slot, the holds a snapshot was taken across
+ *  (Bugs08 SCHED-6; see om.h).  An image of version 6 is still read, with
+ *  its seven slots and the eighth left empty: unlike the selectors before
+ *  it, this slot is something an image may go without -- an image written
+ *  with no stop in flight has nothing in it -- so the version says how
+ *  many slots to read, rather than which images to refuse.
+ */
+#define IMAGE_VERSION   7
+#define IMAGE_VERSION_SEVEN_SLOTS   6
 
 static void
 fail(char *errbuf, size_t errlen, const char *fmt, ...)
@@ -637,7 +646,8 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
         return -1;
     }
     version = 0;
-    if (read_u32(f, &version) != 0 || version != IMAGE_VERSION) {
+    if (read_u32(f, &version) != 0
+     || (version != IMAGE_VERSION && version != IMAGE_VERSION_SEVEN_SLOTS)) {
         fail(errbuf, errlen, "%s: image version %u, expected %u", path,
              version, IMAGE_VERSION);
         fclose(f);
@@ -654,6 +664,11 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
         for (slot = 0; slot < ST_VM_STATE_SLOTS; ++slot) {
             uint64_t    value;
 
+            if (version == IMAGE_VERSION_SEVEN_SLOTS
+             && slot == ST_VM_HELD_PROCESSES) {
+                st_om_vm_state[slot] = ST_OOP_INVALID;
+                continue;
+            }
             if (read_u64(f, &value) != 0) {
                 fail(errbuf, errlen, "%s: truncated header", path);
                 fclose(f);

@@ -6549,6 +6549,94 @@ bugs8_net1(void)
     free(reply);
 }
 
+/*
+ *  Bugs08, group B (the scheduler): what a snapshot written by one run
+ *  must carry to the run that resumes it.
+ */
+static void
+bugs8_sched_snapshots(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs8-sched6.st");
+    const char *snap  = fixture("bugs8-sched6-snap");
+    char        image[1024];
+    char        changes[1024];
+    char        batch[512];
+    char        command[2048];
+    char        text[4096];
+    int         status;
+
+    /*
+     *  SCHED-6.  A stopper holds the process it stopped from primitive
+     *  231 to 235, in a table in C; a snapshot taken in between wrote the
+     *  stopper inside detach:thenDo: and its victim on no list, and in
+     *  the run that resumed it the stopper's release found no hold:
+     *  `a primitive has failed' out of the stop, and the victim never ran
+     *  again.  Now the table is published in the image and taken again
+     *  when it is loaded.  On one worker, so that the saver preempts a
+     *  stopper inside its hold; and the saver itself saves from inside a
+     *  stop of its own.  Before, the resumed run answered `stopper 'a
+     *  primitive has failed', saver 'a primitive has failed', victims ran
+     *  on false false'.
+     */
+    snprintf(text, sizeof text,
+        "| fin go n1 n2 v1 v2 r1 r2 snapped b1 b2 report |\n"
+        "fin := Semaphore new. go := Semaphore new. n1 := 0. n2 := 0.\n"
+        "v1 := [[true] whileTrue: [n1 := n1 + 1. Processor yield]] forkAt: 3.\n"
+        "v2 := [[true] whileTrue: [n2 := n2 + 1. Processor yield]] forkAt: 3.\n"
+        "[go wait.\n"
+        " r2 := [v2 stopTakingFromSemaphore: true thenDo: [:where |\n"
+        "     snapped := Smalltalk snapshotAs: '%s'. true]. #ok]\n"
+        "   on: Error do: [:e | e return: e messageText].\n"
+        " (Delay forMilliseconds: 100) wait.\n"
+        " b1 := n1. b2 := n2.\n"
+        " (Delay forMilliseconds: 200) wait.\n"
+        " report := (snapped ifTrue: ['written'] ifFalse: ['resumed']), "
+        "': stopper ', r1 printString, ', saver ', r2 printString, "
+        "', victims ran on ', (n1 > b1) printString, ' ', (n2 > b2) printString.\n"
+        " fin signal] forkAt: 5.\n"
+        "[r1 := [v1 stopTakingFromSemaphore: true thenDo: [:where | go signal. true]. #ok]\n"
+        "   on: Error do: [:e | e return: e messageText]] forkAt: 4.\n"
+        "fin wait.\n"
+        "v1 terminate. v2 terminate.\n"
+        "^report\n",
+        snap);
+    snprintf(image, sizeof image, "%s.im", snap);
+    snprintf(changes, sizeof changes, "%s.changes", snap);
+    unlink(image);
+    unlink(changes);
+    if (write_file(probe, text) == 0) {
+        snprintf(batch, sizeof batch,
+                 "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+                 "contentsOfEntireFile\n", probe);
+        status = serve(batch, 1, out, sizeof out);
+        ++st_test_checks;
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL SCHED-6: could not run the server\n");
+        } else {
+            expect(out, "==> 'written: stopper ok, saver ok, victims ran on "
+                        "true true'", "SCHED-6 the run that wrote the image");
+            snprintf(command, sizeof command,
+                     ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+                     " %s -serve %s -workers 1 2>&1", st2026, image);
+            status = run(command, out, sizeof out);
+            ++st_test_checks;
+            if (status < 0) {
+                ++st_test_failures;
+                printf("  FAIL SCHED-6: could not run the saved image\n");
+            } else
+                expect(out, "==> 'resumed: stopper ok, saver ok, victims ran "
+                            "on true true'",
+                       "SCHED-6 holds carried across a snapshot");
+        }
+    }
+    unlink(image);
+    unlink(changes);
+    snprintf(changes, sizeof changes, "%s.im.changes", snap);
+    unlink(changes);
+}
+
 int
 main(void)
 {
@@ -7243,6 +7331,7 @@ main(void)
     bugs7f_kern();
     bugs8_fixes4();
     bugs8_net1();
+    bugs8_sched_snapshots();
 
     unlink(IMAGE);
     unlink(BATCH);

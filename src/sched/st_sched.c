@@ -1216,6 +1216,122 @@ stripe_unlock(st_mutex *m)
     ST_mutex_unlock(m);
 }
 
+/*
+ *  Bugs08 SCHED-6.  The holds an image was written across, taken again
+ *  before anything in it runs.
+ *
+ *  A stopper holds the process it stopped from primitive 231 to primitive
+ *  235, a few bytecodes, and the hold is this table's alone.  A snapshot
+ *  that came in between -- the stopper frozen on its ready list by the
+ *  freeze, preempted by the process saving the image, or the saver
+ *  itself, saving from inside the stop -- wrote the stopper still inside
+ *  Process>>detach:thenDo: and the process it had stopped on no list,
+ *  and nothing to say that the one held the other.  Loaded, the stopper
+ *  ran on to `primRelease: true', which found no hold and failed: the
+ *  terminate or signalException: raised `a primitive has failed' in its
+ *  sender, and the stopped process, its frame spliced and its section
+ *  rewritten, was never resumed -- suspended by nobody, with whatever
+ *  locks it had.  Eight resumed images of eight lost one or two
+ *  processes so, while the image that went on was unharmed.
+ *
+ *  Waiting for the holds to end before writing is not enough: on one
+ *  worker the holder cannot run while the saver is inside the primitive,
+ *  and a saver holding a process itself would wait for itself.  So the
+ *  writer publishes the table in the image (SCHED_publish_holds) and the
+ *  loader's run takes it back here, the pairs counted as hold_process
+ *  counts them, and lets go of the Array, whose count is the collector's
+ *  for the slot.  A pair whose process or holder is not a Process --
+ *  which our own writer never writes -- is passed over.
+ */
+static int
+is_held_pair_member(st_oop p)
+{
+    return OM_is_object(p) && OM_pointer_bit(p)
+        && OM_fetch_word_length(p) > ST_PROCESS_MY_LIST;
+}
+
+static void
+retake_loaded_holds(void)
+{
+    st_oop      pairs = st_om_vm_state[ST_VM_HELD_PROCESSES];
+    uint32_t    n;
+    uint32_t    i;
+
+    if (!OM_is_object(pairs) || OM_fetch_class(pairs) != ST_CLASS_ARRAY) {
+        st_om_vm_state[ST_VM_HELD_PROCESSES] = ST_NIL;
+        return;
+    }
+    n = OM_fetch_word_length(pairs);
+    for (i = 0; i + 1 < n; i += 2) {
+        st_oop  process = OM_fetch_pointer(i, pairs);
+        st_oop  holder  = OM_fetch_pointer(i + 1, pairs);
+
+        if (is_held_pair_member(process) && is_held_pair_member(holder))
+            (void) hold_process(process, holder);
+    }
+    st_om_vm_state[ST_VM_HELD_PROCESSES] = ST_NIL;
+    OM_decrease_ref(pairs);
+}
+
+/*
+ *  Publish the held table in ST_VM_HELD_PROCESSES for the image about to
+ *  be written -- an Array of process-and-holder pairs, or nil when
+ *  nothing is held -- and take it out again when the write is over.  The
+ *  snapshot primitive sends both, with every other worker frozen, so
+ *  nothing takes or gives up a hold between them: a worker in the idle
+ *  loop is not inside primitive 231 or 235.
+ *
+ *  Counted, the way every C root is counted, and made before the table
+ *  is read again under its lock: an allocation can collect, and the
+ *  collection's root walk (visit_held) takes held_lock.
+ */
+int
+SCHED_publish_holds(void)
+{
+    uint32_t    count = 0;
+    uint32_t    filled = 0;
+    unsigned    i;
+    st_oop      pairs;
+
+    held_lock_init();
+    ST_mutex_lock(&held_lock);
+    for (i = 0; i < HELD_MAX; ++i)
+        if ((st_oop) ST_load_relaxed(&held_table[i]) != ST_OOP_INVALID)
+            ++count;
+    ST_mutex_unlock(&held_lock);
+    st_om_vm_state[ST_VM_HELD_PROCESSES] = ST_NIL;
+    if (count == 0)
+        return 1;
+    pairs = OM_instantiate_pointers(ST_CLASS_ARRAY, count * 2);
+    if (!OM_is_object(pairs))
+        return 0;
+    OM_increase_ref(pairs);
+    st_om_vm_state[ST_VM_HELD_PROCESSES] = pairs;
+    ST_mutex_lock(&held_lock);
+    for (i = 0; i < HELD_MAX && filled < count; ++i) {
+        st_oop  process = (st_oop) ST_load_relaxed(&held_table[i]);
+
+        if (process == ST_OOP_INVALID)
+            continue;
+        OM_store_pointer(filled * 2, pairs, process);
+        OM_store_pointer(filled * 2 + 1, pairs,
+                         (st_oop) ST_load_relaxed(&held_by[i]));
+        ++filled;
+    }
+    ST_mutex_unlock(&held_lock);
+    return 1;
+}
+
+void
+SCHED_unpublish_holds(void)
+{
+    st_oop  pairs = st_om_vm_state[ST_VM_HELD_PROCESSES];
+
+    st_om_vm_state[ST_VM_HELD_PROCESSES] = ST_NIL;
+    if (OM_is_object(pairs) && pairs != ST_NIL)
+        OM_decrease_ref(pairs);
+}
+
 void
 SCHED_reset(void)
 {
@@ -1259,6 +1375,7 @@ SCHED_reset(void)
         if (my_hands())
             clear_hands(my_hands());
     }
+    retake_loaded_holds();
 }
 
 int

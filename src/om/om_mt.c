@@ -3135,6 +3135,16 @@ collect_at_safepoint(void *unused)
         t1 = ST_time_monotonic_ns();
     for (index = 2; index <= ST_SELECTOR_CANNOT_INTERPRET; index += 2)
         mark_visit((st_oop) index);
+    /*
+     *  And the holds a snapshot was taken across (Bugs08 SCHED-6; see
+     *  om.h): published for the writer's collection, and loaded for
+     *  SCHED_reset to take again.  A root of the collector's own and not
+     *  the interpreter's, because the collection the loader runs comes
+     *  before any root provider is installed, and the Array is named by
+     *  nothing but this slot -- it was reclaimed there, and the slot left
+     *  naming a free entry.
+     */
+    mark_visit(st_om_vm_state[ST_VM_HELD_PROCESSES]);
     if (root_provider)
         root_provider(mark_visit);
     /*

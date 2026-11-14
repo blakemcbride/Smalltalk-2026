@@ -189,6 +189,15 @@ void        SCHED_publish_active(void);
 void        SCHED_freeze(void);
 int         SCHED_wait_frozen(int64_t timeout_ns);
 void        SCHED_thaw(void);
+/*
+ *  The holds a snapshot is written across (Bugs08 SCHED-6): published in
+ *  the VM-state slot ST_VM_HELD_PROCESSES for the write, and emptied once
+ *  it is over.  publish answers 0 if it could not make the Array, and the
+ *  snapshot is then refused.  SCHED_reset takes again whatever holds an
+ *  image was loaded with.
+ */
+int         SCHED_publish_holds(void);
+void        SCHED_unpublish_holds(void);
 
 /*  Set by primitive 93; signalled when input arrives.  */
 /*

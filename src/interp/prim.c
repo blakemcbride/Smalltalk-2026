@@ -4156,12 +4156,32 @@ primitive_snapshot(void)
                                 self);
         }
     }
+    /*
+     *  AND THE HOLDS GO WITH IT (Bugs08 SCHED-6).  A process stopping
+     *  another holds it, from primitive 231 to primitive 235, in a table
+     *  that lives in C; the freeze, or the saver preempting it, or the
+     *  saver being the stopper itself, can catch a stopper in between.
+     *  Written without the table, the image had the stopper inside
+     *  detach:thenDo: and its victim on no list, and a run that resumed
+     *  it failed the stopper's release and never resumed the victim.  So
+     *  the table is published in the image for the write -- with every
+     *  other worker frozen nobody takes or gives up a hold meanwhile --
+     *  and SCHED_reset in the run that loads it takes the holds again.
+     */
+    if (!SCHED_publish_holds()) {
+        SCHED_thaw();
+        fprintf(stderr, "st2026: snapshot to %s refused: no room to record "
+                        "the processes being stopped\n", snapshot_path);
+        return 0;
+    }
     if (OM_image_save(snapshot_path, err, sizeof err) != 0) {
+        SCHED_unpublish_holds();
         SCHED_thaw();
         fprintf(stderr, "st2026: snapshot to %s failed: %s\n",
                 snapshot_path, err);
         return 0;
     }
+    SCHED_unpublish_holds();
     SCHED_thaw();
     fprintf(stderr, "st2026: wrote %s\n", snapshot_path);
     ST_pop_n(1);
