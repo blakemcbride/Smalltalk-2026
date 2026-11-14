@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3204636);
+    check_integer("(SourceFiles at: 1) contents size", 3206551);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14791,6 +14791,54 @@ test_bugs8_lib(void)
                  "'ERR a UndefinedObject is not a Number, so 3 + it has no answer' "
                  "'ERR a String is not a Number, so 3 + it has no answer' false "
                  "'ERR a UndefinedObject is not a Number, so 2.5 < it has no answer' )");
+
+    /*
+     *  KERNA-10.  copyReplaceAll:with: made a whole copy of the receiver
+     *  for every match, each dropped as soon as the next was made and none
+     *  reclaimed before the method returned: converting the line ends of
+     *  400 KB of text took 2 GB, and of 1 MB killed the process.  The
+     *  matches are found first now and the answer built once.  The first
+     *  check counts the copies -- an Array subclass whose new: counts
+     *  itself, 3,000 elements and 1,000 matches -- and converts 200 KB of
+     *  line ends; the second is the answers that must not change: matches
+     *  that do not overlap, a Symbol answering a String, an Interval an
+     *  Array, and the classes with a copyReplaceFrom:to:with: of their own
+     *  (an OrderedCollection, and a Text keeping its emphasis).  Before:
+     *  (1000 4000 true 2000 (1 2 7 7 1 2 7 ) 202500 2500 (13 10 120 ) ),
+     *  and the second as it is now.
+     */
+    check_string("| c big r n s lf | "
+                 "c := Array variableSubclass: #Bugs8K10Array instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8'. "
+                 "c class compile: 'new: n  Smalltalk at: #Bugs8K10N put: "
+                 "  (Smalltalk at: #Bugs8K10N) + 1. ^super new: n' classified: 'probe' notifying: nil. "
+                 "Smalltalk at: #Bugs8K10N put: 0. "
+                 "big := c new: 3000. 1 to: 3000 do: [:i | big at: i put: i \\\\ 3]. "
+                 "Smalltalk at: #Bugs8K10N put: 0. "
+                 "r := big copyReplaceAll: #(0) with: #(7 7). "
+                 "n := Smalltalk at: #Bugs8K10N. "
+                 "lf := String with: (Character value: 10). "
+                 "s := (String new: 200000 withAll: $x) copy. "
+                 "1 to: 200000 by: 80 do: [:i | s at: i put: lf first]. "
+                 "s := s copyReplaceAll: lf with: (String with: (Character value: 13)), lf. "
+                 "r := {n. r size. r class == c. (r asArray select: [:x | x = 7]) size. "
+                 "  Array withAll: (r copyFrom: 1 to: 7). s size. "
+                 "  s occurrencesOf: (Character value: 13). "
+                 "  (s copyFrom: 1 to: 3) asArray collect: [:ch | ch asInteger]}. "
+                 "Smalltalk removeClassNamed: #Bugs8K10Array. Smalltalk removeKey: #Bugs8K10N. "
+                 "^r printString",
+                 "(1 4000 true 2000 (1 2 7 7 1 2 7 ) 202500 2500 (13 10 120 ) )");
+    check_string("| txt e s | s := 'abc'. txt := 'ab ab' asText. txt emphasizeFrom: 1 to: 2 with: 2. "
+                 "e := txt copyReplaceAll: 'b' with: 'xyz'. "
+                 "^{'aaaa' copyReplaceAll: 'aa' with: 'b'. 'aaa' copyReplaceAll: 'aa' with: 'aab'. "
+                 "  'abcabc' copyReplaceAll: 'abc' with: ''. #sym copyReplaceAll: 'y' with: 'Y'. "
+                 "  (1 to: 6) copyReplaceAll: #(3 4) with: #(0). "
+                 "  (OrderedCollection withAll: #(1 2 3 1 2 3)) copyReplaceAll: #(2 3) with: #(9). "
+                 "  #[1 2 3 2] copyReplaceAll: #[2] with: #[5 5]. e class. e string. "
+                 "  ((1 to: e size) collect: [:i | e emphasisAt: i]) asArray. "
+                 "  (s copyReplaceAll: 'x' with: 'y') == s} printString",
+                 "('bb' 'aaba' '' 'sYm' (1 2 0 5 6 ) an OrderedCollection(1 9 1 9 ) "
+                 "a ByteArray(1 5 5 3 5 5 ) Text 'axyz axyz' (2 1 1 1 1 1 1 1 1 ) true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

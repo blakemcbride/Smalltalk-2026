@@ -793,21 +793,56 @@ SequenceableCollection >> copyReplaceAll: oldSubCollection with: newSubCollectio
 	 meant a one-character String.
 
 	 Text is a Collection, so the Parser's copyReplaceAll:with: over Texts
-	 is unaffected."
-	| answer startSearch currentIndex |
+	 is unaffected.
+
+	 AND THE ANSWER IS BUILT ONCE (Bugs08 KERNA-10).  1983 replaced one
+	 match at a time, each by copyReplaceFrom:to:with:, and searched on in
+	 the copy: m matches in n elements were m whole copies, quadratic in
+	 time and -- what mattered -- m times n of garbage that nothing
+	 reclaims while the method runs, because the collector is started by
+	 the number of objects made and a few thousand big Strings are not
+	 many.  Converting the line ends of 400 KB of text took 2 GB, and of
+	 1 MB killed the process.  So every match is found first, in me: the
+	 search 1983 made in its copy began just past the replacement, where
+	 the copy holds what I hold just past the match.  Then a receiver
+	 whose copyReplaceFrom:to:with: is the general one -- species new:
+	 the new size, filled by replaceFrom:to:with:startingAt:, which is
+	 every String, Symbol, Array and ByteArray -- is answered by doing
+	 exactly that once, for all the matches.  A class with a
+	 copyReplaceFrom:to:with: of its own (Text keeps its emphasis there,
+	 OrderedCollection and RunArray have their own shape) is still asked
+	 for one replacement per match, the last match first so that the
+	 indices before it still hold; that is 1983's cost for those, and the
+	 same answer."
+	| oldSize newSize matches from to answer |
 	oldSubCollection isCollection
 		ifFalse: [^self error: 'copyReplaceAll: needs a collection to look for, not ' , oldSubCollection class name].
 	newSubCollection isCollection
 		ifFalse: [^self error: 'copyReplaceAll:with: needs a collection to put in, not ' , newSubCollection class name].
-	answer := self.
-	startSearch := 1.
-	[(currentIndex := answer indexOfSubCollection: oldSubCollection startingAt: startSearch) > 0]
-		whileTrue: [
-			answer := answer
-				copyReplaceFrom: currentIndex
-				to: currentIndex + oldSubCollection size - 1
-				with: newSubCollection.
-			startSearch := currentIndex + newSubCollection size].
+	oldSize := oldSubCollection size.
+	newSize := newSubCollection size.
+	matches := OrderedCollection new.
+	from := 1.
+	[(from := self indexOfSubCollection: oldSubCollection startingAt: from) > 0]
+		whileTrue: [matches addLast: from. from := from + oldSize].
+	matches isEmpty ifTrue: [^self].
+	(self class whichClassIncludesSelector: #copyReplaceFrom:to:with:)
+			== SequenceableCollection
+		ifFalse: [
+			answer := self.
+			matches reverseDo: [:match |
+				answer := answer copyReplaceFrom: match to: match + oldSize - 1 with: newSubCollection].
+			^answer].
+	answer := self species new: self size + (matches size * (newSize - oldSize)).
+	from := 1.
+	to := 1.
+	matches do: [:match |
+		answer replaceFrom: to to: to + (match - from) - 1 with: self startingAt: from.
+		to := to + (match - from).
+		answer replaceFrom: to to: to + newSize - 1 with: newSubCollection startingAt: 1.
+		to := to + newSize.
+		from := match + oldSize].
+	answer replaceFrom: to to: answer size with: self startingAt: from.
 	^answer
 ]
 
