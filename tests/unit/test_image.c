@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3595
+#define LIB_METHODS             3596
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3237713);
+    check_integer("(SourceFiles at: 1) contents size", 3239263);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14639,6 +14639,32 @@ test_bugs8n_vm(void)
                  "r add: ([cls new dead value] on: Error do: [:e | e return: e messageText]). "
                  "^r asArray printString",
                  "(7 (e ) 7 (c ) self (s ) 'return from a method that has already returned' )");
+
+    /*
+     *  KERNB-7.  A reshape lays every subclass out again in a class made
+     *  by copyForValidation, which copied Class's eight fields and not the
+     *  metaclass's, so each subclass's class-instance variables were nil
+     *  afterwards.  B and C keep `registry' through B gaining an instance
+     *  variable (C is re-laid) and then A gaining one (B and C both).
+     *  Before: (bValue nil nil nil ).
+     */
+    check_string("| def a b c r | "
+                 "def := [:sup :name :ivars | sup subclass: name instanceVariableNames: ivars "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8n']. "
+                 "a := def value: Object value: #Bugs8nCivA value: 'x'. "
+                 "b := def value: a value: #Bugs8nCivB value: 'y'. "
+                 "c := def value: b value: #Bugs8nCivC value: 'z'. "
+                 "b class instanceVariableNames: 'registry'. "
+                 "b class compile: 'registry ^registry' classified: 'probe' notifying: nil. "
+                 "b class compile: 'registry: x registry := x' classified: 'probe' notifying: nil. "
+                 "b registry: #bValue. c registry: #cValue. "
+                 "r := OrderedCollection new. "
+                 "def value: a value: #Bugs8nCivB value: 'y y2'. "
+                 "r add: (Smalltalk at: #Bugs8nCivB) registry; add: (Smalltalk at: #Bugs8nCivC) registry. "
+                 "def value: Object value: #Bugs8nCivA value: 'w x'. "
+                 "r add: (Smalltalk at: #Bugs8nCivB) registry; add: (Smalltalk at: #Bugs8nCivC) registry. "
+                 "^r asArray printString",
+                 "(bValue cValue bValue cValue )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
