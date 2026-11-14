@@ -93,10 +93,14 @@ JSONObject class >> withAll: aDictionary [
 	"An object holding what that Dictionary holds, converted.
 
 	 keysAndValuesDo: rather than a copy of the Dictionary, because the
-	 values have to go through at:put: to be converted and checked."
+	 values have to go through at:put: to be converted and checked.  The
+	 map is given room for them first: filled in the Dictionary's own
+	 order while it grew, 40,000 names took 51 s (Bugs08 KERNA-11; see
+	 Set>>makeRoomFor:)."
 
 	| object |
 	object := self new.
+	object roomFor: aDictionary size.
 	aDictionary keysAndValuesDo: [:key :value | object at: key put: value].
 	^object
 ]
@@ -106,6 +110,13 @@ JSONObject >> initialize [
 	names := OrderedCollection new.
 	map := Dictionary new.
 	mutex := Mutex new
+]
+
+{ #category : 'private' }
+JSONObject >> roomFor: anInteger [
+	"Give an empty map room for anInteger names before they are added."
+	mutex critical: [
+		map isEmpty ifTrue: [map := Dictionary new: anInteger * 4 // 3 + 2]]
 ]
 
 { #category : 'accessing' }

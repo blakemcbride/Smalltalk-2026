@@ -488,9 +488,12 @@ Collection >> intersection: aCollection [
 
 { #category : '*Collections-Protocol' }
 Collection >> union: aCollection [
-	"Everything in either of us, without repetition."
+	"Everything in either of us, without repetition.
+
+	 The Set is sized for both of us before either goes in (Bugs08
+	 KERNA-11; see Set>>makeRoomFor:)."
 	| result |
-	result := Set new.
+	result := Set new: (self size + aCollection size) * 4 // 3 + 2.
 	self do: [:each | result add: each].
 	aCollection do: [:each | result add: each].
 	^self species withAll: result
@@ -730,4 +733,26 @@ Collection >> maxSize [
 	 A billion rather than the 32-bit maximum: the point is to stop being
 	 the binding limit, not to promise an allocation nothing could satisfy."
 	^1073741823
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> asSet [
+	"1983's, a Set of my distinct elements, sized so that it never grows
+	 while they go in.  1983 sized it at exactly my size, and a Set grows
+	 at three quarters full: a Set of 8,192 Strings took ten times as long
+	 to copy as one of 6,000 (Bugs08 KERNA-11; see Set>>makeRoomFor:)."
+	| aSet |
+	aSet := Set new: self size * 4 // 3 + 2.
+	self do: [:each | aSet add: each].
+	^aSet
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> asBag [
+	"1983's, a Bag of my elements, sized for them (Bugs08 KERNA-11; see
+	 Set>>makeRoomFor:)."
+	| aBag |
+	aBag := Bag new: self size.
+	self do: [:each | aBag add: each].
+	^aBag
 ]

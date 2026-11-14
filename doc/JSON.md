@@ -380,6 +380,19 @@ nothing in the tree depended on the old order, and the five profile suites say s
 The `bluebook` profile keeps 1983's method, and the bootstrap follows whichever
 the image it built has.
 
+A good hash was not the whole of it. `aDictionary asJsonValue` — and so
+`asJsonString` and every REST reply built from a Dictionary — copies the
+Dictionary into the new object's map, and it copies in the Dictionary's own
+order, which is the order of its buckets. Into a map that started small and
+doubled, that order swept each stretch of the source across all of the
+smaller table and piled up long clusters: 40,000 names took 51 seconds. The
+map is now given room for every name before the first is added
+(`JSONObject class>>withAll:`), so it never grows during the copy, and with
+linear probing the order then costs nothing: 40,000 names convert in 0.8
+seconds and are written in 3.4, where both took 51. The library's other
+copies between hashed collections (`select:`, `keys`, `values`, `asSet`,
+`union:` and their kin) are sized the same way; see `Set>>makeRoomFor:`.
+
 ## Testing
 
 101 tests in `lib/Json-Tests`, in the `st2026` profile and therefore in every

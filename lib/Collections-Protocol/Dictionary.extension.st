@@ -34,9 +34,16 @@ Dictionary >> , aDictionary [
 	 values where associations belong and the result then sent #key to a
 	 SmallInteger.  Concatenating two dictionaries means merging their
 	 KEYS, and the tests say the later one wins: `dictionary1 , dictionary2'
-	 has dictionary2's size when the keys coincide."
+	 has dictionary2's size when the keys coincide.
+
+	 The result is made with room for both before either goes in, rather
+	 than as a copy of me that then grows by what the argument brings in
+	 the argument's own order (Bugs08 KERNA-11; see Set>>makeRoomFor:).
+	 Each binding is a new Association, as in a copy of me."
 	| merged |
-	merged := self copy.
+	merged := self species new: (self size + aDictionary size) * 4 // 3 + 2.
+	self associationsDo: [:each |
+		merged at: each key put: each value].
 	aDictionary associationsDo: [:each |
 		merged at: each key put: each value].
 	^merged
@@ -209,9 +216,14 @@ Dictionary >> select: aBlock [
 	 it kept with the receiver, and a store into the selection was a store
 	 into the original (Bugs3 B42).  at:put: makes a fresh Association in
 	 the new dictionary, which is what a selection has to be.  reject: is
-	 1983's `self select: [... == false]' and is fixed by this too."
+	 1983's `self select: [... == false]' and is fixed by this too.
+
+	 And the new dictionary is sized for all of me before anything goes
+	 in: filled from an unsized one in my own order, a selection that kept
+	 most of 40,000 String keys took 24 s (Bugs08 KERNA-11; see
+	 Set>>makeRoomFor:)."
 	| newCollection |
-	newCollection := self species new.
+	newCollection := self species new: self size * 4 // 3 + 2.
 	self associationsDo: [:each |
 		(aBlock value: each value)
 			ifTrue: [newCollection at: each key put: each value]].
@@ -273,9 +285,44 @@ Dictionary >> addAll: aCollection [
 
 	 A Dictionary's do: yields values, so `d addAll: otherDictionary'
 	 handed each VALUE to add:, which sent it key (Bugs6 KERNA-23).  Pharo
-	 walks the associations; so does this."
+	 walks the associations; so does this, with room made for them first
+	 (Bugs08 KERNA-11; see Set>>makeRoomFor:)."
 	(aCollection isKindOf: Dictionary)
-		ifTrue: [aCollection keysAndValuesDo: [:key :value | self at: key put: value]]
+		ifTrue: [
+			aCollection == self ifFalse: [self makeRoomFor: aCollection size].
+			aCollection keysAndValuesDo: [:key :value | self at: key put: value]]
 		ifFalse: [super addAll: aCollection].
 	^aCollection
+]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> keys [
+	"1983's, a Set of my keys, sized so that it never grows while they go
+	 in.  1983 sized it at exactly my size, and a Set grows at three
+	 quarters full: at 8,192 keys the copy took ten times as long as at
+	 6,000 (Bugs08 KERNA-11; see Set>>makeRoomFor:)."
+	| aSet |
+	aSet := Set new: self size * 4 // 3 + 2.
+	self keysDo: [:key | aSet add: key].
+	^aSet
+]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> values [
+	"1983's, a Bag of my values, sized for them (Bugs08 KERNA-11; see
+	 Set>>makeRoomFor:)."
+	| aBag |
+	aBag := Bag new: self size.
+	self do: [:value | aBag add: value].
+	^aBag
+]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> collect: aBlock [
+	"1983's, a Bag of what the block answers for each value, sized for
+	 them (Bugs08 KERNA-11; see Set>>makeRoomFor:)."
+	| newCollection |
+	newCollection := Bag new: self size.
+	self do: [:each | newCollection add: (aBlock value: each)].
+	^newCollection
 ]

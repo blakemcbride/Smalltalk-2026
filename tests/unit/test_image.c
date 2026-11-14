@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3557
+#define LIB_METHODS             3571
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3206551);
+    check_integer("(SourceFiles at: 1) contents size", 3213014);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14839,6 +14839,65 @@ test_bugs8_lib(void)
                  "  (s copyReplaceAll: 'x' with: 'y') == s} printString",
                  "('bb' 'aaba' '' 'sYm' (1 2 0 5 6 ) an OrderedCollection(1 9 1 9 ) "
                  "a ByteArray(1 5 5 3 5 5 ) Text 'axyz axyz' (2 1 1 1 1 1 1 1 1 ) true )");
+
+    /*
+     *  KERNA-11.  A Set, Bag or Dictionary copied from another in that
+     *  one's own order, into a new one that starts small and doubles, was
+     *  quadratic: do: hands elements out in the order of their buckets,
+     *  each stretch of the old table is swept across all of the smaller
+     *  new one, and the sweeps pile into long clusters.  `aDictionary
+     *  select:' keeping 40,000 String keys took 24 s, and asJsonString
+     *  51 s.  Every such copy in the library is sized for what it will
+     *  hold before the first element goes in now, so it never grows while
+     *  they do, and then the order costs nothing.  The first check counts
+     *  the comparisons -- keys of a class whose = counts itself, with a
+     *  String's hash, each its own value -- in each of twelve copies of
+     *  2,048 of them, and wants fewer than three and a half a key: the
+     *  new copies make at most three, the old made 4.4 to 19, and more
+     *  the more there are.  `keys' and asSet, which 1983 did size, at
+     *  exactly the size, are among the old ones, because a Set grows at
+     *  three quarters full.  The counter is an Array the keys share, not
+     *  a global: at:put: on Smalltalk takes its lock, and the check has to
+     *  stay well inside the bytecode budget.  The second check is what
+     *  the copies answer.  Before: all twelve false; the second as it is
+     *  now.
+     */
+    check_string("| k d s b r count n cnt | "
+                 "k := Object subclass: #Bugs8K11Key instanceVariableNames: 'n h c' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8'. "
+                 "k compile: 'n: i c: anArray  n := i. h := i printString hash. c := anArray' "
+                 "  classified: 'probe' notifying: nil. "
+                 "k compile: 'n ^n' classified: 'probe' notifying: nil. "
+                 "k compile: 'hash ^h' classified: 'probe' notifying: nil. "
+                 "k compile: '= other  c at: 1 put: (c at: 1) + 1. "
+                 "  ^other class == self class and: [n = other n]' classified: 'probe' notifying: nil. "
+                 "cnt := Array with: 0. n := 2048. "
+                 "d := Dictionary new. 1 to: n do: [:i | | x | x := k new n: i c: cnt. d at: x put: x]. "
+                 "s := d keys. b := s asBag. "
+                 "count := [:blk | cnt at: 1 put: 0. blk value. (cnt at: 1) < (n * 7 // 2)]. "
+                 "r := {count value: [d select: [:v | true]]. count value: [d keys]. "
+                 "  count value: [d values]. count value: [d collect: [:v | v]]. "
+                 "  count value: [s select: [:x | true]]. count value: [s asSet]. "
+                 "  count value: [s asBag]. count value: [b select: [:x | true]]. "
+                 "  count value: [b collect: [:x | x]]. count value: [s union: #()]. "
+                 "  count value: [(Dictionary new at: (k new n: 0 c: cnt) put: 0; yourself) , d]. "
+                 "  count value: [Set new addAll: s; yourself]}. "
+                 "Smalltalk removeClassNamed: #Bugs8K11Key. "
+                 "^r printString",
+                 "(true true true true true true true true true true true true )");
+    check_string("| d e b j | d := Dictionary new. 1 to: 300 do: [:i | d at: i printString put: i]. "
+                 "e := Dictionary new. e at: '1' put: 'one'; at: 'x' put: 0. "
+                 "b := #(1 1 2 3 3 3) asBag. j := JSONObject withAll: (Dictionary new at: 'a' put: 1; yourself). "
+                 "^{(d select: [:v | v odd]) size. (d reject: [:v | v odd]) size. "
+                 "  (d select: [:v | true]) = d. d keys = (d associations collect: [:a | a key]) asSet. "
+                 "  (d values inject: 0 into: [:x :y | x + y]). (d collect: [:v | v \\\\ 3]) asSet size. "
+                 "  (e , d) size. (e , d) at: '1'. (d , e) at: '1'. "
+                 "  (Dictionary new addAll: d; yourself) = d. (d copy addAll: e; yourself) size. "
+                 "  (b select: [:x | x > 1]) size. (b collect: [:x | x * 10]) occurrencesOf: 30. "
+                 "  b asBag = b. (b asBag occurrencesOf: 3). ((1 to: 10) asSet union: (5 to: 15)) size. "
+                 "  (Set new addAll: (1 to: 50) asSet; yourself) size. j at: 'a'. "
+                 "  #(nil 1 nil) asSet size} printString",
+                 "(150 150 true true 45150 3 301 1 'one' true 301 4 3 true 3 15 50 1 2 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

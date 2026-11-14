@@ -147,3 +147,56 @@ Set >> findElementOrNil: anObject [
 					pass > 2 ifTrue: [^self grow findElementOrNil: anObject]]].
 	^index
 ]
+
+{ #category : '*Collections-Protocol' }
+Set >> makeRoomFor: anInteger [
+	"Grow now, if I have to, so that anInteger more elements go in
+	 without my growing while they do; answer myself.
+
+	 WHY A COPY IS PRESIZED (Bugs08 KERNA-11).  A hashed collection is a
+	 table probed linearly from the element's bucket, and do: walks the
+	 table from the first slot, so it hands its elements out in the order
+	 of their buckets.  Put them in that order into a table that starts at
+	 two slots and doubles, and while the new table is the smaller, each
+	 stretch of the old one is swept across all of the new: every sweep
+	 lands on the runs the sweeps before it left, the table is a few long
+	 clusters until it next grows, and an insertion probes to the end of
+	 one.  Copying 40,000 String keys took 24 s; the same keys in any other
+	 order 0.4 s.  It is the GROWING that does it.  A table that has the
+	 room before the first element arrives never grows during the copy,
+	 and in linear probing the total probing over a set of insertions does
+	 not depend on their order -- the slots filled and the buckets aimed
+	 at are the same whichever came first -- so the order costs nothing.
+	 So every copy the library makes from a hashed collection into a new
+	 one sizes the new one first: `new: n * 4 // 3 + 2', which holds n
+	 without reaching the three-quarters at which fullCheck grows, here and
+	 in Pharo's collections (whose new: counts elements, not slots) alike.
+	 This is the same for a collection that already exists: addAll: of a
+	 Set or a Dictionary asks for the room first, through this.
+
+	 A Set of another shape -- the pharo-collections profile's keeps its
+	 table in an instance variable and has no indexed slots -- sizes
+	 itself, and is left alone."
+	self basicSize = 0 ifTrue: [^self].
+	[self basicSize - (self size + anInteger) <= (self basicSize // 4)]
+		whileTrue: [self grow]
+]
+
+{ #category : '*Collections-Protocol' }
+Set >> addAll: aCollection [
+	"Collection's, with room made first for another Set or Dictionary --
+	 whose elements arrive in the order of its table; see makeRoomFor:."
+	((aCollection isKindOf: Set) and: [aCollection ~~ self])
+		ifTrue: [self makeRoomFor: aCollection size].
+	^super addAll: aCollection
+]
+
+{ #category : '*Collections-Protocol' }
+Set >> select: aBlock [
+	"Collection's, into a collection of my kind sized for all of me; see
+	 makeRoomFor: for why it is sized."
+	| newCollection |
+	newCollection := self species new: self size * 4 // 3 + 2.
+	self do: [:each | (aBlock value: each) ifTrue: [newCollection add: each]].
+	^newCollection
+]

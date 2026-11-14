@@ -80,3 +80,51 @@ Bag >> postCopy [
 	super postCopy.
 	contents := contents copy
 ]
+
+{ #category : '*Collections-Protocol' }
+Bag class >> new: anInteger [
+	"An empty Bag with room for anInteger different elements before it
+	 grows -- elements, as in Pharo, not slots: its dictionary is made
+	 `new: anInteger * 4 // 3 + 2' (Bugs08 KERNA-11; see
+	 Set>>makeRoomFor:)."
+	^self new roomFor: anInteger
+]
+
+{ #category : '*Collections-Protocol' }
+Bag >> roomFor: anInteger [
+	"Private: replace my empty dictionary with one of the same kind that
+	 holds anInteger keys without growing; answer myself."
+	contents := contents species new: anInteger * 4 // 3 + 2
+]
+
+{ #category : '*Collections-Protocol' }
+Bag >> select: aBlock [
+	"Collection's, into a Bag sized for all my different elements (Bugs08
+	 KERNA-11; see Set>>makeRoomFor:)."
+	| newCollection |
+	newCollection := self species new: contents size.
+	self do: [:each | (aBlock value: each) ifTrue: [newCollection add: each]].
+	^newCollection
+]
+
+{ #category : '*Collections-Protocol' }
+Bag >> collect: aBlock [
+	"Collection's, into a Bag sized for all my different elements (Bugs08
+	 KERNA-11; see Set>>makeRoomFor:)."
+	| newCollection |
+	newCollection := self species new: contents size.
+	self do: [:each | newCollection add: (aBlock value: each)].
+	^newCollection
+]
+
+{ #category : '*Collections-Protocol' }
+Bag >> asBag [
+	"A new Bag of my elements at my counts, sized for them and filled a
+	 count at a time rather than an occurrence at a time (Bugs08 KERNA-11;
+	 see Set>>makeRoomFor:)."
+	| aBag |
+	aBag := Bag new: contents size.
+	contents keysAndValuesDo: [:element :count |
+		aBag add: element withOccurrences: count].
+	^aBag
+]
