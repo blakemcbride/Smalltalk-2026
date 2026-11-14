@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3576
+#define LIB_METHODS             3577
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3222244);
+    check_integer("(SourceFiles at: 1) contents size", 3224509);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15197,6 +15197,77 @@ test_bugs8m_lib(void)
             printf("  skipped FILES-17 through SQLite: no SQLITE3 driver\n");
         unlink(db);
     }
+
+    /*
+     *  KERNB-10.  A redefinition refused because of a SUBCLASS -- a name
+     *  the subclass declares that the class now gives it, or a subclass
+     *  pushed past sixty-four fields -- was refused only after
+     *  validateFrom: had moved the class's instances, and its first
+     *  subclasses', to copies that were then never installed: the class
+     *  in Smalltalk kept its old shape and its instances belonged to an
+     *  orphan.  Every subclass's layout is checked now, from
+     *  subclassOf:..., before anything moves.  The check refuses `c' on
+     *  A (C declares it), accepts `q', then refuses `r' once D below C
+     *  holds sixty-four fields, and after each asks whether the
+     *  instances are still the installed classes'.  Before: the first
+     *  refusal left (false false true ('a' ) ('a' 'c' ) false ) -- A and
+     *  B's instances on copies with a field c that Smalltalk's A has not
+     *  -- and every later answer followed from it.  The second check is
+     *  the same on the class side: A class given a class-instance
+     *  variable C class already declares.  Before: (false 42 ...), A's
+     *  metaclass replaced by one never installed.
+     */
+    check_string("| def a ia ib ic id names r k | "
+                 "def := [:sup :n :v | sup subclass: n instanceVariableNames: v "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8']. "
+                 "k := [:n | Smalltalk at: n]. "
+                 "a := def value: Object value: #Bugs8K10A value: 'a'. "
+                 "def value: a value: #Bugs8K10B value: 'b'. "
+                 "def value: (k value: #Bugs8K10B) value: #Bugs8K10C value: 'c'. "
+                 "a compile: 'a ^a' classified: 'probe' notifying: nil. "
+                 "a compile: 'a: x a := x' classified: 'probe' notifying: nil. "
+                 "ia := a new a: 1; yourself. ib := (k value: #Bugs8K10B) new a: 2; yourself. "
+                 "ic := (k value: #Bugs8K10C) new a: 3; yourself. "
+                 "r := OrderedCollection new. "
+                 "r add: ([a addInstVarName: 'c'. 'accepted'] on: Error do: [:e | e messageText]). "
+                 "r add: {ia class == (k value: #Bugs8K10A). ib class == (k value: #Bugs8K10B). "
+                 "  ic class == (k value: #Bugs8K10C). (k value: #Bugs8K10A) instVarNames. "
+                 "  ia class instVarNames. ((k value: #Bugs8K10A) allInstances includes: ia)}. "
+                 "(k value: #Bugs8K10A) addInstVarName: 'q'. "
+                 "r add: {ia class == (k value: #Bugs8K10A). ib class == (k value: #Bugs8K10B). "
+                 "  ic class == (k value: #Bugs8K10C). (k value: #Bugs8K10A) instVarNames. "
+                 "  ia a. ic a}. "
+                 "names := WriteStream on: String new. "
+                 "1 to: 60 do: [:i | names nextPutAll: 'd', i printString; space]. "
+                 "id := (def value: (k value: #Bugs8K10C) value: #Bugs8K10D value: names contents) new. "
+                 "r add: ([(k value: #Bugs8K10A) addInstVarName: 'r'. 'accepted'] "
+                 "  on: Error do: [:e | e messageText]). "
+                 "r add: {ia class == (k value: #Bugs8K10A). id class == (k value: #Bugs8K10D). "
+                 "  (k value: #Bugs8K10A) instVarNames. id class instSize}. "
+                 "#(Bugs8K10D Bugs8K10C Bugs8K10B Bugs8K10A) do: [:n | Smalltalk removeClassNamed: n]. "
+                 "^r asArray printString",
+                 "('c is reserved (maybe in a superclass), and Bugs8K10C declares it' "
+                 "(true true true ('a' ) ('a' ) true ) (true true true ('a' 'q' ) 1 3 ) "
+                 "'Bugs8K10D would have 65 instance variables, its superclasses'' included; "
+                 "the bytecode set addresses 64' (true true ('a' 'q' ) 64 ) )");
+    check_string("| def a c r ma | "
+                 "def := [:sup :n :v | sup subclass: n instanceVariableNames: v "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8']. "
+                 "a := def value: Object value: #Bugs8K10A value: 'a'. "
+                 "c := def value: a value: #Bugs8K10C value: 'c'. "
+                 "c class instanceVariableNames: 'x'. "
+                 "c class compile: 'x ^x' classified: 'probe' notifying: nil. "
+                 "c class compile: 'x: v x := v' classified: 'probe' notifying: nil. "
+                 "(Smalltalk at: #Bugs8K10C) x: 42. ma := a class. "
+                 "r := OrderedCollection new. "
+                 "r add: ([a class instanceVariableNames: 'x'. 'accepted'] "
+                 "  on: Error do: [:e | e messageText]). "
+                 "r add: {(Smalltalk at: #Bugs8K10A) class == ma. (Smalltalk at: #Bugs8K10C) x. "
+                 "  (Smalltalk at: #Bugs8K10C) class instVarNames. ma instVarNames}. "
+                 "#(Bugs8K10C Bugs8K10A) do: [:n | Smalltalk removeClassNamed: n]. "
+                 "^r asArray printString",
+                 "('x is reserved (maybe in a superclass), and Bugs8K10C class declares it' "
+                 "(true 42 ('x' ) () ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

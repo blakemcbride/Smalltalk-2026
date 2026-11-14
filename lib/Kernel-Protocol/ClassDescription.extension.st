@@ -13,6 +13,15 @@ its far fields unreachable from any method and each accessor refused one at a
 time with a message about the variable rather than the class.  The class is
 what is wrong, so the class is what is refused, here, where every definition
 passes.
+
+And so are its subclasses, before anything is moved.  A definition that
+changes a class's instance variables lays every subclass out again under it,
+and a subclass can be refused there -- a name it declares is now inherited,
+or it would pass sixty-four.  1983 found that out one subclass at a time,
+after the class's own instances had been moved to the new class; the
+refusal then left them on a class that was never installed (Bugs08
+KERNB-10).  The whole tree is checked here first, so a refused definition
+changes no instance.
 "
 Extension { #name : 'ClassDescription' }
 
@@ -25,7 +34,10 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 	 1983's method with one check added, at the point where the full list
 	 of names is first known -- the same point as the reserved-name check,
 	 and refused the same way, with an error and the bad block: more than
-	 sixty-four instance variables in all.  See the class comment above.
+	 sixty-four instance variables in all.  And once the class's own names
+	 pass, the same two checks on every subclass the change will lay out
+	 again, which 1983 made only after the instances had moved (Bugs08
+	 KERNB-10).  See the class comment above.
 	 Everything else is Xerox's, in Xerox's order -- the superclass
 	 change, the reserved-name check, the format -- because the Browser
 	 and TonelReader both depend on which of those happens when."
@@ -59,6 +71,8 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 				[self error: fieldName , ' is reserved (maybe in a superclass)'.
 				^badBlock value].
 		usedNames add: fieldName].
+	(new ~= old and: [self layoutOfSubclassesOf: oldClass isRefusedUnder: new])
+		ifTrue: [^badBlock value].
 	instanceVariables := newInstVarArray size = 0
 		ifTrue: [nil]
 		ifFalse: [newInstVarArray].
@@ -74,6 +88,49 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 	"format changed"
 	(invalid and: [self reshapeIsRefusedFor: oldClass]) ifTrue: [^badBlock value].
 	^invalid
+]
+
+{ #category : '*Kernel-Protocol' }
+ClassDescription >> layoutOfSubclassesOf: oldClass isRefusedUnder: names [
+	"Whether a subclass of oldClass, at any depth, could not be laid out
+	 again under a superclass whose instance variables, its own
+	 superclasses' included, are names -- a name it declares would now be
+	 inherited, or it would pass sixty-four in all.  Raised as the
+	 receiver's own layout is refused, with the same words and the
+	 subclass named, and answered true so the caller can take the bad
+	 block if the error is proceeded.
+
+	 ASKED BEFORE ANYTHING MOVES (Bugs08 KERNB-10).  1983's
+	 validateFrom:in:instanceVariableNames:methods: migrates the class's
+	 instances to the new class and only then walks the subclasses,
+	 laying each out again; the checks that can refuse a subclass ran
+	 there, one subclass at a time.  So `KbA addInstVarName: ''c''' with a
+	 KbC below that already declares c raised `c is reserved' after every
+	 KbA and KbB had been moved to copies that were then never installed:
+	 the definition was refused, Smalltalk kept the old class, and its
+	 instances belonged to an orphan that later reshapes never reached.
+	 Pharo's and Squeak's class builders check the whole subclass tree
+	 first; so does this, from the point every definition passes
+	 through, so that a refused definition has changed nothing a
+	 refusal of the class's own layout would not have."
+	oldClass subclasses do: [:sub | | all used |
+		all := names , sub instVarNames.
+		all size > 64
+			ifTrue:
+				[self error: sub name , ' would have ' , all size printString
+					, ' instance variables, its superclasses'' included; the bytecode set addresses 64'.
+				^true].
+		used := #(self super thisContext true false nil ) asSet.
+		all do:
+			[:fieldName |
+			(used includes: fieldName)
+				ifTrue:
+					[self error: fieldName , ' is reserved (maybe in a superclass), and '
+						, sub name , ' declares it'.
+					^true].
+			used add: fieldName].
+		(self layoutOfSubclassesOf: sub isRefusedUnder: all) ifTrue: [^true]].
+	^false
 ]
 
 { #category : '*Kernel-Protocol' }
