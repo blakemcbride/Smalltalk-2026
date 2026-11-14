@@ -2812,6 +2812,31 @@ settle_depth_after_unwind(int discarded)
 }
 
 /*
+ *  Room for a send the VM makes in place of a `^' (Bugs08 INTERP-13).
+ *
+ *  cannotReturn: and aboutToReturn:through: push two and three objects
+ *  that no bytecode counted, into the frame of the block that is
+ *  returning.  ST_context_slots_for leaves every compiled method's
+ *  contexts three slots for exactly this, but a context made by hand --
+ *  `MethodContext new: 12', a header with no frame size in it -- can
+ *  still be short, and ST_push only notes a refused push and returns: the
+ *  send then went out with whatever lay under the pushes that did land as
+ *  its receiver.  So the room is asked for first, and a frame that has
+ *  none is abandoned as a CorruptMethod, which is what it is, rather than
+ *  sent to a temporary.
+ */
+static int
+vm_send_has_room(uint32_t pushes, const char *why)
+{
+    if (ST_stack_room() >= pushes)
+        return 1;
+    if (!st_vm.corrupt_reason)
+        st_vm.corrupt_reason = why;
+    st_vm.instruction_pointer = st_vm.method_end;
+    return 0;
+}
+
+/*
  *  A non-local return whose home method has already returned.
  *
  *  The selector is looked up before it is sent, because the 1983 library
@@ -2833,6 +2858,9 @@ send_cannot_return(st_oop ctx, st_oop result)
         st_vm.running = 0;
         return;
     }
+    if (!vm_send_has_room(2, "a cannotReturn: with no room in its frame "
+                             "for the context and the value"))
+        return;
     ST_push(ctx);
     ST_push(result);
     ST_send_selector(ST_SELECTOR_CANNOT_RETURN, 1);
@@ -3097,6 +3125,10 @@ send_about_to_return(st_oop ctx, st_oop result, st_oop unwind)
                                   OM_fetch_pointer(ST_CTX_CLOSURE, ctx))), 0);
         return;
     }
+    if (!vm_send_has_room(3, "an aboutToReturn:through: with no room in "
+                             "its frame for the context, the value and the "
+                             "unwind context"))
+        return;
     ST_push(ctx);
     ST_push(result);
     ST_push(unwind);

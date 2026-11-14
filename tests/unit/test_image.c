@@ -14599,6 +14599,51 @@ test_bugs7f_kern(void)
 }
 
 /*
+ *  Bugs08, the VM group's mediums: INTERP-13, KERNB-7, INTERP-14,
+ *  KERNB-2, OM-1, OM-4.  Image-side doIts, as test_bugs8m_vm's.
+ */
+static void
+test_bugs8n_vm(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  INTERP-13.  A `^' from a block through an ensure: or ifCurtailed:
+     *  is sent as aboutToReturn:through:, three pushes the bytecode did
+     *  not count.  A block at its frame's deepest point when it returned
+     *  -- ten temporaries and `^t1' -- had room for two, and the send went
+     *  to a nil temporary.  `^self' with thirteen temporaries pushes all
+     *  three onto a full frame; a dead home's cannotReturn: two.  Before:
+     *  the first two were 'Message not understood: aboutToReturn:through:
+     *  (sent to a UndefinedObject)', with the unwind block run.
+     */
+    check_string("| cls r | "
+                 "cls := Object subclass: #Bugs8nUnwind instanceVariableNames: 'log' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8n'. "
+                 "cls compile: 'log ^log' classified: 'probe' notifying: nil. "
+                 "cls compile: 'deep10 log := OrderedCollection new. "
+                 "  [| t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 | t1 := 7. ^t1] "
+                 "    ensure: [log add: #e]. ^0' classified: 'probe' notifying: nil. "
+                 "cls compile: 'curtail10 log := OrderedCollection new. "
+                 "  [| t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 | t1 := 7. ^t1] "
+                 "    ifCurtailed: [log add: #c]. ^0' classified: 'probe' notifying: nil. "
+                 "cls compile: 'self13 log := OrderedCollection new. "
+                 "  [| t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 | ^self] "
+                 "    ensure: [log add: #s]. ^0' classified: 'probe' notifying: nil. "
+                 "cls compile: 'dead ^[| t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 | ^self]' "
+                 "  classified: 'probe' notifying: nil. "
+                 "r := OrderedCollection new. "
+                 "#(#deep10 #curtail10 #self13) do: [:sel | | o v | o := cls new. "
+                 "  v := [o perform: sel] on: Error do: [:e | e return: e messageText]. "
+                 "  r add: (v == o ifTrue: [#self] ifFalse: [v]); add: o log asArray]. "
+                 "r add: ([cls new dead value] on: Error do: [:e | e return: e messageText]). "
+                 "^r asArray printString",
+                 "(7 (e ) 7 (c ) self (s ) 'return from a method that has already returned' )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the VM group.  Image-side doIts, in-process where the old
  *  behaviour fails the check without taking the test binary with it.
  */
@@ -16839,6 +16884,7 @@ main(void)
     test_bugs7e_net();
     test_bugs7e_vm();
     test_bugs7f_kern();
+    test_bugs8n_vm();
     test_bugs8m_vm();
     test_bugs8_lib();
     test_bugs8m_lib();

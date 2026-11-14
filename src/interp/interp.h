@@ -250,9 +250,24 @@ ST_context_slots_for(st_oop header)
      *  arguments (see send_does_not_understand).  Below the floor the floor
      *  already leaves the slot, so this costs one slot in the contexts of
      *  the few methods whose frame is larger than a small context.
+     *
+     *  And two more than that, three in all, for the largest push the VM
+     *  makes on its own account (Bugs08 INTERP-13): a `^' from a block
+     *  with an ensure: or ifCurtailed: between it and its home becomes
+     *  `aBlockContext aboutToReturn: value through: unwindContext', and
+     *  send_about_to_return pushes all three where the bytecode counted
+     *  none -- `^x' popped the one it pushed, `^self' and `^nil' never
+     *  pushed one.  A block that stands at its frame's deepest point when
+     *  it returns -- ten temporaries and `^t1' -- had one slot of the three
+     *  it needed: the last push was refused, and the send went out anyway
+     *  with the slot below for its receiver, a nil temporary, so the method
+     *  raised MessageNotUnderstood about nil instead of returning.  With a
+     *  dead home the same `^self' is cannotReturn: with two pushes.  Below
+     *  the floor this is free; above it, sixteen bytes more per context of
+     *  the methods larger than a small context.
      */
     if (stated) {
-        uint32_t    want = (uint32_t) (ST_CTX_TEMP_FRAME_START + stated + 1);
+        uint32_t    want = (uint32_t) (ST_CTX_TEMP_FRAME_START + stated + 3);
 
         return want > ST_SMALL_CONTEXT_SLOTS ? want : ST_SMALL_CONTEXT_SLOTS;
     }
