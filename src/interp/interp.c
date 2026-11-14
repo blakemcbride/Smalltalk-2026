@@ -3426,12 +3426,38 @@ run_method_found(st_oop receiver, st_oop method)
     }
 
     /*
-     *  A method with a header extension carries its own argument count; it
-     *  must agree with what the send bytecode supplied, or the stack frame
-     *  we are about to build would be misaligned.
+     *  The method's own argument count must agree with what the send
+     *  supplied, or the stack frame we are about to build would be
+     *  misaligned.
+     *
+     *  For EVERY method that gets this far, not only one with a header
+     *  extension (Bugs08 INTERP-9).  The test was written for flag 7, whose
+     *  count is in the extension, and the methods that carry the count AS
+     *  their flag -- no primitive and at most four arguments, the commonest
+     *  kind there is -- were activated whatever the send held.
+     *  activate_new_method copies every argument the send pushed into the
+     *  new frame from slot six on, and a small context has twelve slots
+     *  past the six fixed ones: a 13-argument selector installed over
+     *  `zero ^7' (addSelector:withMethod:, `methodDict at:put:', an alias
+     *  table, a code generator that got one arity wrong) wrote the
+     *  thirteenth argument one slot past the context's body, and
+     *  OM_store_pointer released the `old value' it read there as if it
+     *  were an object.  The heap was corrupt and the whole server aborted
+     *  in malloc a few collections later; with fewer arguments it was
+     *  silent -- the extra ones landed in the method's temporaries, and a
+     *  method of more arguments than were sent saw nil for the rest.  The
+     *  compiler cannot make such a send, and the perform primitives and
+     *  188 refuse one before they get here, so this is a dictionary entry
+     *  whose selector's arity is not the method's.
+     *
+     *  What is left past the quick returns is flags 0-4, 7, and a flag 6
+     *  whose field the receiver does not have (activated below so that it
+     *  meets the CorruptMethod check); method_argument_count answers the
+     *  flag, the extension's count, and 0 for those.  Flags 5 and 6 that
+     *  did return quickly read no argument and pop what was sent, so they
+     *  need no test.
      */
-    if (ST_header_flag_value(header) == 7
-     && method_argument_count(method) != st_vm.argument_count) {
+    if (method_argument_count(method) != st_vm.argument_count) {
         /*
          *  Name the selector and show the stack.  The count alone says a
          *  frame would have been misaligned and nothing about where -- and
@@ -3448,7 +3474,8 @@ run_method_found(st_oop receiver, st_oop method)
          *  perform primitives now fail on the mismatch before the stack is
          *  shuffled, as the Blue Book's primitivePerform does, so what
          *  still reaches here is a compiler that emitted a send with the
-         *  wrong count.  That is a bug worth a line on stderr, and it is
+         *  wrong count, or a method installed under a selector of another
+         *  arity.  That is a bug worth a line on stderr, and it is
          *  still one process's bug: the receiver did not understand the
          *  message as it was sent, which is what doesNotUnderstand: means,
          *  and the Message it is handed carries the arguments as they

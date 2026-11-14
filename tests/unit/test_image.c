@@ -14596,6 +14596,52 @@ test_bugs7f_kern(void)
 }
 
 /*
+ *  Bugs08, the VM group.  Image-side doIts, in-process where the old
+ *  behaviour fails the check without taking the test binary with it.
+ */
+static void
+test_bugs8m_vm(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  INTERP-9.  A method whose argument count is its header flag (no
+     *  primitive, four arguments or fewer) was activated whatever the send
+     *  held: `zero ^7' installed under a 13-keyword selector wrote the
+     *  thirteenth argument past the end of its context and the heap was
+     *  corrupt; under a 2-keyword one it answered 7 with the arguments in
+     *  its temporaries.  Both are the doesNotUnderstand: a flag-7 method
+     *  already got, carrying the arguments as they were sent.  And a
+     *  two-argument method sent as a unary is refused the same way rather
+     *  than seeing nil for both.  Before: the 13-argument send aborted
+     *  the binary in free(); without it the answer was (7 7 (nil nil ) 7 ).
+     */
+    check_string("| cls dnu | "
+                 "cls := Object subclass: #Bugs8mArity instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8m'. "
+                 "cls compile: 'zero ^7' classified: 'probe' notifying: nil. "
+                 "cls compile: 'p: a q: b ^{a. b}' classified: 'probe' notifying: nil. "
+                 "cls addSelector: #k0:k1:k2:k3:k4:k5:k6:k7:k8:k9:k10:k11:k12: "
+                 "  withMethod: (cls compiledMethodAt: #zero). "
+                 "cls addSelector: #k0:k1:k2:k3:k4:k5:k6:k7:k8:k9:k10:k11: "
+                 "  withMethod: (cls compiledMethodAt: #zero). "
+                 "cls addSelector: #a:b: withMethod: (cls compiledMethodAt: #zero). "
+                 "cls addSelector: #pq withMethod: (cls compiledMethodAt: #p:q:). "
+                 "dnu := [:blk | blk on: MessageNotUnderstood do: [:e | "
+                 "  e return: e message selector size printString, '/', "
+                 "    e message arguments size printString]]. "
+                 "^{dnu value: [cls new k0: 1 k1: 2 k2: 3 k3: 4 k4: 5 k5: 6 k6: 7 "
+                 "    k7: 8 k8: 9 k9: 10 k10: 11 k11: 12 k12: 13]. "
+                 "  dnu value: [cls new k0: 1 k1: 2 k2: 3 k3: 4 k4: 5 k5: 6 k6: 7 "
+                 "    k7: 8 k8: 9 k9: 10 k10: 11 k11: 12]. "
+                 "  dnu value: [cls new a: 1 b: 2]. dnu value: [cls new pq]. "
+                 "  cls new zero} printString",
+                 "('42/13' '38/12' '4/2' '2/0' 7 )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the LIB group.  Image-side, in-process doIts.  A check about
  *  time is a SHAPE under evaluate()'s twenty-million-bytecode budget, as
  *  test_bugs3_hashing explains: the old code cannot finish inside it and
@@ -16349,6 +16395,7 @@ main(void)
     test_bugs7e_net();
     test_bugs7e_vm();
     test_bugs7f_kern();
+    test_bugs8m_vm();
     test_bugs8_lib();
     test_bugs7f_net();
     test_bugs7f_gui();
