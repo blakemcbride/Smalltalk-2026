@@ -1020,6 +1020,8 @@ visit_held(om_visit_fn visit)
 }
 
 static int  remove_link_from_list(st_oop link, st_oop list);
+static int  is_process_link(st_oop link);
+static int  is_list_shaped(st_oop list);
 
 /*
  *  The first process on the list that is allowed to run, taken off it
@@ -1034,13 +1036,11 @@ take_first_runnable(st_oop list)
 
     if (ST_load_relaxed(&detach_count) == 0)
         return SCHED_remove_first_link(list);
-    if (!OM_is_present(list) || !OM_pointer_bit(list)
-     || OM_fetch_word_length(list) <= ST_LIST_LAST_LINK)
+    if (!is_list_shaped(list))
         return ST_NIL;
     link = OM_fetch_pointer(ST_LIST_FIRST_LINK, list);
     while (OM_is_present(link)) {
-        if (!OM_pointer_bit(link)
-         || OM_fetch_word_length(link) <= ST_PROCESS_MY_LIST)
+        if (!is_process_link(link))
             return ST_NIL;
         if (!is_named(link)) {
             if (link == OM_fetch_pointer(ST_LIST_FIRST_LINK, list))
@@ -1296,6 +1296,74 @@ SCHED_active_process(void)
 
 /*  ----------  Linked lists  ----------  */
 
+/*
+ *  Whether the scheduler may take `link' for a Process: a pointer object
+ *  with the four fields a Process has -- nextLink, suspendedContext,
+ *  priority, myList -- since those are the fields every list operation
+ *  below reads AND WRITES (Bugs08 OM-12).
+ *
+ *  The guards here used to ask only for a nextLink, which is what a Link
+ *  has, and then clear the process's myList: field 3 of a one-field
+ *  object.  `s add: Link new. s signal' made that store sixteen bytes past
+ *  the Link's body, into the next malloc chunk's header, and two thousand
+ *  of them aborted the run in malloc -- before SCHED_resume refused the
+ *  "process" it had been handed.  A Semaphore is a LinkedList, and add:,
+ *  addFirst: and instVarAt:put: are its protocol, so this is ordinary
+ *  Smalltalk reaching raw memory, which doc/CONCURRENCY.md's first
+ *  guarantee says it cannot.  One predicate, used by every function that
+ *  takes a link off a list, puts one on, or walks to one, so that no two
+ *  of them disagree about what a link is.
+ *
+ *  The SHAPE and not the class.  The class would need a walk up the chain
+ *  on the hottest path there is, every process switch, and what keeps the
+ *  heap whole is that each field written is inside the body; a pointer
+ *  object of four fields that is not a Process is refused one step later,
+ *  by SCHED_resume, when its suspendedContext turns out not to be one.
+ */
+static int
+is_process_link(st_oop link)
+{
+    return OM_is_present(link) && OM_pointer_bit(link)
+        && OM_fetch_word_length(link) > ST_PROCESS_MY_LIST;
+}
+
+/*  A LinkedList's two fields, firstLink and lastLink, are there to read. */
+static int
+is_list_shaped(st_oop list)
+{
+    return OM_is_present(list) && OM_pointer_bit(list)
+        && OM_fetch_word_length(list) > ST_LIST_LAST_LINK;
+}
+
+/*
+ *  Whether a process may be appended to the list: it is empty by its head,
+ *  or its tail is a process whose nextLink is the field the append writes.
+ *
+ *  Emptiness is the head's to say, as SCHED_is_empty_list says it -- with
+ *  no firstLink nothing on the list is reachable, and the append writes
+ *  only the list's own two fields.  But a list with a head is taken to
+ *  have a tail, and the append stored the newcomer into field 0 of
+ *  whatever lastLink held: a list whose firstLink had been set and whose
+ *  lastLink was still nil wrote into nil's body -- the one object every
+ *  nil in the image is -- and the run died in free() at exit (Bugs08
+ *  OM-12).  Such a list is malformed, and appending to it is refused.  So
+ *  is one whose head is not a process: SCHED_remove_first_link will never
+ *  take that head, so nothing queued behind it would ever be woken.
+ */
+static int
+list_takes_a_last_link(st_oop list)
+{
+    st_oop  first;
+
+    if (!is_list_shaped(list))
+        return 0;
+    first = OM_fetch_pointer(ST_LIST_FIRST_LINK, list);
+    if (first == ST_NIL)
+        return 1;
+    return is_process_link(first)
+        && is_process_link(OM_fetch_pointer(ST_LIST_LAST_LINK, list));
+}
+
 int
 SCHED_is_empty_list(st_oop list)
 {
@@ -1354,8 +1422,7 @@ SCHED_remove_first_link(st_oop list)
      *  malformed one should look like: the signal is remembered as an excess
      *  and nothing is resumed.
      */
-    if (!OM_is_present(list) || !OM_pointer_bit(list)
-     || OM_fetch_word_length(list) <= ST_LIST_LAST_LINK)
+    if (!is_list_shaped(list))
         return ST_NIL;
     first = OM_fetch_pointer(ST_LIST_FIRST_LINK, list);
     if (first == ST_NIL)
@@ -1364,10 +1431,10 @@ SCHED_remove_first_link(st_oop list)
      *  Pointer objects only.  A byte object -- a String, a Symbol -- has a
      *  word length of its own that says nothing about how many FIELDS it
      *  has, which is none, so the length test alone lets one through and
-     *  field 0 is past the end of it.
+     *  field 0 is past the end of it.  And a whole Process, not a Link:
+     *  myList, field 3, is cleared below (Bugs08 OM-12; is_process_link).
      */
-    if (!OM_is_present(first) || !OM_pointer_bit(first)
-     || OM_fetch_word_length(first) <= ST_LINK_NEXT)
+    if (!is_process_link(first))
         return ST_NIL;
 
     /*
@@ -1436,11 +1503,10 @@ SCHED_remove_first_link(st_oop list)
 void
 SCHED_add_last_link(st_oop link, st_oop list)
 {
+    st_oop  first;
+
     /*  The same guard from the other side: never chain a non-link.  */
-    if (!OM_is_present(link) || !OM_is_present(list)
-     || !OM_pointer_bit(link) || !OM_pointer_bit(list)
-     || OM_fetch_word_length(link) <= ST_PROCESS_MY_LIST
-     || OM_fetch_word_length(list) <= ST_LIST_LAST_LINK)
+    if (!is_process_link(link) || !is_list_shaped(list))
         return;
     /*
      *  A process already on a list is not put on another.
@@ -1471,7 +1537,25 @@ SCHED_add_last_link(st_oop link, st_oop list)
                             "again; it is left where it was\n");
         return;
     }
-    if (SCHED_is_empty_list(list))
+    /*
+     *  And never append through a tail that is not a process (Bugs08
+     *  OM-12): the store below is into field 0 of lastLink, which was nil's
+     *  body when the list had a head and no tail.  SCHED_primitive_wait
+     *  asks list_takes_a_last_link first and refuses the wait, so a
+     *  waiter never parks on a list that would turn it away here; what
+     *  reaches this refusal is a ready list damaged reflectively, and it
+     *  is said once, like the refusal above, for the same reason.
+     */
+    if (!list_takes_a_last_link(list)) {
+        static int  told;
+
+        if (!told++)
+            fprintf(stderr, "st2026: a process was queued on a list whose "
+                            "ends are not processes; it is left off it\n");
+        return;
+    }
+    first = OM_fetch_pointer(ST_LIST_FIRST_LINK, list);
+    if (first == ST_NIL)
         OM_store_pointer(ST_LIST_FIRST_LINK, list, link);
     else
         OM_store_pointer(ST_LINK_NEXT,
@@ -2621,10 +2705,23 @@ remove_link_from_list(st_oop link, st_oop list)
     st_oop  previous = ST_NIL;
     st_oop  current;
 
-    if (!OM_is_present(link) || !OM_is_present(list))
+    /*
+     *  The process taken off is a whole Process, since its myList is
+     *  cleared; every link walked to reach it has a nextLink, since that
+     *  is read, and the one before it is written (Bugs08 OM-12).  The walk
+     *  read field 0 of whatever the chain held -- a 0-field Object, an
+     *  empty Array, a String -- and wrote it back through the link before:
+     *  a chain that has no nextLink to follow ends the walk, the process
+     *  is not found on it, and nothing past a body is read or written.  A
+     *  Link in the chain is walked past, as it always was: field 0 is all
+     *  the walk touches in it.
+     */
+    if (!is_process_link(link) || !is_list_shaped(list))
         return 0;
     current = OM_fetch_pointer(ST_LIST_FIRST_LINK, list);
-    while (OM_is_present(current) && current != link) {
+    while (OM_is_present(current) && current != link
+        && OM_pointer_bit(current)
+        && OM_fetch_word_length(current) > ST_LINK_NEXT) {
         previous = current;
         current  = OM_fetch_pointer(ST_LINK_NEXT, current);
     }
@@ -2978,6 +3075,20 @@ SCHED_primitive_wait(void)
             return 0;
         }
         must_wait = OM_int_value(excess) <= 0;
+        /*
+         *  A list SCHED_add_last_link would turn away is refused here,
+         *  before the process is parked (Bugs08 OM-12): parked and then
+         *  not linked, it would be on no list and in nobody's hands --
+         *  suspended for ever, with nothing to say why.  Failing the
+         *  primitive instead runs Semaphore>>wait's body, whose
+         *  primitiveFailed is an error this process can catch.  Checked
+         *  under the stripe lock, so the list cannot change between the
+         *  check and the link.
+         */
+        if (must_wait && !list_takes_a_last_link(semaphore)) {
+            stripe_unlock(lock);
+            return 0;
+        }
         if (must_wait) {
             /*
              *  Parked BEFORE it is linked, and under the lock.

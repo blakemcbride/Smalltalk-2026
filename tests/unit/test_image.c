@@ -14638,6 +14638,31 @@ test_bugs8m_vm(void)
                  "  cls new zero} printString",
                  "('42/13' '38/12' '4/2' '2/0' 7 )");
 
+    /*
+     *  OM-12.  The scheduler took any link with a nextLink for a Process
+     *  and cleared its myList, field 3: `s add: Link new. s signal' wrote
+     *  past a one-field Link and handed it to resume.  The signal is an
+     *  excess now and the Link stays where it was.  A Semaphore with a
+     *  firstLink and no lastLink had the next waiter stored into nil's
+     *  body; that wait is refused (the primitive fails, so the waiter gets
+     *  an error it can catch), and so is a wait queued behind a Link,
+     *  which no signal could ever reach.  A process waiting behind a Link
+     *  is still found by terminate.
+     */
+    check_string("| s t u log q | log := OrderedCollection new. "
+                 "s := Semaphore new. s add: Link new. s signal. "
+                 "log add: s size; add: (s instVarAt: 3). "
+                 "t := Semaphore new. t instVarAt: 1 put: Object new. "
+                 "[[t wait. log add: #woke] on: Error do: [:e | log add: e messageText]] fork. "
+                 "Processor yield. "
+                 "u := Semaphore new. q := [u wait. log add: #qwoke] fork. Processor yield. "
+                 "u addFirst: Link new. "
+                 "[[u wait. log add: #uwoke] on: Error do: [:e | log add: #refused]] fork. "
+                 "Processor yield. q terminate. "
+                 "log add: u size; add: (u first isKindOf: Process); add: (t instVarAt: 2). "
+                 "^log asArray printString",
+                 "(1 1 'a primitive has failed' refused 1 false nil )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
