@@ -178,8 +178,17 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 	 defined (TonelSource classFileOf:): another back end's Login, read by
 	 an earlier server in this image from its own directory, is a file's
 	 class and is the file's to replace, as it always was; the image's
-	 Bag, or a class that only has extension files, is not."
-	| declared existing class |
+	 Bag, or a class that only has extension files, is not.
+
+	 And a load that fails leaves nothing behind.  TonelReader takes a new
+	 class out again when one of its methods will not compile, but not
+	 when the definition itself is what fails -- logging it to a changes
+	 file that cannot be written (Bugs08 FILES-11) -- and a class left in
+	 Smalltalk with no methods and no file would then be refused, by the
+	 rule above, as one of the image's.  When the name was free as the
+	 load began, whatever holds it once the load is cut short is the
+	 load's own leftover and is removed."
+	| declared existing fresh class |
 	(self fileExistsAt: path) ifFalse: [
 		^RestError new signal: 'No back-end code found for ', aClassPath].
 	declared := [(TonelReader onFile: path) classNameDeclared]
@@ -188,15 +197,32 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 	declared = className asString
 		ifFalse: [^RestError new signal: path, ' does not define ', className].
 	existing := Smalltalk at: className ifAbsent: [nil].
-	(existing notNil and: [(existing isKindOf: Behavior) not or: [(TonelSource classFileOf: existing) isNil]])
+	fresh := existing isNil.
+	(fresh not and: [(existing isKindOf: Behavior) not or: [(TonelSource classFileOf: existing) isNil]])
 		ifTrue: [^RestError new signal: className,
 			((existing isKindOf: Behavior) ifTrue: [' is a class'] ifFalse: [' is a global']),
 			' of the image, not a back-end class: ', path,
 			' cannot be loaded over it; give the service another name'].
-	class := [TonelSource loadFile: path]
+	class := [[TonelSource loadFile: path]
 		on: TonelError
-		do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText].
+		do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText]]
+			ifCurtailed: [fresh ifTrue: [self removeLeftover: className]].
 	(class isNil or: [class name asSymbol ~= className])
 		ifTrue: [^RestError new signal: path, ' does not define ', className].
 	^class
+]
+
+{ #category : 'private' }
+RestServiceLoader >> removeLeftover: className [
+	"What a cut-short first load left under className, taken out of the
+	 image, and out of TonelSource's registry if it got that far -- see
+	 load:from:for:.  Only a class: a load defines nothing else, and a
+	 global of another kind there is not the load's.  removeFromSystem
+	 writes nothing to the changes file, so it works where the load's own
+	 logging did not."
+	| leftover |
+	leftover := Smalltalk at: className ifAbsent: [^self].
+	(leftover isKindOf: Behavior) ifFalse: [^self].
+	TonelSource forget: leftover.
+	leftover removeFromSystem
 ]

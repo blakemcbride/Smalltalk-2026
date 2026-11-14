@@ -50,7 +50,10 @@ separately; `https` checks servers against Windows' own certificate store.
    **OK**.
 2. Unzip it into a folder **you can write to** — the image records your
    work beside itself — such as your user folder, `C:\Users\<you>`. Not
-   `C:\Program Files`, which ordinary programs cannot write to. The zip
+   `C:\Program Files`, which ordinary programs cannot write to. (Started
+   from such a folder, `st2026` still runs: it says once that the image's
+   changes file cannot be written, and keeps the source of what that run
+   compiles in memory, which saving the image somewhere writable keeps.) The zip
    holds one folder, `windows-x86_64`; rename it to `st2026`. In a Command
    Prompt, with the zip in your Downloads folder:
 

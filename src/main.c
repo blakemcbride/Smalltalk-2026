@@ -258,8 +258,11 @@ load(const char *path)
  *  -- an image is meant to be copied first -- and when it is not, copying is
  *  a one-line answer that this message gives.
  *
- *  A changes file that cannot even be opened is not refused here: the image
- *  will meet that itself, with the errno, at the place that needed it.
+ *  A changes file that cannot even be opened is not refused here: an image
+ *  installed where its user cannot write runs, and keeps what it compiles
+ *  in memory instead (keep_changes_in_memory_if_unwritable, Bugs08
+ *  FILES-11).  Two of those cannot lose each other's source, as neither
+ *  writes the file.
  */
 /*
  *  The descriptor is ST_changes_lock_fd, in prim.c, so that condenseChanges
@@ -909,6 +912,127 @@ put_back_the_changes_file(const char *image_path)
                 path);
 }
 
+/*
+ *  An image whose changes file cannot be written keeps what it compiles in
+ *  memory, and says so once (Bugs08 FILES-11).
+ *
+ *  A server is ordinarily installed where the account that runs it cannot
+ *  write: a root-owned /opt/app served by an unprivileged user, a container
+ *  with a read-only root, a systemd unit with ProtectSystem=.  Started
+ *  there, hold_the_changes_file could not open the changes file and went
+ *  on without a word, as it says; and then every compile -- the first
+ *  request for a REST service reading its Tonel file, a Browser accept,
+ *  `Object compile:' -- appended its source to that file, failed, and
+ *  raised: `app.im.changes open:, No such file or directory', or `write:,
+ *  Bad file descriptor' when the file was there and read-only.  Nothing
+ *  that needed a compile worked, and the class a service file defined was
+ *  left in the image with no methods.  The source of a service is its
+ *  Tonel file; nothing needs it in the changes log for the server to run.
+ *
+ *  So when the file cannot be opened for appending, the changes stream
+ *  becomes an in-memory ReadWriteStream holding what the file holds: the
+ *  sources already in it -- every method's trailer is an offset into it --
+ *  stay readable at the same offsets, and what this run compiles is
+ *  appended in memory, where getSource reads it back.  It is the stream an
+ *  image built without -o keeps its changes in, and it is saved with the
+ *  image like any other object, so an image saved from such a run keeps
+ *  that source wherever it is saved to.  One line on stderr says so.
+ *
+ *  Only a changes stream that is a file is replaced: an image built
+ *  without -o is already in memory.  And only after the changes file has
+ *  been named after this image and any condensed file put back
+ *  (name_changes_file_after, put_back_the_changes_file), so that what is
+ *  read is the file this image's methods point into.
+ */
+static uint32_t
+named_variable_count(st_oop class_oop)
+{
+    uint32_t    total = 0;
+    int         depth = 0;
+
+    while (OM_is_present(class_oop) && class_oop != ST_NIL && depth++ < 64) {
+        st_oop  names = OM_fetch_pointer(CLASS_INSTANCE_VARIABLES, class_oop);
+
+        if (OM_is_present(names) && OM_pointer_bit(names))
+            total += OM_fetch_word_length(names);
+        class_oop = OM_fetch_pointer(ST_CLASS_SUPERCLASS, class_oop);
+    }
+    return total;
+}
+
+static void
+keep_changes_in_memory_if_unwritable(const char *image_path)
+{
+    char        path[1024];
+    st_oop      files;
+    st_oop      stream_class;
+    st_oop      stream;
+    st_oop      page;
+    st_oop      text;
+    char       *bytes = NULL;
+    size_t      size = 0;
+    size_t      i;
+    int         reason;
+    FILE       *f;
+    st_held     held;
+
+    if (changes_file_of(image_path, path, sizeof path) <= 0)
+        return;
+    files = image_global("SourceFiles");
+    if (!is_instance(files) || !OM_pointer_bit(files)
+     || OM_fetch_word_length(files) < 2
+     || !fetch_named(OM_fetch_pointer(1, files), "page", &page))
+        return;                 /*  no changes file, or already in memory  */
+    f = ST_fopen(path, "ab");
+    if (f) {
+        fclose(f);
+        return;
+    }
+    reason = errno;
+    stream_class = image_global("ReadWriteStream");
+    if (!is_instance(stream_class))
+        return;
+    f = ST_fopen(path, "rb");
+    if (f) {
+        int64_t length = file_size_of(path);
+
+        if (length > 0 && length < (int64_t) 1 << 30
+         && (bytes = malloc((size_t) length)) != NULL)
+            size = fread(bytes, 1, (size_t) length, f);
+        fclose(f);
+    }
+    ST_hold_enter(&held);
+    stream = OM_instantiate_pointers(stream_class,
+                                     named_variable_count(stream_class));
+    ST_hold(&held, &stream);
+    text = OM_is_present(stream)
+               ? OM_instantiate_bytes(ST_CLASS_STRING, (uint32_t) size)
+               : ST_NIL;
+    if (!OM_is_present(stream) || !OM_is_present(text)) {
+        ST_hold_leave(&held);
+        free(bytes);
+        fprintf(stderr,
+                "st2026: %s cannot be written (%s), and there is no\n"
+                "st2026: memory to keep its source in instead.\n",
+                path, strerror(reason));
+        return;
+    }
+    for (i = 0; i < size; ++i)
+        OM_store_byte((uint32_t) i, text, (uint8_t) bytes[i]);
+    free(bytes);
+    store_named(stream, "collection", text);
+    store_named(stream, "position", OM_int_oop((st_int) size));
+    store_named(stream, "readLimit", OM_int_oop((st_int) size));
+    store_named(stream, "writeLimit", OM_int_oop((st_int) size));
+    OM_store_pointer(1, files, stream);
+    ST_hold_leave(&held);
+    fprintf(stderr,
+            "st2026: %s cannot be written (%s); the source of\n"
+            "st2026: what this run compiles is kept in memory, and is saved with\n"
+            "st2026: the image if the image is saved.\n",
+            path, strerror(reason));
+}
+
 static st_oop
 make_point(int x, int y)
 {
@@ -1283,6 +1407,7 @@ do_run(const char *path, uint64_t max_cycles)
     if (load(path) != 0)
         return 1;
     put_back_the_changes_file(path);
+    keep_changes_in_memory_if_unwritable(path);
     GFX_set_screen_hook(screen_follows_display);
     report_font_age(path);
     SCHED_reset();
@@ -1791,6 +1916,7 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
     if (load(path) != 0)
         return 1;
     put_back_the_changes_file(path);
+    keep_changes_in_memory_if_unwritable(path);
     SCHED_reset();
     if (ST_net_init() != 0)
         return 1;

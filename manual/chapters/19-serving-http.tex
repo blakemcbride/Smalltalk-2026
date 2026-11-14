@@ -579,6 +579,14 @@ image that has been asked to stop---thirty seconds, or
 how many it quit without. A second signal stops it at once. The log is
 standard error, one line per event.
 
+A server is often installed where the account that runs it cannot write: a
+directory owned by root, a container's read-only file system. It runs there.
+The changes file beside the image cannot be written, so \ct{st2026} says so
+once on standard error and keeps the source of what the run compiles---each
+service read from its file, a method accepted---in memory instead, with
+everything the changes file already held. A service's source is its file,
+so nothing is lost when the server stops.
+
 \begin{stnote}
 The startup is baked in at bootstrap and not given to \ct{-serve}, because
 the bootstrap's compiler resolves globals through tables a loaded image does

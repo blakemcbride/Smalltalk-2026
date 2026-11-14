@@ -72,7 +72,11 @@ Nothing else is needed. SDL3 does not have to be installed.
 ## Install
 
 Put the directory somewhere **you can write to** — the image records your
-work beside itself — such as your home directory:
+work beside itself — such as your home directory. Started where it cannot
+write (a server installed under a root-owned directory, a read-only
+container), `st2026` still runs: it says once that the image's changes file
+cannot be written, and keeps the source of what that run compiles in
+memory, which saving the image somewhere writable keeps.
 
 ```sh
 tar -xzf @DIR@.tar.gz -C ~

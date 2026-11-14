@@ -137,7 +137,22 @@ is where to start.
 The name is checked before it is a path: only letters, digits and underscores
 between the dots reach the file system, so `../../etc/passwd` is refused by
 name. Two requests arriving for a class nobody has loaded load it once; the
-loader holds its lock across the load.
+loader holds its lock across the load. A first load that fails part way
+leaves nothing behind: the class it had defined is taken out again, so the
+next request reads the file afresh rather than finding a class with no
+methods.
+
+The server does not need to write where it is installed. Every method the
+image compiles has its source appended to the changes file beside the image,
+and a server is often installed where the account that runs it cannot
+write — a root-owned `/opt/app`, a container with a read-only root, a
+systemd unit with `ProtectSystem=`. Started there, `st2026` says once on
+standard error that the changes file cannot be written, and keeps the
+source of what that run compiles in memory instead, the file's existing
+contents with it, so every method's source still reads back. A service's
+source is its file, so nothing is lost when such a server stops; an image
+saved from such a run (to somewhere it can write) carries that source
+inside itself.
 
 A service's name must not be a name the image already uses. The back end
 shares the image's one namespace, so a file `services/Bag.class.st` read in

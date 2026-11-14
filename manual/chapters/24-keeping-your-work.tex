@@ -107,6 +107,13 @@ image that arrives without a changes file of its own---a copy made with
 \ct{cp}---gets a copy of the one it names at its first load, if that file is
 still where it was.
 
+An image started where its changes file cannot be written---a read-only
+directory, a read-only file---keeps the source of what that run compiles in
+memory, together with what the file held, and says so on the terminal. Save
+the image somewhere you can write to keep that source: the saved image
+carries it inside itself, as an image with no changes file does, and goes
+on that way.
+
 \begin{stwarn}
 Move an image without its changes file and the Browser will show you nothing
 for every method you wrote. The methods still run; their \emph{source} was in

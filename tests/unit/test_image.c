@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3601
+#define LIB_METHODS             3602
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3247462);
+    check_integer("(SourceFiles at: 1) contents size", 3248649);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15876,6 +15876,173 @@ test_bugs8n_lib(void)
             printf("  skipped NET-15: no SQLITE3 driver\n");
         unlink(db);
         unlink(journal);
+    }
+
+    /*
+     *  FILES-11.  An image started where its changes file could not be
+     *  written compiled nothing: every compile appended its source to the
+     *  file, the open or the write failed, and the error came out of
+     *  TonelSource loadFile:, Object compile: and every REST service's
+     *  first request.  The changes stream is kept in memory now, holding
+     *  what the file held, and one line on stderr says so.  The check
+     *  saves an image with a method accepted into its changes file, makes
+     *  the file and its directory read-only, and starts it: a Tonel class
+     *  loads and runs, a method compiles and runs, and both sources read
+     *  back, the new one and the one accepted before.  That run saves the
+     *  image into a writable directory, which is started in turn and
+     *  still has both.  Then a copy of the image alone in a read-only
+     *  directory, with no changes file at all.  Skipped for root, whom no
+     *  mode stops.  Before: ('ERR <dir>/ro/app.im.changes write:, Bad
+     *  file descriptor' 'ERR ...' ...), and `open:, No such file or
+     *  directory' for the image alone.
+     */
+    if (geteuid() != 0) {
+        char        dir[] = "/tmp/st2026-bugs8-files11-XXXXXX";
+        char        command[4096];
+        char        path[512];
+        char        run[1024];
+        const char *resume =
+            " Compiler evaluate: Smalltalk arguments first";
+        /*  The %s is the directory the Tonel file is in.  */
+        const char *probe =
+            " | t r | t := [:b | b on: Error do: [:e | e return: 'ERR ', e messageText]]."
+            " r := OrderedCollection new."
+            " r add: (t value: [TonelSource loadFile: '%s/Bugs8F11.class.st'. 'loaded']);"
+            " add: (t value: [(Smalltalk at: #Bugs8F11) new answer]);"
+            " add: (t value: [Object compile: 'bugs8F11new ^42' classified: 'x'."
+            " 3 bugs8F11new]);"
+            " add: (t value: [Object sourceCodeAt: #bugs8F11new]);"
+            " add: (t value: [Object sourceCodeAt: #bugs8F11old])."
+            " r asArray printString displayNl.";
+        const char *read_back =
+            " | t | t := [:b | b on: Error do: [:e | e return: 'ERR ', e messageText]]."
+            " {t value: [(Smalltalk at: #Bugs8F11) new answer]."
+            " t value: [Object sourceCodeAt: #bugs8F11new]."
+            " t value: [Object sourceCodeAt: #bugs8F11old]} printString displayNl";
+        FILE       *f;
+        int         ok;
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL FILES-11: cannot make a scratch directory\n");
+        } else {
+            snprintf(path, sizeof path, "%s/ro", dir);
+            mkdir(path, 0755);
+            snprintf(path, sizeof path, "%s/ro/Bugs8F11.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fputs("Class { #name : 'Bugs8F11', #superclass : 'Object',"
+                      " #category : 'Bugs8' }\n\n"
+                      "{ #category : 'x' }\nBugs8F11 >> answer [\n\t^1\n]\n", f);
+                fclose(f);
+            }
+            /*  An image with a method in its changes file, saved.  */
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE " -startup"
+                " \"Compiler evaluate: (Smalltalk arguments isEmpty"
+                " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])\""
+                " -o %s/ro/app.im >/dev/null 2>&1 && " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -serve %s/ro/app.im -workers 1 \"Object compile:"
+                " 'bugs8F11old ^41' classified: 'x'. Smalltalk snapshotAs:"
+                " '%s/ro/app' thenQuit: true.%s\" && rm -f %s/ro/app.changes"
+                " && echo made",
+                dir, dir, dir, resume, dir);
+            ok = bugs5_sys_output_has(dir, command, "made");
+            /*  The file and its directory read-only: it loads, compiles
+             *  and reads both back, and says why once; then it is saved
+             *  where it can be written, and started there.  `;' and not
+             *  `&&' around it, so the modes go back whatever it does.  */
+            snprintf(path, sizeof path, "%s/ro", dir);
+            snprintf(run, sizeof run, probe, path);
+            snprintf(command, sizeof command,
+                "(chmod 444 %s/app.im.changes; chmod 555 %s; "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/app.im -workers 1"
+                " \"%s Smalltalk snapshotAs: '%s/saved' thenQuit: true.%s\";"
+                " chmod 755 %s; chmod 644 %s/app.im.changes)",
+                path, path, path, run, dir, resume, path, path);
+            ok = ok && bugs5_sys_output_has(dir, command,
+                    "('loaded' 1 42 'bugs8F11new ^42' 'bugs8F11old ^41' )")
+                 && bugs8n_output_has(dir, "is kept in memory");
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/saved.im -workers 1"
+                " \"%s\"", dir, read_back);
+            ok = ok && bugs5_sys_output_has(dir, command,
+                    "(1 'bugs8F11new ^42' 'bugs8F11old ^41' )")
+                 && !bugs8n_output_has(dir, "is kept in memory");
+            /*  The image alone in a read-only directory: the method
+             *  accepted before has no source here (its file was not
+             *  brought along, and st2026 says so), and everything else is
+             *  as above.  */
+            snprintf(path, sizeof path, "%s/ro2", dir);
+            snprintf(run, sizeof run, probe, path);
+            snprintf(command, sizeof command,
+                "(mkdir %s && cp %s/ro/app.im %s/ro/Bugs8F11.class.st %s"
+                " && chmod 555 %s; " ST_TEST_TIMEOUT " 120 \"$ST2026\""
+                " -serve %s/app.im -workers 1 \"%s\"; chmod 755 %s)",
+                path, dir, dir, path, path, path, run, path);
+            ok = ok && bugs5_sys_output_has(dir, command,
+                    "('loaded' 1 42 'bugs8F11new ^42' ")
+                 && bugs8n_output_has(dir, "is kept in memory");
+            if (!ok) {
+                ++st_test_failures;
+                printf("  FAIL FILES-11: an image whose changes file cannot be"
+                       " written should compile into memory (output in %s)\n", dir);
+            } else {
+                snprintf(command, sizeof command, "rm -rf %s", dir);
+                (void) system(command);
+            }
+        }
+    } else
+        printf("  skipped FILES-11: running as root\n");
+
+    /*
+     *  FILES-11, the loader's half.  A service whose first load failed
+     *  after its class was defined -- the definition's own logging, the
+     *  class comment going to the changes file, is where a changes file
+     *  that cannot be written stopped it -- left the class in Smalltalk
+     *  with no methods, and NET-26's rule then refused every later
+     *  request as `a class of the image'.  The loader takes out what a
+     *  cut-short first load leaves.  The check loads a service with a
+     *  class comment through a changes stream that cannot be written to,
+     *  then through the real one.  Before: ('refused' true 'Bugs8N11Gone
+     *  is a class of the image, not a back-end class: ...').
+     */
+    {
+        const char *dir = st_test_path("bugs8-files11b");
+        char        sub[1024];
+        FILE       *f;
+
+        mkdir(dir, 0755);
+        snprintf(sub, sizeof sub, "%s/services", dir);
+        mkdir(sub, 0755);
+        snprintf(sub, sizeof sub, "%s/services/Bugs8N11Gone.class.st", dir);
+        f = fopen(sub, "w");
+        if (f) {
+            fputs("\"\nA service whose first load fails.\n\"\n"
+                  "Class { #name : 'Bugs8N11Gone', #superclass : 'Object',"
+                  " #category : 'services' }\n\n"
+                  "{ #category : 'x' }\nBugs8N11Gone >> answer [\n\t^1\n]\n", f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "| l saved r | l := RestServiceLoader on: '%s'. saved := SourceFiles at: 2. "
+                 "r := [SourceFiles at: 2 put: (ReadStream on: String new). "
+                 "  [(l classFor: 'services/Bugs8N11Gone') name] on: Error "
+                 "    do: [:e | e return: 'refused']] "
+                 "  ensure: [SourceFiles at: 2 put: saved]. "
+                 "r := {r. Smalltalk includesKey: #Bugs8N11Gone. "
+                 "  [(l classFor: 'services/Bugs8N11Gone') new answer] "
+                 "    on: Error do: [:e | e return: e messageText]}. "
+                 "(Smalltalk includesKey: #Bugs8N11Gone) ifTrue: [ "
+                 "  TonelSource forget: (Smalltalk at: #Bugs8N11Gone). "
+                 "  Smalltalk removeClassNamed: #Bugs8N11Gone]. "
+                 "^r printString", dir);
+        check_string(expression, "('refused' false 1 )");
+        unlink(sub);
+        snprintf(sub, sizeof sub, "%s/services", dir);
+        rmdir(sub);
+        rmdir(dir);
     }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
