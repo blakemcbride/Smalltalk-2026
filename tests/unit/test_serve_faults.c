@@ -2784,6 +2784,62 @@ bugs7_vm(void)
     }
 
     /*
+     *  Bugs08 KERNB-2: the same, through a send to super.  B>>work: loops
+     *  on `super bump' while A is redefined with its two fields swapped;
+     *  C, below B with 150 methods to recompile, holds the window open in
+     *  which B's instances are migrated and the literal in B>>work: still
+     *  names the old B, so the super send finds the old A>>bump; the
+     *  empty inner loop keeps B>>work:, not A>>bump, the method most often
+     *  running when the reshape marks it.  The new context carried no
+     *  mark, and `a := a + 1' wrote into what was now `b': about 55,000 of
+     *  the 3,000,000 in each of four runs.  It carries the sender's mark
+     *  now and is refused at `a' (CorruptMethod in four of four); `b' is
+     *  untouched whichever way the race goes.
+     */
+    if (write_file(pins,
+            "| sup sub obj done r |\n"
+            "Object subclass: #Bugs8nKbA instanceVariableNames: 'a b' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Bugs8n'.\n"
+            "(Smalltalk at: #Bugs8nKbA) subclass: #Bugs8nKbB "
+            "instanceVariableNames: 'e' classVariableNames: '' "
+            "poolDictionaries: '' category: 'Bugs8n'.\n"
+            "(Smalltalk at: #Bugs8nKbB) subclass: #Bugs8nKbC "
+            "instanceVariableNames: 'g' classVariableNames: '' "
+            "poolDictionaries: '' category: 'Bugs8n'.\n"
+            "sup := Smalltalk at: #Bugs8nKbA. sub := Smalltalk at: #Bugs8nKbB.\n"
+            "sup compile: 'init a := 0. b := 1000'.\n"
+            "sup compile: 'bump a := a + 1'.\n"
+            "sup compile: 'b ^b'.\n"
+            "sub compile: 'work: n | i | i := 0. [i < n] whileTrue: "
+            "[i := i + 1. 1 to: 20 do: [:j | ]. super bump]. ^#finished'.\n"
+            "1 to: 150 do: [:k | (Smalltalk at: #Bugs8nKbC) compile: "
+            "'m', k printString, ' ^g'].\n"
+            "obj := sub new init; yourself. done := Semaphore new.\n"
+            "[r := [obj work: 3000000] on: Error do: [:e | e class name]. "
+            "done signal] fork.\n"
+            "(Delay forMilliseconds: 100) wait.\n"
+            "Object subclass: #Bugs8nKbA instanceVariableNames: 'b a' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Bugs8n'.\n"
+            "done wait.\n"
+            "^Array with: (#(#CorruptMethod #finished) includes: r) "
+            "with: obj b\n") == 0) {
+        snprintf(batch, sizeof batch,
+                 "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+                 "contentsOfEntireFile\n3 + 4\n", pins);
+        status = serve(batch, 4, out, sizeof out);
+        ++st_test_checks;
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL KERNB-2: could not run the server\n");
+        } else {
+            expect(out, "==> (true 1000 )",
+                   "Bugs08 KERNB-2 a super send from a reshaped method "
+                   "writes no moved field");
+            expect(out, "3 + 4 ==> 7", "Bugs08 KERNB-2 the pool survived");
+        }
+    }
+
+    /*
      *  KERNB-4 (INTERP-4): `self become:' a smaller object and then the
      *  method's own instance variables, in the same frame.  The cached
      *  bound was the old body's: the reads answered other objects' fields

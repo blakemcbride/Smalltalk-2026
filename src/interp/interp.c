@@ -3552,6 +3552,89 @@ send_to_class(st_oop selector, uint32_t argc, st_oop lookup_class)
     execute_new_method(receiver, selector, lookup_class, 0);
 }
 
+/*
+ *  A send to super (bytecodes 133 and 134), looked up from the superclass
+ *  of `bound', the class the method's last literal names.
+ *
+ *  From an activation a reshape has marked, the lookup can start in the
+ *  wrong hierarchy (Bugs08 KERNB-2).  The mark (receiver_limit_for) lets
+ *  an old method run on with the fields that kept their offsets and
+ *  refuses the rest; but when the old method sends to super, its literal
+ *  -- the global association for its class -- still names the OLD class
+ *  from the moment the receiver is migrated until the redefinition reaches
+ *  `environ at: #B put: newB', which is after every subclass has been
+ *  recompiled.  So the lookup went through the old superclass and found
+ *  the old method, compiled for the old offsets, and activated it in a
+ *  NEW context, which no reshape had marked: `a := a + 1' in the inherited
+ *  method wrote into what was now `b', 1,163,305 times in one run, with
+ *  nothing raised -- for as long as the subclasses took to recompile.
+ *
+ *  So the context such a send makes carries the sender's mark, as a block
+ *  activation does (inherit_kept_fields), and an inherited method that
+ *  names only kept fields runs; one that names a moved field is refused
+ *  there as a CorruptMethod.  Only when the class the literal names is no
+ *  longer in the receiver's own chain: a super send that finds the
+ *  receiver's current superclass finds the current method, compiled for
+ *  the current offsets, and marking it would refuse fields it has right.
+ *  A quick return of a moved field makes no context to mark, and is
+ *  refused as the moved field it names.  The Blue Book memory has no
+ *  marks and no second worker to reshape under a running method.
+ */
+static int
+class_in_chain(st_oop cls, st_oop from)
+{
+    unsigned    steps;
+
+    for (steps = 0; steps < 65536 && OM_is_object(from); ++steps) {
+        if (from == cls)
+            return 1;
+        from = OM_fetch_pointer(ST_CLASS_SUPERCLASS, from);
+    }
+    return 0;
+}
+
+static void
+send_super(st_oop selector, uint32_t argc, st_oop bound)
+{
+    st_oop      lookup_class = OM_fetch_pointer(ST_CLASS_SUPERCLASS, bound);
+#if defined(ST_OM_MT)
+    uint32_t    kept = OM_is_object(st_vm.home_context)
+                     ? OM_kept_fields(st_vm.home_context) : UINT32_MAX;
+
+    if (kept != UINT32_MAX && st_vm.stack_pointer + 1
+                              >= ST_CTX_TEMP_FRAME_START + argc + 1
+     && !class_in_chain(bound, OM_fetch_class(ST_stack_value(argc)))) {
+        st_oop      found = ST_NIL;
+        st_oop      stale = lookup_method(selector, lookup_class, &found);
+        st_oop      caller = st_vm.active_context;
+        st_oop      ctx;
+
+        if (OM_is_present(stale)) {
+            st_oop  header = method_header(stale);
+
+            if (ST_header_flag_value(header) == 6
+             && ST_header_temporary_count(header) >= kept) {
+                corrupt_method("a super send to a method that answers an "
+                               "instance variable whose offset changed when "
+                               "the receiver's class was reshaped under "
+                               "this method");
+                return;
+            }
+        }
+        send_to_class(selector, argc, lookup_class);
+        ctx = st_vm.active_context;
+        if (OM_is_present(stale) && ctx != caller && OM_is_object(ctx)
+         && OM_fetch_pointer(ST_CTX_METHOD, ctx) == stale
+         && OM_fetch_pointer(ST_CTX_SENDER, ctx) == caller) {
+            OM_narrow_kept_fields(ctx, kept);
+            ST_refresh_receiver_limit();
+        }
+        return;
+    }
+#endif
+    send_to_class(selector, argc, lookup_class);
+}
+
 
 /*
  *  Run `method' on the receiver and st_vm.argument_count arguments that
@@ -4178,8 +4261,7 @@ ST_interp_run(uint64_t limit)
             bound = OM_fetch_pointer(ST_ASSOCIATION_VALUE, cls);
             if (!super_class_ok(bound))
                 break;
-            send_to_class(sel, (uint32_t) (desc >> 5),
-                          OM_fetch_pointer(ST_CLASS_SUPERCLASS, bound));
+            send_super(sel, (uint32_t) (desc >> 5), bound);
             break;
         }
         case 134: {         /*  double extended send to super  */
@@ -4197,8 +4279,7 @@ ST_interp_run(uint64_t limit)
             bound = OM_fetch_pointer(ST_ASSOCIATION_VALUE, cls);
             if (!super_class_ok(bound))
                 break;
-            send_to_class(sel, argc,
-                          OM_fetch_pointer(ST_CLASS_SUPERCLASS, bound));
+            send_super(sel, argc, bound);
             break;
         }
 

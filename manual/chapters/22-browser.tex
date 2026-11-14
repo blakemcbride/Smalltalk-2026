@@ -96,7 +96,8 @@ instances in its registers, and nothing can move them.
 Existing instances take the new shape at once, including an instance whose
 method is running at that moment, on any worker. Such a method was compiled
 for the old shape, and it carries on only while it names instance variables
-whose positions the new definition left alone; the first one it names that
+whose positions the new definition left alone, as does a method of the old
+superclass that it reaches through \ct{super}; the first one either names that
 was moved or removed ends that activation with a \ct{CorruptMethod} error,
 which a handler around the send can catch. Adding variables after the existing
 ones moves nothing, so a running method never notices it.

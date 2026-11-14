@@ -61,9 +61,11 @@ for each piece of shared state, choose **serialize** (lock it), **replicate**
    visible to all workers; sends in flight complete against a consistent method
    dictionary. A class reshaped on one worker migrates its instances at a
    safepoint; a method still running on one of them, on any worker, keeps
-   using the instance variables whose positions did not change, and the first
-   moved or removed one it names ends that activation with a `CorruptMethod`
-   error rather than reading or writing the wrong field.
+   using the instance variables whose positions did not change, and so does
+   an old superclass method it reaches through `super` while the subclasses
+   are recompiled; the first moved or removed one either names ends that
+   activation with a `CorruptMethod` error rather than reading or writing the
+   wrong field.
 
 ## What is NOT guaranteed
 
