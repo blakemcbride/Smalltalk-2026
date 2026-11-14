@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3602
+#define LIB_METHODS             3604
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3248649);
+    check_integer("(SourceFiles at: 1) contents size", 3252170);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16044,6 +16044,47 @@ test_bugs8n_lib(void)
         rmdir(sub);
         rmdir(dir);
     }
+
+    /*
+     *  KERNA-8.  IdentityDictionary>>findKeyOrNil: began at
+     *  `key asOop \\ length + 1', and a SmallInteger's oop is its value,
+     *  so the keys 1 to n sat in one unbroken run of slots; removeKey:
+     *  re-probes every key from the hole to the next empty slot, so
+     *  removing them in order -- the order keys hands them out in -- was
+     *  quadratic: 4,000 took 8.3 s.  The bucket comes from IdentitySet's mixed hash now,
+     *  and MethodDictionary keeps 1983's start, which the interpreter
+     *  and the bootstrap use.  The check fills an IdentityDictionary with
+     *  1 to 2000 and asks for its longest run of occupied slots (2000
+     *  before, 3 now), reads every key back, empties it in ascending
+     *  order; then compiles a hundred methods into a class, removes every
+     *  other one, and sends and looks up what is left; and asks every
+     *  IdentityDictionary in the image for each of its keys.  Before:
+     *  (true true false true true true ), the run 2000 long and the removals
+     *  two and a half seconds.
+     */
+    check_string("| d run m ok c o sel | "
+                 "d := IdentityDictionary new. 1 to: 2000 do: [:i | d at: i put: i * 2]. "
+                 "run := 0. m := 0. 1 to: d basicSize do: [:i | (d basicAt: i) isNil "
+                 "  ifTrue: [run := 0] ifFalse: [run := run + 1. m := m max: run]]. "
+                 "ok := OrderedCollection new. "
+                 "ok add: ((1 to: 2000) allSatisfy: [:i | (d at: i) = (i * 2)]). "
+                 "d keys asSortedCollection do: [:k | d removeKey: k]. "
+                 "ok add: d isEmpty; add: m < 16. "
+                 "c := Object subclass: #Bugs8K8 instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8'. "
+                 "sel := [:i | ('m', i printString) asSymbol]. "
+                 "1 to: 100 do: [:i | c compile: 'm', i printString, ' ^', i printString "
+                 "  classified: 'x']. "
+                 "1 to: 99 by: 2 do: [:i | c removeSelector: (sel value: i)]. "
+                 "o := c new. "
+                 "ok add: ((2 to: 100 by: 2) allSatisfy: [:i | (o perform: (sel value: i)) = i "
+                 "  and: [c includesSelector: (sel value: i)]]); "
+                 "  add: ((1 to: 99 by: 2) allSatisfy: [:i | (c includesSelector: (sel value: i)) not]); "
+                 "  add: ((IdentityDictionary allInstances reject: [:x | x isKindOf: MethodDictionary]) "
+                 "    allSatisfy: [:x | x keys allSatisfy: [:k | x includesKey: k]]). "
+                 "Smalltalk removeClassNamed: #Bugs8K8. "
+                 "^ok asArray printString",
+                 "(true true true true true true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

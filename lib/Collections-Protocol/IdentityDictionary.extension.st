@@ -22,8 +22,15 @@ to a size of 0 (Bugs3 B44).  Bugs2's nil work gave Set and Dictionary a
 wrapper for exactly this case; it did not reach here because this class
 overrides at:put: and findKeyOrNil: and never saw the wrapper.
 
-Both methods begin by asking `self basicSize = 0', and hand a receiver with
-no indexed part to super.  That is the same test IdentitySet>>findElementOrNil:
+A third thing went wrong later, and it is the bucket.  findKeyOrNil: began
+at `key asOop \\ length + 1', so the keys 1 to n of a counter sat in one
+unbroken run, and removing them in order was quadratic (Bugs08 KERNA-8).
+It takes the mixed hash Set, Dictionary and IdentitySet take now; see
+findKeyOrNil: below, and MethodDictionary>>findKeyOrNil:, which keeps
+1983's start because the interpreter probes from it.
+
+All three methods begin by asking `self basicSize = 0', and hand a receiver
+with no indexed part to super.  That is the same test IdentitySet>>findElementOrNil:
 makes, for the same reason: profiles/pharo-collections supersedes this class
 with Pharo's, whose IdentityDictionary is a Dictionary of Associations kept in
 an `array' variable and defines neither of these selectors -- so an extension
@@ -86,4 +93,53 @@ IdentityDictionary >> at: key put: value [
 	(self instVarAt: 2) at: index put: value.
 	self fullCheck.
 	^value
+]
+
+{ #category : '*Collections-Protocol' }
+IdentityDictionary >> findKeyOrNil: key [
+	"The slot that holds key, or the empty slot where it would go.
+
+	 1983's probe, with the bucket taken from a MIXED hash, as Set,
+	 Dictionary and IdentitySet have taken theirs since Bugs3 B33 (Bugs08
+	 KERNA-8).  1983 started at `key asOop \\ length + 1', and a
+	 SmallInteger's oop is its value, so keys 1 to n sat in slots 2 to
+	 n + 1: one unbroken run.  Adding and finding do not mind -- each key
+	 is in its home slot -- but removing does.  removeDangerouslyKey:
+	 ifAbsent: empties the slot and then walks on to the next nil, asking
+	 this method of every key it passes whether it belongs further back;
+	 with one run that is the rest of the table for every removal, so
+	 removing the keys in ascending order, the order keys and keysDo: hand
+	 them out in, is quadratic.  4,000 removeKey:s took 8.3 seconds and
+	 20,000 did not finish in 100, where a Dictionary of the same keys took
+	 a tenth of a second.  A registry keyed by a counter and emptied in
+	 order is ordinary use.
+
+	 The arithmetic is IdentitySet>>findElementOrNil:'s, on the identity
+	 hash, which is what this class compares by: the same number asOop
+	 answers, spread so that consecutive numbers land apart.
+
+	 MethodDictionary, which inherits this, keeps 1983's start: the
+	 interpreter probes a method dictionary from `identity hash \\
+	 capacity' and the bootstrap places every method it compiles there
+	 (src/interp/interp.c, src/boot/bootstrap.c), so its lookups must start
+	 where they do.  See MethodDictionary>>findKeyOrNil:.
+
+	 A receiver with no indexed part is Pharo's IdentityDictionary, under
+	 profiles/pharo-collections; super is the method for that shape, as the
+	 class comment says of the other two."
+	| index length probe pass hash |
+	length := self basicSize.
+	length = 0 ifTrue: [^super findKeyOrNil: key].
+	pass := 1.
+	hash := key identityHash.
+	index := (((hash + (hash bitShift: -30) bitAnd: 16r3FFFFFFF) * 16r9E3779B1)
+				bitShift: -16) \\ length + 1.
+	[(probe := self basicAt: index) == nil or: [probe == key]]
+		whileFalse: [
+			(index := index + 1) > length
+				ifTrue: [
+					index := 1.
+					pass := pass + 1.
+					pass > 2 ifTrue: [^self grow findKeyOrNil: key]]].
+	^index
 ]
