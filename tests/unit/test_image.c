@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3596
+#define LIB_METHODS             3599
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3239263);
+    check_integer("(SourceFiles at: 1) contents size", 3243002);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15507,6 +15507,125 @@ test_bugs8m_lib(void)
 }
 
 /*
+ *  Bugs08, group D's mediums: library, files, the REST server and the
+ *  desktop.  Image-side, in-process doIts like test_bugs8m_lib's, with
+ *  scratch files under st_test_path.
+ */
+static void
+test_bugs8n_lib(void)
+{
+    char expression[4096];
+
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  NET-26.  RestServiceLoader>>classFor: read a back-end file over any
+     *  class of its name that had not come from that path:
+     *  services/Bag.class.st made the image's Bag a RestService (asBag
+     *  then answered `Message not understood: add:'), services/Message
+     *  broke every doesNotUnderstand:.  A first load asks the file which
+     *  class it defines now, refuses a file that is not a Class file or
+     *  defines a class not named after it, and refuses a name held by a
+     *  class no Tonel Class file defined; a class another back end's file
+     *  defined is still replaced by this one's.  The check loads
+     *  services/Bag, services/Message, a services/Bugs8N26Foo whose header
+     *  says Bag, and a services/Set that is an Extension of Set, then asks
+     *  whether Bag, Message and Set are as they were; then a class of its
+     *  own from two back ends in turn.  Before: Bag and Message loaded
+     *  (and the image left broken), the Foo file redefining Bag, and Set
+     *  given the extension's method.
+     */
+    {
+        const char *dir  = st_test_path("bugs8-net26");
+        const char *dir2 = st_test_path("bugs8-net26b");
+        static const char *const files[][2] = {
+            { "services/Bag.class.st",
+              "Class { #name : 'Bag', #superclass : 'RestService', #category : 'services' }\n\n"
+              "{ #category : 'x' }\nBag >> count [\n\t^1\n]\n" },
+            { "services/Message.class.st",
+              "Class { #name : 'Message', #superclass : 'RestService', #category : 'services' }\n\n"
+              "{ #category : 'x' }\nMessage >> count [\n\t^1\n]\n" },
+            { "services/Bugs8N26Foo.class.st",
+              "Class { #name : 'Bag', #superclass : 'RestService', #category : 'services' }\n\n"
+              "{ #category : 'x' }\nBag >> count [\n\t^1\n]\n" },
+            { "services/Set.class.st",
+              "Extension { #name : 'Set' }\n\n"
+              "{ #category : '*services' }\nSet >> bugs8N26 [\n\t^1\n]\n" },
+            { "services/Bugs8N26Svc.class.st",
+              "Class { #name : 'Bugs8N26Svc', #superclass : 'Object', #category : 'services' }\n\n"
+              "{ #category : 'x' }\nBugs8N26Svc >> answer [\n\t^1\n]\n" },
+        };
+        char   sub[1024];
+        size_t i;
+        FILE  *f;
+
+        mkdir(dir, 0755);
+        snprintf(sub, sizeof sub, "%s/services", dir);
+        mkdir(sub, 0755);
+        mkdir(dir2, 0755);
+        snprintf(sub, sizeof sub, "%s/services", dir2);
+        mkdir(sub, 0755);
+        for (i = 0; i < sizeof files / sizeof files[0]; i++) {
+            snprintf(sub, sizeof sub, "%s/%s", dir, files[i][0]);
+            f = fopen(sub, "w");
+            if (f) {
+                fputs(files[i][1], f);
+                fclose(f);
+            }
+        }
+        snprintf(sub, sizeof sub, "%s/services/Bugs8N26Svc.class.st", dir2);
+        f = fopen(sub, "w");
+        if (f) {
+            fputs("Class { #name : 'Bugs8N26Svc', #superclass : 'Object', "
+                  "#category : 'services' }\n\n"
+                  "{ #category : 'x' }\nBugs8N26Svc >> answer [\n\t^2\n]\n", f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "| l r t | l := RestServiceLoader on: '%s'. r := OrderedCollection new. "
+                 "t := [:loader :n | [(loader classFor: n) name] on: RestError "
+                 "  do: [:e | e return: (e messageText copyReplaceAll: '%s/' with: '')]]. "
+                 "r add: (t value: l value: 'services/Bag'); "
+                 "  add: (t value: l value: 'services/Message'); "
+                 "  add: (t value: l value: 'services/Bugs8N26Foo'); "
+                 "  add: (t value: l value: 'services.Set'). "
+                 "r add: {Bag superclass name. #(1 2 2) asBag occurrencesOf: 2. "
+                 "  Message superclass name. "
+                 "  [nil bugs8N26Nope] on: MessageNotUnderstood do: [:e | e return: e message selector]. "
+                 "  Set includesSelector: #bugs8N26}. "
+                 "r add: (t value: l value: 'services/Bugs8N26Svc'); "
+                 "  add: (Smalltalk at: #Bugs8N26Svc) new answer; "
+                 "  add: (t value: (RestServiceLoader on: '%s') value: 'services/Bugs8N26Svc'); "
+                 "  add: (Smalltalk at: #Bugs8N26Svc) new answer. "
+                 "TonelSource forget: (Smalltalk at: #Bugs8N26Svc). "
+                 "Smalltalk removeClassNamed: #Bugs8N26Svc. "
+                 "^r asArray printString", dir, dir, dir2);
+        check_string(expression,
+                     "('Bag is a class of the image, not a back-end class: services/Bag.class.st "
+                     "cannot be loaded over it; give the service another name' "
+                     "'Message is a class of the image, not a back-end class: "
+                     "services/Message.class.st cannot be loaded over it; give the service "
+                     "another name' 'services/Bugs8N26Foo.class.st does not define Bugs8N26Foo' "
+                     "'services/Set.class.st does not define Set' "
+                     "(Collection 2 Object bugs8N26Nope false ) Bugs8N26Svc 1 Bugs8N26Svc 2 )");
+        for (i = 0; i < sizeof files / sizeof files[0]; i++) {
+            snprintf(sub, sizeof sub, "%s/%s", dir, files[i][0]);
+            unlink(sub);
+        }
+        snprintf(sub, sizeof sub, "%s/services/Bugs8N26Svc.class.st", dir2);
+        unlink(sub);
+        snprintf(sub, sizeof sub, "%s/services", dir);
+        rmdir(sub);
+        rmdir(dir);
+        snprintf(sub, sizeof sub, "%s/services", dir2);
+        rmdir(sub);
+        rmdir(dir2);
+    }
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs07 round 6, NET.  Image-side, in-process doIts: an HttpServer of
  *  the check's own on 127.0.0.1 and a port the system picks; no outside
  *  host.
@@ -16914,6 +17033,7 @@ main(void)
     test_bugs8m_vm();
     test_bugs8_lib();
     test_bugs8m_lib();
+    test_bugs8n_lib();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

@@ -201,6 +201,24 @@ TonelReader >> packageName [
 	^header at: 'name' ifAbsent: [nil]
 ]
 
+{ #category : 'accessing' }
+TonelReader >> classNameDeclared [
+	"For a Class file, the name it defines, as a String; nil for any
+	 other kind.  Reads the header and no further, and changes nothing in
+	 the image: how RestServiceLoader learns which class a back-end file
+	 would define before it lets the file define it, since loading a
+	 Class file over a class of the image rebuilds that class (Bugs08
+	 NET-26)."
+	| type header name |
+	self readComment.
+	self skipSeparators.
+	type := self readWord.
+	type = 'Class' ifFalse: [^nil].
+	header := self readSton.
+	name := header at: 'name' ifAbsent: [^nil].
+	^name asString
+]
+
 { #category : 'private - scanning' }
 TonelReader >> atEnd [
 	^position > text size

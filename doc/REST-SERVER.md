@@ -139,6 +139,17 @@ between the dots reach the file system, so `../../etc/passwd` is refused by
 name. Two requests arriving for a class nobody has loaded load it once; the
 loader holds its lock across the load.
 
+A service's name must not be a name the image already uses. The back end
+shares the image's one namespace, so a file `services/Bag.class.st` read in
+would rebuild the image's `Bag` as a `RestService` for every caller in the
+image, and `services/Message` would break every `doesNotUnderstand:`. Before
+a file is read for the first time the loader reads its header: a file that is
+not a Class file, or defines a class not named after the file, is refused
+untouched, and so is a name held by a class of the image (`Bag is a class of
+the image, not a back-end class: ...`). A class some other Tonel Class file
+defined -- another back end's `Login`, read by an earlier server in the same
+image -- is a file's class, and a back end's file of that name replaces it.
+
 Two things the in-image compiler could not do until this needed them: read
 `:=` as assignment — every file in `lib/` is written that way and every one
 was compiled by the C bootstrap, so nothing had ever compiled that spelling

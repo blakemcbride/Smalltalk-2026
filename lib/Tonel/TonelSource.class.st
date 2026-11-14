@@ -392,6 +392,23 @@ TonelSource class >> pathOf: aClass [
 ]
 
 { #category : 'accessing' }
+TonelSource class >> classFileOf: aClass [
+	"aClass's own Class file, or nil when it has none -- when it came from
+	 no file, or only has Extension files, or is only held in another
+	 class's file.  Unlike pathOf:, which falls back to those: a class
+	 with a Class file here was defined BY a file, and RestServiceLoader
+	 takes only such a class to be one a back end may load a file over
+	 (Bugs08 NET-26)."
+	^Lock critical: [ | entries entry |
+		entries := self entriesFor: aClass name asSymbol.
+		entry := entries isNil ifTrue: [nil] ifFalse: [
+			entries
+				detect: [:each | each isExtension not and: [each name = aClass name asSymbol]]
+				ifNone: [nil]].
+		entry isNil ifTrue: [nil] ifFalse: [entry path]]
+]
+
+{ #category : 'accessing' }
 TonelSource class >> pathsOf: aClass [
 	"Every file aClass is tracked from, Class file and extensions alike."
 	^Lock critical: [ | entries |

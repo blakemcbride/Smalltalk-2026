@@ -149,11 +149,54 @@ RestServiceLoader >> classFor: aClassPath [
 			ifTrue: [
 				TonelSource reloadIfChanged: class.
 				Smalltalk at: className]
-			ifFalse: [
-				class := [TonelSource loadFile: path]
-					on: TonelError
-					do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText].
-				(class isNil or: [class name asSymbol ~= className])
-					ifTrue: [RestError new signal: path, ' does not define ', className].
-				class]]
+			ifFalse: [self load: className from: path for: aClassPath]]
+]
+
+{ #category : 'loading' }
+RestServiceLoader >> load: className from: path for: aClassPath [
+	"With the lock held: a back-end file read for the first time, or read
+	 in place of another file's class of the same name.
+
+	 THE IMAGE'S CLASSES ARE NOT A BACK END'S TO REDEFINE (Bugs08 NET-26).
+	 The back end lives in the image's one namespace, and a class that is
+	 there and did not come from this path was taken for one not loaded
+	 yet: services/Bag.class.st, a RestService subclass named Bag, was read
+	 over the image's Bag -- rebuilt with RestService as its superclass and
+	 its methods replaced, without a word -- and every asBag in every
+	 request answered `Message not understood: add:' until the server was
+	 restarted; services/Message did the same to Message, so the VM's next
+	 doesNotUnderstand: recursed and each later error was a 500 or `the
+	 call stack went too deep'.  Message, Form, Text, Process, Date and
+	 Bag are exactly the names a business back end uses, and nothing said
+	 that several hundred of them were taken.
+
+	 So the file is asked which class it defines before it is allowed to
+	 define it.  A file that is not a Class file, or defines a class not
+	 of its own name -- services/Foo naming Bag in its header was the same
+	 fault by another door -- is refused untouched.  And a name already in
+	 use is refused unless what holds it is a class some Tonel Class file
+	 defined (TonelSource classFileOf:): another back end's Login, read by
+	 an earlier server in this image from its own directory, is a file's
+	 class and is the file's to replace, as it always was; the image's
+	 Bag, or a class that only has extension files, is not."
+	| declared existing class |
+	(self fileExistsAt: path) ifFalse: [
+		^RestError new signal: 'No back-end code found for ', aClassPath].
+	declared := [(TonelReader onFile: path) classNameDeclared]
+		on: TonelError
+		do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText].
+	declared = className asString
+		ifFalse: [^RestError new signal: path, ' does not define ', className].
+	existing := Smalltalk at: className ifAbsent: [nil].
+	(existing notNil and: [(existing isKindOf: Behavior) not or: [(TonelSource classFileOf: existing) isNil]])
+		ifTrue: [^RestError new signal: className,
+			((existing isKindOf: Behavior) ifTrue: [' is a class'] ifFalse: [' is a global']),
+			' of the image, not a back-end class: ', path,
+			' cannot be loaded over it; give the service another name'].
+	class := [TonelSource loadFile: path]
+		on: TonelError
+		do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText].
+	(class isNil or: [class name asSymbol ~= className])
+		ifTrue: [^RestError new signal: path, ' does not define ', className].
+	^class
 ]
