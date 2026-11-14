@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3247061);
+    check_integer("(SourceFiles at: 1) contents size", 3247462);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -5282,16 +5282,19 @@ test_bugs3_interp(void)
     test_dialect = ST_DIALECT_CLOSURES;
 
     /*
-     *  B1: an Array too long for the calling frame fails the primitive
-     *  and the fallback says so.
+     *  B1: an Array too long for the calling frame.
      *
      *  perform:withArguments:, valueWithArguments: and
      *  withArgs:executeMethod: spread the Array onto the SENDER's stack,
      *  sized by the compiler for the sender's own pushes; twelve elements
-     *  overflowed the frame and stopped the run, eighteen segfaulted.  The
-     *  sends here are made from inside a block so that the frame is a
-     *  small one -- the doIt's own context is 64 slots and takes eighteen
-     *  in its stride, which is also checked.
+     *  overflowed the frame and stopped the run, eighteen segfaulted.
+     *  Then they failed the primitive, and the fallback said so; since
+     *  Bugs08 INTERP-14 a block, and a method with no primitive, have the
+     *  Array's elements copied straight into their frame and need no room
+     *  in the sender's, so only a method WITH a primitive is still
+     *  refused.  The sends here are made from inside a block so that the
+     *  frame is a small one -- the doIt's own context is 64 slots and
+     *  takes eighteen in its stride, which is also checked.
      */
     check_string("Object subclass: #Bugs3CM instanceVariableNames: ''"
                  " classVariableNames: '' poolDictionaries: ''"
@@ -5304,14 +5307,27 @@ test_bugs3_interp(void)
                  " (Smalltalk at: #Bugs3CM) compile: 'wide ^[:a :b :c :d :e :f"
                  " :g :h :i :j :k :l :m :n :o | a]'."
                  " (Smalltalk at: #Bugs3CM) compile: 'bar ^self wide"
-                 " valueWithArguments: (Array new: 15)'."
+                 " valueWithArguments: (1 to: 15) asArray'."
                  " ^((Smalltalk at: #Bugs3CM) compiledMethodAt: "
                  "#a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12:a13:a14:a15:a16:a17:a18:a19:a20:a21:a22:a23:a24:a25:a26:a27:a28:a29:a30:) numArgs printString", "30");
     check_string("[nil perform: #a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12:a13:a14:a15:a16:a17:a18:a19:a20:a21:a22:a23:a24:a25:a26:a27:a28:a29:a30:"
                  " withArguments: (Array new: 30)]"
-                 " on: Error do: [:e | e messageText]",
-                 "perform:withArguments: cannot spread 30 arguments: the "
-                 "calling method's frame has no room for them");
+                 " on: MessageNotUnderstood do: [:e | e message arguments size printString]",
+                 "30");
+    /*
+     *  The method is removed again: the INTERP-6 audit further on reads
+     *  every primitive method's count, and 60 takes one.
+     */
+    check_string("(Smalltalk at: #Bugs3CM) compile: 'p1: a p2: b p3: c p4: d"
+                 " p5: e p6: f p7: g p8: h p9: i p10: j p11: k p12: l"
+                 " <primitive: 60> ^#body'."
+                 " ^[[(Smalltalk at: #Bugs3CM) new perform: #p1:p2:p3:p4:p5:p6:p7:p8:p9:p10:p11:p12:"
+                 " withArguments: (Array new: 12)]"
+                 " on: Error do: [:e | e messageText]]"
+                 " ensure: [(Smalltalk at: #Bugs3CM) removeSelector:"
+                 " #p1:p2:p3:p4:p5:p6:p7:p8:p9:p10:p11:p12:]",
+                 "perform:withArguments: cannot spread 12 arguments for a "
+                 "primitive: the calling method's frame has no room for them");
     /*
      *  A block's arguments count toward the frame of the method that
      *  DEFINES it -- a closure's context is sized from its home method's
@@ -5319,18 +5335,13 @@ test_bugs3_interp(void)
      *  sent valueWithArguments: from another, whose frame is the small
      *  one.  Sent from this doIt, whose frame is 64 slots, fifteen fit.
      */
-    check_string("[(Smalltalk at: #Bugs3CM) new bar]"
-                 " on: Error do: [:e | e messageText]",
-                 "valueWithArguments: cannot spread 15 arguments: the "
-                 "calling method's frame has no room for them");
+    check_integer("(Smalltalk at: #Bugs3CM) new bar", 1);
     check_integer("[:a :b :c :d :e :f :g :h :i :j :k :l :m :n :o | o]"
                   " valueWithArguments: (1 to: 15) asArray", 15);
-    check_string("[(Smalltalk at: #Bugs3CM) new withArgs: (Array new: 30)"
-                 " executeMethod: ((Smalltalk at: #Bugs3CM) compiledMethodAt:"
-                 " #a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12:a13:a14:a15:a16:a17:a18:a19:a20:a21:a22:a23:a24:a25:a26:a27:a28:a29:a30:)]"
-                 " on: Error do: [:e | e messageText]",
-                 "withArgs:executeMethod: cannot spread 30 arguments: the "
-                 "calling method's frame has no room for them");
+    check_integer("[(Smalltalk at: #Bugs3CM) new withArgs: (1 to: 30) asArray"
+                  " executeMethod: ((Smalltalk at: #Bugs3CM) compiledMethodAt:"
+                  " #a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12:a13:a14:a15:a16:a17:a18:a19:a20:a21:a22:a23:a24:a25:a26:a27:a28:a29:a30:)]"
+                  " value", 30);
     check_string("[nil perform: #a1:a2:a3: withArguments: (Array new: 3)]"
                  " on: MessageNotUnderstood do: [:e | e message selector]",
                  "a1:a2:a3:");
@@ -14665,6 +14676,43 @@ test_bugs8n_vm(void)
                  "r add: (Smalltalk at: #Bugs8nCivB) registry; add: (Smalltalk at: #Bugs8nCivC) registry. "
                  "^r asArray printString",
                  "(bValue cValue bValue cValue )");
+
+    /*
+     *  INTERP-14.  valueWithArguments:, perform:withArguments: and
+     *  withArgs:executeMethod: spread the Array onto the sender's stack and
+     *  refused one that did not fit: from a method of seven temporaries --
+     *  over the small-context floor, so three slots spare -- five block
+     *  arguments and six or seven method arguments were too many.  The
+     *  elements go into the new frame from the Array now, and a
+     *  not-understood selector of six arguments is delivered as
+     *  doesNotUnderstand:.  Before: (cannot cannot cannot cannot) and the
+     *  last a `cannot spread' Error rather than a MessageNotUnderstood.
+     */
+    check_string("| cls try | "
+                 "cls := Object subclass: #Bugs8nSpread instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8n'. "
+                 "cls compile: 'a: x b: y c: z d: w e: v f: u g: s ^x + y + z + w + v + u + s' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'vwa7: blk args: args | t1 t2 t3 t4 t5 t6 t7 | "
+                 "  ^blk valueWithArguments: args' classified: 'probe' notifying: nil. "
+                 "cls compile: 'perf7: sel args: args | t1 t2 t3 t4 t5 t6 t7 | "
+                 "  ^self perform: sel withArguments: args' classified: 'probe' notifying: nil. "
+                 "cls compile: 'exec7: args | t1 t2 t3 t4 t5 t6 t7 | "
+                 "  ^self withArgs: args executeMethod: (self class compiledMethodAt: #a:b:c:d:e:f:g:)' "
+                 "  classified: 'probe' notifying: nil. "
+                 "try := [:blk | blk on: Error do: [:e | e return: "
+                 "  ((e messageText includesSubstring: 'cannot spread') "
+                 "    ifTrue: [#cannot] ifFalse: [e class name])]]. "
+                 "^{try value: [cls new vwa7: [:p :q :r :s :t | p + q + r + s + t] "
+                 "    args: #(1 2 3 4 5)]. "
+                 "  try value: [cls new vwa7: [:a :b :c :d :e :f :g :h :i :j :k :l :m :n :o | o] "
+                 "    args: (1 to: 15) asArray]. "
+                 "  try value: [cls new perf7: #a:b:c:d:e:f:g: args: #(1 2 3 4 5 6 7)]. "
+                 "  try value: [cls new exec7: #(1 2 3 4 5 6 7)]. "
+                 "  [cls new perf7: #zork:a:b:c:d:e: args: #(1 2 3 4 5 6)] "
+                 "    on: MessageNotUnderstood do: [:e | e return: e message arguments]} "
+                 "  printString",
+                 "(15 15 28 28 (1 2 3 4 5 6 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

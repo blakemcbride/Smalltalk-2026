@@ -2157,13 +2157,28 @@ send_out_of_memory(void)
 #endif
 }
 
+/*
+ *  Activate st_vm.new_method on the receiver of the send on the stack.
+ *
+ *  `spread' is ST_OOP_INVALID for an ordinary send, whose arguments are
+ *  the st_vm.argument_count slots above the receiver.  Otherwise it is the
+ *  Array of perform:withArguments: or withArgs:executeMethod:, and the
+ *  arguments are its elements, copied straight into the new frame
+ *  (Bugs08 INTERP-14): the stack keeps the shape of that send --
+ *  st_vm.argument_count is ITS count, the selector or method and the
+ *  Array -- and everything below that reads the stack, the depth check,
+ *  the out-of-memory send and the pop, reads it as that send's.
+ */
 static void
-activate_new_method(void)
+activate_method_from(st_oop spread)
 {
     st_oop      header = method_header(st_vm.new_method);
     uint32_t    slots  = ST_context_slots_for(header);
     st_oop      ctx;
     uint32_t    temps  = method_temporary_count(st_vm.new_method);
+    uint32_t    argc   = spread == ST_OOP_INVALID
+                       ? st_vm.argument_count
+                       : OM_fetch_word_length(spread);
     uint32_t    i;
 
     /*
@@ -2242,11 +2257,14 @@ activate_new_method(void)
     OM_store_pointer(ST_CTX_METHOD, ctx, st_vm.new_method);
 
     /*
-     *  Arguments sit above the receiver on the sender's stack.  Move them
-     *  into the new context's temporary frame, receiver first.
+     *  Arguments sit above the receiver on the sender's stack, or in the
+     *  Array that does.  Move them into the new context's temporary
+     *  frame, receiver first.
      */
-    for (i = 0; i < st_vm.argument_count; ++i) {
-        st_oop  arg = ST_stack_value(st_vm.argument_count - 1 - i);
+    for (i = 0; i < argc; ++i) {
+        st_oop  arg = spread == ST_OOP_INVALID
+                    ? ST_stack_value(st_vm.argument_count - 1 - i)
+                    : OM_fetch_pointer(i, spread);
 
         OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx, arg);
     }
@@ -2265,14 +2283,21 @@ activate_new_method(void)
     set_active_context(ctx);
 }
 
+static void
+activate_new_method(void)
+{
+    activate_method_from(ST_OOP_INVALID);
+}
+
 /*
  *  Activating a block context.  Lives here rather than in prim.c because it
  *  is a context switch and the registers are here.
  */
-int
-ST_activate_block(st_oop block, uint32_t argc)
+static int
+activate_block(st_oop block, uint32_t argc, st_oop spread)
 {
     st_oop      initial_ip;
+    uint32_t    above = spread == ST_OOP_INVALID ? argc : 1;
     uint32_t    i;
 
     /*
@@ -2287,13 +2312,15 @@ ST_activate_block(st_oop block, uint32_t argc)
         return 0;
 
     /*  See activate_new_method: a block can run away just as a method can. */
-    if (depth_stops_activation(argc))
+    if (depth_stops_activation(above))
         return 1;
 
     for (i = 0; i < argc; ++i)
         OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, block,
-                         ST_stack_value(argc - 1 - i));
-    ST_pop_n(argc + 1);
+                         spread == ST_OOP_INVALID
+                         ? ST_stack_value(argc - 1 - i)
+                         : OM_fetch_pointer(i, spread));
+    ST_pop_n(above + 1);
 
     initial_ip = OM_fetch_pointer(ST_CTX_INITIAL_IP, block);
     OM_store_pointer(ST_CTX_IP, block, initial_ip);
@@ -2304,6 +2331,24 @@ ST_activate_block(st_oop block, uint32_t argc)
     ++st_vm.call_depth;
     set_active_context(block);
     return 1;
+}
+
+int
+ST_activate_block(st_oop block, uint32_t argc)
+{
+    return activate_block(block, argc, ST_OOP_INVALID);
+}
+
+/*
+ *  The same with the arguments in an Array, the one on top of the stack
+ *  above the block that valueWithArguments: was sent to: they go from
+ *  the Array into the frame, and the block and the Array are popped
+ *  (Bugs08 INTERP-14; see primitive_value_with_arguments).
+ */
+int
+ST_activate_block_spread(st_oop block, st_oop arguments)
+{
+    return activate_block(block, OM_fetch_word_length(arguments), arguments);
 }
 
 /*
@@ -2432,8 +2477,8 @@ ST_closure_as_context(st_oop closure)
     return ctx;
 }
 
-int
-ST_activate_closure(st_oop closure, uint32_t argc)
+static int
+activate_closure(st_oop closure, uint32_t argc, st_oop spread)
 {
     st_oop      outer;
     st_oop      method;
@@ -2441,6 +2486,7 @@ ST_activate_closure(st_oop closure, uint32_t argc)
     st_oop      ctx;
     uint32_t    copied;
     uint32_t    slots;
+    uint32_t    above = spread == ST_OOP_INVALID ? argc : 1;
     uint32_t    i;
 
     copied = OM_fetch_word_length(closure);
@@ -2478,7 +2524,7 @@ ST_activate_closure(st_oop closure, uint32_t argc)
      *  all, because value: is a primitive -- so guarding methods alone
      *  would have left the shortest runaway in Smalltalk unguarded.
      */
-    if (depth_stops_activation(argc))
+    if (depth_stops_activation(above))
         return 1;
 
     ctx = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, slots);
@@ -2488,16 +2534,19 @@ ST_activate_closure(st_oop closure, uint32_t argc)
     /*
      *  The frame is [arguments][copied values][the block's own temporaries
      *  and working stack], which is what the operand indices of the remote
-     *  temporary bytecodes are counted against.
+     *  temporary bytecodes are counted against.  The arguments come from
+     *  the stack, or from the Array valueWithArguments: was given.
      */
     for (i = 0; i < argc; ++i)
         OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx,
-                         ST_stack_value(argc - 1 - i));
+                         spread == ST_OOP_INVALID
+                         ? ST_stack_value(argc - 1 - i)
+                         : OM_fetch_pointer(i, spread));
     for (i = 0; i < copied; ++i)
         OM_store_pointer(ST_CTX_TEMP_FRAME_START + argc + i, ctx,
                          OM_fetch_pointer(ST_CLOSURE_FIRST_COPIED + i,
                                           closure));
-    ST_pop_n(argc + 1);
+    ST_pop_n(above + 1);
 
     OM_store_pointer(ST_CTX_SENDER,   ctx, st_vm.active_context);
     OM_store_pointer(ST_CTX_IP,       ctx,
@@ -2513,6 +2562,25 @@ ST_activate_closure(st_oop closure, uint32_t argc)
     ++st_vm.call_depth;
     set_active_context(ctx);
     return 1;
+}
+
+int
+ST_activate_closure(st_oop closure, uint32_t argc)
+{
+    return activate_closure(closure, argc, ST_OOP_INVALID);
+}
+
+/*
+ *  The same with the arguments in an Array, the one on top of the stack
+ *  above the closure valueWithArguments: was sent to: they go from the
+ *  Array into the new frame, and the closure and the Array are popped
+ *  (Bugs08 INTERP-14; see primitive_value_with_arguments).
+ */
+int
+ST_activate_closure_spread(st_oop closure, st_oop arguments)
+{
+    return activate_closure(closure, OM_fetch_word_length(arguments),
+                            arguments);
 }
 
 static void
@@ -3658,6 +3726,83 @@ ST_execute_method(st_oop method, uint32_t argc)
 {
     st_vm.argument_count = argc;
     run_method_found(ST_stack_value(argc), method);
+}
+
+/*
+ *  perform:withArguments: and withArgs:executeMethod: when the Array's
+ *  elements do not fit the sender's frame (Bugs08 INTERP-14).
+ *
+ *  Both primitives spread the elements onto the sender's stack and then
+ *  send, or run the method, as a bytecode would -- which is what a method
+ *  with a primitive needs, since its primitive reads its arguments there.
+ *  But the compiler sized the sender's frame for the sender's own pushes,
+ *  and above the small-context floor what is spare at the send is the
+ *  three slots ST_context_slots_for leaves: `^self perform: sel
+ *  withArguments: args' with six arguments, from a method of seven
+ *  temporaries, was refused with "the calling method's frame has no room
+ *  for them", and whether it was came and went as temporaries were added
+ *  to or taken from the CALLING method.  An activation copies its
+ *  arguments out of the sender's stack into its own frame anyway, so
+ *  where the method has no primitive they are copied from the Array
+ *  instead and nothing is pushed.  The stack holds [receiver, selector or
+ *  method, Array], the shape of the perform itself, and the activation
+ *  pops all three.
+ *
+ *  Answers 0 with nothing changed where that cannot be done, and the
+ *  primitive fails as before: a method with a primitive (none in the
+ *  library takes more than five arguments, and the three slots plus the
+ *  two the selector and the Array free always hold five), a quick return
+ *  (which takes no arguments, so never gets here), a count that is not
+ *  the method's, and -- for a send -- a selector the receiver does not
+ *  understand, which the Smalltalk fallback delivers.
+ */
+static int
+spread_activable(st_oop method, st_oop arguments)
+{
+    unsigned    flag = ST_header_flag_value(method_header(method));
+
+    return flag != 5 && flag != 6 && ST_method_primitive_index(method) == 0
+        && method_argument_count(method) == OM_fetch_word_length(arguments);
+}
+
+static void
+activate_spread(st_oop method, st_oop arguments)
+{
+    st_vm.argument_count  = 2;
+    st_vm.new_method      = method;
+    st_vm.primitive_index = 0;
+    activate_method_from(arguments);
+}
+
+int
+ST_send_spread(st_oop selector, st_oop arguments)
+{
+    st_oop      receiver = ST_stack_value(2);
+    st_oop      found = ST_NIL;
+    st_oop      method;
+    st_oop      args[ST_TRACE_MAX_ARGS];
+    uint32_t    count = OM_fetch_word_length(arguments);
+    uint32_t    i;
+
+    method = lookup_method(selector, OM_fetch_class(receiver), &found);
+    if (!OM_is_present(method) || !spread_activable(method, arguments))
+        return 0;
+    /*  Traced as the send it stands for, as ST_send_selector would.  */
+    for (i = 0; i < count && i < ST_TRACE_MAX_ARGS; ++i)
+        args[i] = OM_fetch_pointer(i, arguments);
+    ST_trace_send(receiver, selector, count, args);
+    st_vm.message_selector = selector;
+    activate_spread(method, arguments);
+    return 1;
+}
+
+int
+ST_execute_method_spread(st_oop method, st_oop arguments)
+{
+    if (!spread_activable(method, arguments))
+        return 0;
+    activate_spread(method, arguments);
+    return 1;
 }
 
 unsigned

@@ -74,7 +74,10 @@ Object >> withArgs: anArray executeMethod: aCompiledMethod [
 	aCompiledMethod numArgs = anArray size
 		ifFalse: [^self error: 'withArgs:executeMethod: needs an Array of the arguments the method takes'].
 	"The elements are spread onto the calling method's stack, in a frame
-	 the compiler sized for that method's own pushes (Bugs3 B1)."
+	 the compiler sized for that method's own pushes (Bugs3 B1), where they
+	 fit; where they do not, a method with no primitive is run with them
+	 copied from anArray (Bugs08 INTERP-14).  So this is a method with a
+	 primitive, which reads its arguments from the stack."
 	^self error: 'withArgs:executeMethod: cannot spread ' , anArray size printString
-		, ' arguments: the calling method''s frame has no room for them'
+		, ' arguments for a primitive: the calling method''s frame has no room for them'
 ]

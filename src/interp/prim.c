@@ -1221,6 +1221,7 @@ primitive_block_copy(void)
  *  interpreter where the registers live.
  */
 int         ST_activate_block(st_oop block, uint32_t argc);
+int         ST_activate_block_spread(st_oop block, st_oop arguments);
 
 /*
  *  A fresh activation record for a block, copying what makes it that block.
@@ -1662,7 +1663,6 @@ primitive_value_with_arguments(int closure_form)
     st_oop      args  = ST_stack_value(0);
     st_oop      want;
     uint32_t    argc;
-    uint32_t    i;
 
     if (!OM_is_object(args) || OM_fetch_class(args) != ST_CLASS_ARRAY)
         return 0;
@@ -1681,39 +1681,31 @@ primitive_value_with_arguments(int closure_form)
     if (!OM_is_int(want) || OM_int_value(want) != (st_int) argc)
         return 0;
     /*
-     *  And only if they fit (Bugs3 B1).  The elements go onto the SENDER'S
-     *  stack, in a frame the compiler sized for the sender's own pushes;
-     *  it cannot have allowed for an Array whose length is decided at run
-     *  time.  A fifteen-argument block overflowed the frame at 23 slots,
-     *  ST_push reported it and cleared st_vm.running, and the loop below
-     *  went on pushing into nothing.  The Array is still on the stack, so
-     *  it takes the place of one element: room for all but one is enough.
+     *  The elements go from the Array straight into the new frame, and the
+     *  block and the Array are popped (Bugs08 INTERP-14).  They used to be
+     *  spread onto the SENDER'S stack first, as an ordinary send leaves its
+     *  arguments, and the activation then copied them from there into the
+     *  frame -- so they had to fit a frame the compiler sized for the
+     *  sender's own pushes, which it cannot have done for an Array whose
+     *  length is decided at run time.  A fifteen-argument block overflowed
+     *  it (Bugs3 B1), and the fix for that refused any Array that did not
+     *  fit: above the small-context floor a frame has only the three slots
+     *  ST_context_slots_for leaves, so `^blk valueWithArguments: args'
+     *  failed for five arguments in any method of nine or more arguments
+     *  and temporaries -- and worked again when temporaries were taken out
+     *  of the CALLING method.  Nothing needs the elements on the
+     *  sender's stack, so they are not put there; and a block the
+     *  activation then refuses fails the primitive with the stack as it
+     *  was, where the spread had already been made.
      */
-    if (argc > ST_stack_room() + 1)
-        return 0;
-
-    /*
-     *  Replace the Array with its elements: the receiver stays where it is
-     *  and the activation then finds exactly what an ordinary send left.
-     *  The Array is held across the loop: the first push lands in the slot
-     *  it sat in and releases it, and when the stack had its only
-     *  reference the rest of the elements were read from freed memory
-     *  (the use-after-free ASAN found in primitive 84, which see).
-     */
-    OM_increase_ref(args);
-    ST_pop_n(1);
-    for (i = 0; i < argc; ++i)
-        ST_push(OM_fetch_pointer(i, args));
-    OM_decrease_ref(args);
-
     if (closure_form)
-        return ST_activate_closure(block, argc);
+        return ST_activate_closure_spread(block, args);
     {
         st_oop  activation = copy_block_for_activation(block);
 
         if (activation == ST_OOP_INVALID)
             return 0;
-        return ST_activate_block(activation, argc);
+        return ST_activate_block_spread(activation, args);
     }
 }
 
@@ -5051,8 +5043,15 @@ primitive_perform_with_arguments(void)
      */
     if (!ST_argument_count_matches(ST_stack_value(2), selector, count))
         return 0;
+    /*
+     *  Where they do not fit, a method with no primitive is activated with
+     *  its arguments copied from the Array, which needs no room at all
+     *  (Bugs08 INTERP-14; see ST_send_spread).  A method with a primitive
+     *  needs them on the stack, as does a selector not understood here;
+     *  those fail, and the fallback deals with them.
+     */
     if (count > ST_stack_room() + 2)
-        return 0;
+        return ST_send_spread(selector, arguments);
 
     /*
      *  Drop the selector and the array, then spread the array out --
@@ -5113,9 +5112,11 @@ primitive_execute_method(void)
     count = OM_fetch_word_length(arguments);
     if (ST_method_argument_count(method) != count)
         return 0;
-    /*  And the elements must fit the sender's frame: Bugs3 B1, as 84.  */
+    /*  And the elements must fit the sender's frame: Bugs3 B1, as 84 --
+     *  or the method must have no primitive, and is then activated from
+     *  the Array (Bugs08 INTERP-14).  */
     if (count > ST_stack_room() + 2)
-        return 0;
+        return ST_execute_method_spread(method, arguments);
     /*  Held across the spread, for the reason given in primitive 84.  */
     OM_increase_ref(arguments);
     ST_pop_n(2);

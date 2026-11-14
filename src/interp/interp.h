@@ -721,6 +721,16 @@ int         ST_method_shaped(st_oop method);
  *  send would after lookup.  Primitive 188 -- withArgs:executeMethod:.
  */
 void        ST_execute_method(st_oop method, uint32_t argc);
+/*
+ *  perform:withArguments: (84) and withArgs:executeMethod: (188) with
+ *  [receiver, selector or method, Array] on the stack: activate the method
+ *  with the Array's elements copied straight into its frame, not spread
+ *  onto the sender's stack.  0, nothing changed, for a method with a
+ *  primitive, a count that is not the method's, or (84) a selector not
+ *  understood -- the caller spreads or fails as before.  Bugs08 INTERP-14.
+ */
+int         ST_send_spread(st_oop selector, st_oop arguments);
+int         ST_execute_method_spread(st_oop method, st_oop arguments);
 /*  Every registered interpreter's scheduling state, on standard error.  */
 void        ST_interp_dump_workers(void);
 /*
@@ -732,6 +742,8 @@ void        ST_interp_dump_processes(void);
 /*  The primitive a frame's method declares, or 0.  Safe on a BlockContext. */
 unsigned    ST_context_primitive(st_oop ctx);
 int         ST_activate_closure(st_oop closure, uint32_t argc);
+/*  The same with the arguments in the Array on top of the stack.  */
+int         ST_activate_closure_spread(st_oop closure, st_oop arguments);
 
 /*
  *  A closure's activation context, with a nil sender and not entered.

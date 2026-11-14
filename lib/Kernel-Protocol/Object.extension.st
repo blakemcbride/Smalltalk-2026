@@ -561,14 +561,18 @@ Object >> perform: selector withArguments: anArray [
 	 the method the selector names takes a different number of arguments
 	 (Bugs3 B5): `3 perform: #+' used to be shuffled onto the stack and sent
 	 anyway, and the interpreter's frame check then stopped the whole image.
-	 And it fails when the elements would not FIT (Bugs3 B1): they are
-	 spread onto the calling method's stack, in a frame the compiler sized
-	 for that method's own pushes; twelve of them overflowed the frame of
-	 the method that sent this, and eighteen segfaulted.  Squeak's fallback
-	 raises in the same three places.
+	 Squeak's fallback raises in the same places.
 
-	 A selector nobody implements is not a failure: the primitive sends it
-	 and doesNotUnderstand: takes the arguments however many there are."
+	 How many elements there are is not a reason (Bugs08 INTERP-14).  The
+	 primitive spreads them onto the calling method's stack, as a send
+	 leaves its arguments, where they fit; where they do not -- that frame
+	 was sized by the compiler for that method's own pushes, and twelve
+	 overflowed it (Bugs3 B1) -- a method with no primitive is activated
+	 with them copied from anArray instead.  What is left for here is a
+	 selector the receiver does not understand, delivered below as the
+	 primitive delivers it when there is room, and a method with a
+	 primitive, which reads its arguments from the stack: none in the
+	 library takes more than five, and five always fit."
 	<primitive: 84>
 	anArray isArray
 		ifFalse: [^self error: 'perform:withArguments: takes an Array of arguments'].
@@ -578,6 +582,8 @@ Object >> perform: selector withArguments: anArray [
 		ifFalse: [^self error: 'perform: ' , selector printString , ' with '
 			, anArray size printString , ' arguments; it takes '
 			, selector numArgs printString].
+	(self class canUnderstand: selector)
+		ifFalse: [^self doesNotUnderstand: (Message selector: selector arguments: anArray copy)].
 	^self error: 'perform:withArguments: cannot spread ' , anArray size printString
-		, ' arguments: the calling method''s frame has no room for them'
+		, ' arguments for a primitive: the calling method''s frame has no room for them'
 ]

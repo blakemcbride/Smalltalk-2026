@@ -6540,16 +6540,22 @@ main(void)
                    "ERR Error: perform: at:put: with 1 arguments; it takes 2",
                    "B5 perform:with:");
 
-    /*  B1: an Array that does not fit the frame, twelve and eighteen.  */
+    /*
+     *  B1: an Array that does not fit the frame, twelve and eighteen,
+     *  overflowed it and the pool went down.  The pool survives; and since
+     *  Bugs08 INTERP-14 a selector nil does not understand is delivered
+     *  as doesNotUnderstand: however many arguments it has.
+     */
     check_survives("nil perform: #a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12: "
                    "withArguments: (Array new: 12)\n3 + 4\n",
-                   "ERR Error: perform:withArguments: cannot spread 12 "
-                   "arguments", "B1 twelve");
+                   "ERR MessageNotUnderstood: Message not understood: "
+                   "a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12: ", "B1 twelve");
     check_survives("nil perform: #a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12:"
                    "a13:a14:a15:a16:a17:a18: withArguments: (Array new: 18)"
                    "\n3 + 4\n",
-                   "ERR Error: perform:withArguments: cannot spread 18 "
-                   "arguments", "B1 eighteen");
+                   "ERR MessageNotUnderstood: Message not understood: "
+                   "a1:a2:a3:a4:a5:a6:a7:a8:a9:a10:a11:a12:a13:a14:a15:a16:"
+                   "a17:a18: ", "B1 eighteen");
 
     /*  B6: a superclass cycle, refused; and one made by force, bounded.  */
     check_survives("Object subclass: #CA instanceVariableNames: '' "

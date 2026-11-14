@@ -83,16 +83,16 @@ BlockClosure >> value: a value: b value: c value: d [
 BlockClosure >> valueWithArguments: anArray [
 	"Evaluate me with the elements of anArray as my arguments.
 
-	 The primitive fails for two reasons, and only one of them is the
-	 count.  The elements are spread onto the CALLING method's stack, in a
-	 frame the compiler sized for that method's own pushes (Bugs3 B1); a
-	 fifteen-argument block overflowed a frame of 23 slots and the run was
-	 over.  It fails now instead, and the two reasons are told apart here."
+	 The primitive copies the elements from anArray straight into my new
+	 frame, so how many there are is limited by nothing but my own
+	 arguments (Bugs08 INTERP-14).  It fails for something that is not an
+	 Array or for the wrong count, which are told apart here, and
+	 otherwise only for a closure whose method's frame cannot hold its
+	 arguments and copied values -- one made by hand."
 	<primitive: 206>
 	anArray isArray ifFalse: [^self error: 'valueWithArguments: takes an Array'].
 	anArray size = self numArgs ifFalse: [^self numArgsError: anArray size].
-	^self error: 'valueWithArguments: cannot spread ' , anArray size printString
-		, ' arguments: the calling method''s frame has no room for them'
+	^self primitiveFailed
 ]
 
 { #category : 'evaluating' }

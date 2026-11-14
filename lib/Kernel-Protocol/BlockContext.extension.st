@@ -65,18 +65,17 @@ BlockContext >> valueWithArguments: anArray [
 	"Evaluate me with the elements of anArray as my arguments.
 
 	 1983's fallback reads the primitive's failure as `already being
-	 evaluated' when the count matches, and the count is not the only thing
-	 the primitive checks any more (Bugs3 B1): the elements are spread onto
-	 the CALLING method's stack, in a frame the compiler sized for that
-	 method's own pushes, and an Array that does not fit fails the primitive
-	 rather than overflowing the frame.  So the two reasons are told apart
-	 here, and the one that is new is named."
+	 evaluated' when the count matches, and that is not why the primitive
+	 fails: each evaluation has a record of its own.  The elements are
+	 copied from anArray straight into that record (Bugs08 INTERP-14), so
+	 past an argument that is not an Array and the wrong count, which are
+	 told apart here, it fails only for a block whose record cannot hold
+	 its arguments -- one made by hand."
 	<primitive: 82>
 	anArray isArray ifFalse: [^self error: 'valueWithArguments: takes an Array'].
 	nargs = anArray size
 		ifFalse: [^self error: 'The block needs more or fewer arguments defined'].
-	^self error: 'valueWithArguments: cannot spread ' , anArray size printString
-		, ' arguments: the calling method''s frame has no room for them'
+	^self primitiveFailed
 ]
 
 { #category : '*Kernel-Protocol' }
