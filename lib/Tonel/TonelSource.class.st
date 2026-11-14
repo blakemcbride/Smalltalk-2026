@@ -70,6 +70,25 @@ covered extension files only).  The methods a Class file held at its last
 load or write are remembered as an extension file's are, and the same
 refusal names them.
 
+A FILE MAY HOLD METHODS OF OTHER CLASSES.  Both readers accept
+`Number >> mxB [ ... ]' in a file whose header names Object, and install it
+on Number, and the library is written that way: lib/Json/Object.extension.st
+defines asJsonValue on eight other classes.  The registry knew such a file
+only as its named class's, so an accept on Number never reached it -- the
+next load put the old method back -- and an accept on Object rewrote it with
+Object's methods alone, every other class's deleted from the disk without a
+word (Bugs08 COMP-18).  A file is registered now under every class it holds
+methods of, one entry shared between them, and the entry remembers for each
+of the other classes the categories it read them under and the methods it
+held.  The write-back writes the named class's methods as before and then
+each other class's: the ones the file held that the class still has, while
+they stay in a category the file read them under or, for an extension file,
+one under its prefix.  The refusal to lose a method covers them as it covers
+the named class's, and a method one of those classes gains is not taken
+into the file -- it belongs to that class's own files, as it would if this
+file did not exist.  forget: of any of the classes stops writing the whole
+file, which cannot be written in part.
+
 WHAT IS SHARED.  One Dictionary from class name to entries, for the image, read
 by every request and written by the loads; so every access takes the Mutex,
 the reads too, for the reason doc/CONCURRENCY.md gives about Set>>grow.  A
@@ -110,7 +129,7 @@ Class {
 	#name : 'TonelSource',
 	#superclass : 'Object',
 	#instVars : [ 'name', 'path', 'modificationTime', 'size', 'type', 'prefix', 'comment',
-	              'categories', 'held' ],
+	              'categories', 'held', 'foreign' ],
 	#classVars : [ 'Lock', 'Registry' ],
 	#category : 'Tonel'
 }
@@ -234,8 +253,52 @@ TonelSource class >> lockedLoad: pathString [
 				comment: reader fileComment]
 		ifFalse: [entry noteType: reader fileType prefix: nil categories: nil comment: nil].
 	entry noteHeldIn: class.
+	self note: entry othersIn: reader besides: class name asSymbol.
 	entry recordStamp: stamp.
 	^class
+]
+
+{ #category : 'private' }
+TonelSource class >> note: entry othersIn: reader besides: aSymbol [
+	"With the lock held, just after reader has loaded entry's file: each
+	 class other than aSymbol, the one the file names, that the file
+	 holds methods of -- with the categories they were under and the
+	 methods -- remembered in the entry, and the entry registered under
+	 each of those classes as well as its own, so that a change to any of
+	 them writes the file.  A class the file held methods of at the last
+	 load and holds none of now loses the entry (Bugs08 COMP-18)."
+	| records |
+	records := OrderedCollection new.
+	reader methodsRead do: [:each | | className record selector |
+		className := (each at: 1) asSymbol.
+		className = aSymbol ifFalse: [
+			record := records
+				detect: [:r | (r at: 1) = className]
+				ifNone: [records add: (Array with: className with: Set new with: Set new)].
+			(record at: 2) add: (each at: 3).
+			selector := reader selectorOf: (each at: 4).
+			selector notNil ifTrue: [
+				(record at: 3) add: (entry keyFor: selector meta: (each at: 2))]]].
+	entry otherClassNames do: [:className |
+		(records anySatisfy: [:r | (r at: 1) = className])
+			ifFalse: [self unregister: entry from: className]].
+	entry noteOthers: records.
+	records do: [:record | | entries |
+		entries := Registry at: (record at: 1)
+			ifAbsent: [Registry at: (record at: 1) put: OrderedCollection new].
+		entries removeAll: (entries select: [:each | each ~~ entry and: [each path = entry path]]).
+		(entries includes: entry) ifFalse: [entries add: entry]]
+]
+
+{ #category : 'private' }
+TonelSource class >> unregister: entry from: aSymbol [
+	"With the lock held: entry no longer listed under the class named
+	 aSymbol, and the class no longer listed at all when that was its
+	 last entry."
+	| entries |
+	entries := Registry at: aSymbol ifAbsent: [^self].
+	entries removeAll: (entries select: [:each | each == entry]).
+	entries isEmpty ifTrue: [Registry removeKey: aSymbol]
 ]
 
 { #category : 'loading' }
@@ -272,8 +335,14 @@ TonelSource class >> noteChangeIn: aBehavior [
 	refusal := Lock critical: [ | entries answer |
 		entries := self entriesFor: class name asSymbol.
 		entries notNil ifTrue: [
-			entries do: [:entry | | why |
-				why := entry writeBack: (Smalltalk at: class name asSymbol).
+			entries do: [:entry | | owner why |
+				"The class the file names, which is not aBehavior's when
+				 the file only holds some of aBehavior's methods (Bugs08
+				 COMP-18): the whole file is written from there."
+				owner := Smalltalk at: entry name ifAbsent: [nil].
+				why := (owner isKindOf: Behavior)
+					ifTrue: [entry writeBack: owner]
+					ifFalse: [nil].
 				answer isNil ifTrue: [answer := why]]].
 		answer].
 	refusal notNil ifTrue: [^TonelError new signal: refusal]
@@ -312,11 +381,14 @@ TonelSource class >> checkChangeTo: aBehaviorOrNil source: aStringOrNil [
 { #category : 'accessing' }
 TonelSource class >> pathOf: aClass [
 	"Where aClass came from, or nil: its Class file, or failing that the
-	 first of its extension files."
+	 first of its other files -- a Class file of another class that holds
+	 some of aClass's methods is not aClass's Class file."
 	^Lock critical: [ | entries |
 		entries := self entriesFor: aClass name asSymbol.
 		entries isNil ifTrue: [nil] ifFalse: [
-			(entries detect: [:each | each isExtension not] ifNone: [entries first]) path]]
+			(entries
+				detect: [:each | each isExtension not and: [each name = aClass name asSymbol]]
+				ifNone: [entries first]) path]]
 ]
 
 { #category : 'accessing' }
@@ -334,8 +406,18 @@ TonelSource class >> isTracked: aClass [
 
 { #category : 'accessing' }
 TonelSource class >> forget: aClass [
-	"Stop tracking aClass, every file of it; the files are left as they are."
-	Lock critical: [Registry removeKey: aClass name asSymbol ifAbsent: [nil]]
+	"Stop tracking aClass, every file of it; the files are left as they
+	 are.  A file that also holds methods of other classes stops being
+	 tracked for them too, since it cannot be written in part (Bugs08
+	 COMP-18)."
+	Lock critical: [ | entries |
+		"Asked for first: removeKey:ifAbsent: answers the Association here."
+		entries := Registry at: aClass name asSymbol ifAbsent: [nil].
+		Registry removeKey: aClass name asSymbol ifAbsent: [nil].
+		entries notNil ifTrue: [
+			entries do: [:entry |
+				(entry otherClassNames copyWith: entry name) do: [:className |
+					self unregister: entry from: className]]]]
 ]
 
 { #category : 'accessing' }
@@ -393,6 +475,40 @@ TonelSource >> noteHeldIn: aClass [
 ]
 
 { #category : 'private' }
+TonelSource >> noteOthers: records [
+	"What my file holds of classes other than the one it names: for each,
+	 an Array of its name, the categories its methods were read under and
+	 the keys (keyFor:meta:) of those methods.  See the class comment, A
+	 FILE MAY HOLD METHODS OF OTHER CLASSES."
+	foreign := records isEmpty ifTrue: [nil] ifFalse: [records asArray]
+]
+
+{ #category : 'private' }
+TonelSource >> otherClassNames [
+	"The names of the classes other than mine that my file holds methods
+	 of, as at its last load or write."
+	^foreign isNil ifTrue: [#()] ifFalse: [foreign collect: [:record | record at: 1]]
+]
+
+{ #category : 'private' }
+TonelSource >> writes: key in: category of: className [
+	"Whether my file's write-back writes the method key names -- its
+	 selector, with `class ' in front for the class side -- of the class
+	 named className, while it is in category.  For the class my file
+	 names, every method in a category I own (owns:); for another class
+	 it holds methods of, only the methods it held, while they stay in a
+	 category it read them under or, for an extension file, one under
+	 its prefix (Bugs08 COMP-18)."
+	| record |
+	className = name ifTrue: [^self owns: category].
+	foreign isNil ifTrue: [^false].
+	record := foreign detect: [:each | (each at: 1) = className] ifNone: [^false].
+	^((record at: 3) includes: key)
+		and: [((record at: 2) includes: category)
+			or: [self isExtension and: [prefix notNil and: [TonelWriter category: category isUnder: prefix]]]]
+]
+
+{ #category : 'private' }
 TonelSource >> keyFor: selector meta: aBoolean [
 	"How held names a method: its selector, with `class ' in front of a
 	 class-side one.  A String and not the method or the class, because a
@@ -417,24 +533,16 @@ TonelSource >> lostRefusalWriting: pairs of: aClass [
 	 source and not a category, so the new category is first seen here.
 	 The file is left as it was, which keeps every method it held.  Sent
 	 with the lock held, by noteChangeIn: through writeBack:."
-	| writtenKeys siblings lost |
+	| lost |
 	held isNil ifTrue: [^nil].
-	writtenKeys := (pairs collect: [:pair |
-		self keyFor: (pair at: 2) meta: (pair at: 1) isMeta]) asSet.
-	siblings := (TonelSource entriesFor: name) ifNil: [#()].
-	lost := (held reject: [:key | | meta side selector category |
-		meta := key size > 6 and: [(key copyFrom: 1 to: 6) = 'class '].
-		side := meta ifTrue: [aClass class] ifFalse: [aClass].
-		selector := (meta ifTrue: [key copyFrom: 7 to: key size] ifFalse: [key]) asSymbol.
-		(writtenKeys includes: key)
-			or: [(side includesSelector: selector) not
-			or: [category := (side organization categoryOfElement: selector) asString.
-				siblings anySatisfy: [:each | each ~~ self and: [each owns: category]]]]]) asSortedCollection.
+	lost := self lost: held of: aClass named: name writing: pairs.
+	foreign notNil ifTrue: [
+		foreign do: [:record | | other |
+			other := Smalltalk at: (record at: 1) ifAbsent: [nil].
+			(other isKindOf: Behavior) ifTrue: [
+				lost addAll: (self lost: (record at: 3) of: other named: (record at: 1) writing: pairs)]]].
 	lost isEmpty ifTrue: [^nil].
-	^path, ' holds ', (lost inject: '' into: [:all :each | | method |
-			method := (each size > 6 and: [(each copyFrom: 1 to: 6) = 'class '])
-				ifTrue: [name, ' class>>', (each copyFrom: 7 to: each size)]
-				ifFalse: [name, '>>', each].
+	^path, ' holds ', (lost inject: '' into: [:all :method |
 			all isEmpty ifTrue: [method] ifFalse: [all, ', ', method]]),
 		(lost size = 1
 			ifTrue: [', which is now in a category the file does not hold, so writing ']
@@ -448,6 +556,51 @@ TonelSource >> lostRefusalWriting: pairs of: aClass [
 					copyWith: prefix) printString, ' --']
 			ifFalse: [' back in one of the class''s own categories, whose names have no star,']),
 		' or send TonelSource forget: ', name, ' to stop writing the class to it.'
+]
+
+{ #category : 'private' }
+TonelSource >> lost: keys of: aClass named: className writing: pairs [
+	"The methods keys names that my file held of aClass, named className,
+	 which aClass still has and pairs -- what the writer wrote -- leave
+	 out, and which no other file of the class writes: each as
+	 Class>>selector, sorted.  For lostRefusalWriting:of:, for the class
+	 my file names and for each other class it holds methods of (Bugs08
+	 COMP-18)."
+	| writtenKeys siblings |
+	writtenKeys := self keysOf: className in: pairs.
+	siblings := (TonelSource entriesFor: className) ifNil: [#()].
+	^((keys reject: [:key | | meta side selector category |
+		meta := key size > 6 and: [(key copyFrom: 1 to: 6) = 'class '].
+		side := meta ifTrue: [aClass class] ifFalse: [aClass].
+		selector := (meta ifTrue: [key copyFrom: 7 to: key size] ifFalse: [key]) asSymbol.
+		(writtenKeys includes: key)
+			or: [(side includesSelector: selector) not
+			or: [category := (side organization categoryOfElement: selector) asString.
+				siblings anySatisfy: [:each |
+					each ~~ self and: [each writes: key in: category of: className]]]]])
+		collect: [:key | (key size > 6 and: [(key copyFrom: 1 to: 6) = 'class '])
+			ifTrue: [className, ' class>>', (key copyFrom: 7 to: key size)]
+			ifFalse: [className, '>>', key]]) asSortedCollection asOrderedCollection
+]
+
+{ #category : 'private' }
+TonelSource >> classNameOf: aBehavior [
+	"The name of the class aBehavior is or is the metaclass of, as a
+	 Symbol."
+	^(aBehavior isMeta ifTrue: [aBehavior soleInstance] ifFalse: [aBehavior]) name asSymbol
+]
+
+{ #category : 'private' }
+TonelSource >> writeOthersWith: writer [
+	"After the methods of the class my file names, those of every other
+	 class it holds methods of that it still writes (writes:in:of:), each
+	 class's under its own name (Bugs08 COMP-18)."
+	foreign isNil ifTrue: [^self].
+	foreign do: [:record | | other |
+		other := Smalltalk at: (record at: 1) ifAbsent: [nil].
+		(other isKindOf: Behavior) ifTrue: [
+			writer writeMethodsOf: other where: [:side :selector :category |
+				self writes: (self keyFor: selector meta: side isMeta) in: category of: (record at: 1)]]]
 ]
 
 { #category : 'private' }
@@ -497,9 +650,10 @@ TonelSource >> writeBack: aClass [
 				writer
 					writeExtensionOf: aClass
 					selecting: [:category | self owns: category]
-					comment: comment;
-					contents]
-			ifFalse: [writer writeClass: aClass; contents]]
+					comment: comment]
+			ifFalse: [writer writeClass: aClass].
+		self writeOthersWith: writer.
+		writer contents]
 		on: TonelError do: [:e | why := e messageText. e return: nil].
 	why notNil ifTrue: [^why].
 	why := self lostRefusalWriting: writer written of: aClass.
@@ -507,11 +661,20 @@ TonelSource >> writeBack: aClass [
 	why := TonelReader refusalReading: text named: path holding: writer written.
 	why notNil ifTrue: [^'the file would not read back as written, so it was not written: ', why].
 	TonelWriter writeText: text toFile: path.
-	held := (writer written collect: [:pair |
-		self keyFor: (pair at: 2) meta: (pair at: 1) isMeta]) asSet.
+	held := self keysOf: name in: writer written.
+	foreign notNil ifTrue: [
+		foreign do: [:record | record at: 3 put: (self keysOf: (record at: 1) in: writer written)]].
 	file := TonelSource fileFor: path.
 	file notNil ifTrue: [self recordStamp: (TonelSource stampFrom: file)].
 	^nil
+]
+
+{ #category : 'private' }
+TonelSource >> keysOf: className in: pairs [
+	"The keys (keyFor:meta:) of the methods of the class named className
+	 among pairs, each a behavior and a selector."
+	^((pairs select: [:pair | (self classNameOf: (pair at: 1)) = className])
+		collect: [:pair | self keyFor: (pair at: 2) meta: (pair at: 1) isMeta]) asSet
 ]
 
 { #category : 'writing back' }

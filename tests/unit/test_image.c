@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3577
+#define LIB_METHODS             3588
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3224509);
+    check_integer("(SourceFiles at: 1) contents size", 3233741);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15300,6 +15300,82 @@ test_bugs8m_lib(void)
                  "^r asArray printString",
                  "('x is reserved (maybe in a superclass), and Bugs8K10C class declares it' "
                  "(true 42 ('x' ) () ) )");
+
+    /*
+     *  COMP-18.  A Tonel file may hold methods of classes other than the
+     *  one it names -- lib/Json/Object.extension.st defines asJsonValue
+     *  on eight others -- and TonelSource knew such a file only as its
+     *  named class's: an accept on Number never reached it, and an accept
+     *  on Object rewrote it with Object's methods alone.  The file is
+     *  registered under every class it holds methods of now and written
+     *  whole.  The check loads an Object extension holding Object>>
+     *  bugs8MxA, Number>>bugs8MxB and Number class>>bugs8MxC; accepts
+     *  bugs8MxB, then bugs8MxA; removes bugs8MxB; moves bugs8MxC where the
+     *  file cannot hold it, which is refused; and forgets Number, which
+     *  stops writing the file for Object too.  The file's Number>>bugs8MxD
+     *  is in *Bugs8Elsewhere, where Object has a method from no file of
+     *  this one's: the reader took the category for Object's and removed
+     *  it at the load, and the write-back would have taken it in.
+     *  Before: ((false false ) (false ) (true true false false false false
+     *  false ) (false false ) 'accepted' false (true false ) ) -- the
+     *  accept on Number written nowhere, the accept on Object deleting
+     *  Number's methods from the disk.
+     */
+    {
+        const char *dir = st_test_path("bugs8-comp18");
+        static const char *const files[][2] = {
+            { "package.st", "Package { #name : 'Bugs8Mx' }\n" },
+            { "Object.extension.st",
+              "Extension { #name : 'Object' }\n\n{ #category : '*Bugs8Mx' }\n"
+              "Object >> bugs8MxA [\n\t^1\n]\n\n{ #category : '*Bugs8Mx' }\n"
+              "Number >> bugs8MxB [\n\t^2\n]\n\n{ #category : '*Bugs8Mx' }\n"
+              "Number class >> bugs8MxC [\n\t^3\n]\n\n{ #category : '*Bugs8Elsewhere' }\n"
+              "Number >> bugs8MxD [\n\t^4\n]\n" },
+        };
+        char   sub[1024];
+        size_t i;
+
+        mkdir(dir, 0755);
+        for (i = 0; i < sizeof files / sizeof files[0]; i++) {
+            FILE *f;
+
+            snprintf(sub, sizeof sub, "%s/%s", dir, files[i][0]);
+            f = fopen(sub, "w");
+            if (f) {
+                fputs(files[i][1], f);
+                fclose(f);
+            }
+        }
+        snprintf(expression, sizeof expression,
+                 "| d r has | d := '%s/'. r := OrderedCollection new. "
+                 "has := [:s | (FileStream oldFileNamed: d, 'Object.extension.st') "
+                 "  contentsOfEntireFile includesSubstring: s]. "
+                 "Object compile: 'bugs8MxOther ^5' classified: '*Bugs8Elsewhere' notifying: nil. "
+                 "TonelSource loadFile: d, 'Object.extension.st'. "
+                 "r add: {TonelSource isTracked: Number. Object includesSelector: #bugs8MxOther}. "
+                 "Number compile: 'bugs8MxB ^22' classified: '*Bugs8Mx' notifying: nil. "
+                 "r add: {has value: '^22'}. "
+                 "Object compile: 'bugs8MxA ^11' classified: '*Bugs8Mx' notifying: nil. "
+                 "r add: {has value: '^11'. has value: 'Object >> bugs8MxA'. "
+                 "  has value: 'Number >> bugs8MxB'. has value: '^22'. "
+                 "  has value: 'Number class >> bugs8MxC'. has value: 'Number >> bugs8MxD'. "
+                 "  has value: 'bugs8MxOther'}. "
+                 "Number removeSelector: #bugs8MxB. "
+                 "r add: {has value: 'bugs8MxB'. has value: 'Number class >> bugs8MxC'}. "
+                 "r add: ([Number class compile: 'bugs8MxC ^33' classified: 'probes' "
+                 "  notifying: nil. 'accepted'] on: TonelError do: [:e | "
+                 "  (e messageText includesSubstring: 'Number class>>bugs8MxC') "
+                 "    ifTrue: ['refused'] ifFalse: [e messageText]]). "
+                 "r add: (has value: '^33'). "
+                 "TonelSource forget: Number. "
+                 "r add: {TonelSource isTracked: Object. TonelSource isTracked: Number}. "
+                 "Object removeSelector: #bugs8MxA; removeSelector: #bugs8MxOther. "
+                 "Number removeSelector: #bugs8MxD. Number class removeSelector: #bugs8MxC. "
+                 "^r asArray printString", dir);
+        check_string(expression,
+                     "((true true ) (true ) (true true true true true true false ) (false true ) "
+                     "'refused' false (false false ) )");
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

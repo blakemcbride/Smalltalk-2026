@@ -310,6 +310,27 @@ TonelWriter >> writeMethodsOf: aBehavior named: aString selecting: aBlock [
 					self writeMethod: selector of: aBehavior named: aString category: category]]]]
 ]
 
+{ #category : 'writing' }
+TonelWriter >> writeMethodsOf: aClass where: aBlock [
+	"The methods of aClass, class side first, by category and then by
+	 selector, that aBlock accepts -- given the side, the selector and the
+	 category -- with no header: how TonelSource writes the methods a file
+	 holds of a class other than the one it names, after that class's
+	 own (Bugs08 COMP-18)."
+	(Array with: aClass class with: aClass) do: [:side | | organization |
+		organization := side organization.
+		organization categories asSortedCollection do: [:category |
+			(organization listAtCategoryNamed: category) asSortedCollection do: [:selector |
+				((self isSynthesized: selector of: side) not
+					and: [aBlock value: side value: selector value: category asString])
+						ifTrue: [
+							self
+								writeMethod: selector
+								of: side
+								named: (side isMeta ifTrue: [aClass name, ' class'] ifFalse: [aClass name])
+								category: category]]]]
+]
+
 { #category : 'private' }
 TonelWriter >> isSynthesized: selector of: aBehavior [
 	"Whether the method is the `new ^super new initialize' the loader

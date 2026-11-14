@@ -157,7 +157,15 @@ time and size with what it saw last. A class loaded from an extension file
 is written back to that file as an extension, holding the methods in the
 categories the file was read with and in any category under its package's
 name---compared without regard to case, so Pharo's \ct{*mystuff} is package
-\ct{MyStuff}'s---and no others. \ct{TonelWriter} writes what the reader reads---a weak class as
+\ct{MyStuff}'s---and no others. A file may hold methods of other classes as
+well---\ct{lib/Json/Object.extension.st} defines \ct{asJsonValue} on eight
+besides \ct{Object}---and each is installed on its own class. \ct{TonelSource}
+remembers such a file under every class it holds methods of and writes it
+whole: an accept on any of them writes the file, with each other class's
+methods that the file held, while they stay in a category the file was read
+with. A method one of those classes gains is not taken into the file, and
+\ct{TonelSource forget:} of any of them stops writing it.
+\ct{TonelWriter} writes what the reader reads---a weak class as
 \ct|#type : 'weak'|, a class that takes a trait as \ctp{\#traits} without
 the trait's methods---so a class can go out and come back byte for byte.
 

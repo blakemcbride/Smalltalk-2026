@@ -83,7 +83,7 @@ marked was `not a Tonel file' (Bugs3 B63).
 Class {
 	#name : 'TonelReader',
 	#superclass : 'Object',
-	#instVars : [ 'text', 'position', 'path', 'definedClass', 'fileType', 'fileComment', 'categoriesRead', 'currentSource', 'currentLine' ],
+	#instVars : [ 'text', 'position', 'path', 'definedClass', 'fileType', 'fileComment', 'categoriesRead', 'methodsRead', 'currentSource', 'currentLine' ],
 	#category : 'Tonel'
 }
 
@@ -164,8 +164,27 @@ TonelReader >> fileComment [
 
 { #category : 'accessing' }
 TonelReader >> categoriesRead [
-	"The categories the file's methods were under."
+	"The categories the file's methods of the class it names were under.
+
+	 Of that class's only (Bugs08 COMP-18).  A file may hold methods of
+	 other classes, and the categories they were under were counted here
+	 too -- so an Object extension holding `Number >> x' in `*Zork' made
+	 a reload remove every Object method in `*Zork' the file did not
+	 have, which another package's file did, and TonelSource took the
+	 file to own that category of Object's.  What the other classes'
+	 methods were under is in methodsRead."
 	^categoriesRead
+]
+
+{ #category : 'accessing' }
+TonelReader >> methodsRead [
+	"Every method the file held, in the file's order, each as
+	 readMethodClassified: answers it: class name, class side, category,
+	 source, line.  Empty until load has read them.  For TonelSource,
+	 which has to know every class a file holds methods of and which
+	 methods they are, not only the class the file names (Bugs08
+	 COMP-18)."
+	^methodsRead isNil ifTrue: [#()] ifFalse: [methodsRead]
 ]
 
 { #category : 'accessing' }
@@ -769,7 +788,8 @@ TonelReader >> load [
 	(type = 'Class' or: [type = 'Extension']) ifFalse: [^self fail: 'unknown Tonel type ', type].
 	name := header at: 'name' ifAbsent: [^self fail: 'a Tonel ', type, ' has no #name'].
 	methods := self readMethods.
-	methods do: [:each | categoriesRead add: (each at: 3)].
+	methodsRead := methods asArray.
+	methods do: [:each | (each at: 1) asSymbol = name asSymbol ifTrue: [categoriesRead add: (each at: 3)]].
 	type = 'Class'
 		ifTrue: [self loadClass: header comment: comment methods: methods]
 		ifFalse: [self loadExtension: name asSymbol methods: methods].
