@@ -2045,24 +2045,85 @@ send_depth_exceeded(uint32_t argc)
 }
 
 /*
- *  Whether this activation is the one that goes too far.
+ *  Re-arm the ceiling, if it was spent, once the stack is under it again.
  *
- *  Costs one comparison on the ordinary path.  The flag is what keeps the
- *  error deliverable: raising it, finding a handler and running one are all
- *  sends from a stack that is by definition over the ceiling, and every
- *  non-local move resets both the counter and the flag, so the ceiling
- *  re-arms as soon as the stack is genuinely shallow again.
+ *  The flag is what keeps the error deliverable: raising it, finding a
+ *  handler and running one are all sends from a stack that is by
+ *  definition over the ceiling.  So it stays set while the stack is over,
+ *  and is cleared by whichever move brings the stack back under -- a
+ *  handler's jump, a ^ from a block, and an ordinary return (Bugs08
+ *  INTERP-12; see do_return).
  */
-static int
-depth_ceiling_reached(void)
+static void
+rearm_depth_ceiling(void)
 {
-    int limit = max_call_depth();
+    if (st_vm.depth_signalled) {
+        int limit = max_call_depth();
 
-    return limit > 0 && st_vm.call_depth > limit && !st_vm.depth_signalled;
+        if (limit <= 0 || st_vm.call_depth <= limit)
+            st_vm.depth_signalled = 0;
+    }
+}
+
+/*
+ *  How much deeper a stack that has been told may go before it is ended.
+ *
+ *  The telling needs room -- the handler search, a handler, an unhandled
+ *  error's report and backtrace are all frames above the ceiling -- and
+ *  that room was unbounded (Bugs08 INTERP-12).  An unhandled error answers
+ *  nil, headless, and the process carries on from the frame that was
+ *  refused: a runaway like `self foo. self foo' was told once at two
+ *  hundred thousand frames and then went on with no ceiling at all, four
+ *  and a half million frames and 1.8 GB two seconds later, and the
+ *  kernel killed the whole -serve image at its 2 GB cap -- the end the
+ *  ceiling was put in to prevent.  A quarter of the ceiling again is far
+ *  more than any report or handler needs, and keeps the most a runaway
+ *  can hold to about sixty megabytes of contexts; ten thousand frames at
+ *  least, so that a ceiling set low for a test still leaves the report
+ *  its room.
+ */
+static long long
+depth_allowance(int limit)
+{
+    long long quarter = limit / 4;
+
+    return quarter > 10000 ? quarter : 10000;
 }
 
 /*  Ends the running process alone; defined with the other ends, below.  */
 static void abandon_active_process(const char *why);
+
+/*
+ *  Whether the activation about to be made is refused, its send replaced:
+ *  answers 1 when it is, and the caller makes no activation.
+ *
+ *  Costs one comparison on the ordinary path.  Over the ceiling with the
+ *  flag clear, the image is told: #recursionDepthExceeded is sent in place
+ *  of the send, and the flag is set so that the telling can run.  Over
+ *  the ceiling with the flag set, the activation is allowed up to the
+ *  allowance above, and past that the stack is still climbing after it
+ *  was told -- nobody handled the error and the program carried on -- so
+ *  the PROCESS is ended, as a runaway that cannot be told again; never
+ *  the pool.
+ */
+static int
+depth_stops_activation(uint32_t argc)
+{
+    int limit = max_call_depth();
+
+    if (limit <= 0 || st_vm.call_depth <= limit)
+        return 0;
+    if (!st_vm.depth_signalled)
+        return send_depth_exceeded(argc);
+    if ((long long) st_vm.call_depth <= (long long) limit
+                                        + depth_allowance(limit))
+        return 0;
+    st_vm.argument_count = argc;
+    abandon_active_process("the call stack went on past its ceiling after "
+                           "RecursionDepthExceeded was raised and not "
+                           "handled");
+    return 1;
+}
 
 static int
 send_out_of_memory(void)
@@ -2112,7 +2173,7 @@ activate_new_method(void)
      *  cost twenty seconds, twelve gigabytes and the whole process.  See
      *  ST_MAX_CALL_DEPTH.
      */
-    if (depth_ceiling_reached() && send_depth_exceeded(st_vm.argument_count))
+    if (depth_stops_activation(st_vm.argument_count))
         return;
 
     ctx = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, slots);
@@ -2226,7 +2287,7 @@ ST_activate_block(st_oop block, uint32_t argc)
         return 0;
 
     /*  See activate_new_method: a block can run away just as a method can. */
-    if (depth_ceiling_reached() && send_depth_exceeded(argc))
+    if (depth_stops_activation(argc))
         return 1;
 
     for (i = 0; i < argc; ++i)
@@ -2417,7 +2478,7 @@ ST_activate_closure(st_oop closure, uint32_t argc)
      *  all, because value: is a primitive -- so guarding methods alone
      *  would have left the shortest runaway in Smalltalk unguarded.
      */
-    if (depth_ceiling_reached() && send_depth_exceeded(argc))
+    if (depth_stops_activation(argc))
         return 1;
 
     ctx = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, slots);
@@ -2479,6 +2540,18 @@ do_return(st_oop result, st_oop to_context, int from_block)
     }
     if (st_vm.call_depth > 0)
         --st_vm.call_depth;
+    /*
+     *  And the ceiling re-armed once this return brings the stack back
+     *  under it (Bugs08 INTERP-12).  Only the jumps and a process switch
+     *  cleared the flag, and the ordinary end of an unhandled depth error
+     *  is neither: its report answers nil to the frame that was refused,
+     *  and the program returns from there in the ordinary way -- so a
+     *  stack that had been told once was never told again until the
+     *  worker next switched process.  One test of the flag on the return
+     *  path, which is clear but for the moments after a depth error.
+     */
+    if (st_vm.depth_signalled)
+        rearm_depth_ceiling();
 
     /*
      *  Break the outgoing context's links before dropping it -- the Blue
@@ -2735,12 +2808,7 @@ settle_depth_after_unwind(int discarded)
         if (st_vm.call_depth < 0)
             st_vm.call_depth = 0;
     }
-    if (st_vm.depth_signalled) {
-        int limit = max_call_depth();
-
-        if (limit <= 0 || st_vm.call_depth <= limit)
-            st_vm.depth_signalled = 0;
-    }
+    rearm_depth_ceiling();
 }
 
 /*

@@ -381,7 +381,11 @@ typedef struct {
      *  Raising the error is itself a send, and so are the handler search
      *  and everything the handler does, all of them from a stack that is by
      *  definition over the ceiling.  Without this, the first frame of the
-     *  error would trip the ceiling again, for ever.
+     *  error would trip the ceiling again, for ever.  Cleared once the
+     *  stack is back under the ceiling, by a jump, a process switch or an
+     *  ordinary return; while it is set the stack may go a quarter of the
+     *  ceiling deeper, and past that the process is ended (Bugs08
+     *  INTERP-12).
      */
     int         depth_signalled;
 

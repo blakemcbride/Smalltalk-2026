@@ -14700,6 +14700,38 @@ test_bugs8m_vm(void)
                  "^r asArray printString",
                  "(1 2 second 3 MessageNotUnderstood NonBooleanReceiver )");
 
+    /*
+     *  INTERP-12.  After one unhandled RecursionDepthExceeded the ceiling
+     *  stayed disarmed until the worker next switched process, so a
+     *  runaway that carries on -- the unhandled error answers nil, and
+     *  `self foo. self foo' goes on to the second send -- had no ceiling
+     *  at all and was OOM-killed with the whole server.  A stack that goes
+     *  a quarter of the ceiling further after it was told (ten thousand
+     *  frames at least) now ends its process.  The ceiling is two thousand
+     *  here, as for Bugs4 PROC-1; the runaway stops itself at a hundred
+     *  thousand frames so that the old behaviour finishes, and finished
+     *  there.  Before: (true true false 100000 ).
+     */
+    {
+        int saved = ST_interp_set_max_call_depth(2000);
+
+        check_string("| c d p w | c := Object subclass: #Bugs8mDeep "
+                     "  instanceVariableNames: 'count stop' classVariableNames: '' "
+                     "  poolDictionaries: '' category: 'Bugs8m'. "
+                     "c compile: 'count ^count' classified: 'probe' notifying: nil. "
+                     "c compile: 'forever: n n > count ifTrue: [count := n]. "
+                     "  stop ifTrue: [^nil]. n >= 100000 ifTrue: [stop := true. ^nil]. "
+                     "  self forever: n + 1. stop ifTrue: [^nil]. self forever: n + 1' "
+                     "  classified: 'probe' notifying: nil. "
+                     "d := c new. d instVarAt: 1 put: 0; instVarAt: 2 put: false. "
+                     "p := [d forever: 1] fork. w := 0. "
+                     "[p suspendedContext isNil or: [w > 3000]] whileFalse: "
+                     "  [w := w + 1. (Delay forMilliseconds: 10) wait]. "
+                     "^{p suspendedContext isNil. d count > 2000. d count < 20000} printString",
+                     "(true true true )");
+        ST_interp_set_max_call_depth(saved);
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

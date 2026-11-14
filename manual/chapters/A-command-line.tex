@@ -175,3 +175,11 @@ a tenth of a second; it is far above anything a program that means to recurse
 uses, and far below where the object table runs out. Set the variable higher
 if you have a genuinely deep recursion, or to \ct{0} to let it run until the
 memory is gone.
+
+The error is raised once, and its handler and an unhandled error's report run
+on the stack that went too deep. A program that does not handle it gets
+\ct{nil} from the send that was refused and carries on; once its stack is back
+under the limit the next pass is reported again, and a stack that keeps
+climbing after it was told---a quarter of the limit further, and never less
+than ten thousand frames---ends its process, with a line on standard error.
+Other processes are not touched.
