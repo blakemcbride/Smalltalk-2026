@@ -41,16 +41,27 @@ Users >> addRecord [
 
 { #category : 'services' }
 Users >> updateRecord [
-	| rec password |
-	rec := db fetchOne: 'select * from users where user_id = ?' with: (Array with: (injson integerAt: 'id')).
-	rec isNil ifTrue: [^RestUserError code: 1 signal: 'no such user'].
-	rec at: 'user_name' put: (injson stringAt: 'userName').
-	"Only when a new one was typed: the client never has the old one to send back."
+	"Write the screen's fields over the user's row in ONE statement, as
+	 Crud>>updateRecord does and for its reason: a SELECT and then an
+	 UPDATE in one transaction is a lock upgrade on SQLite, and two Saves
+	 at once waited on each other until one was refused `database is
+	 locked' (Bugs08 NET-15).  No row changed means no such user.
+
+	 The password column is in the statement only when a new password
+	 was typed: the client never has the old one to send back.  It is
+	 hashed before the statement, so the two hundred milliseconds of
+	 PBKDF2 are spent before this request holds any lock."
+	| password sql arguments count |
 	password := injson stringAt: 'userPassword'.
-	(password notNil and: [password isEmpty not])
-		ifTrue: [rec at: 'user_password' put: (PasswordHash hash: password)].
-	rec at: 'user_active' put: (injson stringAt: 'userActive').
-	rec update
+	sql := 'update users set user_name = ?, user_active = ?'.
+	arguments := OrderedCollection new.
+	arguments add: (injson stringAt: 'userName'); add: (injson stringAt: 'userActive').
+	(password notNil and: [password isEmpty not]) ifTrue: [
+		sql := sql , ', user_password = ?'.
+		arguments add: (PasswordHash hash: password)].
+	arguments add: (injson integerAt: 'id').
+	count := db execute: sql , ' where user_id = ?' with: arguments asArray.
+	count = 0 ifTrue: [^RestUserError code: 1 signal: 'no such user']
 ]
 
 { #category : 'services' }

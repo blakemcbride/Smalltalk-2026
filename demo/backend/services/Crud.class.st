@@ -51,13 +51,37 @@ Crud >> addRecord [
 
 { #category : 'services' }
 Crud >> updateRecord [
-	| rec |
-	rec := db fetchOne: 'select * from phone where rec_id = ?' with: (Array with: (injson integerAt: 'id')).
-	rec isNil ifTrue: [^RestUserError code: 1 signal: 'no such record'].
-	rec at: 'first_name' put: (injson stringAt: 'firstName');
-		at: 'last_name' put: (injson stringAt: 'lastName');
-		at: 'phone_number' put: (injson stringAt: 'phoneNumber').
-	rec update
+	"Write the screen's three fields over the row, in ONE statement; no
+	 row changed means no such record.
+
+	 NOT A READ AND THEN A WRITE.  This fetched the row with a SELECT and
+	 wrote it back through DbRecord>>update, inside the request's
+	 transaction, and on SQLite that is a lock upgrade: the SELECT takes
+	 a SHARED lock on the file and keeps it to the end of the
+	 transaction, the UPDATE needs RESERVED, and the commit EXCLUSIVE.
+	 Two users pressing Save at the same moment each held SHARED; the
+	 first to write waited at its commit for the other's SHARED to go,
+	 and the other waited for the first's RESERVED -- each for the other,
+	 until the driver's busy timeout ran out, and then one was refused
+	 `database is locked' and lost the edit (Bugs08 NET-15).  Any two
+	 updates in flight collide, of one row or not, because SQLite locks
+	 the whole file.  A lone UPDATE takes SHARED and RESERVED together,
+	 and lets SHARED go again while it waits for RESERVED, so the second
+	 Save waits for the first one's commit and no longer.
+
+	 A service of your own on SQLite wants the same shape: write in one
+	 statement, or write first and read after, never read and then
+	 write.  server.json's Timeout=5000 is how long a Save waits for
+	 another's commit before it gives up."
+	| count |
+	count := db
+		execute: 'update phone set first_name = ?, last_name = ?, phone_number = ? where rec_id = ?'
+		with: (Array
+			with: (injson stringAt: 'firstName')
+			with: (injson stringAt: 'lastName')
+			with: (injson stringAt: 'phoneNumber')
+			with: (injson integerAt: 'id')).
+	count = 0 ifTrue: [^RestUserError code: 1 signal: 'no such record']
 ]
 
 { #category : 'services' }

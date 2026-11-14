@@ -35,7 +35,13 @@ session is still good are the application's, in backend/Login.class.st:
 ONE TRANSACTION PER REQUEST.  A connection is taken from the pool before the
 service runs and committed after it returns; anything the service raises
 rolls it back.  A service may closeConnection: itself, and then nothing more
-is done to it.
+is done to it.  The login check, when it is due, is a transaction of its own
+on a connection of its own (withConnection:do:), committed before the
+service's connection is taken, so a service begins holding no lock.  On
+SQLite, which locks the whole file, a read left over from the check would be
+a lock the service's first write had to upgrade, and two requests upgrading
+at once wait on each other until the driver's busy timeout (Bugs08 NET-15,
+where the demo's own read-then-write services did exactly that).
 
 ONE REQUEST AT A TIME PER SESSION.  Requests run on whichever workers are
 idle, so two carrying one _uuid ran at once and raced whatever the

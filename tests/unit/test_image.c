@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3246560);
+    check_integer("(SourceFiles at: 1) contents size", 3247061);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15543,7 +15543,7 @@ bugs8n_output_has(const char *dir, const char *want)
 static void
 test_bugs8n_lib(void)
 {
-    char expression[4096];
+    char expression[8192];
 
     test_dialect = ST_DIALECT_CLOSURES;
 
@@ -15736,6 +15736,98 @@ test_bugs8n_lib(void)
                 (void) system(command);
             }
         }
+    }
+
+    /*
+     *  NET-15.  The demo's Crud and Users updateRecord read the row with a
+     *  SELECT and wrote it back with an UPDATE in the request's
+     *  transaction.  On SQLite the SELECT's SHARED lock is kept to the end
+     *  of the transaction, so two Saves at once each held SHARED while
+     *  the other waited for it to go -- until the driver's busy timeout,
+     *  a hundred seconds -- and one was refused `database is locked'.
+     *  Each is one UPDATE now, whose row count says whether the row was
+     *  there.  The check runs the demo's own services, from demo/backend,
+     *  on two connections to one file with Timeout=200, one step after
+     *  the other: A updates row 1 and does not commit; B's update of row
+     *  2 waits for A and gives up; A commits -- refused before, because
+     *  B's SELECT had left it holding SHARED; then B's update runs; and
+     *  a missing row is still `no such record' / `no such user'.  Then
+     *  what the table holds.  Through SQLite, so it is skipped where
+     *  there is no driver.  Before: ('ran' 'busy' 'refused' 'ran'
+     *  'committed' 'no such record' 'ran' 'busy' 'refused' ...), and the
+     *  tables (('FL' 'WX' ) ('u1Y' 'v2N' ) ): A's edits lost.
+     */
+    {
+        const char *db = st_test_path("bugs8-net15.db");
+        char        journal[1100];
+
+        snprintf(journal, sizeof journal, "%s-journal", db);
+        unlink(db);
+        unlink(journal);
+        snprintf(expression, sizeof expression,
+                 "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s;') close. true] "
+                 "on: Error do: [:e | false]", db);
+        if (evaluate(expression) == ST_TRUE) {
+            /*  Three doIts, the state between them in a global: one is
+             *  held to 2048 characters and 63 literals.  */
+            snprintf(expression, sizeof expression,
+                "| cs a | cs := 'DRIVER=SQLITE3;Database=%s;Timeout=200;'. "
+                "a := DbConnection open: cs. "
+                "#('create table phone (rec_id integer primary key, last_name varchar(20), "
+                "  first_name varchar(20), phone_number varchar(25))' "
+                " 'create table users (user_id integer primary key, user_name varchar(20), "
+                "  user_password varchar(255), user_active char(1))' "
+                " 'insert into phone values (1, ''L'', ''F'', null)' "
+                " 'insert into phone values (2, ''L'', ''F'', null)' "
+                " 'insert into users values (1, ''u1'', ''p'', ''Y'')' "
+                " 'insert into users values (2, ''u2'', ''p'', ''Y'')') "
+                "  do: [:s | a executeImmediate: s]. "
+                "a commit. "
+                "Smalltalk at: #Bugs8N15 put: (Array with: a with: (DbConnection open: cs) "
+                "  with: (RestServiceLoader on: 'demo/backend')). ^'ok'", db);
+            check_string(expression, "ok");
+            check_string(
+                "| g a b l run com p u c us r | g := Smalltalk at: #Bugs8N15. "
+                "a := g at: 1. b := g at: 2. l := g at: 3. c := 'Crud'. us := 'Users'. "
+                "run := [:n :db :in | [((l classFor: 'services/', n) new setInjson: in "
+                "  outjson: JSONObject new db: db request: nil; yourself) updateRecord. 'ran'] "
+                "  on: Error do: [:e | e return: ((e isKindOf: RestUserError) "
+                "    ifTrue: [e messageText] ifFalse: ['busy'])]]. "
+                "com := [:db | [db commit. 'committed'] on: Error do: [:e | e return: 'refused']]. "
+                "p := [:id | JSONObject fromString: '{\"firstName\":\"W\",\"lastName\":\"X\",'"
+                "  , '\"phoneNumber\":\"1\",\"id\":', id printString, '}']. "
+                "u := [:id | JSONObject fromString: '{\"userName\":\"v', id printString, "
+                "  '\",\"userPassword\":\"\",\"userActive\":\"N\",\"id\":', id printString, '}']. "
+                "r := OrderedCollection new. "
+                "r add: (run value: c value: a value: (p value: 1)); "
+                "  add: (run value: c value: b value: (p value: 2)); add: (com value: a). "
+                "b rollback. "
+                "r add: (run value: c value: b value: (p value: 2)); add: (com value: b); "
+                "  add: (run value: c value: a value: (p value: 99)); "
+                "  add: (run value: us value: a value: (u value: 1)); "
+                "  add: (run value: us value: b value: (u value: 2)); add: (com value: a). "
+                "b rollback. "
+                "r add: (run value: us value: b value: (u value: 2)); add: (com value: b); "
+                "  add: (run value: us value: a value: (u value: 99)). "
+                "^r asArray printString",
+                "('ran' 'busy' 'committed' 'ran' 'committed' 'no such record' "
+                "'ran' 'busy' 'committed' 'ran' 'committed' 'no such user' )");
+            check_string(
+                "| g a r | g := Smalltalk at: #Bugs8N15. a := g at: 1. a rollback. "
+                "r := Array "
+                "  with: ((a fetchAll: 'select first_name || last_name as n from phone "
+                "    order by rec_id') collect: [:x | x stringAt: 'n']) asArray "
+                "  with: ((a fetchAll: 'select user_name || user_active as n from users "
+                "    order by user_id') collect: [:x | x stringAt: 'n']) asArray. "
+                "a close. (g at: 2) close. Smalltalk removeKey: #Bugs8N15. "
+                "#(#Crud #Users) do: [:n | (Smalltalk includesKey: n) ifTrue: [ "
+                "  TonelSource forget: (Smalltalk at: n). Smalltalk removeClassNamed: n]]. "
+                "^r printString",
+                "(('WX' 'WX' ) ('v1N' 'v2N' ) )");
+        } else
+            printf("  skipped NET-15: no SQLITE3 driver\n");
+        unlink(db);
+        unlink(journal);
     }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;

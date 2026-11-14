@@ -455,6 +455,20 @@ request hands it back, after its transaction is decided, and a request that
 asks for one after that is refused with \ct{the server has stopped} before
 its service runs.
 
+The login check, when it is due, is a transaction of its own on a connection
+of its own, committed before the service's connection is taken, so a service
+begins holding no lock. That matters on SQLite, which locks the whole file: a
+transaction that reads keeps a read lock to its end, and one that then writes
+has to wait for every other reader to finish. Two requests that each read a
+row and then write it back wait on each other until the driver's busy
+timeout, a hundred seconds unless the connection string says otherwise, and
+one of them is refused \emph{database is locked}. On SQLite, write in one
+statement---\ct{update phone set ... where rec\_id = ?}, and the row count
+says whether the row was there---or write before you read, as the demo's
+\ct{Crud} and \ct{Users} do. A lone \ct{update} waits only for the other
+writer's commit, and \ct{Timeout=5000} in the connection string, as the
+demo's \ct{server.json} has it, bounds that wait at five seconds.
+
 \subsection{Startup}
 
 If \ct{backend/Init.class.st} exists it is the application's startup---

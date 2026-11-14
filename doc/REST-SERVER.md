@@ -208,6 +208,23 @@ that asks for one after the close is refused with `the server has stopped`
 before its service runs. Login is required when the configuration says so, and
 otherwise whenever there is a database — Kiss's rule.
 
+The login check, when it is due, is a transaction of its own on a
+connection of its own, committed before the service's connection is taken,
+so a service begins holding no lock. That matters on SQLite, which locks
+the whole file and whose transactions upgrade their locks: a transaction
+that reads (a SHARED lock, held to its end) and then writes (RESERVED, then
+EXCLUSIVE to commit) waits for every other reader to finish, and two
+requests doing so at once wait on each other until the driver's busy
+timeout — a hundred seconds by default — and one is refused `database is
+locked`. So a service on SQLite writes in one statement, `update … where
+id = ?` with the row count saying whether the row was there, or writes
+before it reads, and never reads a row and then writes it back; the demo's
+`Crud` and `Users` are written that way. A lone `UPDATE` takes its locks
+together and lets them go while it waits, so a second writer waits for the
+first one's commit and no longer. Give the connection string a busy timeout
+that says how long that may be — the demo's is `Timeout=5000`, five
+seconds.
+
 `lib/Rest-Server-Live-Tests`, in the `database-live` profile with the rest of
 that kind, watches a row inserted by a request that returned stay and a row
 inserted by a request that raised go.

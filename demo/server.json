@@ -1,7 +1,7 @@
 { "port": 8080,
   "backendDirectory": "demo/backend",
   "documentRoot": "demo/frontend",
-  "database": "DRIVER=SQLITE3;Database=demo/DB.sqlite;",
+  "database": "DRIVER=SQLITE3;Database=demo/DB.sqlite;Timeout=5000;",
   "schema": "demo/schema.sqlite",
   "userInactiveSeconds": 900,
   "connectionPoolSize": 8,
