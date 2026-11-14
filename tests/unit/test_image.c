@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3572
+#define LIB_METHODS             3573
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3495,7 +3495,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3215619);
+    check_integer("(SourceFiles at: 1) contents size", 3217959);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14992,6 +14992,53 @@ test_bugs8_lib(void)
 }
 
 /*
+ *  Bugs08, the LIB group's mediums.  Image-side, in-process doIts, under
+ *  evaluate()'s twenty-million-bytecode budget; nothing outside the
+ *  process and no clock is read.
+ */
+static void
+test_bugs8m_lib(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  NET-25.  HttpPart>>fileName answered the filename parameter as the
+     *  client sent it, and the demo kept an upload with
+     *  saveUploadFile: 0 to: 'uploads/', (request uploadFileName: 0) --
+     *  so ../backend/services/Probe.class.st replaced a service's
+     *  source, which the server reloads and runs.  fileName is the last
+     *  component after / or \ now, or nil when that is empty, begins with
+     *  a dot or holds a control character; rawFileName is the text as it
+     *  came.  The check sends thirteen names in one multipart body and
+     *  reads each through RestRequest>>uploadFileName:, the part with the
+     *  empty name still a file.  Before: every name back as it was sent,
+     *  and rawFileName not understood.
+     */
+    check_string("| crlf part names out http r | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "part := [:i :fn | '--B', crlf, 'Content-Disposition: form-data; name=\"_file-', "
+                 "  i printString, '\"; filename=\"', fn, '\"', crlf, crlf, 'x', crlf]. "
+                 "names := {'../escaped.txt'. '../backend/services/Probe.class.st'. "
+                 "  'C:\\Users\\me\\a b.txt'. 'report.txt'. ''. '.'. '..'. 'a/..'. '.htaccess'. "
+                 "  'dir/'. 'a', (String with: (Character value: 0)), '.txt'. 'x\\..\\..\\y.st'. 'a..b'}. "
+                 "out := WriteStream on: String new. "
+                 "names doWithIndex: [:n :i | out nextPutAll: (part value: i - 1 value: n)]. "
+                 "out nextPutAll: '--B--', crlf. "
+                 "http := HttpRequest fromString: 'POST /rest HTTP/1.1', crlf, 'Host: t', crlf, "
+                 "  'Content-Type: multipart/form-data; boundary=B', crlf, "
+                 "  'Content-Length: ', out contents size printString, crlf, crlf, out contents. "
+                 "r := RestRequest server: nil httpRequest: http injson: JSONObject new "
+                 "  outjson: JSONObject new. "
+                 "^{(0 to: names size - 1) collect: [:i | r uploadFileName: i]. "
+                 "  (r uploadPart: 1) rawFileName. (r uploadPart: 4) isFile. "
+                 "  (r uploadPart: 4) rawFileName} printString",
+                 "(('escaped.txt' 'Probe.class.st' 'a b.txt' 'report.txt' nil nil nil nil nil "
+                 "nil nil 'y.st' 'a..b' ) '../backend/services/Probe.class.st' true '' )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs07 round 6, NET.  Image-side, in-process doIts: an HttpServer of
  *  the check's own on 127.0.0.1 and a port the system picks; no outside
  *  host.
@@ -16397,6 +16444,7 @@ main(void)
     test_bugs7f_kern();
     test_bugs8m_vm();
     test_bugs8_lib();
+    test_bugs8m_lib();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

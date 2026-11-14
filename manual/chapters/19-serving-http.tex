@@ -409,8 +409,22 @@ Whatever the tier, the transaction is rolled back.
 
 An upload arrives as a multipart form, files as \ct{_file-0}, \ct{_file-1}
 and so on, and the request answers \ct{uploadFileCount},
-\ct{uploadFileName:}, \ct{uploadBytes:} and \ct{saveUploadFile:to:}. A
-service that wants to send a file back sends \ct{self returnBinary: bytes}:
+\ct{uploadFileName:}, \ct{uploadBytes:} and \ct{saveUploadFile:to:}. The
+file name is the client's to choose, and a client is not always a browser, so
+\ct{uploadFileName:} answers only what follows its last \ct{/} or
+\ctp{\textbackslash}, and nil when that is empty, begins with a dot or holds a
+control character: \ct{../backend/services/Users.class.st} is
+\ct{Users.class.st}. \ct{saveUploadFile:to:} writes the path it is given, so
+that path is built from \ct{uploadFileName:} and a directory of the service's
+own; the text exactly as the client sent it is
+\ct{(request uploadPart: 0) rawFileName}, for showing and never for a path.
+
+\begin{st}
+(request uploadFileName: 0) ifNotNil: [:name |
+    request saveUploadFile: 0 to: 'uploads/', name]
+\end{st}
+
+A service that wants to send a file back sends \ct{self returnBinary: bytes}:
 the reply is then \ct{application/octet-stream}, the JSON, one byte 3, and the
 bytes, which is how Kiss's \ct{Server.binaryCall} expects it.
 

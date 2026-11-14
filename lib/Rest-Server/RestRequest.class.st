@@ -119,6 +119,11 @@ RestRequest >> uploadPart: anIndex [
 
 { #category : 'uploads' }
 RestRequest >> uploadFileName: anIndex [
+	"The file's name with no directory in it, or nil when the client sent
+	 none that can be used: HttpPart>>fileName, which says why (Bugs08
+	 NET-25).  Safe to put after a directory of the service's choosing;
+	 the client's text as it came is (self uploadPart: anIndex)
+	 rawFileName, which is not."
 	^(self uploadPart: anIndex) fileName
 ]
 
@@ -135,7 +140,8 @@ RestRequest >> uploadBytes: anIndex [
 
 { #category : 'uploads' }
 RestRequest >> saveUploadFile: anIndex to: aPath [
-	"Write upload anIndex to aPath, bytes as they came."
+	"Write upload anIndex to aPath, bytes as they came.  aPath is used as
+	 given: build it from uploadFileName:, never from rawFileName."
 	| dir name stream |
 	dir := FileDirectory directoryFromName: aPath setFileName: [:n | name := n].
 	stream := dir file: name.

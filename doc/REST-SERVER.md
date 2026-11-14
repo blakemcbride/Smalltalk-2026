@@ -73,7 +73,13 @@ decoded the way `Server.js` encodes them — strings prefixed with `S`, and
 `true`, `false`, `null` and numbers bare. A value is a number only when it is
 one in JSON's grammar, and then it is exact, as in a JSON body: `-1.5` is
 `(-3/2)`, and `12abc`, `0x10` or `007` stay the Strings they arrived as. A binary reply is
-`application/octet-stream`: the JSON, one byte 3, the bytes. Three methods on
+`application/octet-stream`: the JSON, one byte 3, the bytes. An upload's
+`uploadFileName:` is the client's name with any directory taken off — what
+follows its last `/` or `\` — or nil when that is empty, begins with a dot or
+holds a control character, since RFC 7578 says a recipient must not trust a
+directory in it; `saveUploadFile:to:` writes the path it is given, and the
+client's text as sent is `(request uploadPart: n) rawFileName`, for showing
+only. Three methods on
 the empty class are the framework's — `LoginRequired`, `Login`, `Logout` —
 and the application's `backend/Login.class.st` does the actual checking:
 
