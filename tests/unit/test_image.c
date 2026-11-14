@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3605
+#define LIB_METHODS             3609
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3254369);
+    check_integer("(SourceFiles at: 1) contents size", 3258525);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16187,6 +16187,55 @@ test_bugs8n_lib(void)
 }
 
 /*
+ *  Bugs08, group B's mediums: the scheduler and the concurrency classes.
+ *  Image-side, in-process doIts, one worker.
+ */
+static void
+test_bugs8s_sched(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  SCHED-4.  A process waiting for a Mutex and sent a Warning it
+     *  resumes was put back into the wait in a frame spliced on top of
+     *  Mutex>>waitFor:.  Released to it by the holder, it was made ready
+     *  with that frame on top, and a terminate before it ran found
+     *  neither the lock recorded nor the top context that says it was
+     *  handed over: the Mutex was left `free' with its semaphore at 0,
+     *  and no critical: entered it again.  Now the frame of waitFor: is
+     *  set back onto its send of wait, so the process waits again in
+     *  waitFor: and the terminate lets it finish the section it holds.
+     *  Before: ((warned ) false false ).  The second is the same through
+     *  Semaphore>>waitAndMark:, which Delay's snapshot hooks take
+     *  AccessProtect by, outside any critical: section: the cell went
+     *  unmarked and the ensure: gave nothing back.  Before: false.
+     */
+    check_string("| m gate holder v log ok | m := Mutex new. gate := Semaphore new. "
+                 "log := OrderedCollection new. ok := false. "
+                 "holder := [m critical: [gate wait]] forkAt: Processor activePriority + 1. "
+                 "v := [[m critical: [log add: #vInside]] on: Warning do: [:e | "
+                 "log add: #warned. e resume: nil]] fork. "
+                 "(Delay forMilliseconds: 20) wait. v signalException: Warning new. "
+                 "(Delay forMilliseconds: 20) wait. gate signal. v terminate. "
+                 "[m critical: [ok := true]] forkAt: Processor activePriority + 1. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "^{log asArray. m isHeld. ok} printString",
+                 "((warned vInside ) false true )");
+    check_string("| s gate holder v cell ok | s := Semaphore forMutualExclusion. "
+                 "gate := Semaphore new. cell := Array new: 1. ok := false. "
+                 "holder := [s critical: [gate wait]] forkAt: Processor activePriority + 1. "
+                 "v := [[[s waitAndMark: cell] on: Warning do: [:e | e resume: nil]. "
+                 "Semaphore new wait] ensure: [(cell at: 1) == true ifTrue: [s signal]]] fork. "
+                 "(Delay forMilliseconds: 20) wait. v signalException: Warning new. "
+                 "(Delay forMilliseconds: 20) wait. gate signal. v terminate. "
+                 "[s critical: [ok := true]] forkAt: Processor activePriority + 1. "
+                 "(Delay forMilliseconds: 50) wait. ^ok printString",
+                 "true");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs07 round 6, NET.  Image-side, in-process doIts: an HttpServer of
  *  the check's own on 127.0.0.1 and a port the system picks; no outside
  *  host.
@@ -17595,6 +17644,7 @@ main(void)
     test_bugs8_lib();
     test_bugs8m_lib();
     test_bugs8n_lib();
+    test_bugs8s_sched();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

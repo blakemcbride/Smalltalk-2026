@@ -210,15 +210,66 @@ Process >> restoreStoppedAt: where [
 	 taken out of, left alone if I was suspended or have ended.  What
 	 undoStop: lets go of me with, and what a stopper answers when it
 	 stopped me only to look (see withdraw:from:)."
-	| frame |
 	suspendedContext isNil ifTrue: [^false].
 	(where = 1 or: [where = 2]) ifTrue: [^true].
 	where isInteger ifTrue: [^false].
-	frame := [where wait] asContext.
+	self putBackIntoWaitOn: where.
+	^true
+]
+
+{ #category : '*Concurrency' }
+Process >> putBackIntoWaitOn: aSemaphore [
+	"I was taken off aSemaphore by a stop and am to wait on it again,
+	 not go on past the wait as though it had been signalled: inside
+	 Mutex>>critical: that would be a second process in the section.
+	 What the interrupted wait would have answered is aSemaphore, and the
+	 fresh wait answers the same, so the frame that waited sees exactly
+	 the return it was expecting, only later.
+
+	 In the frame that waited, where that frame can be set back to make
+	 its send of wait again -- see backUpWaitIn:on: -- and otherwise in a
+	 frame of its own spliced on top: the Semaphore the primitive left as
+	 its result is popped, and the frame doing the waiting returns it."
+	| frame |
+	(self backUpWaitIn: suspendedContext on: aSemaphore) ifTrue: [^self].
+	frame := [aSemaphore wait] asContext.
 	suspendedContext pop.
 	frame instVarAt: 1 put: suspendedContext.
-	suspendedContext := frame.
-	^true
+	suspendedContext := frame
+]
+
+{ #category : '*Concurrency' }
+Process >> backUpWaitIn: aContext on: aSemaphore [
+	"If aContext is a frame of Mutex>>waitFor: or Semaphore>>waitAndMark:
+	 that a stop took off aSemaphore, set its pc back onto its send of
+	 wait and answer true: when it next runs it waits again, in itself.
+	 Otherwise change nothing and answer false.
+
+	 Bugs08 SCHED-4.  Those two methods are where a process that has
+	 been handed a lock is not yet recorded as holding it, and the stop
+	 machinery tells that from the TOP context alone: the method, past
+	 its first send, and not taken off the Semaphore (see
+	 noteMutexOwnerIn:waiting:).  A process put back into the wait in a
+	 frame spliced on top -- a Warning sent to it and resumed, a stop
+	 undone or withdrawn, a terminate or signal that found it inside an
+	 unwind block -- waited in that frame instead, and once the lock was
+	 released to it, until it had run on to `owner := aProcess', its top
+	 context was the spliced frame: a terminate there, or an exception
+	 that was not resumed, found nothing to record, critical:'s ensure:
+	 found `owner ~~ me', and the Mutex stayed locked for ever with
+	 nobody holding it -- `a Mutex(free)' that no critical: could enter
+	 again.  On a busy pool the window is the whole time the process
+	 waits on its ready list.  Backed up instead, the frame waits again
+	 just as it waited the first time, and is told apart as before.
+
+	 The pc goes back only when it stands just past that first send and
+	 the top of the frame's stack is aSemaphore -- what the interrupted
+	 wait answered, and the receiver the send starts with again."
+	((aContext method == (Mutex compiledMethodAt: #waitFor:)
+	  or: [aContext method == (Semaphore compiledMethodAt: #waitAndMark:)])
+	 and: [aContext top == aSemaphore])
+		ifFalse: [^false].
+	^aContext backUpToFirstSend
 ]
 
 { #category : '*Concurrency' }
@@ -632,17 +683,10 @@ Process >> finishUnwindBlock: aContext waitingOn: where [
 
 	 If the stop took me off a Semaphore (where is that Semaphore), I am
 	 put back into the same wait rather than let past it: an unwind block
-	 waiting for a Mutex must still wait for it.  The frame doing the
-	 waiting answers what the interrupted wait would have, so the
-	 Semaphore the primitive left as its result is popped first.
+	 waiting for a Mutex must still wait for it (putBackIntoWaitOn:).
 	 Answers true: I am to be resumed."
-	| frame |
 	self spliceTerminateUnder: aContext.
-	where isInteger ifFalse: [
-		frame := [where wait] asContext.
-		suspendedContext pop.
-		frame instVarAt: 1 put: suspendedContext.
-		suspendedContext := frame].
+	where isInteger ifFalse: [self putBackIntoWaitOn: where].
 	^true
 ]
 
@@ -826,11 +870,7 @@ Process >> signal: anException after: aContext waitingOn: where [
 	"Field one of any context is its sender."
 	frame instVarAt: 1 put: aContext sender.
 	aContext instVarAt: 1 put: frame.
-	where isInteger ifFalse: [
-		frame := [where wait] asContext.
-		suspendedContext pop.
-		frame instVarAt: 1 put: suspendedContext.
-		suspendedContext := frame].
+	where isInteger ifFalse: [self putBackIntoWaitOn: where].
 	^where ~= 0
 ]
 
@@ -872,8 +912,21 @@ Process >> signalFrameFor: anException over: aContext waitingOn: where [
 	 The interrupted wait's answer is the Semaphore, and that is what the
 	 fresh wait answers, so aContext sees exactly the return it was
 	 expecting, only later.  The same shape finishUnwindBlock:waitingOn:
-	 and signal:after:waitingOn: already had."
+	 and signal:after:waitingOn: already had.
+
+	 Except where aContext itself can be set back to send its wait
+	 again (Bugs08 SCHED-4, see backUpWaitIn:on:): a process waiting for
+	 a Mutex then waits again in Mutex>>waitFor:, where a stop can still
+	 tell whether it has been handed the lock, and the frame that
+	 signals only hands back what it popped, as for a process that was
+	 not waiting at all.  The pc is set back here, when the frame is
+	 built, so that a stop finding aContext on top again before it has
+	 made its send -- the handler done, the wait not yet sent -- sees a
+	 frame short of its first send and not one handed the lock; a
+	 handler that does not resume unwinds aContext with the rest."
 	where isInteger ifFalse: [
+		(self backUpWaitIn: aContext on: where) ifTrue: [
+			^self signalFrameFor: anException over: aContext].
 		^[anException signal. aContext pop. where wait] asContext].
 	^self signalFrameFor: anException over: aContext
 ]

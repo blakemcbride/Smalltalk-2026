@@ -183,15 +183,48 @@ ContextPart >> isPastFirstSend [
 	 Mutex>>waitFor: and Semaphore>>waitAndMark: are written so that it
 	 can be asked: each sends wait and nothing before it, so a process
 	 stopped there with its pc past that send, and not taken off the
-	 semaphore, has been given it.  A short send is one byte, 131 and 133
-	 two, 132 three."
-	| stream byte |
+	 semaphore, has been given it."
+	| bounds |
 	pc isNil ifTrue: [^false].
+	bounds := self firstSendBounds.
+	^bounds notNil and: [pc >= (bounds at: 2)]
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> firstSendBounds [
+	"Where my method's first send is: an Array of the pc of its first
+	 bytecode and the pc just past it, or nil if the method sends
+	 nothing.  A short send is one byte, 131 and 133 two, 132 three."
+	| stream byte |
 	stream := InstructionStream on: self method.
 	(stream scanFor: [:b | b >= 208 or: [b between: 131 and: 134]])
-		ifFalse: [^false].
+		ifFalse: [^nil].
 	byte := self method at: stream pc.
-	^pc >= (stream pc + (byte >= 208
-		ifTrue: [1]
-		ifFalse: [byte = 132 ifTrue: [3] ifFalse: [2]]))
+	^Array
+		with: stream pc
+		with: stream pc + (byte >= 208
+			ifTrue: [1]
+			ifFalse: [byte = 132 ifTrue: [3] ifFalse: [2]])
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> backUpToFirstSend [
+	"If my pc is just past my method's first send, set it back onto that
+	 send, so that I make the send again when I next run, and answer
+	 true; otherwise change nothing and answer false.  Whatever the send
+	 left on my stack is the caller's to put right.
+
+	 For a frame of Mutex>>waitFor: or Semaphore>>waitAndMark: that a
+	 stop took out of its wait and that is to wait again (Bugs08 SCHED-4,
+	 see Process>>backUpWaitIn:on:): the Semaphore the interrupted wait
+	 left as its answer is the receiver the send started with, so with
+	 the pc back on the send the frame waits again where it waited
+	 before, and isPastFirstSend goes on telling whether it has been
+	 given the lock."
+	| bounds |
+	pc isNil ifTrue: [^false].
+	bounds := self firstSendBounds.
+	(bounds notNil and: [pc = (bounds at: 2)]) ifFalse: [^false].
+	pc := bounds at: 1.
+	^true
 ]
