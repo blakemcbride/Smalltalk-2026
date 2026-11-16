@@ -14712,6 +14712,29 @@ test_bugs8c_comp(void)
                  "(('a' 'b_c' '_d' 'e1' ) ('a' 'b_c' 'd' ) 7 false ('a_b' '_c' ) "
                  "'''3x'' is not a variable name' )");
 
+    /*
+     *  COMP-7.  A class variable no bootstrapped method names is in its
+     *  class's pool now, as the definition declares it: String's
+     *  StringBlter and the four others 1983 declares and never reads.
+     *  `String definition' names it, and a method compiled at run time
+     *  binds the class variable rather than a name in Undeclared.
+     *  Before: (false false false false false false 'Undeclared' ).
+     */
+    check_string("| r m | r := OrderedCollection new. "
+                 "#(#(#String #StringBlter) #(#BitEditor #ColorButtons) "
+                 "  #(#Browser #MethodMoveCategory) #(#CompiledMethod #SpecialConstants) "
+                 "  #(#MessageNode #ThenFlag)) do: [:pair | "
+                 "    r add: ((Smalltalk at: pair first) classPool includesKey: pair last)]. "
+                 "r add: (String definition includesSubstring: 'StringBlter'). "
+                 "String class compile: 'bugs8cBlter ^StringBlter' classified: 'probe' notifying: nil. "
+                 "m := String class compiledMethodAt: #bugs8cBlter. "
+                 "r add: ((m refersToLiteral: (String classPool associationAt: #StringBlter ifAbsent: [nil])) "
+                 "  ifTrue: ['class variable'] ifFalse: [(Undeclared includesKey: #StringBlter) "
+                 "    ifTrue: ['Undeclared'] ifFalse: ['?']]). "
+                 "String class removeSelector: #bugs8cBlter. "
+                 "^r asArray printString",
+                 "(true true true true true true 'class variable' )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

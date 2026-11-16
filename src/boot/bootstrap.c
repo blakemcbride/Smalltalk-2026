@@ -5989,6 +5989,16 @@ install_empty_method_dictionaries(void)
  *
  *  Filled here rather than as each binding is made, because the bindings are
  *  created lazily while methods compile and are only all present afterwards.
+ *
+ *  And every name the definition declares is given its binding here, whether
+ *  or not a method compiled so far asked for it.  The pool held only the
+ *  ones some bootstrapped method named, so a class variable kept for a doIt,
+ *  for methods added later or for a reloaded file was not there at all:
+ *  `classVarNames' left it out, a method compiled at run time bound the name
+ *  in Undeclared -- one global shared by every class that made the same
+ *  mistake -- and `definition', a file out and TonelWriter all wrote the
+ *  class back without it.  String declares StringBlter and had none (Bugs08
+ *  COMP-7).
  */
 static void
 install_class_pools(void)
@@ -6015,9 +6025,12 @@ install_class_pools(void)
 
         if (!OM_is_present(c->class_oop) || c->cvars.count == 0)
             continue;
-        for (k = 0; k < c->cvars.count; ++k)
+        for (k = 0; k < c->cvars.count; ++k) {
+            if (c->cvar_assoc[k] == 0)
+                class_variable_association(c, c->cvars.items[k], 0);
             if (c->cvar_assoc[k] != 0)
                 ++present;
+        }
         if (present == 0)
             continue;
 
