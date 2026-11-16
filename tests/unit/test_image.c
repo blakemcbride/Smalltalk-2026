@@ -867,7 +867,7 @@
  *  class-side news, one for each package class whose inherited new
  *  already sent initialize.
  *
- *  3534 -> 3543 with Bugs08 KERNB-16: MessageSpy's seven methods and
+ *  3536 -> 3545 with Bugs08 KERNB-16: MessageSpy's seven methods and
  *  its synthesized new, and MessageTally>>close in lib/System.
  */
 #define LIB_METHODS             3545
@@ -16391,7 +16391,11 @@ test_bugs8s_sched(void)
      *  given up -- a loop of its own priority, queued ahead of it, keeps
      *  it from running through a grace of a millisecond -- so that the
      *  terminator, which does not hold the monitor, unwinds a waiter that
-     *  does.  Before, each: (() 1 true ).
+     *  does.  The loop runs until the terminate has returned, which is
+     *  that millisecond and the unwinding, and no longer: spinning for a
+     *  fixed 100 ms spent the doIt's 20M bytecodes on a fast machine, and
+     *  the doIt that did not finish answered into the checks after it.
+     *  Main's 20 ms is only a backstop.  Before, each: (() 1 true ).
      */
     check_string("| m count log a b | m := Monitor new. count := 0. "
                  "log := OrderedCollection new. "
@@ -16436,8 +16440,8 @@ test_bugs8s_sched(void)
                  "m critical: [count := count + 1. m signal. "
                  "(Delay forMilliseconds: 10) wait. "
                  "[[stop] whileFalse: []] forkAt: low]. "
-                 "[a terminate] forkAt: Processor activePriority + 2. "
-                 "(Delay forMilliseconds: 100) wait. stop := true. "
+                 "[a terminate. stop := true] forkAt: Processor activePriority + 2. "
+                 "(Delay forMilliseconds: 20) wait. stop := true. "
                  "(Delay forMilliseconds: 50) wait. "
                  "{log asArray. count. m hasWaiters} printString] "
                  "ensure: [DeferredStop graceMilliseconds: nil]",
