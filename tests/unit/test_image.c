@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3258525);
+    check_integer("(SourceFiles at: 1) contents size", 3259473);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14610,6 +14610,44 @@ test_bugs7f_kern(void)
 }
 
 /*
+ *  Bugs08, the compiler group's mediums: COMP-6, COMP-8, COMP-9, COMP-7,
+ *  COMP-17, KERNB-3, BB-1.  Image-side doIts, as test_bugs8n_vm's.
+ */
+static void
+test_bugs8c_comp(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  COMP-6.  A definition whose superclass is the class itself, or one
+     *  of its subclasses, made the hierarchy a cycle, and the reshape laid
+     *  the class out again under its own copy for ever.  Both forms are
+     *  refused now, and Qi, its method and its subclass are as they were.
+     *  Before: the first definition never returned.
+     */
+    check_string("| def r qi | "
+                 "def := [:sup :name :iv | sup subclass: name instanceVariableNames: iv "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8c']. "
+                 "qi := def value: Object value: #Bugs8cQi value: 'a'. "
+                 "qi compile: 'm ^a' classified: 'probe' notifying: nil. "
+                 "def value: qi value: #Bugs8cQj value: 'b'. "
+                 "r := OrderedCollection new. "
+                 "r add: ([def value: qi value: #Bugs8cQi value: 'a'] "
+                 "  on: Error do: [:e | e return: e messageText]). "
+                 "r add: ([def value: (Smalltalk at: #Bugs8cQj) value: #Bugs8cQi value: 'a'] "
+                 "  on: Error do: [:e | e return: e messageText]). "
+                 "r add: (Smalltalk at: #Bugs8cQi) == qi; add: qi superclass name; "
+                 "  add: (Smalltalk at: #Bugs8cQj) superclass == qi; add: qi subclasses size; "
+                 "  add: (qi includesSelector: #m). "
+                 "^r asArray printString",
+                 "('Bugs8cQi cannot be its own superclass' "
+                 "'Bugs8cQj inherits from Bugs8cQi, so it cannot be Bugs8cQi''s superclass' "
+                 "true Object true 1 true )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the VM group's mediums: INTERP-13, KERNB-7, INTERP-14,
  *  KERNB-2, OM-1, OM-4.  Image-side doIts, as test_bugs8m_vm's.
  */
@@ -17639,6 +17677,7 @@ main(void)
     test_bugs7e_net();
     test_bugs7e_vm();
     test_bugs7f_kern();
+    test_bugs8c_comp();
     test_bugs8n_vm();
     test_bugs8m_vm();
     test_bugs8_lib();

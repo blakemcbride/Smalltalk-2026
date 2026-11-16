@@ -38,6 +38,17 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 	 pass, the same two checks on every subclass the change will lay out
 	 again, which 1983 made only after the instances had moved (Bugs08
 	 KERNB-10).  See the class comment above.
+
+	 And a new superclass that is the class itself, or one of its own
+	 subclasses at any depth, is refused before anything is touched
+	 (Bugs08 COMP-6).  Such a definition makes the hierarchy a cycle,
+	 and 1983 has no answer for one: validateFrom:in:... lays out again
+	 every class in oldClass subclasses, which now holds the class (or
+	 its descendant) under the copy, whose subclasses hold it again, so
+	 `Qi subclass: #Qi ...' -- one word edited in the Browser's class
+	 template -- never returned.  Pharo's class builder refuses it with
+	 a message naming the cycle; this does too.
+
 	 Everything else is Xerox's, in Xerox's order -- the superclass
 	 change, the reserved-name check, the format -- because the Browser
 	 and TonelReader both depend on which of those happens when."
@@ -49,6 +60,13 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 	(invalid := superclass ~~ newSuper)
 		ifTrue:
 			["superclass changed"
+			(newSuper notNil and: [newSuper == oldClass or: [newSuper inheritsFrom: oldClass]])
+				ifTrue:
+					[self error: (newSuper == oldClass
+						ifTrue: [oldClass name , ' cannot be its own superclass']
+						ifFalse: [newSuper name , ' inherits from ' , oldClass name
+							, ', so it cannot be ' , oldClass name , '''s superclass']).
+					^badBlock value].
 			(self reshapeIsRefusedFor: oldClass) ifTrue: [^badBlock value].
 			oldSuperMeta := superclass class.
 			superclass removeSubclass: self.
