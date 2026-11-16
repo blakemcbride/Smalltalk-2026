@@ -646,13 +646,33 @@ SCHED_set_idle_hook(void (*hook)(void))
  *  A row here outlives every thread; the worst a scanner can read is a
  *  stale nil.
  */
+/*
+ *  And two words for preemption between workers (Bugs08 SCHED-10):
+ *
+ *      priority  the priority of the process it is executing, 0 when it
+ *                is executing none -- a plain integer, so that a worker
+ *                choosing whom to tell reads a number and never another
+ *                worker's Process
+ *      look      set by another worker that has made ready a process
+ *                outranking that priority, and taken back by this one at
+ *                its next bytecode boundary (SCHED_check_process_switch)
+ *
+ *  priority is written by the owning worker; look by anyone, taken by an
+ *  exchange so that look_count counts each raised flag once.
+ */
 typedef struct {
     st_atomic_ptr   held;
     st_atomic_ptr   nominee;
     st_atomic_ptr   taken;
+    st_atomic_int   priority;
+    st_atomic_int   look;
 } st_hands;
 
 static st_hands     hands[ST_MAX_INTERPRETERS];
+/*  One past the highest row ever registered: how far a scan need go.  */
+static st_atomic_uint   hands_in_use;
+/*  How many rows have `look' raised; attention_wanted's third word.  */
+static st_atomic_int    look_count;
 
 /*  This worker's row, or NULL for a thread that never registered.  */
 static st_hands *
@@ -667,15 +687,24 @@ clear_hands(st_hands *h)
     ST_store_release(&h->held,    (uintptr_t) ST_OOP_INVALID);
     ST_store_release(&h->nominee, (uintptr_t) ST_OOP_INVALID);
     ST_store_release(&h->taken,   (uintptr_t) ST_OOP_INVALID);
+    ST_store_relaxed(&h->priority, 0);
+    if (ST_exchange_acq_rel(&h->look, 0) != 0)
+        ST_fetch_sub_acq_rel(&look_count, 1);
 }
 
 void
 SCHED_hands_register(unsigned slot)
 {
+    unsigned    in_use;
+
     if (slot >= ST_MAX_INTERPRETERS)
         return;
     clear_hands(&hands[slot]);
     st_vm.hands_slot = slot + 1;
+    in_use = ST_load_relaxed(&hands_in_use);
+    while (in_use < slot + 1
+        && !ST_cas_weak(&hands_in_use, &in_use, slot + 1))
+        ;
 }
 
 void
@@ -694,6 +723,41 @@ publish(st_atomic_ptr *slot, st_oop process)
     ST_store_release(slot, (uintptr_t) process);
 }
 
+/*  The priority of the process now in `held', for SCHED-10's scan.  */
+static void
+publish_priority(st_hands *h, st_oop process)
+{
+    st_oop  priority = OM_is_present(process)
+                     ? OM_fetch_pointer(ST_PROCESS_PRIORITY, process)
+                     : ST_NIL;
+
+    ST_store_relaxed(&h->priority,
+                     OM_is_int(priority) ? (int) OM_int_value(priority) : 0);
+}
+
+/*
+ *  Lower this worker's `look', if another worker raised it, and answer
+ *  whether it was raised.  Taken back by the worker that is about to
+ *  look at the ready lists, whichever way it comes to look: at its next
+ *  bytecode boundary (take_a_look), or because its process waits,
+ *  yields or ends (SCHED_suspend_active), which takes the highest ready
+ *  process anyway -- and a flag left raised by a worker that then went
+ *  idle would keep every other worker on attention_wanted's slow path
+ *  until that one ran something again.
+ */
+static int
+take_back_look(void)
+{
+    st_hands   *h = my_hands();
+
+    if (!h || ST_load_relaxed(&h->look) == 0)
+        return 0;
+    if (ST_exchange_acq_rel(&h->look, 0) == 0)
+        return 0;
+    ST_fetch_sub_acq_rel(&look_count, 1);
+    return 1;
+}
+
 /*
  *  The process has arrived where it will wait -- on a list, or free on
  *  purpose -- and this worker no longer answers for it.
@@ -709,8 +773,10 @@ land(st_oop process)
         publish(&h->taken, ST_OOP_INVALID);
     if ((st_oop) ST_load_relaxed(&h->nominee) == process)
         publish(&h->nominee, ST_OOP_INVALID);
-    if ((st_oop) ST_load_relaxed(&h->held) == process)
+    if ((st_oop) ST_load_relaxed(&h->held) == process) {
         publish(&h->held, ST_OOP_INVALID);
+        ST_store_relaxed(&h->priority, 0);
+    }
 }
 
 /*  Does any worker -- this one included -- have the process in hand?  */
@@ -815,11 +881,15 @@ must_not_run(st_oop process)
     return ST_load_relaxed(&frozen) || is_named(process);
 }
 
-/*  Whether either rule is in force; the one load the hot path pays.  */
+/*
+ *  Whether either rule is in force, or some worker has been asked to
+ *  look at the ready lists (SCHED-10); the loads the hot path pays.
+ */
 static int
 attention_wanted(void)
 {
-    return ST_load_relaxed(&frozen) || ST_load_relaxed(&detach_count);
+    return ST_load_relaxed(&frozen) || ST_load_relaxed(&detach_count)
+        || ST_load_relaxed(&look_count);
 }
 
 static int
@@ -1997,6 +2067,9 @@ SCHED_suspend_active(void)
 {
     st_oop  next;
 
+    /*  Looking at the lists is what a raised `look' asked for (SCHED-10). */
+    (void) take_back_look();
+
     /*
      *  Park this process BEFORE looking for another, and then disown it.
      *
@@ -2324,8 +2397,10 @@ SCHED_publish_active(void)
 {
     st_hands   *h = my_hands();
 
-    if (h && OM_is_present(st_vm.active_process))
+    if (h && OM_is_present(st_vm.active_process)) {
         publish(&h->held, st_vm.active_process);
+        publish_priority(h, st_vm.active_process);
+    }
 }
 
 /*
@@ -2351,6 +2426,64 @@ static st_oop
 effective_active_process(void)
 {
     return new_process_waiting ? new_process : SCHED_active_process();
+}
+
+/*
+ *  Bugs08 SCHED-10.  A process made ready that does not outrank this
+ *  worker's goes onto its ready list, and preemption used to stop there:
+ *  no other worker was told, and workers look at the ready lists only
+ *  when their own process waits, yields or ends.  With every worker busy
+ *  it sat there behind whatever the others ran, lower priorities
+ *  included -- a priority-4 process asleep 10 ms woke 2,970 ms late
+ *  while another worker ran a priority-3 computation, in every run.  The
+ *  Blue Book's rule is that a process runs before any of lower priority,
+ *  and on several workers that means before the lowest-priority process
+ *  any of them is running.
+ *
+ *  So the worker whose process has the lowest priority below the woken
+ *  one's is asked to look (its row's `look'), and at its next bytecode
+ *  boundary it puts its process back on its ready list and takes the
+ *  highest, if that still outranks it (take_a_look).  Nobody is asked
+ *  while a worker is idle: an idle worker takes the process in its next
+ *  tenth of a millisecond, which is what it was waiting for.  Only on a
+ *  wake -- a resume or a signal -- since that is when a process becomes
+ *  ready behind running work; a yield or a wait looks at the lists itself.
+ */
+static void
+ask_a_lower_worker_to_look(int woken)
+{
+    st_hands   *mine = my_hands();
+    st_hands   *lowest = NULL;
+    int         lowest_priority = woken;
+    unsigned    in_use = ST_load_relaxed(&hands_in_use);
+    unsigned    i;
+
+    if (ST_load_relaxed(&idle_workers) > 0)
+        return;
+    for (i = 0; i < in_use; ++i) {
+        st_hands   *h = &hands[i];
+        int         priority;
+
+        /*
+         *  Not a worker already asked: it is about to look, and will take
+         *  one process; a second made ready in the same instant -- two
+         *  waiters of one signalAll -- goes to the next lowest.
+         */
+        if (h == mine || ST_load_relaxed(&h->look))
+            continue;
+        priority = ST_load_relaxed(&h->priority);
+        if (priority > 0 && priority < lowest_priority) {
+            lowest          = h;
+            lowest_priority = priority;
+        }
+    }
+    /*
+     *  An exchange, so that a flag already raised is not counted twice;
+     *  and with release, so that the worker taking it back with acquire
+     *  sees the process on its list.
+     */
+    if (lowest && ST_exchange_acq_rel(&lowest->look, 1) == 0)
+        ST_fetch_add_acq_rel(&look_count, 1);
 }
 
 void
@@ -2402,6 +2535,7 @@ SCHED_resume(st_oop process)
         SCHED_transfer_to(process);
     }  else  {
         SCHED_sleep(process);
+        ask_a_lower_worker_to_look((int) OM_int_value(new_priority));
     }
 }
 
@@ -2602,6 +2736,59 @@ SCHED_release_nomination(void)
     OM_decrease_ref(process);           /*  the nomination's count  */
 }
 
+/*
+ *  Whether a ready list above `priority' holds anything.  Read without
+ *  the lock, as SCHED_primitive_yield reads them: what this decides is
+ *  only whether to put this worker's process back and take the highest,
+ *  and SCHED_wake_highest_priority takes it under the lock.
+ */
+static int
+ready_above(intptr_t priority)
+{
+    st_oop      lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS,
+                                         SCHED_scheduler());
+    uint32_t    i;
+
+    if (!OM_is_present(lists) || priority < 0)
+        return 0;
+    for (i = OM_fetch_word_length(lists); i > (uint64_t) priority; --i) {
+        st_oop  list = OM_fetch_pointer(i - 1, lists);
+
+        if (OM_is_object(list) && !SCHED_is_empty_list(list))
+            return 1;
+    }
+    return 0;
+}
+
+/*
+ *  Another worker made ready a process that outranks this one's, and
+ *  asked this worker to look (SCHED-10, ask_a_lower_worker_to_look): if
+ *  a ready list above this process's priority still holds something --
+ *  another worker may have taken it meanwhile -- this process goes back
+ *  on its ready list and the highest is taken, as SCHED_primitive_yield
+ *  does for its own priority.  Not with a switch already nominated, and
+ *  not with this process already given up: the switch below runs either.
+ */
+static void
+take_a_look(void)
+{
+    st_oop      active;
+    st_oop      priority;
+
+    if (!take_back_look())
+        return;
+    if (new_process_waiting || disowned)
+        return;
+    active   = SCHED_active_process();
+    priority = OM_is_object(active)
+             ? OM_fetch_pointer(ST_PROCESS_PRIORITY, active) : ST_NIL;
+    if (!OM_is_int(priority) || !ready_above(OM_int_value(priority)))
+        return;
+    store_active_for_suspension();
+    SCHED_sleep(active);
+    SCHED_suspend_active();
+}
+
 void
 SCHED_check_process_switch(void)
 {
@@ -2641,17 +2828,22 @@ SCHED_check_process_switch(void)
     drain_async_signals();
 
     /*
-     *  The two rare cases, behind one load: a snapshot has frozen the
-     *  scheduler, or some worker is detaching a process (see the two
-     *  tables above).  A process this worker is executing and must not
-     *  run is parked onto its ready list exactly as Processor yield parks
-     *  one; a nominee it must not switch to goes back to its ready list.
-     *  Then, holding nothing runnable, the worker goes to find something
-     *  else -- and looks again at what it finds, since during a freeze
-     *  nothing it finds may be run either, and the idle loop is where a
-     *  frozen worker waits.
+     *  The rare cases, behind one test: some worker has been asked to
+     *  look at the ready lists (take_a_look, first), a snapshot has
+     *  frozen the scheduler, or some worker is detaching a process (see
+     *  the two tables above).  A process this worker is executing and
+     *  must not run is parked onto its ready list exactly as Processor
+     *  yield parks one; a nominee it must not switch to goes back to its
+     *  ready list.  Then, holding nothing runnable, the worker goes to
+     *  find something else -- and looks again at what it finds, since
+     *  during a freeze nothing it finds may be run either, and the idle
+     *  loop is where a frozen worker waits.  The look comes before that
+     *  loop so that what it takes is checked by it like anything else.
      */
     if (attention_wanted()) {
+        take_a_look();
+        if (!st_vm.running)
+            return;
         for (;;) {
             if (new_process_waiting && must_not_run(new_process))
                 SCHED_release_nomination();
@@ -2777,6 +2969,7 @@ SCHED_check_process_switch(void)
             /*  Into `held' before out of `nominee', for the same reader. */
             if (h) {
                 publish(&h->held, new_process);
+                publish_priority(h, new_process);
                 publish(&h->nominee, ST_OOP_INVALID);
             }
             new_process = ST_NIL;
@@ -3011,6 +3204,19 @@ SCHED_primitive_set_priority(void)
     } else
         OM_store_pointer(ST_PROCESS_PRIORITY, process, priority);
     ST_mutex_unlock(&ready_lock);
+    /*
+     *  A running process that changes its own priority -- `Processor
+     *  activeProcess priority: Processor userBackgroundPriority', the
+     *  usual way into background work -- says so in this worker's row,
+     *  or SCHED-10's scan would go on seeing the old one and never ask
+     *  this worker to make way.
+     */
+    {
+        st_hands   *h = my_hands();
+
+        if (h && (st_oop) ST_load_relaxed(&h->held) == process)
+            publish_priority(h, process);
+    }
     ST_pop_n(1);                /*  answers the receiver  */
     return 1;
 }

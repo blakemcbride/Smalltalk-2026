@@ -6683,6 +6683,65 @@ bugs8_sched_snapshots(void)
     unlink(changes);
 }
 
+/*
+ *  Bugs08 SCHED-10.  A process made ready while every worker was busy
+ *  preempted only the worker that woke it: when that worker ran
+ *  something of the same priority or higher, the woken process waited
+ *  on its ready list while another worker ran LOWER-priority work, for
+ *  as long as both computations lasted.  Two workers: a priority-3 loop
+ *  on one, and on the other a priority-4 loop that signals a priority-4
+ *  waiter and spins on.  The signal comes 200 ms after the driver has
+ *  gone back to sleep, so that both workers are settled on their loops
+ *  and neither is looking for work.  The waiter must run at once, on
+ *  the worker the priority-3 loop gives up -- not when the loops end,
+ *  1.3 s later.  Driven from priority 7, so that the driver is never
+ *  the one kept waiting.  Before: 'late 1300', five runs in five.
+ */
+static void
+bugs8_sched10(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs8-sched10.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| fin sem go stop t0 t1 woke |\n"
+        "fin := Semaphore new. sem := Semaphore new. go := false. stop := false.\n"
+        "[[sem wait. woke := Time millisecondClockValue] forkAt: 4.\n"
+        " [[stop] whileFalse: []] forkAt: 3.\n"
+        " [[go] whileFalse: [].\n"
+        "  t1 := Time millisecondClockValue.\n"
+        "  [Time millisecondClockValue - t1 < 200] whileTrue: [].\n"
+        "  t0 := Time millisecondClockValue. sem signal.\n"
+        "  [stop] whileFalse: []] forkAt: 4.\n"
+        " (Delay forMilliseconds: 100) wait.\n"
+        " go := true.\n"
+        " (Delay forMilliseconds: 1500) wait.\n"
+        " stop := true.\n"
+        " (Delay forMilliseconds: 50) wait.\n"
+        " fin signal] forkAt: 7.\n"
+        "fin wait.\n"
+        "^(woke notNil and: [woke - t0 < 500]) ifTrue: ['prompt'] "
+        "ifFalse: ['late ', (woke ifNotNil: [:w | w - t0]) printString]\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL SCHED-10: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL SCHED-10: could not run the server\n");
+    } else
+        expect(out, "==> 'prompt'",
+               "SCHED-10 a woken process preempts a lower-priority worker");
+}
+
 int
 main(void)
 {
@@ -7378,6 +7437,7 @@ main(void)
     bugs8_fixes4();
     bugs8_net1();
     bugs8_sched_snapshots();
+    bugs8_sched10();
 
     unlink(IMAGE);
     unlink(BATCH);

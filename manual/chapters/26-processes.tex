@@ -54,7 +54,11 @@ Eight of them. Seven have an accessor on \ct{Processor}:
 \end{center}
 
 A higher-priority process is \emph{preferred} when a worker picks work.
-It is not exclusive, and it never was a lock here.
+It is not exclusive, and it never was a lock here. A process made ready
+while every worker is busy does not wait for one of them to finish: the
+worker running the lowest priority below it puts that process back on its
+ready list at its next bytecode and runs the new one, so a priority-4
+process woken beside a \ct{userBackgroundPriority} loop runs at once.
 
 \begin{st}
 Processor activePriority             "4, normally"
