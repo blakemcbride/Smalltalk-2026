@@ -859,7 +859,7 @@
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
  */
-#define LIB_METHODS             3609
+#define LIB_METHODS             3612
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3259473);
+    check_integer("(SourceFiles at: 1) contents size", 3262928);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16269,6 +16269,44 @@ test_bugs8s_sched(void)
                  "[s critical: [ok := true]] forkAt: Processor activePriority + 1. "
                  "(Delay forMilliseconds: 50) wait. ^ok printString",
                  "true");
+
+    /*
+     *  KERNB-8.  An exception put off to the end of a critical: section
+     *  was dropped whenever another exception's unwind left the section,
+     *  wherever that one's handler was: a timeout handled outermost, round
+     *  work that catches its own ZeroDivide, was lost, and the work ran on
+     *  -- signalException: returning as though it had delivered.  Now one
+     *  whose handler is outside the unwind's is raised there.  Sent from a
+     *  process of its own, above this one, for it to come while the victim
+     *  is running in the section; the grace so long that no run gives the
+     *  section up.  Before: (in mid zd after ranOn ).  The second is one
+     *  that is still dropped -- its own handler is inside the one that
+     *  unwinds -- and so was before.
+     */
+    check_string("| m log p | DeferredStop graceMilliseconds: 10000. ^["
+                 "m := Mutex new. log := OrderedCollection new. "
+                 "p := [[[m critical: [log add: #in. Processor yield. log add: #mid. 1/0]] "
+                 "on: ZeroDivide do: [:e | log add: #zd. e return: nil]. "
+                 "log add: #after. Processor yield. log add: #ranOn] "
+                 "on: Error do: [:e | log add: e messageText]] fork. "
+                 "Processor yield. [p signalException: (Error new messageText: #timeout)] "
+                 "forkAt: Processor activePriority + 1. "
+                 "Processor yield. Processor yield. (Delay forMilliseconds: 20) wait. "
+                 "log asArray printString] "
+                 "ensure: [DeferredStop graceMilliseconds: nil]",
+                 "(in mid zd timeout )");
+    check_string("| m log p | DeferredStop graceMilliseconds: 10000. ^["
+                 "m := Mutex new. log := OrderedCollection new. "
+                 "p := [[[[m critical: [log add: #in. Processor yield. log add: #mid. 1/0]] "
+                 "on: NotFound do: [:e | log add: #inner]] "
+                 "on: ZeroDivide do: [:e | log add: #zd. e return: nil]. "
+                 "log add: #after] on: Error do: [:e | log add: e messageText]] fork. "
+                 "Processor yield. [p signalException: (NotFound new messageText: #timeout)] "
+                 "forkAt: Processor activePriority + 1. "
+                 "Processor yield. Processor yield. (Delay forMilliseconds: 20) wait. "
+                 "log asArray printString] "
+                 "ensure: [DeferredStop graceMilliseconds: nil]",
+                 "(in mid zd after )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

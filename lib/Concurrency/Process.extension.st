@@ -882,13 +882,14 @@ Process >> signal: anException leaving: anUnwindContext [
 	 releasing the lock -- and then has anException raised where the
 	 section returns to.  See finishSection: for why the unwind block and
 	 not a spliced frame, and DeferredStop for when the exception is
-	 raised and when it is dropped: never in a terminator, never inside
-	 another exception's unwind, never once a terminate has been asked
-	 for (Bugs07 SCHED-5).  The handler search walks out from the end of
-	 the section to whatever on:do: is below, as it would from anywhere
-	 in the section.  Answers the DeferredStop: I am to be resumed, and
-	 signalException: waits for the exception through its grace (Bugs07
-	 FIXES-3)."
+	 raised and when it is dropped: never in a terminator, never once a
+	 terminate has been asked for (Bugs07 SCHED-5), and inside another
+	 exception's unwind only if its own handler is outside the one that
+	 unwind goes to (Bugs08 KERNB-8).  The handler search walks out from
+	 the end of the section to whatever on:do: is below, as it would from
+	 anywhere in the section.  Answers the DeferredStop: I am to be
+	 resumed, and signalException: waits for the exception through its
+	 grace (Bugs07 FIXES-3)."
 	| stop |
 	stop := self deferredStopIn: anUnwindContext.
 	stop signal: anException.

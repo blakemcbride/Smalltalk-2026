@@ -36,13 +36,21 @@ raised; one that returns out of its on:do: unwinds past the rest, which
 are never raised, outside a section as inside.  They are acted on only
 by the process they were made for, never by a terminator unwinding it --
 that one is ending it anyway -- and never from inside the process's own
-terminate.  An exception is not raised from inside another exception's
-unwind; it is dropped there, as the unwind is leaving the place it was
-aimed at.  And it is raised in the frame the section's unwind block
-returns to, after the block has returned, not inside it: inside, the
-process would count as running an unwind block for as long as the handler
-ran, and a terminate sent meanwhile would be put off to a point the
-handler's return: skips.
+terminate.  A section left by another exception's unwind drops the
+exceptions that unwind is taking away the handlers of -- each one whose
+handler, sought from the end of the section, is the on:do: the unwind
+goes to or one inside it -- as it is leaving the place they were aimed
+at; the rest are raised, from inside that unwind, and found by the same
+handlers outside it as at the section's end.  Dropping them all lost the
+commonest kind (Bugs08 KERNB-8): a timeout whose handler is outermost,
+round work that catches its own errors -- the work's handler unwound the
+section, the timeout was dropped, and the work ran on with no bound,
+while signalException: answered as though it had delivered.  And it is
+raised in the frame the section's unwind block returns to, after the
+block has returned, not inside it: inside, the process would count as
+running an unwind block for as long as the handler ran, and a
+terminate sent meanwhile would be put off to a point the handler's
+return: skips.
 
 A process that has been let finish a section must not go to sleep in it:
 the stop would then wait for whatever wakes it, which for a consumer in
@@ -194,8 +202,76 @@ DeferredStop >> value [
 	how := self howLeftFrom: unwinder.
 	how == #terminating ifTrue: [^nil].
 	terminating ifTrue: [^process terminate].
-	how == #unwinding ifTrue: [exceptions := nil. ^nil].
+	how == #unwinding ifTrue: [
+		self dropThoseLeftBy: (self unwindTargetFrom: unwinder)].
 	self raiseAfter: unwinder
+]
+
+{ #category : 'private' }
+DeferredStop >> unwindTargetFrom: anUnwinder [
+	"The context the exception unwinding the section is unwinding to --
+	 the argument of the Exception>>unwindTo: frame howLeftFrom: found
+	 between anUnwinder and the section -- or nil, the bottom of the
+	 stack, for an Error's default action."
+	| unwinder ctx |
+	unwinder := Exception compiledMethodAt: #unwindTo:.
+	ctx := anUnwinder sender.
+	[ctx method == unwinder] whileFalse: [ctx := ctx sender].
+	"An argument is its method's first temporary."
+	^ctx tempAt: 1
+]
+
+{ #category : 'private' }
+DeferredStop >> dropThoseLeftBy: aTarget [
+	"The section is being left by another exception's unwind to aTarget.
+	 Drop each exception asked for whose handler that unwind takes away,
+	 and leave the rest for raiseAfter: (Bugs08 KERNB-8).
+
+	 An exception's handler is the one a signal at the end of the section
+	 would find, with the on:do: the unwind goes to counted as listening:
+	 it is running the other exception's handler, and so switched off,
+	 but it is the frame the exception would have reached had it come
+	 first -- `on: Error do:' round a section that raised one error and
+	 was sent another (Bugs07 SCHED-5), where both are the one handler's
+	 and the second is dropped.  A handler at aTarget or inside it is
+	 being left; one outside it is not, and is found again from inside
+	 the unwind, whose search goes from the running handler to the frame
+	 outside its own on:do: -- the frame the search from the section
+	 reaches next too.  No handler at all is no handler at either place.
+	 A nil aTarget, Error>>defaultAction's, leaves everything.
+
+	 Taken out in place, with remove:ifAbsent:, for the reason withdraw:
+	 gives: a signaller withdrawing one meanwhile works on this same
+	 collection."
+	| leaving switchOn |
+	exceptions isNil ifTrue: [^nil].
+	aTarget isNil ifTrue: [^exceptions := nil].
+	"aTarget is an on:do: for return:, retry, pass and outer, and the
+	 signalling context for resume:, which is no handler."
+	switchOn := aTarget method primitive = 199
+		and: [aTarget method ~~ (Exception compiledMethodAt: #runHandler)
+		and: [aTarget handlerIsActive not]].
+	switchOn ifTrue: [aTarget handlerIsActive: true].
+	[leaving := exceptions select: [:each |
+		self isLeaving: (each findHandlerFrom: section) for: aTarget]]
+			ensure: [switchOn ifTrue: [aTarget handlerIsActive: false]].
+	leaving do: [:each | exceptions remove: each ifAbsent: [nil]].
+	exceptions isEmpty ifTrue: [exceptions := nil]
+]
+
+{ #category : 'private' }
+DeferredStop >> isLeaving: aHandler for: aTarget [
+	"Whether aHandler, an on:do: frame or nil, is aTarget or between the
+	 section and it: one of the frames an unwind to aTarget discards, or
+	 aTarget itself, which returns."
+	| ctx |
+	aHandler isNil ifTrue: [^false].
+	ctx := section.
+	[ctx isNil] whileFalse: [
+		ctx == aHandler ifTrue: [^true].
+		ctx == aTarget ifTrue: [^false].
+		ctx := ctx sender].
+	^false
 ]
 
 { #category : 'private' }
