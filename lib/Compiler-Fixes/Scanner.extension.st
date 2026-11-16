@@ -183,3 +183,57 @@ Scanner >> xBinary [
 		and: [(hereChar = $- and: [aheadChar isDigit]) not]]
 			whileTrue: [token := (token , (String with: self step)) asSymbol]
 ]
+
+{ #category : '*Compiler-Fixes' }
+Scanner >> scanFieldNames: stringOrArray [
+	"The names in stringOrArray -- a class definition's instance
+	 variables, class variables or pools -- as an Array of Strings.  An
+	 Array is answered as it is: it has been read already.
+
+	 A name is read as the closure dialect's compiler reads one, which is
+	 how the bootstrap read the same definition from its file: a letter or
+	 an underscore, then letters, digits and underscores, a byte above
+	 ASCII counting as a letter.  1983's read the string with this
+	 scanner's type table, in which an underscore is the assignment
+	 arrow, and kept only the #word tokens it met.  So `a_b' was two
+	 variables, `a' and `b', and `3x y-z' was three, `x', `y' and `z'.  A
+	 class whose file says #instVars : [ 'b_c' ] was built with one
+	 variable and given two by the first definition the image made of it
+	 -- TonelReader loading or reloading it, the Browser accepting the
+	 definition the image itself printed -- and every method that named
+	 b_c was recompiled against a global in Undeclared, one variable
+	 shared by every instance (Bugs08 COMP-9).
+
+	 Anything else is refused, with the word named, rather than read as
+	 whatever names it holds.  Proceeding from the error leaves that word
+	 out, as 1983 did."
+
+	| names stream word |
+	(stringOrArray isMemberOf: Array) ifTrue: [^stringOrArray].
+	names := WriteStream on: (Array new: 10).
+	stream := ReadStream on: stringOrArray asString.
+	[stream skipSeparators. stream atEnd] whileFalse:
+		[word := WriteStream on: (String new: 16).
+		[stream atEnd or: [stream peek isSeparator]]
+			whileFalse: [word nextPut: stream next].
+		word := word contents.
+		(self isFieldName: word)
+			ifTrue: [names nextPut: word]
+			ifFalse: [self error: '''' , word , ''' is not a variable name']].
+	^names contents
+]
+
+{ #category : '*Compiler-Fixes' }
+Scanner >> isFieldName: aString [
+	"Whether aString is one name as scanFieldNames: reads it: a letter or
+	 an underscore, then letters, digits and underscores, with any
+	 character above ASCII a letter -- the closure dialect's identifier,
+	 src/compiler/lexer.c's is_word_start and is_word_char."
+
+	aString isEmpty ifTrue: [^false].
+	1 to: aString size do: [:i | | c |
+		c := aString at: i.
+		(c isLetter or: [c = $_ or: [c asciiValue > 127
+			or: [i > 1 and: [c isDigit]]]]) ifFalse: [^false]].
+	^true
+]

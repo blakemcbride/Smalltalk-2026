@@ -863,7 +863,7 @@
  *  class-side news, one for each package class whose inherited new
  *  already sent initialize.
  */
-#define LIB_METHODS             3534
+#define LIB_METHODS             3536
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -3509,7 +3509,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3257570);
+    check_integer("(SourceFiles at: 1) contents size", 3259840);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14668,6 +14668,37 @@ test_bugs8c_comp(void)
                  "  Initialized. Subinitialized} collect: [:k | k class includesSelector: #new]) "
                  "  asArray , {Subinitialized new count}) printString",
                  "(true false false false false false true false 2 )");
+
+    /*
+     *  COMP-9.  A class definition's names are read as the closure
+     *  dialect reads a name, underscore and all, which is how the
+     *  bootstrap read them from the file: `b_c' is one variable, at
+     *  run time as at bootstrap, through a redefinition and through
+     *  TonelReader, and the method naming it keeps the instance
+     *  variable.  A word that is not a name is refused, not split.
+     *  Before: ('a' 'b' 'c' 'd' 'e1' ) for the scan, ('a' 'b' 'c' 'd' )
+     *  for the redefinition with b_c Undeclared, ('a' 'b' 'c' ) for Ub,
+     *  and ('x' 'y' 'z' ) for the bad string.
+     */
+    check_string("| cls r o ub | "
+                 "cls := Object subclass: #Bugs8cAdv instanceVariableNames: 'a b_c' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8c'. "
+                 "cls compile: 'under_score: x_y b_c := x_y. ^b_c' classified: 'probe' notifying: nil. "
+                 "cls compile: 'bc ^b_c' classified: 'probe' notifying: nil. "
+                 "o := cls new. o under_score: 7. "
+                 "r := OrderedCollection new. "
+                 "r add: (Scanner new scanFieldNames: 'a b_c  _d e1'). "
+                 "Object subclass: #Bugs8cAdv instanceVariableNames: 'a b_c d' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8c'. "
+                 "r add: (Smalltalk at: #Bugs8cAdv) instVarNames; add: o bc; "
+                 "  add: (Undeclared includesKey: #b_c). "
+                 "ub := TonelReader loadString: 'Class { #name : ''Bugs8cUb'', #superclass : ''Object'', "
+                 "  #instVars : [ ''a_b'', ''_c'' ], #category : ''Bugs8c'' }' named: 'Bugs8cUb.class.st'. "
+                 "r add: (Smalltalk at: #Bugs8cUb) instVarNames. "
+                 "r add: ([Scanner new scanFieldNames: '3x y-z'] on: Error do: [:e | e return: e messageText]). "
+                 "^r asArray printString",
+                 "(('a' 'b_c' '_d' 'e1' ) ('a' 'b_c' 'd' ) 7 false ('a_b' '_c' ) "
+                 "'''3x'' is not a variable name' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
