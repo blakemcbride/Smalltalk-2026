@@ -14,7 +14,9 @@ Class {
 
 { #category : 'initialization' }
 Initialized >> initialize [
-	count := 1
+	"Counts rather than sets, so a second run shows (Bugs08 COMP-8): with
+	 `count := 1' the answer was the same however many times new sent it."
+	count := (count ifNil: [0]) + 1
 ]
 
 { #category : 'accessing' }

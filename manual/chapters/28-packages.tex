@@ -244,7 +244,7 @@ Every bootstrap prints a report. It is worth understanding rather than
 scrolling past.
 
 \begin{plain}
-st2026: 151 classes were given "new ^super new initialize": ...
+st2026: 76 classes were given "new ^super new initialize": ...
 st2026: 381 classes, 7850 methods, 5713 symbols
 st2026: 81 undeclared globals: Sensor Disk TextConstants ... and 69 more
 st2026: 6 undeclared names resolved from a pool dictionary
@@ -254,7 +254,8 @@ st2026: 53 class initializers, 50 ran, 3 skipped, 0 unfinished;
 
 \begin{description}
 \item[given \ct{new}] classes with an \ct{initialize} and no class-side
-  \ct{new}, for which the loader wrote the 1983 idiom. Auditable by design.
+  \ct{new}, and no inherited one that already sends \ct{initialize}, for
+  which the loader wrote the 1983 idiom. Auditable by design.
 \item[undeclared globals] names referenced but never defined. Most are
   expected: \ct{Sensor}, \ct{Display} and \ct{Transcript} are made when the
   image is built, long after the code that names them is compiled. A

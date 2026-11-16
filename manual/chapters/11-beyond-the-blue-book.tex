@@ -189,8 +189,11 @@ Pharo classes assume \ct{new} sends \ct{initialize}; the 1983
 \ct{Behavior>>new}---which would double-initialise the thirty-four 1983
 classes that already write \ct|^super new initialize| by hand---the loader
 synthesises the 1983 idiom for any loaded class that has \ct{initialize}
-reachable and no class-side \ct{new} of its own, and reports every class it
-did that to.
+reachable and no class-side \ct{new} of its own, unless the \ct{new} it
+inherits already sends \ct{initialize}---a superclass was given the idiom, or
+wrote it---and reports every class it did that to. So \ct{new} sends
+\ct{initialize} once however deep the class sits: \ct{ZeroDivide} inherits
+\ct{Exception}'s.
 
 Classes you type into a Browser get no such help. Write the constructor.
 

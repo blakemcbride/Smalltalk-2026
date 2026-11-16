@@ -3311,12 +3311,19 @@ flatten_traits(void)
  *  and already means what it says.
  *
  *  The rule that keeps it correct is the one about the chain: a class gets
- *  the synthesized "new" only when NOTHING between it and Behavior has a
- *  class-side "new" already.  Give it to both a class and its subclass and
- *  the subclass's initialize runs twice -- the subclass's "super new" finds
- *  the superclass's "new", which sends initialize, which dispatches back
- *  down to the subclass.  That is the same double-initialization the global
+ *  the synthesized "new" only when the "new" it would otherwise inherit
+ *  does not send initialize already.  Give it to both a class and its
+ *  subclass and the subclass's initialize runs twice -- the subclass's
+ *  "super new" finds the superclass's "new", which sends initialize, which
+ *  dispatches back down to the subclass, and then the subclass's own "new"
+ *  sends it again.  That is the same double-initialization the global
  *  change would have caused, arrived at from the other direction.
+ *
+ *  The rule is NOT "nothing between it and Behavior has a class-side new"
+ *  (f3d23c9): 1983's HashedCollection class>>new goes to new: and init:
+ *  and never sends initialize, and a Pharo class under Set that declined
+ *  because of it was left half-built.  inherited_new_initializes, below,
+ *  asks the question that matters.
  */
 
 /*  The loaded chain, nearest first, as boot_class entries.  */
@@ -3341,6 +3348,66 @@ chain_defines(const boot_class *c, int class_side, const char *selector)
         if (OM_is_present(method_in_dictionary(
                 OM_fetch_pointer(CLASS_METHOD_DICT, target), selector)))
             return 1;
+    }
+    return 0;
+}
+
+/*  Whether a compiled method's literal frame holds the Symbol `name`.  */
+static int
+method_names_symbol(st_oop method, const char *name)
+{
+    st_oop      wanted = BOOT_intern_symbol(name, NULL);
+    unsigned    count;
+    unsigned    i;
+
+    if (!OM_is_object(method))
+        return 0;
+    count = ST_header_literal_count(OM_fetch_pointer(0, method));
+    for (i = 1; i <= count; ++i) {
+        if (OM_fetch_pointer(i, method) == wanted)
+            return 1;
+    }
+    return 0;
+}
+
+/*
+ *  Whether the class-side `new' c inherits already sends initialize: the
+ *  nearest ancestor's `new' names #initialize (the loader's synthesized
+ *  one, a package's own `^self basicNew initialize', or one of 1983's
+ *  hand-written `^super new initialize' -- View, Controller, StringHolder,
+ *  Quadrangle), or names #new and so goes on to the `new' above it, which
+ *  does.  A `new' that names neither ends the walk with no: 1983's
+ *  HashedCollection class>>new is `^self new: 10', and a Pharo class under
+ *  Set needs the synthesized one to be initialized at all (f3d23c9).
+ *  `new' is a special selector, so only `super new' puts #new among the
+ *  literals; `self new: n' and `self basicNew' do not.
+ *
+ *  Before this the walk was not made (Bugs08 COMP-8): the loader asked only
+ *  whether c's OWN metaclass had a `new', and since Object>>initialize
+ *  makes every package class "define initialize", every package class got
+ *  one -- so `new' sent initialize once per level of package classes,
+ *  three times for ZeroDivide, four for RestUserError.
+ */
+static int
+inherited_new_initializes(const boot_class *c)
+{
+    const boot_class   *p;
+    unsigned            n = 0;
+
+    for (p = superclass_of(c); p && n < 1000; p = superclass_of(p), ++n) {
+        st_oop  meta = p->metaclass_oop;
+        st_oop  m;
+
+        if (!OM_is_present(meta))
+            continue;
+        m = method_in_dictionary(OM_fetch_pointer(CLASS_METHOD_DICT, meta),
+                                 "new");
+        if (!OM_is_present(m))
+            continue;
+        if (method_names_symbol(m, "initialize"))
+            return 1;
+        if (!method_names_symbol(m, "new"))
+            return 0;
     }
     return 0;
 }
@@ -3396,8 +3463,9 @@ synthesize_initializing_new(void)
     }
 
     /*
-     *  Shallowest first, so that when a subclass asks "does anything above
-     *  me have new" the answer includes what this pass just wrote.
+     *  Shallowest first, so that when a subclass asks whether the new it
+     *  inherits sends initialize the answer includes what this pass just
+     *  wrote.
      */
     for (depth = 0; depth <= deepest; ++depth) {
         for (i = 0; i < class_count; ++i) {
@@ -3434,6 +3502,14 @@ synthesize_initializing_new(void)
                         OM_fetch_pointer(CLASS_METHOD_DICT, meta), "new")))
                     continue;
             }
+            /*
+             *  But not when the new it inherits already sends initialize
+             *  -- an ancestor given this same method earlier in the pass,
+             *  or one that wrote it.  Wrapping that new again runs
+             *  initialize once more per level (Bugs08 COMP-8).
+             */
+            if (inherited_new_initializes(c))
+                continue;
             if (!compile_into(c, 1, source, "<the loader>", NULL,
                               "instance creation"))
                 return 0;

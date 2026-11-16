@@ -66,7 +66,8 @@ typedef struct {
 
     /*
      *  Classes the loader gave "new ^super new initialize" because they
-     *  define initialize and nothing in their chain defines new.
+     *  define initialize and no class-side new of their own, and the new
+     *  they inherit does not send initialize already.
      */
     unsigned    news_synthesized;
 

@@ -858,8 +858,12 @@
  *  3551 -> 3554 with Bugs07 X-9: SortedCollection>>grow and setSortBlock:
  *  slotsOf:from:to:, which grow by copying rather than re-sorting, and
  *  Delay>>leaveQueue, a retire's binary search.
+ *
+ *  3612 -> 3534 with Bugs08 COMP-8: seventy-eight fewer synthesized
+ *  class-side news, one for each package class whose inherited new
+ *  already sent initialize.
  */
-#define LIB_METHODS             3612
+#define LIB_METHODS             3534
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
@@ -1082,8 +1086,14 @@ build_once(void)
      *
      *  153 -> 154 with UnhandledError (Bugs07 KERNB-7), which does not
      *  define one either.
+     *
+     *  154 -> 76 with Bugs08 COMP-8: a class whose inherited new already
+     *  sends initialize -- every package class below another one that was
+     *  given this new, ZeroDivide below ArithmeticError below Error below
+     *  Exception -- is not given a second.  The count above was every
+     *  package class, and 78 of them ran initialize two to four times.
      */
-    CHECK_EQ_INT(res.news_synthesized, 154);
+    CHECK_EQ_INT(res.news_synthesized, 76);
     built = 1;
     return 1;
 }
@@ -1723,7 +1733,8 @@ test_pragmas_are_objects(void)
      *  is about the chain rather than the class: Initialized class>>new
      *  already sends initialize, so a second new here would send it twice --
      *  the outer super new running this initialize, then the inner one.
-     *  2 means once; 3 would mean the bug.
+     *  Initialized>>initialize counts, so 2 means once and 4 the bug (it
+     *  assigned, and answered 2 either way: Bugs08 COMP-8).
      */
     check_integer("Subinitialized new count", 2);
     /*  A class that writes its own new keeps it, and its initialize with it.  */
@@ -3498,7 +3509,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3264216);
+    check_integer("(SourceFiles at: 1) contents size", 3256647);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14643,6 +14654,20 @@ test_bugs8c_comp(void)
                  "('Bugs8cQi cannot be its own superclass' "
                  "'Bugs8cQj inherits from Bugs8cQi, so it cannot be Bugs8cQi''s superclass' "
                  "true Object true 1 true )");
+
+    /*
+     *  COMP-8.  The loader gave `new ^super new initialize' to every
+     *  package class, so below another package class `new' sent
+     *  initialize once per level: ZeroDivide three times, RestUserError
+     *  four.  Now only the top of each chain has one -- Exception and
+     *  Initialized -- and the rest inherit it; Subinitialized, whose
+     *  initialize counts, initializes once.  Before: (true true false true
+     *  true true true true 4 ).
+     */
+    check_string("^(({Exception. Error. ArithmeticError. ZeroDivide. RestError. RestUserError. "
+                 "  Initialized. Subinitialized} collect: [:k | k class includesSelector: #new]) "
+                 "  asArray , {Subinitialized new count}) printString",
+                 "(true false false false false false true false 2 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
