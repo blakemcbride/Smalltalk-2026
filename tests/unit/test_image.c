@@ -204,8 +204,12 @@
  *  156 -> 157 with Bugs07 KERNB-7: UnhandledError, which Error>>
  *  defaultAction offers an error as before it reports it, so that a
  *  handler for it takes exactly the errors no other handler takes.
+ *
+ *  157 -> 158 with Bugs08 KERNB-16: MessageSpy, one MessageTally spy's
+ *  process, rate, block and timer, which 1983 kept in four class
+ *  variables every spy in the image shared.
  */
-#define LIB_CLASSES             157
+#define LIB_CLASSES             158
 /*
  *  This number is a ratchet and is meant to move: lib/ is where every
  *  divergence from the frozen 1983 sources lives, so it grows whenever a
@@ -862,14 +866,18 @@
  *  3612 -> 3534 with Bugs08 COMP-8: seventy-eight fewer synthesized
  *  class-side news, one for each package class whose inherited new
  *  already sent initialize.
+ *
+ *  3534 -> 3543 with Bugs08 KERNB-16: MessageSpy's seven methods and
+ *  its synthesized new, and MessageTally>>close in lib/System.
  */
-#define LIB_METHODS             3536
+#define LIB_METHODS             3545
 /*
  *  The extension packages define no CLASSES, and a category is a property
- *  of a class definition, so Kernel-Methods-Fixes and System-Runtime add
- *  none.  Collections-Protocol was in that group until CollectionElement,
- *  the box a Set stores nil in, gave it a class of its own.  Files-Fixes
- *  joined them when TextFileStream gave it one too.
+ *  of a class definition, so Kernel-Methods-Fixes adds none.
+ *  Collections-Protocol was in that group until CollectionElement, the
+ *  box a Set stores nil in, gave it a class of its own.  Files-Fixes
+ *  joined them when TextFileStream gave it one too, and System-Runtime
+ *  when MessageSpy did (Bugs08 KERNB-16).
  */
 /*
  *  12 -> 14: Database and Database-Tests.  A category is a property of a
@@ -913,8 +921,9 @@
  *  31 -> 33: Clipboard and Clipboard-Tests.
  *  33 -> 34: Compiler-Fixes.
  *  34 -> 35: Kernel-Finalization.
+ *  35 -> 36: System-Runtime, with MessageSpy (Bugs08 KERNB-16).
  */
-#define LIB_CATEGORIES          35
+#define LIB_CATEGORIES          36
 /*
  *  The image this test measures is the one profiles/st2026.profile builds,
  *  and it is built BY that profile rather than by a list kept alongside it.
@@ -1092,8 +1101,11 @@ build_once(void)
      *  given this new, ZeroDivide below ArithmeticError below Error below
      *  Exception -- is not given a second.  The count above was every
      *  package class, and 78 of them ran initialize two to four times.
+     *
+     *  76 -> 77 with MessageSpy (Bugs08 KERNB-16), a subclass of Object
+     *  that does not define one.
      */
-    CHECK_EQ_INT(res.news_synthesized, 76);
+    CHECK_EQ_INT(res.news_synthesized, 77);
     built = 1;
     return 1;
 }
@@ -3509,7 +3521,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3259840);
+    check_integer("(SourceFiles at: 1) contents size", 3263843);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16430,6 +16442,36 @@ test_bugs8s_sched(void)
                  "{log asArray. count. m hasWaiters} printString] "
                  "ensure: [DeferredStop graceMilliseconds: nil]",
                  "((bTook ) 0 false )");
+
+    /*
+     *  KERNB-16.  MessageTally kept the spy's process, rate, block and
+     *  timer in four class variables, so two spies at once shared them:
+     *  the first spy's ensure: terminated the timer it found there, the
+     *  second's, and its own sampled for the life of the image -- after
+     *  either spy's close, a `suspendedContext' not understood by nil
+     *  sixty times a second.  On workers the first also ran and answered
+     *  the second's block.  Now each spy's state is its own (MessageSpy).
+     *  Two overlapping spies: each answers its own block, with nothing
+     *  raised on the way (an error's text would stand in its place), and
+     *  no timer of theirs is left running once both have returned -- the
+     *  third number counts processes at the timer's priority that were
+     *  not there before, and ends any it finds.  Before: (1 2 1 ).
+     */
+    check_string("| s r1 r2 old new | "
+                 "old := Process allInstances select: [:p | p suspendedContext notNil]. "
+                 "s := Semaphore new. "
+                 "[r1 := [MessageTally spyOn: [(Delay forMilliseconds: 60) wait. 1]] "
+                 "on: Error do: [:e | e messageText]. "
+                 "s signal] fork. (Delay forMilliseconds: 20) wait. "
+                 "[r2 := [MessageTally spyOn: [(Delay forMilliseconds: 60) wait. 2]] "
+                 "on: Error do: [:e | e messageText]. "
+                 "s signal] fork. s wait. s wait. (Delay forMilliseconds: 40) wait. "
+                 "new := Process allInstances select: [:p | p suspendedContext notNil "
+                 "and: [(old identityIncludes: p) not "
+                 "and: [p priority = Processor userInterruptPriority]]]. "
+                 "new do: [:p | p terminate]. "
+                 "^{r1. r2. new size} printString",
+                 "(1 2 0 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
