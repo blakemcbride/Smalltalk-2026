@@ -118,27 +118,36 @@ Monitor >> waitForChange [
 	 unbalanced release cannot be undone once it has been spent, so the
 	 precondition is checked before anything is released rather than
 	 diagnosed afterwards."
-	| mine savedDepth |
+	| me mine savedDepth |
 	self isHeldByActiveProcess ifFalse: [
 		^Error new signal: 'waitForChange must be sent from inside critical:'].
+	me := Processor activeProcess.
 	mine := Semaphore new.
 	"Curtailed in here -- terminated, or unwound by a timeout -- this
 	 process holds nothing once the mutex is released, and Mutex>>critical:
 	 outside will not release what it does not hold.  What is left is the
-	 waiters list (abandonWait:).  From the add, not from the wait: a
+	 waiters list (abandonWait:of:).  From the add, not from the wait: a
 	 process stopped between the two was unwound with its Semaphore still
-	 listed, and a later signal was spent on it."
+	 listed, and a later signal was spent on it.
+
+	 And to the end, not to the wait (Bugs08 KERNB-5).  A waiter a signal
+	 has chosen still has to take the monitor back, and queues for it for
+	 as long as the signaller stays inside its critical:; stopped there,
+	 or let finish to the stopIfDeferred after it, it was unwound with
+	 nothing to pass on the one wakeup the signal gave out, and the other
+	 waiters slept on with the condition true.  Its claim lasts until it
+	 has the monitor and has come back from the stable point."
 	[waiters addLast: mine.
 	 savedDepth := depth.
 	 depth := 0.
 	 owner := nil.
 	 mutex release.
-	 Processor activeProcess stopIfDeferred.
-	 mine wait] ifCurtailed: [self abandonWait: mine].
-	mutex acquire.
-	owner := Processor activeProcess.
-	depth := savedDepth.
-	Processor activeProcess stopIfDeferred
+	 me stopIfDeferred.
+	 mine wait.
+	 mutex acquire.
+	 owner := me.
+	 depth := savedDepth.
+	 me stopIfDeferred] ifCurtailed: [self abandonWait: mine of: me]
 ]
 
 { #category : 'waiting' }
@@ -158,30 +167,35 @@ Monitor >> waitForChangeWithin: milliseconds [
 	 Semaphore nobody will wait on again.  The Delay is retired on the way
 	 out whichever way the wait ends, which is nothing if it has fired.
 	 No longer than Delay maximumMilliseconds, which is six days."
-	| mine savedDepth timer signalled |
+	| me mine savedDepth timer signalled |
 	self isHeldByActiveProcess ifFalse: [
 		^Error new signal: 'waitForChangeWithin: must be sent from inside critical:'].
+	me := Processor activeProcess.
 	mine := Semaphore new.
 	timer := Delay forMilliseconds: milliseconds.
 	timer delaySemaphore: mine.
-	"As waitForChange: everything from the add to the wait is curtailed
-	 into abandonWait:, and a stop put off to the end of the section is
-	 taken before the wait, not after it."
+	"As waitForChange: everything from the add to the stable point after
+	 the monitor is back is curtailed into abandonWait:of:, and a stop put
+	 off to the end of the section is taken before the wait, not after
+	 it.  For a waiter its timer woke, that takes its Semaphore off the
+	 list: stopped while it queued for the monitor, it never reached the
+	 remove below, and the next signal was spent on a process that was
+	 gone (Bugs08 KERNB-5)."
 	[waiters addLast: mine.
 	 savedDepth := depth.
 	 depth := 0.
 	 owner := nil.
 	 mutex release.
-	 Processor activeProcess stopIfDeferred.
+	 me stopIfDeferred.
 	 timer schedule.
-	 mine wait] ifCurtailed: [timer retire. self abandonWait: mine].
-	timer retire.
-	mutex acquire.
-	owner := Processor activeProcess.
-	depth := savedDepth.
+	 mine wait.
+	 timer retire.
+	 mutex acquire.
+	 owner := me.
+	 depth := savedDepth.
+	 me stopIfDeferred] ifCurtailed: [timer retire. self abandonWait: mine of: me].
 	signalled := (waiters includes: mine) not.
 	signalled ifFalse: [waiters remove: mine].
-	Processor activeProcess stopIfDeferred.
 	^signalled
 ]
 
@@ -201,8 +215,8 @@ Monitor >> waitUntil: aConditionBlock within: milliseconds [
 ]
 
 { #category : 'private' }
-Monitor >> abandonWait: mine [
-	"A waiter is leaving waitForChange without its wakeup having been
+Monitor >> abandonWait: mine of: aWaiter [
+	"aWaiter is leaving waitForChange without its wakeup having been
 	 used.  Take its Semaphore off the list, or a later signal spends
 	 itself on a process that is gone and the one still waiting sleeps
 	 on.  If it is not on the list, a signal already chose it: pass that
@@ -210,8 +224,18 @@ Monitor >> abandonWait: mine [
 
 	 Under the mutex, which guards the list -- taken here unless the
 	 process running this already holds it, as a terminator inside the
-	 same monitor does."
-	mutex owner == Processor activeProcess
+	 same monitor does, or aWaiter holds it.  aWaiter can, now that the
+	 re-acquire is curtailed too (Bugs08 KERNB-5): handed the mutex and
+	 then terminated, it is unwound by itself when it is let finish, and
+	 from outside when the grace for that runs out, and a terminator
+	 that went for the mutex then would wait for good on a process it is
+	 ending.  Holding it, aWaiter is stopped or is this process, so the
+	 list is this one's to change; the Mutex>>critical: outside lets the
+	 mutex go after."
+	| holder |
+	holder := mutex owner.
+	(holder == Processor activeProcess
+	 or: [aWaiter notNil and: [holder == aWaiter]])
 		ifTrue: [self dropWaiter: mine]
 		ifFalse: [mutex critical: [self dropWaiter: mine]]
 ]

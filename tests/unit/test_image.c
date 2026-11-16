@@ -3498,7 +3498,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3262928);
+    check_integer("(SourceFiles at: 1) contents size", 3264216);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16307,6 +16307,73 @@ test_bugs8s_sched(void)
                  "log asArray printString] "
                  "ensure: [DeferredStop graceMilliseconds: nil]",
                  "(in mid zd after )");
+
+    /*
+     *  KERNB-5 (and SCHED-7, the same fault).  A waiter Monitor>>signal
+     *  chose still has to take the monitor back, and queued for it for as
+     *  long as the signaller stayed in its critical:.  Terminated there,
+     *  or let finish to the stable point after it, it was unwound with
+     *  nothing to pass on the one wakeup the signal gave out: the other
+     *  waiter slept on with the condition true.  A timed waiter its timer
+     *  woke, terminated there, left its Semaphore on the list for the
+     *  next signal to be spent on.  Now the wait's curtailing covers the
+     *  re-acquire and the stable point after it.  The first is
+     *  terminated queueing for the monitor, the second handed it and not
+     *  yet run, the third the timed one; the fourth is handed it and
+     *  given up -- a loop of its own priority, queued ahead of it, keeps
+     *  it from running through a grace of a millisecond -- so that the
+     *  terminator, which does not hold the monitor, unwinds a waiter that
+     *  does.  Before, each: (() 1 true ).
+     */
+    check_string("| m count log a b | m := Monitor new. count := 0. "
+                 "log := OrderedCollection new. "
+                 "a := [m critical: [m waitUntil: [count > 0]. count := count - 1. "
+                 "log add: #aTook]] fork. "
+                 "b := [m critical: [m waitUntil: [count > 0]. count := count - 1. "
+                 "log add: #bTook]] fork. (Delay forMilliseconds: 20) wait. "
+                 "m critical: [count := count + 1. m signal. "
+                 "(Delay forMilliseconds: 10) wait. a terminate]. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "^{log asArray. count. m hasWaiters} printString",
+                 "((bTook ) 0 false )");
+    check_string("| m count log a b | m := Monitor new. count := 0. "
+                 "log := OrderedCollection new. "
+                 "a := [m critical: [m waitUntil: [count > 0]. count := count - 1. "
+                 "log add: #aTook]] fork. "
+                 "b := [m critical: [m waitUntil: [count > 0]. count := count - 1. "
+                 "log add: #bTook]] fork. (Delay forMilliseconds: 20) wait. "
+                 "m critical: [count := count + 1. m signal. "
+                 "(Delay forMilliseconds: 10) wait]. a terminate. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "^{log asArray. count. m hasWaiters} printString",
+                 "((bTook ) 0 false )");
+    check_string("| m count log w b | m := Monitor new. count := 0. "
+                 "log := OrderedCollection new. "
+                 "w := [m critical: [m waitUntil: [count > 0] within: 30]] fork. "
+                 "(Delay forMilliseconds: 10) wait. "
+                 "b := [m critical: [m waitUntil: [count > 0]. count := count - 1. "
+                 "log add: #bTook]] fork. (Delay forMilliseconds: 5) wait. "
+                 "m critical: [(Delay forMilliseconds: 80) wait. w terminate]. "
+                 "m critical: [count := count + 1. m signal]. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "^{log asArray. count. m hasWaiters} printString",
+                 "((bTook ) 0 false )");
+    check_string("| m count log a b stop low | DeferredStop graceMilliseconds: 1. ^["
+                 "m := Monitor new. count := 0. log := OrderedCollection new. "
+                 "stop := false. low := Processor activePriority - 1. "
+                 "a := [m critical: [m waitUntil: [count > 0]. count := count - 1. "
+                 "log add: #aTook]] forkAt: low. "
+                 "b := [m critical: [m waitUntil: [count > 0]. count := count - 1. "
+                 "log add: #bTook]] forkAt: low. (Delay forMilliseconds: 20) wait. "
+                 "m critical: [count := count + 1. m signal. "
+                 "(Delay forMilliseconds: 10) wait. "
+                 "[[stop] whileFalse: []] forkAt: low]. "
+                 "[a terminate] forkAt: Processor activePriority + 2. "
+                 "(Delay forMilliseconds: 100) wait. stop := true. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "{log asArray. count. m hasWaiters} printString] "
+                 "ensure: [DeferredStop graceMilliseconds: nil]",
+                 "((bTook ) 0 false )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
