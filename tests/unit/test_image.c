@@ -3509,7 +3509,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3256647);
+    check_integer("(SourceFiles at: 1) contents size", 3257570);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

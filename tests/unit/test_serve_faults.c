@@ -6551,7 +6551,8 @@ bugs8_net1(void)
 
 /*
  *  Bugs08, group B (the scheduler): what a snapshot written by one run
- *  must carry to the run that resumes it.
+ *  must carry to the run that resumes it -- and what it must leave alone
+ *  in the run that wrote it.
  */
 static void
 bugs8_sched_snapshots(void)
@@ -6630,6 +6631,51 @@ bugs8_sched_snapshots(void)
                             "on true true'",
                        "SCHED-6 holds carried across a snapshot");
         }
+    }
+    unlink(image);
+    unlink(changes);
+    snprintf(changes, sizeof changes, "%s.im.changes", snap);
+    unlink(changes);
+
+    /*
+     *  SCHED-8.  The run that wrote an image moved its own pending Delays
+     *  by how far its monotonic clock had gone since snapshotClocks less
+     *  how far the wall clock had -- nothing, unless the wall clock was
+     *  stepped during the save, and then the whole step: set back a
+     *  minute, every sleeper slept a minute longer.  Now that run keeps
+     *  its queue as it is.  The step is made by a snapshotClocks that
+     *  reads the wall clock a minute ahead, which is how a step back of a
+     *  minute between the read and postSnapshot: looks to the shift.
+     *  Before: (true false ), the 500 ms Delay still asleep.
+     */
+    snprintf(text, sizeof text,
+        "| s t0 slept r |\n"
+        "Delay class compile: 'snapshotClocks ^Array with: Time "
+        "millisecondClockValue with: Time utcMicroseconds // 1000 + 60000' "
+        "classified: 'test'.\n"
+        "s := Semaphore new.\n"
+        "[t0 := Time millisecondClockValue. (Delay forMilliseconds: 500) wait.\n"
+        " slept := Time millisecondClockValue - t0. s signal] fork.\n"
+        "(Delay forMilliseconds: 100) wait.\n"
+        "r := Smalltalk snapshotAs: '%s' thenQuit: false.\n"
+        "(Delay forMilliseconds: 1500) wait.\n"
+        "^{r. slept notNil and: [slept < 1400]}\n", snap);
+    snprintf(changes, sizeof changes, "%s.changes", snap);
+    unlink(image);
+    unlink(changes);
+    if (write_file(probe, text) == 0) {
+        snprintf(batch, sizeof batch,
+                 "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+                 "contentsOfEntireFile\n", probe);
+        status = serve(batch, 1, out, sizeof out);
+        ++st_test_checks;
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL SCHED-8: could not run the server\n");
+        } else
+            expect(out, "==> (true true )",
+                   "SCHED-8 a wall-clock step during a save moves no Delay "
+                   "of the run that wrote it");
     }
     unlink(image);
     unlink(changes);

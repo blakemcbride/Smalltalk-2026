@@ -597,7 +597,12 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 is also where the queue is put back on this VM's clock, and a
 	 terminate lets an unwind block finish, so that pass cannot be left
 	 half done either.  The clocks it measures by are read before the
-	 lock, where a stop costs nothing; see Delay class>>snapshotClocks.
+	 lock, where a stop costs nothing, and handed on unless this is the
+	 run that wrote the file, which keeps its queue as it is (Bugs08
+	 SCHED-8; see Delay class>>snapshotClocks).  Unless justSnapped is
+	 true, rather than if it is false, so that a resumed run stopped
+	 before it has stored justSnapped still moves its queue onto its own
+	 clock.
 
 	 The file is named and not opened (Bugs5 SNAPSHOT-zero-byte).  1983
 	 opened it -- `FileStream fileNamed:' and then close -- because on the
@@ -663,7 +668,8 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 imageFile == nil ifFalse: [imageFile beSnapshotFile].
 	 justSnapped := self snapshotPrimitive isNil.
 	 justSnapped & quitIfTrue ifTrue: [self quitPrimitive]]
-		ensure: [(held at: 1) == true ifTrue: [Delay postSnapshot: clocks]].
+		ensure: [(held at: 1) == true ifTrue: [
+			Delay postSnapshot: (justSnapped == true ifFalse: [clocks])]].
 	(justSnapped and: [imageFile notNil])
 		ifTrue: [self noteChangesSavedAs: imageFilePrefix].
 	justSnapped ifFalse: [

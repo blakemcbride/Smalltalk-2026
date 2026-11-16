@@ -214,10 +214,17 @@ Delay class >> snapshotClocks [
 	 for the local zone: an image saved before a daylight-saving change and
 	 resumed after it would have every pending delay moved by an hour.
 
-	 Read once, by the run that writes the file, and any time in that run
-	 will do: the two clocks run together within one run of the VM, so the
-	 pair read now is as good a record of `then' as one read at the moment
-	 of the write."
+	 Read once, by the run that writes the file, before the write, and
+	 used only by a run that resumes it: there the pair says where both
+	 clocks stood when the image left, and how long it was away is the
+	 wall clock's to say.  Any time before the write will do, as nothing
+	 the image does between moves one clock and not the other.  The run
+	 that wrote the file does not use them (Bugs08 SCHED-8): the wall
+	 clock is the machine's to set, and a step of it during the save --
+	 a time server's, an administrator's, a laptop's resume -- read as
+	 the image's absence moved every pending Delay of the running image
+	 by the size of the step, a 3 s Delay sleeping 63 s after a step back
+	 of a minute and an hour's step forward firing every one at once."
 	^Array
 		with: Time millisecondClockValue
 		with: Time utcMicroseconds // 1000
@@ -258,16 +265,17 @@ Delay class >> postSnapshot: clocks [
 	"Written, or resumed: put every resumption time on this VM's clock,
 	 resume whatever is already due, arm the timer, and give AccessProtect
 	 back.  clocks is what snapshotClocks answered in the run that wrote
-	 the file.
+	 the file, for a run that resumed it, and nil for the run that wrote
+	 it, whose queue is on this VM's clock already and stays as it is
+	 (Bugs08 SCHED-8; see snapshotClocks).
 
 	 Every delay is moved by one amount: how far this VM's clock has moved
-	 since clocks was read, less how far the wall clock has.  In the run
-	 that wrote the file the two have moved together and the shift is
-	 nothing; in a run that resumed it, the shift carries each resumption
-	 time from the old VM's clock to this one's and takes off the time the
-	 file sat on disk.  A time that has gone by is floored at now: the
-	 honest reading of a delay whose time went by while the image was not
-	 running is `due now', and resumeWhatIsDue, straight after, acts on it.
+	 since clocks was read, less how far the wall clock has.  That carries
+	 each resumption time from the old VM's clock to this one's and takes
+	 off the time the file sat on disk.  A time that has gone by is floored
+	 at now: the honest reading of a delay whose time went by while the
+	 image was not running is `due now', and resumeWhatIsDue, straight
+	 after, acts on it.
 	 One shift keeps the queue in order, so it needs no sorting again.
 	 1983 converted each delay to the wall clock in preSnapshot and back
 	 here, which is the same arithmetic done twice, reading the wall clock
@@ -289,11 +297,13 @@ Delay class >> postSnapshot: clocks [
 	 `ActiveDelay reactivate' instead, which arms for a head it does not
 	 first check the time of."
 	[ActiveDelay notNil ifTrue: [ | now shift |
-		now := Time millisecondClockValue.
-		shift := now - (clocks at: 1)
-			- (Time utcMicroseconds // 1000 - (clocks at: 2)).
-		ActiveDelay shiftResumptionBy: shift notBefore: now.
-		SuspendedDelays do: [:delay | delay shiftResumptionBy: shift notBefore: now].
+		clocks notNil ifTrue: [
+			now := Time millisecondClockValue.
+			shift := now - (clocks at: 1)
+				- (Time utcMicroseconds // 1000 - (clocks at: 2)).
+			ActiveDelay shiftResumptionBy: shift notBefore: now.
+			SuspendedDelays do: [:delay |
+				delay shiftResumptionBy: shift notBefore: now]].
 		self resumeWhatIsDue]]
 			ensure: [AccessProtect signal]
 ]
