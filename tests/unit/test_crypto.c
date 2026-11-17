@@ -26,7 +26,8 @@
  *  the three cases FIPS 180-4's padding rule has (the length fits after
  *  the 1 bit; it does not; the data is exactly a block), and a million
  *  bytes fed seven at a time is the buffered path with every phase of
- *  fill.
+ *  fill.  So is HMAC's: keys of 63, 64 and 65 bytes, either side of the
+ *  length RFC 2104 hashes a key at.
  */
 
 #include "st_test.h"
@@ -165,6 +166,25 @@ test_hmac(void)
     check_hmac("case 6", key, sizeof key,
         "Test Using Larger Than Block-Size Key - Hash Key First", 54,
         "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+
+    /*
+     *  And the boundary itself.  RFC 2104 hashes a key only when it is
+     *  LONGER than the block, so a key of exactly 64 bytes is used as it
+     *  stands -- the one comparison in hmac_prepare whose off-by-one the
+     *  RFC 4231 vectors cannot see, since their keys are 4, 20 and 131
+     *  bytes.  `>=' for `>' made every HMAC with a 64-byte key wrong, and
+     *  every PBKDF2 of a 64-character password, and nothing failed (Bugs08
+     *  TESTS-1).  A 64-byte key is the commonest secret length there is:
+     *  512 random bits, or 256 written in hex.  The three values are
+     *  Python's hmac module's, for 63, 64 and 65 bytes of `k' over "abc".
+     */
+    memset(key, 'k', 65);
+    check_hmac("63-byte key", key, 63, "abc", 3,
+        "23670528b6b8c55d2f8ef2f36c1f000cec7c23ec76881c485f2e89b5fe705cca");
+    check_hmac("64-byte key", key, 64, "abc", 3,
+        "ae0c0e4a2340cf50185eb46aaa8723f4769153661612e212fb0d1fa3170c6202");
+    check_hmac("65-byte key", key, 65, "abc", 3,
+        "ed378e5dfa30dc98814ba09b2e610d9b6af66054922ceef9480da094a3f11b2d");
 }
 
 static void
@@ -202,6 +222,15 @@ test_pbkdf2(void)
     check_pbkdf2("rfc 7914", "passwd", "salt", 4, 1, 64,
         "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
         "49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783");
+    /*
+     *  A password of exactly a block, which keys PBKDF2's HMAC at the
+     *  boundary test_hmac checks (Bugs08 TESTS-1).  Python's
+     *  hashlib.pbkdf2_hmac.
+     */
+    check_pbkdf2("64-character password",
+        "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "salt", 4, 2, 32,
+        "da45f9b3e39e006a52e97a707dfbc480b65073637b7289176bf8f8f00628b83c");
 
     /*
      *  The one Kiss made.  schema.sqlite in the Kiss tree inserts user

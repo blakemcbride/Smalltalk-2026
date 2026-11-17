@@ -57,6 +57,31 @@ CryptoTest >> testHmacWithLongKey [
 		equals: '60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54'
 ]
 
+{ #category : 'tests - hmac' }
+CryptoTest >> testHmacKeyOfABlock [
+	"RFC 2104 hashes a key only when it is longer than the 64-byte block, so
+	 64 bytes is used as it stands: keys of 63, 64 and 65 bytes, either side
+	 of that comparison, which the RFC 4231 keys of 4, 20 and 131 bytes do
+	 not reach.  Python's hmac module's answers (Bugs08 TESTS-1)."
+	#(63 64 65)
+		with: #('23670528b6b8c55d2f8ef2f36c1f000cec7c23ec76881c485f2e89b5fe705cca'
+			'ae0c0e4a2340cf50185eb46aaa8723f4769153661612e212fb0d1fa3170c6202'
+			'ed378e5dfa30dc98814ba09b2e610d9b6af66054922ceef9480da094a3f11b2d')
+		do: [:size :hex |
+			self assert: (Crypto hex: (Crypto hmacSha256: (String new: size withAll: $k)
+					message: 'abc'))
+				equals: hex]
+]
+
+{ #category : 'tests - pbkdf2' }
+CryptoTest >> testPbkdf2PasswordOfABlock [
+	"A 64-character password keys PBKDF2's HMAC at that same boundary.
+	 Python's hashlib.pbkdf2_hmac (Bugs08 TESTS-1)."
+	self assert: (Crypto hex: (Crypto pbkdf2: (String new: 64 withAll: $p) salt: 'salt'
+			iterations: 2))
+		equals: 'da45f9b3e39e006a52e97a707dfbc480b65073637b7289176bf8f8f00628b83c'
+]
+
 { #category : 'tests - pbkdf2' }
 CryptoTest >> testPbkdf2OneRound [
 	self assert: (Crypto hex: (Crypto pbkdf2: 'password' salt: 'salt' iterations: 1))

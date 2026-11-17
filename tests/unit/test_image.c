@@ -1037,8 +1037,11 @@
  *
  *  3669 -> 3673 with Bugs08 KERNA-23: String>><, <=, > and >=, which
  *  refuse an argument that is not a String, a Symbol or a Text.
+ *
+ *  3673 -> 3675 with Bugs08 TESTS-1's two CryptoTest methods: HMAC keys
+ *  of a block's length either side, and a password of a block's length.
  */
-#define LIB_METHODS             3673
+#define LIB_METHODS             3675
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3247,8 +3250,11 @@ test_sunit(void)
      *  572 -> 576 with Bugs07 FILES-13's four in DbQueryBuilderTest: how
      *  limit: is spelled for SQL Server, with and without an ORDER BY and
      *  after a UNION, and for Oracle.
+     *
+     *  576 -> 578 with Bugs08 TESTS-1's two in CryptoTest: HMAC keys of 63,
+     *  64 and 65 bytes and a 64-character PBKDF2 password.
      */
-    check_integer("TestCase allTests tests size", 576);
+    check_integer("TestCase allTests tests size", 578);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -3699,7 +3705,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3377131);
+    check_integer("(SourceFiles at: 1) contents size", 3378135);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

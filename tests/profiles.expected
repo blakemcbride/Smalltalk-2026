@@ -385,7 +385,7 @@
 # do not move.
 #
 # profile               run  passed
-st2026                  576  576
+st2026                  578  578
 pharo-announcements     641  641
 pharo-time              1200 1200
 pharo-weak              3236 3236
