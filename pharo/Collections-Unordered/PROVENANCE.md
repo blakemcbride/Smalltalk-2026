@@ -40,6 +40,12 @@ of them nowhere near a collection:
 So what is proved here is both halves: the 1983 library runs on Pharo's
 collections, and Pharo's collections pass their own suites.
 
+(The 469 is the count when the package was imported, when each test class
+ran only the tests it defines. Since November 2026 a test class also runs
+the tests it inherits from its abstract superclasses, as SUnit does in
+Pharo, and the profile runs 2,316, all passing; `tests/profiles.expected`
+holds the current figure, and `make suite-test` checks it.)
+
 ## Why it is harder than Announcements or Chronology
 
 Those were Tier 1: they added classes the 1983 library had never heard of, so
