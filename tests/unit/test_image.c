@@ -3729,7 +3729,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3390188);
+    check_integer("(SourceFiles at: 1) contents size", 3390886);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20376,6 +20376,23 @@ test_bugs8l_5a(void)
                  "messageText]} printString",
                  "(caught caught caught caught 'attempt to index non-existent "
                  "element in an ordered collection' )");
+
+    /*
+     *  KERNB-13.  compile: of a method a class already has leaves it in
+     *  its category; a new one goes under the organization's default
+     *  heading, 1983's `As yet unclassified', and there is one such
+     *  category.  Before: (as yet unclassified 2 as yet unclassified
+     *  (accessing as yet unclassified As yet unclassified ) ).
+     */
+    check_string("| g | g := Object subclass: #Bugs8l5aG "
+                 "instanceVariableNames: '' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. g compile: 'foo "
+                 "^1' classified: 'accessing'. g compile: 'foo ^2'. g compile: "
+                 "'bar ^3'. g compile: 'baz ^1' classified: 'As yet "
+                 "unclassified'. ^{g organization categoryOfElement: #foo. g "
+                 "new foo. g organization categoryOfElement: #bar. g "
+                 "organization categories asArray} printString",
+                 "(accessing 2 As yet unclassified (accessing As yet unclassified ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

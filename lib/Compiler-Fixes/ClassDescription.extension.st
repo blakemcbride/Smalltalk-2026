@@ -32,15 +32,27 @@ ClassDescription >> compile: code notifying: requestor trailer: bytes ifFail: fa
 
 { #category : '*Compiler-Fixes' }
 ClassDescription >> compile: code notifying: requestor [
-	"compile:notifying:, filed under `as yet unclassified'.
+	"compile:notifying:, filed under the organization's default heading,
+	 1983's `As yet unclassified' -- or, for a method I have already, left
+	 in the category it is in.
 
 	 Behavior's version installs the method and nothing else, which is all a
 	 bare Behavior can do.  A class has an organization and a source file,
 	 and a method that is in neither is a method the Browser cannot show and
 	 fileOut cannot write -- so for a class this goes through
-	 compile:classified:notifying:, which does both.  `as yet unclassified'
-	 is the heading Squeak and Pharo use for exactly this."
+	 compile:classified:notifying:, which does both.
+
+	 Under ClassOrganizer's own default heading, not Squeak's and Pharo's
+	 lower-case `as yet unclassified', which this filed under: that is not
+	 the default here, so ClassOrganizer>>classify:under:'s rule that the
+	 default heading leaves an existing method where it is never fired.
+	 Every compile: of a method that already existed moved it out of its
+	 category, a class could carry both spellings as two categories, and
+	 the Tonel write-back filed the method under the new one (Bugs08
+	 KERNB-13).  1983's compile: left the category alone; Pharo keeps the
+	 previous protocol when the new one is the unclassified one; so does
+	 this, by 1983's rule."
 	^self compile: code
-		  classified: 'as yet unclassified'
+		  classified: ClassOrganizer defaultProtocol
 		  notifying: requestor
 ]
