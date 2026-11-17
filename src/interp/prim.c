@@ -2982,6 +2982,35 @@ static st_atomic_int    fd_relocated[POSIX_MAX_FD];
 static st_atomic_int    fd_relocated_bytes[POSIX_MAX_FD];
 
 /*
+ *  Whether the end the stream believes in is one its own write made, and
+ *  nothing read or measured since has said otherwise (Bugs08 FILES-10).
+ *
+ *  A stream whose write ended exactly on a page boundary -- a logger that
+ *  flushes each record, one flush in 512 for lines of any length -- turns
+ *  to the next page on its next write, and the page it turns to is read.
+ *  While the stream had the file to itself that read found nothing, the
+ *  page was new, and the write went to the kernel's end.  But by then
+ *  another writer may have appended there, and the stream took those bytes
+ *  as its page, its position at the page's start: the new text was copied
+ *  over them in the buffer, and the flush put back the first of them --
+ *  `known' was the other writer's count -- at the page's offset, over the
+ *  other writer's bytes, and appended the rest.  The other writer's bytes
+ *  were gone and the file short by as many, without a word.  A relocated
+ *  stream is answered an empty page there (see fd_relocated), which is why
+ *  eight busy workers never showed it: only a stream still in step with
+ *  the file did.
+ *
+ *  So a page at or past an end this stream's own write made is answered
+ *  empty, as for a relocated stream: what is there, if anything, is
+ *  another writer's, and what this stream writes next is new and is
+ *  appended.  A stream that has only read -- one following a log as it
+ *  grows -- never sets it, and still reads what was appended; a read or a
+ *  size query that moves the believed end clears it, since the end is
+ *  then the disk's word and not the stream's.
+ */
+static st_atomic_int    fd_end_ours[POSIX_MAX_FD];
+
+/*
  *  Which of our descriptors were opened READ-ONLY because the file could
  *  not be opened for writing (Bugs3 B58).
  *
@@ -3355,6 +3384,7 @@ posix_own(int fd, st_oop file)
     ST_store_relaxed(&fd_believed[fd], size < 0 ? 0 : size);
     ST_store_relaxed(&fd_relocated[fd], 0);
     ST_store_relaxed(&fd_relocated_bytes[fd], 0);
+    ST_store_relaxed(&fd_end_ours[fd], 0);
     /*
      *  Nothing kept from a descriptor of this number that went without a
      *  close of ours -- every close of ours sends what was kept (Bugs07
@@ -3364,6 +3394,18 @@ posix_own(int fd, st_oop file)
     ST_store_relaxed(&fd_is_ours[fd], 1);
     ST_store_relaxed(&fd_read_only[fd], 0);     /*  a fresh open: not yet  */
     return fd;
+}
+
+/*
+ *  Where the file ends by the disk's word: an end other than the one the
+ *  stream believes is not its own any more (fd_end_ours, Bugs08 FILES-10).
+ */
+static void
+posix_note_end(int fd, int64_t end)
+{
+    if (ST_load_relaxed(&fd_believed[fd]) != end)
+        ST_store_relaxed(&fd_end_ours[fd], 0);
+    ST_store_relaxed(&fd_believed[fd], end);
 }
 
 /*
@@ -3387,16 +3429,15 @@ posix_note_read(int fd, st_int n, uint32_t bytes, int64_t got)
     ST_store_relaxed(&fd_relocated[fd], 0);
     ST_store_relaxed(&fd_relocated_bytes[fd], 0);
     if (got < POSIX_PAGE_SIZE)
-        ST_store_relaxed(&fd_believed[fd],
-                         (int64_t) (n - 1) * POSIX_PAGE_SIZE + got);
+        posix_note_end(fd, (int64_t) (n - 1) * POSIX_PAGE_SIZE + got);
     else if (ST_load_relaxed(&fd_believed[fd]) < (int64_t) n * POSIX_PAGE_SIZE)
-        ST_store_relaxed(&fd_believed[fd], (int64_t) n * POSIX_PAGE_SIZE);
+        posix_note_end(fd, (int64_t) n * POSIX_PAGE_SIZE);
 }
 
 static void
 posix_note_size(int fd, int64_t size)
 {
-    ST_store_relaxed(&fd_believed[fd], size);
+    posix_note_end(fd, size);
     ST_store_relaxed(&fd_relocated[fd], 0);
     ST_store_relaxed(&fd_relocated_bytes[fd], 0);
 }
@@ -3651,13 +3692,15 @@ primitive_file_command(void)
             return 0;
         /*
          *  A page at or past the stream's own end, while an append of its
-         *  has landed beyond that end (Bugs6 FILES-4): what the disk holds
-         *  there is another writer's, and reading it would make the
-         *  stream carry on writing in the middle of it.  Answered empty
+         *  has landed beyond that end (Bugs6 FILES-4), or while that end is
+         *  one its own write made (Bugs08 FILES-10; fd_end_ours): what the
+         *  disk holds there is another writer's, and reading it would make
+         *  the stream carry on writing in the middle of it.  Answered empty
          *  without reading -- the end, for any page but the first -- so
          *  that what the stream writes next is new bytes and is appended.
          */
-        if (ST_load_relaxed(&fd_relocated[fd])
+        if ((ST_load_relaxed(&fd_relocated[fd])
+             || ST_load_relaxed(&fd_end_ours[fd]))
          && (int64_t) (n - 1) * POSIX_PAGE_SIZE
             >= ST_load_relaxed(&fd_believed[fd])) {
             ST_store_relaxed(&fd_page[fd], (int) n);
@@ -3863,6 +3906,7 @@ primitive_file_command(void)
                     if (landing < 0 && kept) {
                         posix_errno = errno;
                         ST_store_relaxed(&fd_believed[fd], end);
+                        ST_store_relaxed(&fd_end_ours[fd], 1);
                         ST_store_relaxed(&fd_page[fd], (int) n);
                         ST_store_relaxed(&fd_page_bytes[fd], (int) len);
                         answer = ST_FALSE;
@@ -3872,6 +3916,7 @@ primitive_file_command(void)
                         failed = 1;
                     else {
                         ST_store_relaxed(&fd_believed[fd], end);
+                        ST_store_relaxed(&fd_end_ours[fd], 1);
                         if (landing != end && !relocated) {
                             ST_store_relaxed(&fd_relocated[fd], 1);
                             ST_store_relaxed(&fd_relocated_bytes[fd],
@@ -3934,8 +3979,10 @@ primitive_file_command(void)
                  && st_file_pwrite(fd, bytes, count, offset) != (int64_t) count)
                     failed = 1;
                 else if (!relocated && count > 0
-                      && believed < offset + (int64_t) count)
+                      && believed < offset + (int64_t) count) {
                     ST_store_relaxed(&fd_believed[fd], offset + (int64_t) count);
+                    ST_store_relaxed(&fd_end_ours[fd], 1);
+                }
             }
             if (failed) {
                 posix_errno = errno;

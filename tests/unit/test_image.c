@@ -20348,6 +20348,43 @@ test_bugs8l_5b(void)
         }
     }
 
+    /*
+     *  FILES-10.  A stream kept open whose flushed end falls on a page
+     *  boundary, another stream appending 43 bytes, then the first writing
+     *  400 more: every byte of both is in the file at every length.
+     *  Before: (512 912 0 400 ) and (1024 1424 0 400 ) -- the turn read
+     *  the other writer's bytes as its page and wrote over them.  And the
+     *  same stream sent setToEnd before it writes again -- which asks the
+     *  file's length -- is put after the other writer's bytes, on the page
+     *  that holds them, and appends there.
+     */
+    snprintf(expression, sizeof expression,
+             "| log other r out | out := OrderedCollection new. "
+             "#(511 512 513 1024) do: [:n | "
+             "(Disk includesKey: '%s/m2.log') ifTrue: [Disk removeKey: "
+             "'%s/m2.log']. log := FileStream fileNamed: '%s/m2.log'. "
+             "log setToEnd. log nextPutAll: (String new: n withAll: $l); "
+             "flush. other := FileStream fileNamed: '%s/m2.log'. other "
+             "setToEnd; nextPutAll: (String new: 43 withAll: $O); close. "
+             "log nextPutAll: (String new: 400 withAll: $L); flush. "
+             "log close. r := (FileStream oldFileNamed: '%s/m2.log') "
+             "contentsOfEntireFile. out add: (Array with: n with: r size "
+             "with: (r occurrencesOf: $O) with: (r occurrencesOf: $L))]. "
+             "^out asArray printString", dir, dir, dir, dir, dir);
+    check_string(expression, "((511 954 43 400 ) (512 955 43 400 ) "
+                             "(513 956 43 400 ) (1024 1467 43 400 ) )");
+    snprintf(expression, sizeof expression,
+             "| log other r | log := FileStream fileNamed: '%s/t.log'. "
+             "log nextPutAll: (String new: 512 withAll: $l); flush. "
+             "other := FileStream fileNamed: '%s/t.log'. other setToEnd; "
+             "nextPutAll: (String new: 43 withAll: $O); close. "
+             "log setToEnd; nextPutAll: (String new: 400 withAll: $L); "
+             "close. r := (FileStream oldFileNamed: '%s/t.log') "
+             "contentsOfEntireFile. ^{r size. r occurrencesOf: $O. "
+             "(r copyFrom: 513 to: 555) asSet size. r last} printString",
+             dir, dir, dir);
+    check_string(expression, "(955 43 1 $L )");
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);
