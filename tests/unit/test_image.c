@@ -1142,8 +1142,11 @@
  *
  *  3712 -> 3713 with Bugs08 FILES-9 (Crypto): Crypto class>>bytes:,
  *  which refuses what is not a String or a ByteArray.
+ *
+ *  3713 -> 3714 with Bugs08 FILES-9 (close): PosixFile>>close, which
+ *  reports a close the system refuses.
  */
-#define LIB_METHODS             3713
+#define LIB_METHODS             3714
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3858,8 +3861,11 @@ test_browsing(void)
      *
      *  3431743 -> 3433527 with Bugs08 FILES-9 (Crypto): what is hashed is
      *  a String or a ByteArray.
+     *
+     *  3433527 -> 3434306 with Bugs08 FILES-9 (close): a close the system
+     *  refuses is reported.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3433527);
+    check_integer("(SourceFiles at: 1) contents size", 3434306);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20330,6 +20336,123 @@ test_bugs8l_1b(void)
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
+#if defined(__linux__) && defined(__GLIBC__)
+#include <dlfcn.h>
+#include <errno.h>
+
+/*
+ *  Bugs08 FILES-9, the interrupted-I/O items: a failure no local disk
+ *  makes, made here.  The test defines pread, write and close itself, so
+ *  the copy of prim.c linked into this program calls them instead of the
+ *  C library's, and each calls the library's through RTLD_NEXT -- unless
+ *  a check has armed it, and only then for a descriptor whose file's name
+ *  starts `fit_', so nothing else the VM reads or writes meanwhile is
+ *  touched.  Off Linux and glibc the checks are skipped.
+ */
+enum { FI_NONE, FI_PREAD_EINTR, FI_PREAD_SHORT, FI_WRITE_EINTR, FI_CLOSE_EIO };
+
+static volatile int fi_op;
+static volatile int fi_left;
+static volatile int fi_done;
+
+static int
+fi_matches(int fd)
+{
+    char    link[64];
+    char    target[4096];
+    ssize_t n;
+
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    n = readlink(link, target, sizeof target - 1);
+    if (n <= 0)
+        return 0;
+    target[n] = '\0';
+    return strstr(target, "/fit_") != NULL;
+}
+
+static int
+fi_armed(int op, int fd)
+{
+    int saved = errno;
+    int yes = fi_op == op && fi_left > 0 && fi_matches(fd);
+
+    errno = saved;
+    if (yes) {
+        --fi_left;
+        ++fi_done;
+    }
+    return yes;
+}
+
+ssize_t
+pread(int fd, void *buf, size_t count, off_t off)
+{
+    static ssize_t (*real)(int, void *, size_t, off_t);
+
+    if (!real)
+        *(void **) &real = dlsym(RTLD_NEXT, "pread");
+    if (fi_op != FI_NONE && fi_armed(FI_PREAD_EINTR, fd)) {
+        errno = EINTR;
+        return -1;
+    }
+    if (fi_op != FI_NONE && count > 1 && fi_armed(FI_PREAD_SHORT, fd))
+        return real(fd, buf, count / 2, off);
+    return real(fd, buf, count, off);
+}
+
+ssize_t
+write(int fd, const void *buf, size_t count)
+{
+    static ssize_t (*real)(int, const void *, size_t);
+
+    if (!real)
+        *(void **) &real = dlsym(RTLD_NEXT, "write");
+    if (fi_op != FI_NONE && fi_armed(FI_WRITE_EINTR, fd)) {
+        errno = EINTR;
+        return -1;
+    }
+    return real(fd, buf, count);
+}
+
+int
+close(int fd)
+{
+    static int (*real)(int);
+
+    if (!real)
+        *(void **) &real = dlsym(RTLD_NEXT, "close");
+    if (fi_op != FI_NONE && fi_armed(FI_CLOSE_EIO, fd)) {
+        (void) real(fd);
+        errno = EIO;
+        return -1;
+    }
+    return real(fd);
+}
+
+/*
+ *  Arm one failure, evaluate, disarm, and check the answer -- and that
+ *  the failure was made, or the check proves nothing.
+ */
+static void
+fi_check(int op, const char *expression, const char *want)
+{
+    int     made;
+
+    fi_done = 0;
+    fi_left = 1;
+    fi_op = op;
+    check_string(expression, want);
+    fi_op = FI_NONE;
+    made = fi_done;
+    ++st_test_checks;
+    if (made != 1) {
+        ++st_test_failures;
+        printf("  FAIL FILES-9: injection %d was made %d times, want 1\n",
+               op, made);
+    }
+}
+#endif
+
 /*
  *  Bugs08, group 5b's low-mediums and lows: files, the changes file,
  *  snapshots and the database.  Image-side, in-process doIts, one worker;
@@ -20937,6 +21060,50 @@ test_bugs8l_5b(void)
                  "not a String or a ByteArray: LargePositiveInteger");
     check_string("(CryptoTest selector: #testWrongArgumentsRaise) run "
                  "printString", "1 run, 1 passed, 0 failed, 0 errors");
+
+#if defined(__linux__) && defined(__GLIBC__)
+    /*
+     *  FILES-9, the interrupted-I/O items, by injection (see fi_check): a
+     *  read and an append interrupted by a signal are asked again, a
+     *  short read in mid-file is continued, and a close that fails is
+     *  reported -- the stream closed and forgotten all the same.  Before:
+     *  `read:, Interrupted system call', 4,744 of 5,000 bytes,
+     *  `write:, Interrupted system call', and 'ok'.
+     */
+    {
+        char    name[600];
+        FILE   *f;
+        int     i;
+
+        snprintf(name, sizeof name, "%s/fit_r.txt", dir);
+        f = fopen(name, "w");
+        if (f) {
+            for (i = 0; i < 5000; ++i)
+                fputc('a' + i % 26, f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "[(FileStream oldFileNamed: '%s/fit_r.txt') "
+                 "contentsOfEntireFile size printString] on: Error do: [:e | "
+                 "e return: e messageText]", dir);
+        fi_check(FI_PREAD_EINTR, expression, "5000");
+        fi_check(FI_PREAD_SHORT, expression, "5000");
+        snprintf(expression, sizeof expression,
+                 "[| s | s := FileStream fileNamed: '%s/fit_a.txt'. "
+                 "s nextPutAll: 'abc'; close. (FileStream oldFileNamed: "
+                 "'%s/fit_a.txt') contentsOfEntireFile] on: Error do: [:e | "
+                 "e return: e messageText]", dir, dir);
+        fi_check(FI_WRITE_EINTR, expression, "abc");
+        snprintf(expression, sizeof expression,
+                 "| s r | s := FileStream fileNamed: '%s/fit_c.txt'. "
+                 "s nextPutAll: 'abc'. r := [s close. 'ok'] on: Error do: "
+                 "[:e | e return: (e messageText copyFrom: (e messageText "
+                 "indexOf: $ ) + 1 to: e messageText size)]. ^{r. s closed} "
+                 "printString", dir);
+        fi_check(FI_CLOSE_EIO, expression,
+                 "('close:, Input/output error' true )");
+    }
+#endif
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);

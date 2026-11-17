@@ -2047,7 +2047,8 @@ st_path_attributes(const char *path)
     return attr;
 }
 
-static void st_file_close(int fd)    { _close(fd); }
+/*  0, or -1 with errno: see the POSIX half (Bugs08 FILES-9).  */
+static int st_file_close(int fd)     { return _close(fd) == 0 ? 0 : -1; }
 static int64_t st_file_size(int fd)  { return (int64_t) _filelengthi64(fd); }
 
 /*  Seconds since the Unix epoch, or -1.  _fstat64 for a 64-bit time.  */
@@ -2410,7 +2411,22 @@ st_file_open(const char *path, int mode)
     return fd;
 }
 
-static void st_file_close(int fd)   { close(fd); }
+/*
+ *  0, or -1 with errno (Bugs08 FILES-9, the close item).  This ignored
+ *  what close answered, and close is where NFS reports a write it
+ *  deferred -- a quota met, a server gone -- so a stream whose bytes
+ *  never reached the server closed as if they had.  EINTR is not a
+ *  failure: Linux has released the descriptor by the time close says
+ *  it, and POSIX leaves its state unspecified, so retrying could close
+ *  a descriptor another thread has just been given.
+ */
+static int
+st_file_close(int fd)
+{
+    if (close(fd) == 0 || errno == EINTR)
+        return 0;
+    return -1;
+}
 
 static int
 st_path_is_directory(const char *path)
@@ -2665,10 +2681,49 @@ st_file_truncate(int fd, int64_t end)
     return -1;
 }
 
+/*
+ *  All of count, or as much as there is before the end, or -1 with errno
+ *  (Bugs08 FILES-9, the interrupted-read item).
+ *
+ *  This was one pread and its answer.  A read interrupted by a signal was
+ *  `read:, Interrupted system call' in the image, and a short one in the
+ *  middle of a file was taken as that page's whole length: the stream
+ *  read the next page after it as if the bytes between were not there,
+ *  and `contentsOfEntireFile' of a 5,000-byte file answered 4,744 bytes
+ *  with no error.  A local disk does neither; NFS mounted `intr' or
+ *  `soft' and FUSE do both.  So an interrupted read is asked again, and a
+ *  short one is continued until the end says it is the end -- for a
+ *  regular file only: a device or a /proc file that answers what it has
+ *  and would block for more is answered with what it had, as before.
+ */
 static int64_t
 st_file_pread(int fd, void *buf, size_t count, int64_t off)
 {
-    return (int64_t) pread(fd, buf, count, (off_t) off);
+    char       *at  = (char *) buf;
+    size_t      got = 0;
+    int         regular = -1;
+
+    while (got < count) {
+        ssize_t n = pread(fd, at + got, count - got,
+                          (off_t) (off + (int64_t) got));
+
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        if (n == 0)
+            break;
+        got += (size_t) n;
+        if (got < count && regular < 0) {
+            struct stat st;
+
+            regular = fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+        }
+        if (!regular)
+            break;
+    }
+    return (int64_t) got;
 }
 
 /*
@@ -2733,7 +2788,15 @@ st_file_append(int fd, const void *buf, size_t count, size_t *placed)
         return -1;
     if (fcntl(fd, F_SETFL, flags | O_APPEND) != 0)
         return -1;
-    put = write(fd, buf, count);
+    /*
+     *  The first write is asked again when a signal interrupts it before
+     *  it has placed anything, as the rest below always was (Bugs08
+     *  FILES-9): it raised `write:, Interrupted system call' and the
+     *  stream kept bytes nothing had refused.
+     */
+    do
+        put = write(fd, buf, count);
+    while (put < 0 && errno == EINTR);
     /*
      *  A short append is finished as st_file_pwrite finishes a short write
      *  (Bugs07 FILES-12): the next write either places the rest or fails
@@ -3373,7 +3436,7 @@ posix_own(int fd, st_oop file)
     if (fd < 0)
         return fd;
     if (fd >= POSIX_MAX_FD) {           /*  further than we can vouch for  */
-        st_file_close(fd);
+        (void) st_file_close(fd);
         posix_errno = EMFILE;
         return -1;
     }
@@ -3555,7 +3618,7 @@ primitive_file_command(void)
              *  to the next open, and the exit handler would write the
              *  bytes into whatever that is.
              */
-            st_file_close(fd);
+            (void) st_file_close(fd);
             posix_drop_held(fd);
             posix_disown(fd);
             posix_forget(file);
@@ -3630,14 +3693,25 @@ primitive_file_command(void)
         answer = ST_TRUE;
         break;
     }
-    case 5:                                     /*  close  */
+    case 5: {                                   /*  close  */
+        int     closed = 0;
+
+        /*
+         *  A close that fails has still let the descriptor go, on every
+         *  system this runs on, so the bookkeeping is the same either way
+         *  and the failure is only reported: false, with errno for the
+         *  image's `close:, Input/output error' (Bugs08 FILES-9).
+         */
         if (fd >= 0) {
-            st_file_close(fd);
+            closed = st_file_close(fd);
+            if (closed != 0)
+                posix_errno = errno;
             posix_disown(fd);
         }
         posix_forget(file);     /*  a stale number too (Bugs6 FILES-2)  */
-        answer = ST_TRUE;
+        answer = closed == 0 ? ST_TRUE : ST_FALSE;
         break;
+    }
     /*
      *  7: was this file opened read-only because it could not be opened
      *  for writing?  This system's own, beside 6 (Bugs3 B58).  True only

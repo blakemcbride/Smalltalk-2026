@@ -192,7 +192,10 @@ descriptor lives in an instance variable, which means it is part of the object
 memory and gets written into a snapshot; the VM only believes a descriptor
 that the current process opened for that very \ct{File}, so a resumed image
 reopens by name rather than reading or writing whatever that number now
-means.
+means. A read or a write that a signal interrupts is asked again, and a
+\ct{close} the operating system refuses---a network file system reports a
+write it deferred there---raises \ct{close:} with the reason, and the
+stream is closed all the same.
 
 \section{The \texttt{Transcript}}
 

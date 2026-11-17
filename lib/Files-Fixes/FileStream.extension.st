@@ -202,8 +202,10 @@ FileStream >> close [
 				ifFalse: [self flush]].
 		closed := true.
 		readLimit := writeLimit := 0.
-		self file close.
-		FileDirectory removeExternalReference: self]
+		"A close the system refuses raises (Bugs08 FILES-9; see PosixFile>>
+		 close), and I am closed all the same, so I am forgotten whether
+		 it raises or not."
+		[self file close] ensure: [FileDirectory removeExternalReference: self]]
 ]
 
 { #category : '*Files-Fixes' }

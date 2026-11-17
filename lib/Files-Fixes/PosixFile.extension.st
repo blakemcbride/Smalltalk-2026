@@ -47,6 +47,20 @@ PosixFile >> asOldFileStream [
 ]
 
 { #category : '*Files-Fixes' }
+PosixFile >> close [
+	"Close me; an error, `close:, Input/output error', when the system
+	 says the close failed.  I am closed either way.
+
+	 1983 asked for the close with no error string, so a failure was a
+	 false nobody looked at -- and close is where NFS reports a write it
+	 deferred, a quota met or a server gone, so a stream whose bytes never
+	 reached the server closed as if they had (Bugs08 FILES-9, the close
+	 item).  The VM lets the descriptor go whatever close answers, and
+	 forgets it, so the error is the whole of the difference."
+	fd isNil ifFalse: [^self doCommand: 5 name: nil page: nil error: 'close:']
+]
+
+{ #category : '*Files-Fixes' }
 PosixFile >> open [
 	"Open me, unless I am open already, and find my last page.
 
