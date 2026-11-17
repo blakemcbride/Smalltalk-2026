@@ -962,8 +962,14 @@
  *
  *  3627 -> 3628 with Bugs08 SCHED-5: Delay class>>holdingAccessProtect:,
  *  the queue's lock held at the timing priority.
+ *
+ *  3628 -> 3637 with Bugs08 KERNA-13: LinkedList>>asArray,
+ *  indexOf:ifAbsent:, doWithIndex:, withIndexDo:, keysAndValuesDo:,
+ *  reverseDo:, findFirst: and findLast:, each one walk of the chain where
+ *  SequenceableCollection's loop over at: walked it from the head per
+ *  element; and Interval>>asArray, collect:'s walk.
  */
-#define LIB_METHODS             3628
+#define LIB_METHODS             3637
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3617,7 +3623,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3338435);
+    check_integer("(SourceFiles at: 1) contents size", 3341263);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16526,6 +16532,39 @@ test_bugs8l_3b(void)
                  "  [#zork basicAt: 1 put: $y] on: Error do: [:e | #refused]. "
                  "  #zork printString. 'zork' asSymbol == #zork} printString",
                  "(true 200000 true refused 'zork' true )");
+
+    /*
+     *  KERNA-13, LinkedList and Interval.  SequenceableCollection's
+     *  asArray, indexOf:, doWithIndex:, withIndexDo:, keysAndValuesDo:,
+     *  reverseDo:, findFirst: and findLast: are loops over at:, which walks
+     *  a LinkedList's chain from the head: each was quadratic, five seconds
+     *  on 4,000 links, and on 2,000 they do not fit this doIt's twenty
+     *  million bytecodes.  LinkedList walks once for each now, and `,' adds
+     *  its argument with do:.  Before: the doIt ran out of bytecodes.
+     */
+    check_string("| l m n c o | l := LinkedList new. 2000 timesRepeat: [l add: Link new]. "
+                 "m := l last. n := l first. c := 0. o := OrderedCollection new. "
+                 "l doWithIndex: [:x :i | c := c + i]. l withIndexDo: [:x :i | c := c + i]. "
+                 "l keysAndValuesDo: [:i :x | c := c + i]. l reverseDo: [:x | o add: x]. "
+                 "^{c. o first == m. o last == n. l asArray size. (l asArray at: 2000) == m. "
+                 "  l indexOf: m. l indexOf: Link new. l indexOf: Link new ifAbsent: [#none]. "
+                 "  l findFirst: [:x | x == m]. l findLast: [:x | x == n]. "
+                 "  l findLast: [:x | false]. (l , l) size. (l , #(1 2)) last} printString",
+                 "(6003000 true true 2000 true 2000 0 none 2000 1 0 4000 2 )");
+    /*
+     *  An Interval's asArray copied by at:, and at: works the size out
+     *  again for every element -- through exact Fractions for a Float step
+     *  -- so it took four times its collect:.  It is collect: now; the
+     *  bound is twice collect:'s time, and the elements are at:'s.
+     */
+    check_string("| i a c | i := 0 to: 2000 by: 0.5. "
+                 "a := Time millisecondsToRun: [i asArray]. "
+                 "c := Time millisecondsToRun: [i collect: [:x | x]]. "
+                 "^{a < (c * 2 + 20). i asArray size. i asArray = (i collect: [:x | x]). "
+                 "  (i asArray at: 3) = (i at: 3). (0 to: 0.6 by: 0.1) asArray size. "
+                 "  (1 to: 10 by: 3) asArray. (10 to: 1 by: -4) asArray. (1 to: 0) asArray. "
+                 "  (0 to: 1 by: 1/3) asArray} printString",
+                 "(true 4001 true true 6 (1 4 7 10 ) (10 6 2 ) () (0 (1/3) (2/3) 1 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -158,6 +158,17 @@ Interval >> collect: aBlock [
 ]
 
 { #category : '*Collections-Protocol' }
+Interval >> asArray [
+	"My elements in an Array: collect:'s walk, which works out my size
+	 once.  SequenceableCollection>>asArray copies by at:, and at: checks
+	 its index against `self size', which divides by the step every time
+	 -- through exact Fractions for a Float step -- so `(0 to: 50000 by:
+	 0.5) asArray' took 5.2 seconds, four times its collect: (Bugs08
+	 KERNA-13).  The elements are at:'s, computed the same way."
+	^self collect: [:each | each]
+]
+
+{ #category : '*Collections-Protocol' }
 Interval >> last [
 	"My last element: the one at: size answers, and the last do: delivers.
 

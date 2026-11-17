@@ -164,8 +164,96 @@ LinkedList >> copyFrom: start to: stop [
 { #category : '*Collections-Protocol' }
 LinkedList >> , aCollection [
 	"An OrderedCollection of my links then aCollection's elements; see
-	 collect:."
-	^self asOrderedCollection , aCollection
+	 collect:.  The elements are added with addAll:, which walks
+	 aCollection with do:; OrderedCollection>>, copies them by index, and
+	 when aCollection is a LinkedList too every at: walked its chain from
+	 the head (Bugs08 KERNA-13; see asArray)."
+	^self asOrderedCollection addAll: aCollection; yourself
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> asArray [
+	"My links in an Array, walked once.
+
+	 SequenceableCollection's asArray, indexOf:ifAbsent:, doWithIndex:,
+	 withIndexDo:, keysAndValuesDo:, reverseDo:, findFirst: and findLast:
+	 are loops over at:, which is O(1) in an Array and walks the chain from
+	 the head here, so each of them was quadratic: on 4,000 links asArray,
+	 indexOf:, doWithIndex: and reverseDo: took five seconds each where
+	 do: took five milliseconds (Bugs08 KERNA-13).  Each is written again
+	 below over do:, the one walk a LinkedList has."
+	| result index |
+	result := Array new: self size.
+	index := 0.
+	self do: [:each | result at: (index := index + 1) put: each].
+	^result
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> indexOf: anElement ifAbsent: exceptionBlock [
+	"The index of my first link equal to anElement, or exceptionBlock's
+	 value: one walk.  See asArray."
+	| index |
+	index := 0.
+	self do: [:each |
+		index := index + 1.
+		each = anElement ifTrue: [^index]].
+	^exceptionBlock value
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> doWithIndex: aBlock [
+	"aBlock with each link and its index, in one walk.  See asArray."
+	| index |
+	index := 0.
+	self do: [:each | aBlock value: each value: (index := index + 1)]
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> withIndexDo: aBlock [
+	"doWithIndex:, by its Pharo name."
+	self doWithIndex: aBlock
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> keysAndValuesDo: aBlock [
+	"aBlock with each index and its link -- the index first, as
+	 SequenceableCollection's -- in one walk.  See asArray."
+	| index |
+	index := 0.
+	self do: [:each | aBlock value: (index := index + 1) value: each]
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> reverseDo: aBlock [
+	"aBlock with each link, last first: the chain runs one way only, so it
+	 is walked once into an Array and the Array backwards.  See asArray."
+	self asArray reverseDo: aBlock
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> findFirst: aBlock [
+	"The index of my first link for which aBlock is true, or 0: one walk.
+	 See asArray."
+	| index |
+	index := 0.
+	self do: [:each |
+		index := index + 1.
+		(aBlock value: each) ifTrue: [^index]].
+	^0
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> findLast: aBlock [
+	"The index of my last link for which aBlock is true, or 0: one walk,
+	 remembering the last that passed.  See asArray."
+	| index found |
+	index := 0.
+	found := 0.
+	self do: [:each |
+		index := index + 1.
+		(aBlock value: each) ifTrue: [found := index]].
+	^found
 ]
 
 { #category : '*Collections-Protocol' }
