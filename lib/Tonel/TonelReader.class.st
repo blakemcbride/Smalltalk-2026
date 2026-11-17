@@ -965,14 +965,25 @@ TonelReader >> redefine: old reshapedFrom: header comment: comment methods: meth
 	 a variable the file adds compiles and one with a mistake in it is
 	 refused before the image changes; the scratch class is removed either
 	 way.  Then the old order, which the class-variable rule on
-	 removeMethodsNotIn:from: needs: remove, redefine, compile in."
-	| scratchName scratch |
+	 removeMethodsNotIn:from: needs: remove, redefine, compile in.
+
+	 Between the two, the class itself is asked whether the definition
+	 would be refused for a reason the scratch class cannot show -- a
+	 subclass that could not be laid out again, a superclass below it,
+	 a class the interpreter holds in its registers -- and a refusal
+	 stops here, before a method is removed (Bugs08 KERNB-23; see
+	 ClassDescription>>redefinitionIsRefusedUnder:instanceVariableNames:)."
+	| scratchName scratch newSuper names |
 	scratchName := (old name, 'ScratchForTonel') asSymbol.
 	(Smalltalk includesKey: scratchName)
 		ifTrue: [^self fail: scratchName, ' is in the way of redefining ', old name, '; remove it'].
 	scratch := self define: header comment: nil as: scratchName.
-	[self compileAll: methods substituting: scratch for: old name]
+	[self compileAll: methods substituting: scratch for: old name.
+	 newSuper := scratch superclass.
+	 names := scratch allInstVarNames]
 		ensure: [scratch removeFromSystem].
+	(old redefinitionIsRefusedUnder: newSuper instanceVariableNames: names)
+		ifTrue: [^self fail: old name, ' cannot be redefined as this file defines it'].
 	self removeMethodsNotIn: methods from: old.
 	definedClass := self define: header comment: comment as: old name.
 	methods do: [:each |

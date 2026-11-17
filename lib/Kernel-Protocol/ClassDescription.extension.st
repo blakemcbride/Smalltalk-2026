@@ -142,6 +142,38 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 ]
 
 { #category : '*Kernel-Protocol' }
+ClassDescription >> redefinitionIsRefusedUnder: newSuper instanceVariableNames: names [
+	"Whether a definition that reshapes me -- under newSuper, with names
+	 for my instance variables, my superclasses' included -- would be
+	 refused by one of the checks subclassOf:oldClass:... makes against
+	 the class being redefined rather than the definition: a superclass
+	 that is me or below me, a subclass that could not be laid out
+	 again, or a class the interpreter holds instances of in its
+	 registers.  Raised as there, with the same words, and answered true
+	 so the caller can stop if the error is proceeded.
+
+	 For TonelReader, which checks a reshaping file's definition on a
+	 scratch class of the new shape before it touches mine, and then
+	 removes the methods the file dropped BEFORE redefining me (the
+	 class-variable rule on its removeMethodsNotIn:from: needs that
+	 order).  The scratch class answers for the definition's own names
+	 -- reserved, sixty-four -- but has no subclasses and is nobody's
+	 superclass, so a definition refused for one of these reasons was
+	 refused after the methods had gone: the class was left in its old
+	 shape without them and without the file's new ones (Bugs08
+	 KERNB-23).  Asked first, a refused reload changes nothing."
+	(newSuper notNil and: [newSuper == self or: [newSuper inheritsFrom: self]])
+		ifTrue:
+			[self error: (newSuper == self
+				ifTrue: [self name , ' cannot be its own superclass']
+				ifFalse: [newSuper name , ' inherits from ' , self name
+					, ', so it cannot be ' , self name , '''s superclass']).
+			^true].
+	(self reshapeIsRefusedFor: self) ifTrue: [^true].
+	^self layoutOfSubclassesOf: self isRefusedUnder: names
+]
+
+{ #category : '*Kernel-Protocol' }
 ClassDescription >> layoutOfSubclassesOf: oldClass isRefusedUnder: names [
 	"Whether a subclass of oldClass, at any depth, could not be laid out
 	 again under a superclass whose instance variables, its own

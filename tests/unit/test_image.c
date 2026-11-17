@@ -1078,8 +1078,12 @@
  *
  *  3681 -> 3682 with Bugs08 KERNB-18: Monitor>>wakeOne, signal's body,
  *  which abandonWait:of: passes a wakeup on with.
+ *
+ *  3682 -> 3683 with Bugs08 KERNB-23: ClassDescription>>
+ *  redefinitionIsRefusedUnder:instanceVariableNames:, which TonelReader
+ *  asks before a reshaping reload removes a method.
  */
-#define LIB_METHODS             3682
+#define LIB_METHODS             3683
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3743,7 +3747,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3398874);
+    check_integer("(SourceFiles at: 1) contents size", 3401186);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20546,6 +20550,44 @@ test_bugs8l_5a(void)
                  "('signal must be sent from inside critical:' "
                  "'signalAll must be sent from inside critical:' inside refused "
                  "true woken false )");
+
+    /*
+     *  KERNB-23.  A Tonel reload that reshapes a class and is then refused
+     *  -- a subclass that already declares the new name, a superclass
+     *  below the class -- keeps the methods the file dropped (bar), and
+     *  one that is accepted still removes them and adds the file's new
+     *  ones.  Before: (... (foo ) ...) -- bar removed by the first
+     *  refused load.
+     */
+    check_string("| p q head tail load r | head := [:sup :vars | 'Class { "
+                 "#name : ''Bugs8l5aTp'', #superclass : ''', sup, ''', "
+                 "#instVars : [ ', vars, ' ], #category : ''Bugs8l5a'' } ']. "
+                 "tail := ' { #category : ''x'' } Bugs8l5aTp >> foo [ ^1 ] { "
+                 "#category : ''x'' } Bugs8l5aTp >> baz [ ^3 ] '. load := "
+                 "[:text | [TonelReader loadString: text named: "
+                 "'Bugs8l5aTp.class.st'. #loaded] on: Error do: [:e | e "
+                 "messageText]]. p := TonelReader loadString: (head value: "
+                 "'Object' value: '''a'''), ' { #category : ''x'' } Bugs8l5aTp "
+                 ">> foo [ ^1 ] { #category : ''x'' } Bugs8l5aTp >> bar [ ^2 ] "
+                 "' named: 'Bugs8l5aTp.class.st'. q := p subclass: #Bugs8l5aTq "
+                 "instanceVariableNames: 'b' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. r := "
+                 "OrderedCollection new. r add: (load value: (head value: "
+                 "'Object' value: '''a'', ''b'''), tail). p := Smalltalk at: "
+                 "#Bugs8l5aTp. r add: p instVarNames asArray; add: p selectors "
+                 "asSortedCollection asArray. r add: (load value: (head value: "
+                 "'Bugs8l5aTq' value: '''c'''), tail). p := Smalltalk at: "
+                 "#Bugs8l5aTp. r add: p superclass; add: p selectors "
+                 "asSortedCollection asArray. r add: (load value: (head value: "
+                 "'Object' value: '''a'', ''c'''), tail). p := Smalltalk at: "
+                 "#Bugs8l5aTp. r add: p instVarNames asArray; add: p selectors "
+                 "asSortedCollection asArray; add: (Smalltalk at: #Bugs8l5aTq) "
+                 "superclass == p; add: (Smalltalk includesKey: "
+                 "#Bugs8l5aTpScratchForTonel). ^r asArray printString",
+                 "('b is reserved (maybe in a superclass), and Bugs8l5aTq declares it' "
+                 "('a' ) (bar foo ) 'Bugs8l5aTq inherits from Bugs8l5aTp, so it cannot "
+                 "be Bugs8l5aTp''s superclass' Object (bar foo ) loaded ('a' 'c' ) "
+                 "(baz foo ) true false )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
