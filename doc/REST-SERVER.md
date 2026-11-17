@@ -16,6 +16,9 @@ Rest start                                     "and later, Rest stop"
 A global and not a temporary, so that a later doit can reach the server to
 stop it. The bare name works in the same doit: a name nothing has defined
 compiles quietly as a global, and `Smalltalk at:put:` fills that binding.
+An image saved with the server running keeps the global and not the
+listener: in the image resumed, `Rest isRunning` is false and `Rest start`
+starts it again.
 
 ```
 backend/services/Adder.class.st

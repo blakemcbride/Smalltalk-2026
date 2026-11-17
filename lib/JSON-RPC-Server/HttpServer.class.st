@@ -46,7 +46,7 @@ and sessions (Bugs07 NET-13).  The server knows its open connections for
 this, and a connection's change from idle to busy is made under the same
 lock stop looks at them under: see requestBegun:.  A NetError from an accept whose
 listener is still open is NOT the end -- it is one connection lost, logged,
-and the loop goes round again after a back-off.  See acceptLoop.
+and the loop goes round again after a back-off.  See acceptOn:.
 
 A request is IN FLIGHT from its first byte until its connection either goes
 back to waiting for the next one or closes, and the server counts them:
@@ -239,8 +239,13 @@ HttpServer >> removeHandlerAt: aPath [
 
 { #category : 'accessing' }
 HttpServer >> port [
-	"The port actually listened on."
-	^listener isNil ifTrue: [port] ifFalse: [listener localPort]
+	"The port actually listened on; the one configured while nothing
+	 listens.  A listener closed under a running server -- an image saved
+	 with it running, and resumed (Bugs08 NET-14) -- is nothing listening,
+	 and asking it for its port raised `the socket is closed'."
+	| l |
+	l := listener.
+	^(l isNil or: [l isOpen not]) ifTrue: [port] ifFalse: [l localPort]
 ]
 
 { #category : 'accessing' }
@@ -268,7 +273,17 @@ HttpServer >> requestsInFlight [
 
 { #category : 'accessing' }
 HttpServer >> isRunning [
-	^running
+	"Whether this server is listening: started and not stopped, and its
+	 listener still open.  The second half is for an image saved with the
+	 server running (Bugs08 NET-14): the resumed run closes every Socket
+	 it kept, the listener with them, and running is still true until the
+	 accept loop wakes to find it so -- a moment in which this said yes
+	 and start answered at once, listening on nothing.  The listener is
+	 read once: stop sets it to nil from another process, and a second
+	 read could find nil after the first found a listener."
+	| l |
+	l := listener.
+	^running and: [l notNil and: [l isOpen]]
 ]
 
 { #category : 'accessing' }
@@ -278,12 +293,18 @@ HttpServer >> standingHeadersDo: aBlock [
 
 { #category : 'starting and stopping' }
 HttpServer >> start [
-	"Listen, and accept in a process of this server's own."
-	| limit |
-	running ifTrue: [^self].
-	listener := ServerSocket listenOn: port address: bindAddress backlog: 128.
+	"Listen, and accept in a process of this server's own.
+
+	 A server whose listener is gone without a stop -- one saved running
+	 and resumed, whose listener the resumed run closed (Bugs08 NET-14) --
+	 is not running, and starts again here; the accept loop it had ends
+	 on its own, as its listener is not this one.  See acceptOn:."
+	| limit socket |
+	self isRunning ifTrue: [^self].
+	socket := ServerSocket listenOn: port address: bindAddress backlog: 128.
+	listener := socket.
 	running := true.
-	acceptProcess := [self acceptLoop] fork.
+	acceptProcess := [self acceptOn: socket] fork.
 	self log: 'listening on port ', self port printString.
 	"A maxConnections: the descriptors cannot hold is said once, here,
 	 rather than discovered as `Too many open files' in somebody's request
@@ -349,8 +370,9 @@ HttpServer >> waitForRequestsAtMost: milliseconds [
 ]
 
 { #category : 'private' }
-HttpServer >> acceptLoop [
-	"Accept until the listener is closed, which accept reports as NetError.
+HttpServer >> acceptOn: aListener [
+	"Accept on aListener until it is closed, which accept reports as
+	 NetError, or until it is not this server's listener any more.
 
 	 ONE FAILED ACCEPT IS NOT THE END OF THE LOOP, and it used to be.  The
 	 whole loop sat inside `on: NetError do: [:e | running := false]', so
@@ -383,16 +405,27 @@ HttpServer >> acceptLoop [
 	 The socket still reaches its process as serve:'s ARGUMENT and not as
 	 this loop's temporary -- see the class comment; whileTrue: is inlined,
 	 so `socket' below is one variable for every iteration and would be the
-	 next connection by the time a forked process read it."
+	 next connection by the time a forked process read it.
+
+	 THE LISTENER IS THIS LOOP'S OWN, an argument, and not the instance
+	 variable read again at each pass (Bugs08 NET-14).  A server saved
+	 running comes back with its listener closed under the old loop, and
+	 start makes a new one before that loop has woken; read from the
+	 variable, the woken loop found the NEW listener open, logged its own
+	 listener's end as one failed accept, and went on accepting on the
+	 new one beside the new loop -- two readers on one socket, which
+	 Socket's class comment rules out.  Bound to its own, it sees its
+	 listener gone and ends, and the server's running is left to whoever
+	 owns the listener now."
 	| backoff socket |
 	backoff := 0.
-	[running] whileTrue: [
-		socket := [listener isNil ifTrue: [nil] ifFalse: [listener accept]]
+	[running and: [listener == aListener]] whileTrue: [
+		socket := [aListener accept]
 			on: NetError
-			do: [:e | self acceptFailed: e. nil].
+			do: [:e | self acceptFailed: e on: aListener. nil].
 		socket isNil
 			ifTrue: [
-				running ifTrue: [
+				(running and: [listener == aListener]) ifTrue: [
 					backoff := backoff = 0 ifTrue: [10] ifFalse: [(backoff * 2) min: 1000].
 					(Delay forMilliseconds: backoff) wait]]
 			ifFalse: [
@@ -408,8 +441,19 @@ HttpServer >> acceptFailed: anError [
 	 connection: the peer reset it before it was accepted, or there is no
 	 room for another socket right now, neither of which says anything
 	 about the next one."
-	(running not or: [listener isNil or: [listener isOpen not]])
-		ifTrue: [running := false. ^self].
+	^self acceptFailed: anError on: listener
+]
+
+{ #category : 'private' }
+HttpServer >> acceptFailed: anError on: aListener [
+	"As acceptFailed:, for the loop accepting on aListener.  A listener
+	 that is gone ends the server only while it is still the server's:
+	 one that start has replaced ends its own loop and nothing else (Bugs08
+	 NET-14)."
+	(aListener isNil or: [aListener isOpen not]) ifTrue: [
+		listener == aListener ifTrue: [running := false].
+		^self].
+	(running not or: [listener ~~ aListener]) ifTrue: [^self].
 	self log: 'accept failed: ', (anError messageText ifNil: ['no reason given'])
 ]
 

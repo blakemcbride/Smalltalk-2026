@@ -88,7 +88,13 @@ yet.
 Handles are small integers — a slot index under a generation counter — never
 descriptors, for the reason `st_odbc.h` gives: an image is written to disk
 and read back in another process, where a descriptor number would be somebody
-else's socket. A resumed image finds every handle it kept refused. The
+else's socket. A resumed image finds every handle it kept refused, and the
+run that resumes it closes every `Socket` it kept
+(`Socket class>>forgetHandlesFromBeforeResume`, sent from
+`snapshotAs:thenQuit:`), which wakes a process that was waiting on one when
+the image was saved into `the socket is closed`. So an `HttpServer` or
+`RestServer` saved running comes back not running, and `start` listens
+again. The
 generation also settles the kernel's habit of reissuing a descriptor number
 the instant it is closed: the I/O thread attributes every `poll()` result by
 `(slot, generation)` captured when it built its set, never by number.

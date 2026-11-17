@@ -650,7 +650,7 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 the image on disk and the file agree again, which is what lets
 	 condenseChanges keep the file as `.old' once more (Bugs08
 	 FILES-15)."
-	| justSnapped imageFile finalizer clocks held |
+	| justSnapped imageFile finalizer socket clocks held |
 	Cursor execute show.
 	self logChange: '''----SNAPSHOT----'''.
 	Disk == nil ifFalse:
@@ -675,7 +675,15 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	justSnapped ifFalse: [
 		finalizer := self at: #Finalizer ifAbsent: [nil].
 		(finalizer notNil and: [finalizer process notNil])
-			ifTrue: [finalizer mournSemaphore signal]].
+			ifTrue: [finalizer mournSemaphore signal].
+		"And every Socket the image kept is closed, its waiters woken
+		 (Bugs08 NET-14): a process parked on one at the save waited for
+		 ever on a Semaphore only the old process's network thread could
+		 signal, and a server saved running said it was running and
+		 listened on nothing.  Looked up, like Finalizer, because a
+		 profile need not load the network."
+		socket := self at: #Socket ifAbsent: [nil].
+		socket isNil ifFalse: [socket forgetHandlesFromBeforeResume]].
 	Cursor normal show.
 	^justSnapped
 ]

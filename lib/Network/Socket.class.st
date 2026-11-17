@@ -54,7 +54,11 @@ and raises rather than sleeping on for ever.
 
 A handle survives a snapshot as a number and nothing else.  The VM tags every
 handle with a generation and finds a resumed image's handles in no slot, so a
-Socket read back from an image is closed, and says so.
+Socket read back from an image is closed, and says so -- to everybody,
+including a process that was already waiting on it when the image was
+saved: the run that resumes the image closes every Socket it kept, which
+wakes those waiters into `the socket is closed'.  See
+forgetHandlesFromBeforeResume.
 
 TLS, on the client side.  startTls: turns a connected socket into the client
 end of a TLS connection, through OpenSSL when the build found it and refused
@@ -742,6 +746,59 @@ Socket >> close [
 	self class primCommand: 7 with: old with: nil with: nil.
 	readSemaphore signal.
 	writeSemaphore signal
+]
+
+{ #category : 'snapshots' }
+Socket class >> forgetHandlesFromBeforeResume [
+	"Close, image-side, every Socket whose handle names nothing in this
+	 run of the VM, and wake whoever waits on it.  What
+	 SystemDictionary>>snapshotAs:thenQuit: sends in the run that resumed
+	 an image (Bugs08 NET-14).
+
+	 A NEW call on such a Socket already found it closed -- the VM answers
+	 `no such socket' for a handle from a previous life -- but a process
+	 PARKED on one when the image was saved never makes that call.  It
+	 resumes on a Semaphore that only the old process's network thread
+	 knew to signal, and waits for ever: the accept loop of every
+	 HttpServer that was running, every kept-alive connection, a client
+	 reading a reply.  And isOpen, which is `handle notNil', answered true
+	 for each of them, so a server saved running said isRunning, start
+	 answered at once without listening, and connections were refused
+	 until somebody thought to send stop first.  The image-side close
+	 below is close without the VM's half -- there is nothing of the
+	 socket left in this process to close -- and its two signals are what
+	 send each waiter back round its loop to find the handle gone.
+
+	 ONLY THE STALE ONES.  This runs in the process that took the snapshot,
+	 after the primitive returns, and other processes of the resumed image
+	 may have run before it: one may already have a Socket of this run, and
+	 closing that one would be a fault of this method's making.  So each
+	 handle is put to the VM first, and only one the VM does not know is
+	 forgotten.  localPort is the question because it has no side effect
+	 and answers nil exactly when the handle names no socket here: a socket
+	 the VM holds always has a local address, connected, connecting or
+	 listening."
+	| all |
+	self isAvailable ifFalse: [^self].
+	all := OrderedCollection new.
+	all addAll: self allInstances.
+	self allSubclassesDo: [:each | all addAll: each allInstances].
+	all do: [:each | each forgetHandleFromBeforeResume]
+]
+
+{ #category : 'snapshots' }
+Socket >> forgetHandleFromBeforeResume [
+	"If the handle names no socket of this run of the VM, take it as closed
+	 and wake whoever waits on it.  See the class-side method."
+	| old |
+	old := handle.
+	old isNil ifTrue: [^self].
+	(self class primCommand: 13 with: old with: nil with: nil) isNil ifFalse: [^self].
+	"Closed by its own process meanwhile: that close has woken it."
+	handle == old ifFalse: [^self].
+	handle := nil.
+	readSemaphore isNil ifFalse: [readSemaphore signal].
+	writeSemaphore isNil ifFalse: [writeSemaphore signal]
 ]
 
 { #category : 'testing' }

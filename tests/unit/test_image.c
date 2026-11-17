@@ -920,8 +920,13 @@
  *  3602 -> 3603 with Bugs08 NET-13: HttpStaticFileHandler>>
  *  redirectToDirectory:, the 301 for a directory asked for without its
  *  slash.
+ *
+ *  3603 -> 3606 with Bugs08 NET-14: Socket class>>
+ *  forgetHandlesFromBeforeResume and Socket>>forgetHandleFromBeforeResume,
+ *  which a resumed image sends, and HttpServer>>acceptFailed:on:, an
+ *  accept loop that ends with its own listener (acceptLoop is acceptOn:).
  */
-#define LIB_METHODS             3603
+#define LIB_METHODS             3606
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3575,7 +3580,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3303692);
+    check_integer("(SourceFiles at: 1) contents size", 3309189);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16302,6 +16307,58 @@ test_bugs8m_lib(void)
 }
 
 /*
+ *  Bugs08, the network's lows (group 2b): the HTTP server and client, the
+ *  REST server and the LLM client.  Image-side doIts; every socket on
+ *  127.0.0.1, every peer one the doIt makes itself.
+ */
+static void
+test_bugs8l_2b(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  NET-14.  A process parked on a socket when the image was saved
+     *  waited for ever in the image that resumed it, on a Semaphore only
+     *  the old process's network thread could signal, and isOpen still
+     *  said true: an HttpServer saved running answered isRunning, start
+     *  answered at once, and nothing listened.  The resumed run now sends
+     *  Socket class>>forgetHandlesFromBeforeResume, which closes, image-
+     *  side, every Socket whose handle the VM does not know and wakes its
+     *  waiters.  The resume is made here by closing two sockets in the VM
+     *  alone (command 7) -- the handles then name nothing and their
+     *  waiters stay parked, as in a resumed image: a connection with a
+     *  reader waiting on it and a running server's listener (instance
+     *  variable 3).  The reader must then wake into `the socket is
+     *  closed', the live client socket and listener stay open, the server
+     *  says it is not running, and start listens again.  Before:
+     *  forgetHandlesFromBeforeResume not understood, and in a resumed
+     *  image (true true 'still waiting' ... ) with start not listening.
+     */
+    check_string("| srv l c a got old r | "
+                 "srv := HttpServer new port: 0; bindAddress: '127.0.0.1'; yourself. "
+                 "srv at: '/x' put: [:q | HttpResponse text: 'x']. srv start. "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 4. "
+                 "c := Socket connectTo: '127.0.0.1' port: l localPort. a := l accept. "
+                 "got := 'still waiting'. "
+                 "[[got := a receiveUpTo: 10] on: Error do: [:e | got := 'ERR ', e messageText]] fork. "
+                 "(Delay forMilliseconds: 50) wait. old := srv instVarAt: 3. "
+                 "{a. old} do: [:s | Socket primCommand: 7 with: s handle with: nil with: nil]. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "r := OrderedCollection new. r add: got; add: a isOpen. "
+                 "Socket forgetHandlesFromBeforeResume. (Delay forMilliseconds: 50) wait. "
+                 "r add: got; add: a isOpen; add: c isOpen; add: l isOpen; add: old isOpen; "
+                 "  add: srv isRunning. "
+                 "[srv start. r add: srv isRunning; add: (HttpClient new "
+                 "  get: 'http://127.0.0.1:', srv port printString, '/x') status] "
+                 "  ensure: [srv stop. c close. l close]. "
+                 "^r asArray printString",
+                 "('still waiting' true 'ERR the socket is closed' false true true false "
+                 "false true 200 )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Whether the output bugs5_sys_output_has last left in `dir' contains
  *  `want' -- a second question about one run, without running it again.
  */
@@ -18988,6 +19045,7 @@ main(void)
     test_bugs8m_vm();
     test_bugs8_lib();
     test_bugs8m_lib();
+    test_bugs8l_2b();
     test_bugs8n_lib();
     test_bugs8l_1b();
     test_bugs8s_sched();
