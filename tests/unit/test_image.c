@@ -1031,8 +1031,11 @@
  *
  *  3661 -> 3662 with Bugs08 KERNA-21: LinkedList>>do:, which stops at
  *  the link that was last when it began.
+ *
+ *  3662 -> 3663 with Bugs08 KERNA-22: SystemDictionary>>storeOn:, which
+ *  writes `Smalltalk' for Smalltalk.
  */
-#define LIB_METHODS             3668
+#define LIB_METHODS             3669
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3693,7 +3696,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3374422);
+    check_integer("(SourceFiles at: 1) contents size", 3375271);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17184,6 +17187,22 @@ test_bugs8l_4b(void)
                  "    removeAllSuchThat: [:x | x odd]) asArray} printString",
                  "((1 3 5 7 9 ) (2 4 6 8 10 ) (1 2 3 8 9 10 ) 10 0 3 (false true false ) 0 "
                  "(9 7 5 3 1 ) )");
+
+    /*
+     *  KERNA-22.  Smalltalk stored as the Dictionary it inherits from:
+     *  every global's value, and the binding #Smalltalk -> Smalltalk
+     *  round which the walk went for ever.  `Smalltalk' now, which reads
+     *  back as the same object; another SystemDictionary still stores as
+     *  a Dictionary.  Before: `did not finish'.
+     */
+    check_string("| d | d := SystemDictionary new. d at: #a put: 3. "
+                 "^{Smalltalk storeString. (Compiler evaluate: Smalltalk storeString) == Smalltalk. "
+                 "  (#k -> Smalltalk) storeString. (Array with: Smalltalk with: 2) storeString. "
+                 "  (Compiler evaluate: d storeString) class name. "
+                 "  (Compiler evaluate: d storeString) at: #a} printString",
+                 "('Smalltalk' true '(#k->Smalltalk)' "
+                 "'((Array new: 2) at: 1 put: Smalltalk; at: 2 put: 2; yourself)' "
+                 "SystemDictionary 3 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

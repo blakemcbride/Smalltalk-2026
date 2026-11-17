@@ -352,6 +352,25 @@ SystemDictionary >> declare: key from: aDictionary [
 ]
 
 { #category : '*System' }
+SystemDictionary >> storeOn: aStream [
+	"`Smalltalk', for Smalltalk: the one expression that reads back as the
+	 same object.  Any other SystemDictionary stores as the Dictionary it
+	 is.
+
+	 Inherited, Collection>>storeOn: wrote `((SystemDictionary new) add:
+	 ...' and then every global's value, stored -- every class, the
+	 Transcript, the Display, the processor -- and among them the binding
+	 #Smalltalk -> Smalltalk, round which the walk went for ever: the
+	 storeString of Smalltalk, or of anything that holds it, did not
+	 finish, and in a running image ran out of stack (Bugs08 KERNA-22).
+	 Pharo's writes the name, as this does.  A copy of the system
+	 dictionary would be no use if one could be made: its classes would
+	 not be the classes, nor its globals the globals."
+	self == Smalltalk ifTrue: [^aStream nextPutAll: 'Smalltalk'].
+	^super storeOn: aStream
+]
+
+{ #category : '*System' }
 SystemDictionary >> classNames [
 	"Answer a SortedCollection of all class names: a copy of the cached
 	 one, made afresh when something has been written since.
