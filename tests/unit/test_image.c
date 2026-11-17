@@ -16502,6 +16502,31 @@ test_bugs8l_3b(void)
         }
     }
 
+    /*
+     *  KERNA-13, a long new Symbol.  Primitive 64 refuses a write into an
+     *  interned Symbol, and tells one still being built by its zero byte;
+     *  it looked for the zero from the start, where it is the byte about
+     *  to be written, so building an n-character Symbol scanned n squared
+     *  over two bytes: 200,000 characters took five seconds to intern.  It
+     *  looks from the end now, and 200,000 characters take about 85 ms; the
+     *  bound is 1,500 ms, well clear of both.  And an interned Symbol is
+     *  still sealed.
+     *
+     *  One intern and one lookup, and no more characters than this: the
+     *  two cost some sixty bytecodes a character between them, and a doIt
+     *  here has twenty million.  400,000 characters interned once and
+     *  looked up three times did not finish in them, and a doIt abandoned
+     *  inside the Symbol table's lock leaves the lock held, so every later
+     *  check that made a new Symbol failed with it.
+     */
+    check_string("| s t ms | s := String new: 200000 withAll: $q. "
+                 "s replaceFrom: 1 to: 9 with: 'Kbugs8l3b' startingAt: 1. "
+                 "ms := Time millisecondsToRun: [t := s asSymbol]. "
+                 "^{ms < 1500. t size. t == s asSymbol. "
+                 "  [#zork basicAt: 1 put: $y] on: Error do: [:e | #refused]. "
+                 "  #zork printString. 'zork' asSymbol == #zork} printString",
+                 "(true 200000 true refused 'zork' true )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

@@ -969,22 +969,29 @@ ST_is_symbol(st_oop p)
  *  apart by looking.  What it can see is that `new:' fills with zero
  *  bytes and string: fills them in order, so a Symbol still being built
  *  has a zero byte -- its last, until the last write -- and a finished one
- *  has none.  A Symbol with no zero byte is sealed.  The scan costs the
- *  Symbol's length and is made only when a Symbol is the target, which
- *  outside interning is never.  The one Symbol it cannot protect is one
- *  that was interned with a NUL in its spelling.
+ *  has none.  A Symbol with no zero byte is sealed.  The one Symbol it
+ *  cannot protect is one that was interned with a NUL in its spelling.
+ *
+ *  The scan runs from the END, because the end is where a Symbol being
+ *  built keeps its zero: every write string: makes finds it at the first
+ *  byte looked at.  It ran from the start, and while the j-th character
+ *  was being written the first zero was the j-th byte, so building a
+ *  Symbol of n characters scanned n squared over two bytes: interning a
+ *  new 100,000-character name took 1.2 seconds and 200,000 five, where
+ *  the String it came from was copied in milliseconds (Bugs08 KERNA-13).
+ *  A sealed Symbol is still scanned whole, which is a write that is about
+ *  to be refused.
  */
 static int
 symbol_is_sealed(st_oop p)
 {
     uint32_t    n;
-    uint32_t    i;
 
     if (!is_a_symbol(p))
         return 0;
     n = OM_fetch_byte_length(p);
-    for (i = 0; i < n; ++i)
-        if (OM_fetch_byte(i, p) == 0)
+    while (n > 0)
+        if (OM_fetch_byte(--n, p) == 0)
             return 0;
     return 1;
 }
