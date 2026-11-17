@@ -33,6 +33,20 @@ FILES-24).
 Extension { #name : 'FileStream' }
 
 { #category : '*Files-Fixes' }
+FileStream class >> oldFileNamed: fileDesignator [
+	"Answer a FileStream on an old File designated by the string
+	 fileDesignator.  Error if the argument is not an old file name.
+
+	 1983's own method, opening the File it finds without making it
+	 (Bugs08 FILES-12; see PosixFile>>asOldFileStream): a symbolic link
+	 whose target is gone, or a file removed after it was found, is an
+	 error here and not a new empty file."
+	| dir fName |
+	dir := FileDirectory directoryFromName: fileDesignator setFileName: [:n | fName := n].
+	^(dir findKey: fName) asOldFileStream
+]
+
+{ #category : '*Files-Fixes' }
 FileStream class >> nativeLineEnd [
 	"The line ending native to the machine this is running on: a line feed
 	 everywhere except Windows, which takes a carriage return and a line

@@ -150,7 +150,8 @@ f nextPutAll: 'hello'; close.
 \ct{contents} reads the whole file too, and leaves the stream open where
 it was. \ct{fileNamed:} opens a file whether or not it exists. \ct{newFileNamed:}
 wants a name nothing has yet and raises an error for one that is taken;
-\ct{oldFileNamed:} wants a file that is already there. A stream's
+\ct{oldFileNamed:} wants a file that is already there, and raises an error
+rather than make one---for a symbolic link whose target is gone, too. A stream's
 \ct{file} answers to \ct{rename:}, which raises an error rather than replace
 a file that already has the new name, and when the operating system refuses. A
 directory's \ct{fileNames} leaves out names that begin with a period, as

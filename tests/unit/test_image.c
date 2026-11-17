@@ -1135,8 +1135,12 @@
  *  3704 -> 3707 with Bugs08 FILES-24: FileStream>>contents, the whole
  *  file, FileStream>>pageContents, the page, and FilePage>>
  *  fromFileStream:, which copies the page back from the latter.
+ *
+ *  3707 -> 3712 with Bugs08 FILES-12: File and PosixFile>>
+ *  asOldFileStream, PosixFile>>open, FileStream class>>oldFileNamed: and
+ *  FileDirectory>>oldFile:, which open an old file without making it.
  */
-#define LIB_METHODS             3707
+#define LIB_METHODS             3712
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3845,8 +3849,11 @@ test_browsing(void)
      *
      *  3427092 -> 3428797 with Bugs08 FILES-24: FileStream>>contents is
      *  the whole file.
+     *
+     *  3428797 -> 3431743 with Bugs08 FILES-12: an old file is opened
+     *  without being made.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3428797);
+    check_integer("(SourceFiles at: 1) contents size", 3431743);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20803,6 +20810,44 @@ test_bugs8l_5b(void)
              "size. w close. ^r asArray printString", dir, dir);
     check_string(expression,
                  "(1092 700 $2 1002 'xxyz' 1002 ByteArray 1092 )");
+
+    /*
+     *  FILES-12.  oldFileNamed: and Disk oldFile: of a symbolic link whose
+     *  target is gone raise `open:, No such file or directory' and make
+     *  nothing; through a link whose target is there they read it.
+     *  Before: '' -- an empty stream on a target.txt the open had just
+     *  made.
+     */
+    snprintf(command, sizeof command, "%s/d12", dir);
+    if (mkdir(command, 0755) == 0) {
+        char    link[600];
+        FILE   *real;
+
+        snprintf(link, sizeof link, "%s/d12/link", dir);
+        if (symlink("target.txt", link) != 0)
+            perror("symlink");
+        snprintf(link, sizeof link, "%s/d12/real.txt", dir);
+        real = fopen(link, "w");
+        if (real) {
+            fputs("real", real);
+            fclose(real);
+        }
+        snprintf(link, sizeof link, "%s/d12/good", dir);
+        if (symlink("real.txt", link) != 0)
+            perror("symlink");
+        snprintf(expression, sizeof expression,
+                 "| r | r := OrderedCollection new. r add: ([(FileStream "
+                 "oldFileNamed: '%s/d12/link') contentsOfEntireFile] on: Error "
+                 "do: [:e | e return: (e messageText copyFrom: (e messageText "
+                 "indexOf: $,) - 5 to: e messageText size)]). r add: ([(Disk "
+                 "oldFile: '%s/d12/link') close. 'opened'] on: Error do: [:e | "
+                 "e return: 'refused']). r add: (Disk includesKey: "
+                 "'%s/d12/target.txt'). r add: (FileStream oldFileNamed: "
+                 "'%s/d12/good') contentsOfEntireFile. ^r asArray printString",
+                 dir, dir, dir, dir);
+        check_string(expression, "('open:, No such file or directory' "
+                                 "'refused' false 'real' )");
+    }
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);

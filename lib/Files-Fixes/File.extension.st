@@ -4,6 +4,9 @@ the three numbers that say how a file may be used.
 
 Those numbers are meant to be one bit each and one of them is not, which is why
 no file this system wrote was ever shortened.  See File class>>initialize.
+
+And a file asked for as an old one is opened only if it is there (Bugs08
+FILES-12; see PosixFile>>asOldFileStream).
 "
 Extension { #name : 'File' }
 
@@ -71,6 +74,16 @@ File >> isReadOnly [
 	"Whether I may only be read.  A file that cannot say answers false,
 	 which is what 1983 assumed of every file; PosixFile asks the VM."
 	^false
+]
+
+{ #category : '*Files-Fixes' }
+File >> asOldFileStream [
+	"Answer a FileStream on my first page, opening me only if I am there
+	 already -- what oldFileNamed: and oldFile: open a file with (Bugs08
+	 FILES-12).  A File that cannot open itself without making itself
+	 answers asFileStream, which is what 1983 did for every file;
+	 PosixFile can."
+	^self asFileStream
 ]
 
 { #category : '*Files-Fixes' }

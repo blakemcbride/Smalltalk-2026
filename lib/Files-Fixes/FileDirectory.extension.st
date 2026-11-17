@@ -141,6 +141,15 @@ FileDirectory class >> withoutDotSegments: aDesignator [
 ]
 
 { #category : '*Files-Fixes' }
+FileDirectory >> oldFile: aFileName [
+	"Answer a FileStream on an old File whose name is aFileName; an error
+	 if the argument is not an old name -- and the File is opened without
+	 being made, as FileStream class>>oldFileNamed: opens it (Bugs08
+	 FILES-12)."
+	^(self findKey: aFileName) asOldFileStream
+]
+
+{ #category : '*Files-Fixes' }
 FileDirectory >> directoryNamed: aString [
 	"Answer the directory of that name within me.  A file system with no
 	 directories inside a directory has only itself to answer."

@@ -21,6 +21,46 @@ not do (Bugs4 FILES-A).
 Extension { #name : 'PosixFile' }
 
 { #category : '*Files-Fixes' }
+PosixFile >> asOldFileStream [
+	"Answer a FileStream on my first page, opened without making me: an
+	 error, `open:, No such file or directory', when I am not there.
+
+	 oldFileNamed: is findKey: then asFileStream, and asFileStream opens
+	 with command 4 of primitive 130, which CREATES, because by the time
+	 1983 opens a file it has decided the file should exist.  findKey:
+	 asks whether there is anything of the name with lstat, on purpose,
+	 so that a symbolic link whose target is gone still counts as there
+	 -- and an open that creates, through such a link, made the file the
+	 link points at, wherever that was, and answered an empty stream on
+	 it: `FileStream oldFileNamed:', which promises an error for a name
+	 that is not an old file, made one (Bugs08 FILES-12).  And a file
+	 another process removed between the look and the open -- a log
+	 rotated away, a temporary file cleaned up -- was made again, empty,
+	 rather than reported gone.
+
+	 So an old file is opened as findKey: opens one it cannot list: by
+	 the open that answers its size, which never creates, and falls back
+	 to reading alone as command 4 does.  asFileStream then finds me open
+	 (see open) and goes on as it always has."
+	fd isNil ifTrue: [self doCommand: 3 name: nil page: nil error: 'open:'].
+	^self asFileStream
+]
+
+{ #category : '*Files-Fixes' }
+PosixFile >> open [
+	"Open me, unless I am open already, and find my last page.
+
+	 1983's method opened me again whatever I was, and a second open was
+	 a second descriptor, the first left open for the life of the process.
+	 asOldFileStream opens me without creating me before it asks for a
+	 stream (Bugs08 FILES-12), and the stream it asks for opens me; an
+	 open File is the one to use."
+	fd isNil ifTrue: [self doCommand: 4 name: fileName page: nil error: 'open:'].
+	readWrite := Read.
+	self findLastPageNumber
+]
+
+{ #category : '*Files-Fixes' }
 PosixFile >> isReadOnly [
 	"Whether I was opened for reading only because I could not be opened
 	 for writing (Bugs3 B58).
