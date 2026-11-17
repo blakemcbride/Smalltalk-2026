@@ -17,6 +17,7 @@
 #include "gfx.h"
 #include "font.h"
 #include "st_sched.h"
+#include "finalize.h"
 #include "worker.h"
 #include "prim.h"
 #include "st_socket.h"
@@ -2803,6 +2804,12 @@ evaluate_with(const char *expression, st_oop receiver,
      *  recursive block, and an expression that fails for want of budget
      *  looks exactly like one that is wrong.
      */
+    /*
+     *  A process the image already has ready above the expression's
+     *  priority 4 runs first, as it would had the expression been
+     *  resumed rather than installed (Bugs08 OM-18; see there).
+     */
+    SCHED_look_at_ready_lists();
     ST_interp_run(evaluate_budget);
     ST_trace_set(ST_TRACE_OFF, NULL);
     ST_set_suspend_hook(NULL);
@@ -3662,6 +3669,21 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
                         "ifTrue: [Smalltalk changesFileStamps]",
                         err, sizeof err);
         note_changes_length();
+        /*
+         *  And the finalization process goes into the image ready to run.
+         *  Where the collector signals is C state, told to it by the
+         *  process's drain, and no image carries it: a bootstrapped image
+         *  has always come back with the process on its ready list, to
+         *  drain and re-arm before anything else ran (see Finalizer's
+         *  class comment).  But the evaluations of a build let it run
+         *  first (Bugs08 OM-18), so by now it is asleep on its Semaphore,
+         *  and saved so, an image would load with nowhere to signal:
+         *  under -serve not one of twenty thousand dead keys in a
+         *  WeakKeyDictionary would ever be mourned.  So the Semaphore it
+         *  waits on is signalled here, without running anything, which
+         *  puts the process on its ready list.
+         */
+        SCHED_signal_without_preempting(OM_mourn_semaphore());
         if (OM_image_save(out_path, err, sizeof err) != 0) {
             fprintf(stderr, "st2026: %s\n", err);
             return 1;

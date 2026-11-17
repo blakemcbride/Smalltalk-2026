@@ -2669,6 +2669,30 @@ ask_a_lower_worker_to_look(int woken)
         ST_fetch_add_acq_rel(&look_count, 1);
 }
 
+/*
+ *  Ask this worker to look at the ready lists at its next bytecode
+ *  boundary, as a wake asks a lower one (above), and take the highest
+ *  ready process if it outranks the one running.
+ *
+ *  For a process made the active one by hand, which no resume made ready
+ *  and so nothing compared with what was waiting already: the driver's
+ *  -eval process, at priority 4, over an image whose finalization process
+ *  is ready at 5.  The expression ran first, and to its end when it never
+ *  waited, while the finalization process had not run once -- and C learns
+ *  the Semaphore it waits on only when it first drains, so become: could
+ *  swap that Semaphore until then (Bugs08 OM-18; OM-9's refusal).  The
+ *  Blue Book's rule is that a process runs before any of lower priority,
+ *  and that includes a process the driver starts.
+ */
+void
+SCHED_look_at_ready_lists(void)
+{
+    st_hands   *h = my_hands();
+
+    if (h && ST_exchange_acq_rel(&h->look, 1) == 0)
+        ST_fetch_add_acq_rel(&look_count, 1);
+}
+
 void
 SCHED_resume(st_oop process)
 {
@@ -2767,6 +2791,27 @@ SCHED_synchronous_signal(st_oop semaphore)
     stripe_unlock(lock);
     if (OM_is_present(woken)) {
         SCHED_resume(woken);
+        OM_decrease_ref(woken);
+    }
+}
+
+void
+SCHED_signal_without_preempting(st_oop semaphore)
+{
+    st_mutex   *lock;
+    st_oop      woken = ST_NIL;
+
+    if (!OM_is_present(semaphore) || !SCHED_is_semaphore(semaphore))
+        return;
+    lock = stripe_for(semaphore);
+    stripe_lock(lock);
+    if (!SCHED_is_empty_list(semaphore))
+        woken = take_first_runnable(semaphore);
+    if (!OM_is_present(woken))
+        remember_excess_signal(semaphore);
+    stripe_unlock(lock);
+    if (OM_is_present(woken)) {
+        SCHED_sleep(woken);         /*  ready, and nothing switches  */
         OM_decrease_ref(woken);
     }
 }

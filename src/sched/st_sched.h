@@ -90,6 +90,13 @@ void        SCHED_resume(st_oop process);
 void        SCHED_suspend_active(void);
 void        SCHED_transfer_to(st_oop process);
 void        SCHED_synchronous_signal(st_oop semaphore);
+/*
+ *  A signal that runs nothing: the first process waiting on the semaphore
+ *  goes onto its ready list whatever its priority, or the signal is kept
+ *  as an excess.  For a writer that is about to save the image and run no
+ *  more, so that the process is saved ready (Bugs08 OM-18; see main.c).
+ */
+void        SCHED_signal_without_preempting(st_oop semaphore);
 
 /*
  *  Signal a semaphore from outside Smalltalk -- from the SDL event pump, or
@@ -184,6 +191,13 @@ void        SCHED_release_process(st_oop process);
 void        SCHED_hands_register(unsigned slot);
 void        SCHED_hands_unregister(void);
 void        SCHED_publish_active(void);
+
+/*
+ *  Have this worker take the highest ready process at its next bytecode
+ *  boundary if it outranks the running one: for a process the driver
+ *  made active by hand (Bugs08 OM-18).
+ */
+void        SCHED_look_at_ready_lists(void);
 
 /*
  *  Stop every other worker taking or running anything, wait until each

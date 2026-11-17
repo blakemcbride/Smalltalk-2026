@@ -19463,6 +19463,42 @@ test_bugs8l_7(void)
                  "(true false false true true )");
 
     /*
+     *  OM-18, from the binary.  The -eval process is made the active one
+     *  by hand at priority 4, and the finalization process the image has
+     *  ready at 5 now runs first, so C knows the Semaphore it waits on --
+     *  and become: refuses to move it -- from the expression's first
+     *  bytecode.  Before: the process was still on its ready list and
+     *  both sends were accepted.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-om18-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL OM-18: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/st2026.profile -eval \"^{Finalizer process"
+                " suspendingList class name."
+                " [Finalizer mournSemaphore become: Semaphore new. #accepted]"
+                " on: Error do: [:e | #refused]."
+                " [Finalizer mournSemaphore becomeForward: Semaphore new."
+                " #accepted] on: Error do: [:e | #refused]} printString\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "(Semaphore refused refused )")) {
+                ++st_test_failures;
+                printf("  FAIL OM-18: the finalization process should have run"
+                       " and its Semaphore be refused to become:\n");
+            }
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
+    /*
      *  TESTS-5.  A doIt that runs out of this harness's budget inside a
      *  Mutex: the harness unwinds what it abandons now, so the Mutex is
      *  free for the next check.  The "did not finish" line above this one

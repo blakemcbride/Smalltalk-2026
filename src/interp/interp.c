@@ -59,6 +59,20 @@ ST_interp_register(void)
 {
     unsigned    i;
 
+    /*
+     *  Once a thread.  The -eval driver registers before each expression
+     *  and never unregisters, so every expression after the first took
+     *  another slot naming the same st_vm: the root walk visited that
+     *  thread's registers once a slot, and a run of many expressions --
+     *  the doctests are one -- filled the table (Bugs08 OM-18).
+     */
+    for (i = 0; i < MAX_INTERPRETERS; ++i) {
+        if (ST_load_acquire(&interpreters[i]) == (uintptr_t) &st_vm) {
+            if (st_vm.hands_slot == 0)
+                SCHED_hands_register(i);
+            return;
+        }
+    }
     for (i = 0; i < MAX_INTERPRETERS; ++i) {
         uintptr_t   empty = 0;
 
@@ -1218,10 +1232,21 @@ ST_interp_clear_registers(void)
 {
     st_held                    *held    = st_vm.held;
     struct st_compile_roots    *compile = st_vm.compile_roots;
+    unsigned                    hands   = st_vm.hands_slot;
 
     memset(&st_vm, 0, sizeof st_vm);
     st_vm.held          = held;
     st_vm.compile_roots = compile;
+    /*
+     *  And the scheduler's row, which belongs to the thread's registration
+     *  and not to its registers.  The -eval driver registers and then
+     *  clears, and the clear left a registered thread with no row: nothing
+     *  could ask it to look at the ready lists (SCHED-10), so a process the
+     *  image had ready above the expression's priority -- the finalization
+     *  process, at 5 -- did not run until the expression waited, and C did
+     *  not know the Semaphore that process waits on (Bugs08 OM-18).
+     */
+    st_vm.hands_slot    = hands;
 }
 
 static void
