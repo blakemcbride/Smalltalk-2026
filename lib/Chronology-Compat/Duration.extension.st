@@ -42,3 +42,42 @@ Duration >> seconds: secondCount nanoSeconds: nanoCount [
 			[seconds := seconds + 1.
 			nanos := nanos - NanosInSecond]
 ]
+
+{ #category : '*Chronology-Compat' }
+Duration >> totalSeconds [
+	"My length in seconds: an Integer when I am whole seconds, and the
+	 exact Fraction otherwise -- `(Duration milliSeconds: 1500)
+	 totalSeconds' is 3/2, as in Pharo.  Pharo's divides by 1e9, which
+	 is a Float here; see ChronologyConstants.extension.st (Bugs08
+	 KERNA-5)."
+
+	^nanos = 0
+		ifTrue: [seconds]
+		ifFalse: [self asNanoSeconds / 1000000000]
+]
+
+{ #category : '*Chronology-Compat' }
+Duration >> wholeMicroseconds [
+	"The whole microseconds left after the whole seconds and milliseconds,
+	 an Integer.  Pharo's, with 1e6 and 1e3 written as the integers they
+	 are in Pharo; see ChronologyConstants.extension.st (Bugs08 KERNA-5)."
+
+	^(nanos rem: 1000000) quo: 1000
+]
+
+{ #category : '*Chronology-Compat' }
+Duration >> wholeMilliseconds [
+	"The whole milliseconds left after the whole seconds, an Integer.  See
+	 wholeMicroseconds (Bugs08 KERNA-5)."
+
+	^nanos quo: 1000000
+]
+
+{ #category : '*Chronology-Compat' }
+Duration >> wholeNanoseconds [
+	"The nanoseconds left after the whole seconds, milliseconds and
+	 microseconds: an Integer, where Pharo's `nanos rem: 1e3' answered
+	 999.0 here.  See wholeMicroseconds (Bugs08 KERNA-5)."
+
+	^nanos rem: 1000
+]

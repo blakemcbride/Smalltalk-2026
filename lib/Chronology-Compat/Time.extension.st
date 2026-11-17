@@ -79,3 +79,20 @@ Time >> = aTime [
 	 -- an asymmetric = that confused a Set holding both (Bugs6 KERNA-28)."
 	^self class == aTime class and: [self ticks = aTime ticks]
 ]
+
+{ #category : '*Chronology-Compat' }
+Time class >> primUTCMillisecondsClock [
+	"Whole milliseconds since midnight on 1 January 1901 UTC: Pharo's,
+	 dividing by the Integer 1000 where it writes 1e3, which is a Float
+	 here.  See ChronologyConstants.extension.st (Bugs08 KERNA-5)."
+
+	^self primUTCMicrosecondsClock // 1000
+]
+
+{ #category : '*Chronology-Compat' }
+Time class >> primUTCSecondsClock [
+	"Whole seconds since midnight on 1 January 1901 UTC.  See
+	 primUTCMillisecondsClock (Bugs08 KERNA-5)."
+
+	^self primUTCMicrosecondsClock // 1000000
+]

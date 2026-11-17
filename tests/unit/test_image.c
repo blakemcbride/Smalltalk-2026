@@ -16392,6 +16392,56 @@ test_bugs8l_3b(void)
         }
     }
 
+    /*
+     *  KERNA-5, under profiles/pharo-time.  Pharo's 1e3, 1e6 and 1e9 are
+     *  Integers and here Floats, and pharo/System-Time writes its unit
+     *  ratios that way in eight places: totalSeconds answered 1.5 and a
+     *  rounded Float past 2^53 nanoseconds, wholeNanoseconds 999.0, and
+     *  MicrosecondsInDay was 86400000000.0.  lib/Chronology-Compat writes
+     *  the eight again with the integers spelled out.  The last element
+     *  lists System-Time's methods whose literals hold an integral Float;
+     *  Duration>>asMinutes's 60000000000.0 is a Float in Pharo too.
+     *  Before: (999.0 ... 1.5 1.152921504606847e18 86400000000.0 ...) and
+     *  seven more methods in the list.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-k5-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL KERNA-5: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/pharo-time.profile -eval \"| d found |"
+                " d := Duration nanoSeconds: 1500999. found := SortedCollection new."
+                " Smalltalk allBehaviorsDo: [:b | | cat |"
+                " cat := ((b isKindOf: Metaclass) ifTrue: [b soleInstance] ifFalse: [b]) category."
+                " b selectors do: [:s | ((cat = #'System-Time') or:"
+                " [(b whichCategoryIncludesSelector: s) = #'*System-Time']) ifTrue: ["
+                " ((b compiledMethodAt: s) literals anySatisfy: [:l | l isFloat"
+                " and: [l fractionPart = 0 and: [l abs >= 1000]]])"
+                " ifTrue: [found add: b name , #>> , s]]]]."
+                " ^{d wholeNanoseconds. d wholeMicroseconds. d wholeMilliseconds."
+                " (Duration milliSeconds: 1500) totalSeconds."
+                " (Duration seconds: (2 raisedTo: 60) nanoSeconds: 1) totalSeconds."
+                " ChronologyConstants classPool at: #MicrosecondsInDay."
+                " Time primUTCSecondsClock isInteger. Time primUTCMillisecondsClock isInteger."
+                " [] millisecondsToRun isInteger. found asArray} printString\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "(999 500 1 (3/2) (1152921504606846976000000001/1000000000) "
+                    "86400000000 true true true ('Duration>>asMinutes' ) )")) {
+                ++st_test_failures;
+                printf("  FAIL KERNA-5: pharo-time's unit ratios should be"
+                       " Integers, as in Pharo\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

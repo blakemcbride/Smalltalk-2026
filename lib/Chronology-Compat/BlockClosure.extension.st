@@ -75,3 +75,12 @@ BlockClosure >> valueWithinMilliseconds: milliseconds onTimeout: timeoutBlock [
 				ifTrue:[ timeoutBlock value ]
 				ifFalse:[ e pass]]
 ]
+
+{ #category : '*Chronology-Compat' }
+BlockClosure >> millisecondsToRun [
+	"How many whole milliseconds I take to answer.  Pharo's, dividing by
+	 the Integer 1000 where it writes 1e3, which is a Float here; see
+	 ChronologyConstants.extension.st (Bugs08 KERNA-5)."
+
+	^self microsecondsToRun // 1000
+]
