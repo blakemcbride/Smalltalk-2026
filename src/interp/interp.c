@@ -2769,6 +2769,35 @@ do_return(st_oop result, st_oop to_context, int from_block)
         st_vm.running      = 0;
         return;
     }
+    /*
+     *  A sender that is an object but not a context -- `thisContext
+     *  instVarAt: 1 put: 'abc'', a swapSender: gone wrong -- has nothing to
+     *  return to (Bugs08 INTERP-7).  set_active_context refused it, as it
+     *  must, and then cleared st_vm.running: under -serve one such return
+     *  in any forked process stopped the pool, every request and process
+     *  with it, where a damaged pc, stack pointer or method in the same
+     *  context is a CorruptMethod for that one process.  So the PROCESS is
+     *  ended, as abandon_active_process and a chain that loops end one
+     *  (see corrupt_method), after the diagnosis set_active_context gave;
+     *  a run with no process of its own to end parks as they do, and the
+     *  scheduler then finds what else there is to run, or says there is
+     *  nothing.
+     */
+    if (OM_fetch_class(sender) != ST_CLASS_METHOD_CONTEXT
+     && OM_fetch_class(sender) != ST_CLASS_BLOCK_CONTEXT) {
+        char    name[200];
+
+        if (!name_method(st_vm.receiver, st_vm.method, name, sizeof name))
+            snprintf(name, sizeof name, "?");
+        fprintf(stderr, "st2026: cannot return from %s: its sender (oop "
+                        "%#llx) is not a context; the process is ended\n",
+                name, (unsigned long long) sender);
+        ST_report_backtrace();
+        ++st_vm.unhandled_errors;
+        if (!SCHED_end_active())
+            SCHED_suspend_active();
+        return;
+    }
     if (st_vm.call_depth > 0)
         --st_vm.call_depth;
     /*

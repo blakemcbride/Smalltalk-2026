@@ -7114,6 +7114,23 @@ bugs8_sched9(void)
     }
 }
 
+/*
+ *  Bugs08 INTERP-7, a sender that is not a context.  A forked process
+ *  whose frame was given a String for its sender returned into it, and
+ *  the refusal stopped the run -- under -serve the pool, every process
+ *  with it.  The process is ended now, and the rest of the batch runs.
+ *  Before: "asked to run an object that is not a context" and no 7.
+ */
+static void
+bugs8_interp7(void)
+{
+    check_survives("[thisContext instVarAt: 1 put: 'abc'. 3] fork. "
+                   "(Delay forMilliseconds: 100) wait. 1\n3 + 4\n",
+                   "is not a context; the process is ended",
+                   "Bugs08 INTERP-7 a sender that is not a context ends the "
+                   "process and not the pool");
+}
+
 int
 main(void)
 {
@@ -7815,6 +7832,7 @@ main(void)
     bugs8_om1();
     bugs8_om16();
     bugs8_sched9();
+    bugs8_interp7();
 
     unlink(IMAGE);
     unlink(BATCH);
