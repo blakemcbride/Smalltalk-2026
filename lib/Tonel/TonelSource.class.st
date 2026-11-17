@@ -86,8 +86,10 @@ they stay in a category the file read them under or, for an extension file,
 one under its prefix.  The refusal to lose a method covers them as it covers
 the named class's, and a method one of those classes gains is not taken
 into the file -- it belongs to that class's own files, as it would if this
-file did not exist.  forget: of any of the classes stops writing the whole
-file, which cannot be written in part.
+file did not exist.  And a reload takes from each of those classes the
+methods the file held and holds no more, as the reader does for the class
+the file names (Bugs08 COMP-29).  forget: of any of the classes stops
+writing the whole file, which cannot be written in part.
 
 WHAT IS SHARED.  One Dictionary from class name to entries, for the image, read
 by every request and written by the loads; so every access takes the Mutex,
@@ -244,6 +246,7 @@ TonelSource class >> lockedLoad: pathString [
 	entry isNil ifTrue: [
 		entry := self new setName: class name asSymbol path: pathString.
 		entries add: entry].
+	entry removeOthersNotIn: reader.
 	reader fileType = 'Extension'
 		ifTrue: [
 			entry
@@ -489,6 +492,45 @@ TonelSource >> noteHeldIn: aClass [
 				(side organization listAtCategoryNamed: category) do: [:selector |
 					(writer isSynthesized: selector of: side)
 						ifFalse: [held add: (self keyFor: selector meta: side isMeta)]]]]]
+]
+
+{ #category : 'private' }
+TonelSource >> removeOthersNotIn: reader [
+	"With the lock held, just after reader has read my file again: each
+	 method of a class other than mine that the file held at its last
+	 load or write and holds no longer is removed from that class, while
+	 it is still in a category the file wrote it under and no other file
+	 of the class writes it.  The reader removes what the file dropped of
+	 the class it names, and knows nothing of the others: delete `Number
+	 >> asJsonValue' from lib/Json/Object.extension.st and reload it, and
+	 Number kept the method, so the image and the file disagreed and the
+	 next write-back put it back in the file (Bugs08 COMP-29).  Only the
+	 methods the file held are candidates, so a method another package
+	 gave the class in the same category stays.  Through the layer below
+	 the write-back hook, as the reader removes."
+	| now |
+	foreign isNil ifTrue: [^self].
+	now := Set new.
+	reader methodsRead do: [:each | | selector |
+		selector := reader selectorOf: (each at: 4).
+		selector notNil ifTrue: [
+			now add: (each at: 1) asString, ' ', (self keyFor: selector meta: (each at: 2))]].
+	foreign do: [:record | | className other siblings |
+		className := record at: 1.
+		other := Smalltalk at: className ifAbsent: [nil].
+		siblings := (TonelSource entriesFor: className) ifNil: [#()].
+		(other isKindOf: Behavior) ifTrue: [
+			(record at: 3) do: [:key | | meta side selector category |
+				meta := key size > 6 and: [(key copyFrom: 1 to: 6) = 'class '].
+				side := meta ifTrue: [other class] ifFalse: [other].
+				selector := (meta ifTrue: [key copyFrom: 7 to: key size] ifFalse: [key]) asSymbol.
+				((now includes: className asString, ' ', key) not
+					and: [side includesSelector: selector]) ifTrue: [
+						category := (side organization categoryOfElement: selector) asString.
+						((self writes: key in: category of: className)
+							and: [(siblings anySatisfy: [:each |
+								each ~~ self and: [each writes: key in: category of: className]]) not])
+									ifTrue: [side basicRemoveSelector: selector]]]]]
 ]
 
 { #category : 'private' }

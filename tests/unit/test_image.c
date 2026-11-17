@@ -1049,8 +1049,12 @@
  *  3670 -> 3671 with Bugs08 COMP-30: AltoFile class>>initialize in
  *  lib/Files-Fixes, 1983's own with the disk-command words stored one
  *  key each.
+ *
+ *  3671 -> 3672 with Bugs08 COMP-29: TonelSource>>removeOthersNotIn:,
+ *  which takes from the other classes a reloaded file held methods of
+ *  the ones it no longer holds.
  */
-#define LIB_METHODS             3671
+#define LIB_METHODS             3672
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3714,7 +3718,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3378203);
+    check_integer("(SourceFiles at: 1) contents size", 3380432);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15819,6 +15823,69 @@ test_bugs8l_4a(void)
                  "  AltoFilePool keys allSatisfy: [:k | k isSymbol]. "
                  "  words asSortedCollection asArray} printString",
                  "((18496 18512 18520 18536 ) true (18512 18520 18536 ) )");
+
+    /*
+     *  COMP-29.  A reload takes from another class the methods the file
+     *  held of it and no longer holds: an extension file of Bugs8lTsA
+     *  that also defines Bugs8lTsB>>b and Bugs8lTsB class>>c is loaded,
+     *  rewritten with Bugs8lTsB>>d in their place, and loaded again.
+     *  Before: (true true true true ), b and c kept, so the next
+     *  write-back of the file would have put them back in it.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l29-XXXXXX";
+        char    path[600];
+        char    expression[2048];
+        FILE   *f;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-29: no temporary directory\n");
+        }  else  {
+            snprintf(path, sizeof path, "%s/Bugs8lTsA.extension.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Extension { #name : 'Bugs8lTsA' }\n\n"
+                           "{ #category : '*Bugs8lZz' }\n"
+                           "Bugs8lTsA >> a [ ^1 ]\n\n"
+                           "{ #category : '*Bugs8lZz' }\n"
+                           "Bugs8lTsB >> b [ ^2 ]\n\n"
+                           "{ #category : '*Bugs8lZz' }\n"
+                           "Bugs8lTsB class >> c [ ^3 ]\n");
+                fclose(f);
+            }
+            snprintf(expression, sizeof expression,
+                     "#(Bugs8lTsA Bugs8lTsB) do: [:n | Object subclass: n "
+                     "  instanceVariableNames: '' classVariableNames: '' "
+                     "  poolDictionaries: '' category: 'Bugs8l']. "
+                     "TonelSource loadFile: '%s'. "
+                     "^{(Smalltalk at: #Bugs8lTsB) includesSelector: #b. "
+                     "  (Smalltalk at: #Bugs8lTsB) class includesSelector: #c} "
+                     "  printString", path);
+            check_string(expression, "(true true )");
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Extension { #name : 'Bugs8lTsA' }\n\n"
+                           "{ #category : '*Bugs8lZz' }\n"
+                           "Bugs8lTsA >> a [ ^1 ]\n\n"
+                           "{ #category : '*Bugs8lZz' }\n"
+                           "Bugs8lTsB >> d [ ^4 ]\n");
+                fclose(f);
+            }
+            snprintf(expression, sizeof expression,
+                     "| a b r | TonelSource loadFile: '%s'. "
+                     "a := Smalltalk at: #Bugs8lTsA. b := Smalltalk at: #Bugs8lTsB. "
+                     "r := {b includesSelector: #b. b class includesSelector: #c. "
+                     "  b includesSelector: #d. a includesSelector: #a}. "
+                     "TonelSource forget: a; forget: b. "
+                     "a removeFromSystem. b removeFromSystem. ^r printString",
+                     path);
+            check_string(expression, "(false false true true )");
+            remove(path);
+            rmdir(dir);
+        }
+    }
 
     /*
      *  COMP-26 and COMP-27/31, from the binary.
