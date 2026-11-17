@@ -1443,6 +1443,62 @@ fill_compile_context(st_compile_context *ctx)
     ctx->dialect            = test_dialect;
 }
 
+/*
+ *  Unwind a doIt that ran out of its budget.
+ *
+ *  evaluate() stops the interpreter where the budget ends, and the next
+ *  doIt starts a fresh context in the same process.  Whatever the
+ *  abandoned one held stays held: a check stopped inside the Symbol
+ *  table's Mutex left it locked by "this process", and every later check
+ *  that made a Symbol failed `Mutex is already held by this process' --
+ *  twenty-five failures from one slow check (Bugs08 TESTS-5).  So the
+ *  abandoned stack is unwound as an exception would unwind it: a small
+ *  doIt is run ON TOP of it, its sender the context the budget stopped
+ *  in, and it returns from the bottom of that stack with return:, which
+ *  runs every ensure: and ifCurtailed: block in between first (Bugs08
+ *  INTERP-15).  It has a budget of its own; an unwind block that loops is
+ *  reported and left.
+ */
+static void
+unwind_abandoned(void)
+{
+    static const char   source[] =
+        "doIt | c | c := thisContext. "
+        "[c sender notNil] whileTrue: [c := c sender]. "
+        "c return: nil";
+    st_compile_context  ctx;
+    st_compile_result   res;
+    st_oop              top = st_vm.active_context;
+    st_oop              context;
+
+    if (!OM_is_present(top) || top == ST_NIL)
+        return;
+    fill_compile_context(&ctx);
+    memset(&res, 0, sizeof res);
+    if (COMPILE_method(source, &ctx, &res) != 0) {
+        printf("  cannot compile the unwind of an abandoned doIt: %s\n", res.error);
+        return;
+    }
+    context = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, 64);
+    if (!OM_is_present(context))
+        return;
+    OM_store_pointer(ST_CTX_SENDER, context, top);
+    OM_store_pointer(ST_CTX_METHOD, context, res.method);
+    OM_store_pointer(ST_CTX_RECEIVER, context, ST_NIL);
+    OM_store_pointer(ST_CTX_IP, context,
+                     OM_int_oop((st_int)
+                        (BOOT_method_initial_ip(res.method) + 1)));
+    OM_store_pointer(ST_CTX_SP, context,
+                     OM_int_oop((st_int) ST_header_temporary_count(
+                                    OM_fetch_pointer(0, res.method))));
+    ST_set_active_context(context);
+    st_vm.running      = 1;
+    st_vm.return_value = ST_NIL;
+    ST_interp_run(2000000);
+    if (st_vm.running)
+        printf("  and its unwind blocks did not finish either\n");
+}
+
 static st_oop
 evaluate(const char *expression)
 {
@@ -1502,6 +1558,7 @@ evaluate(const char *expression)
     ST_interp_run(20000000);
     if (st_vm.running) {
         printf("  \"%s\" did not finish\n", expression);
+        unwind_abandoned();
         return ST_OOP_INVALID;
     }
     return st_vm.return_value;
@@ -19309,6 +19366,20 @@ test_bugs8l_7(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  TESTS-5.  A doIt that runs out of this harness's budget inside a
+     *  Mutex: the harness unwinds what it abandons now, so the Mutex is
+     *  free for the next check.  The "did not finish" line above this one
+     *  in the output is that doIt's, and is expected.  Before: the next
+     *  critical: was refused, `Mutex is already held by this process'.
+     */
+    (void) evaluate("| m | m := Mutex new. Smalltalk at: #Tests5Mutex put: m. "
+                    "^m critical: [[true] whileTrue]");
+    check_string("^[[(Smalltalk at: #Tests5Mutex) critical: ['free']] "
+                 "on: Error do: [:e | e messageText]] "
+                 "ensure: [Smalltalk removeKey: #Tests5Mutex ifAbsent: []]",
+                 "free");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
