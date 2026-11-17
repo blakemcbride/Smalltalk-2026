@@ -3552,7 +3552,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3281368);
+    check_integer("(SourceFiles at: 1) contents size", 3282043);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15214,6 +15214,35 @@ test_bugs8n_vm(void)
                  "    on: MessageNotUnderstood do: [:e | e return: e message arguments]} "
                  "  printString",
                  "(15 15 28 28 (1 2 3 4 5 6 ) )");
+
+    /*
+     *  The simulator's closure activation stored the copied values and
+     *  raised the stack pointer over them afterwards, and a collection
+     *  marks a context only as far as its stack pointer and nils the rest
+     *  (Bugs08 OM-4, which made collections frequent enough for
+     *  test_serve_faults' GUI-5 probe to meet it: `subscript is out of
+     *  bounds: 1', `Simulated message * not understood').  A closure
+     *  whose at: collects puts a collection between every two stores: six
+     *  copied values, more than this doIt's temporaries, came back as
+     *  (1 2 nil nil nil 6 ) and the simulation sent + to nil.
+     */
+    check_string("| cls outer fake ctx | "
+                 "cls := BlockClosure variableSubclass: #Bugs8nGCClosure "
+                 "  instanceVariableNames: '' classVariableNames: '' "
+                 "  poolDictionaries: '' category: 'Bugs8n'. "
+                 "cls compile: 'at: i Smalltalk garbageCollect. ^super at: i' "
+                 "  classified: 'probe' notifying: nil. "
+                 "outer := [:a :b :c :d :e :f | [a + b + c + d + e + f]] "
+                 "  valueWithArguments: #(1 2 3 4 5 6). "
+                 "fake := cls new: outer basicSize. "
+                 "1 to: 3 do: [:i | fake instVarAt: i put: (outer instVarAt: i)]. "
+                 "1 to: outer basicSize do: [:i | "
+                 "  fake basicAt: i put: (outer basicAt: i)]. "
+                 "ctx := thisContext activateClosure: fake withArgs: #(). "
+                 "^{(1 to: 6) collect: [:i | ctx at: i]. "
+                 "  [ContextPart runSimulated: fake] "
+                 "    on: Error do: [:e | e messageText]} printString",
+                 "((1 2 3 4 5 6 ) 21 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -159,7 +159,18 @@ ContextPart >> pushClosureCopyNumCopiedValues: numCopied numArgs: numArgs blockS
 ContextPart >> activateClosure: aClosure withArgs: arguments [
 	"Answer the context aClosure runs in when I send it value with
 	 arguments, built as the interpreter's ST_activate_closure builds it;
-	 or #primitiveFail where that primitive fails."
+	 or #primitiveFail where that primitive fails.
+
+	 The stack pointer is raised over the copied values BEFORE they are
+	 stored (Bugs08 OM-4).  setSender:... leaves it at the home method's
+	 temporary count, which for a block nested in another block is often
+	 less than the arguments and copied values together, and a
+	 collection marks a context only as far as its stack pointer and
+	 nils every slot above it: a collection between the stores and the
+	 raise -- by another worker, or by a process that preempted this one
+	 -- took the values already stored, and the simulated block read nil
+	 for them (`subscript is out of bounds: 1' from a temporary vector,
+	 `Simulated message * not understood' from a copied number)."
 	| outer numCopied context |
 	(aClosure isKindOf: BlockClosure) ifFalse: [^#primitiveFail].
 	arguments size = aClosure numArgs ifFalse: [^#primitiveFail].
@@ -172,11 +183,11 @@ ContextPart >> activateClosure: aClosure withArgs: arguments [
 		receiver: outer receiver
 		method: outer method
 		arguments: arguments.
+	"pc, stackp and the closure: fields 2, 3 and 5."
+	context instVarAt: 3 put: arguments size + numCopied.
 	1 to: numCopied do: [:i |
 		context at: arguments size + i put: (aClosure at: i)].
-	"pc, stackp and the closure: fields 2, 3 and 5."
 	context instVarAt: 2 put: aClosure startpc.
-	context instVarAt: 3 put: arguments size + numCopied.
 	context instVarAt: 5 put: aClosure.
 	^context
 ]
