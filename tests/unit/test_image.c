@@ -12401,12 +12401,37 @@ test_bugs7_lib(void)
      *  asInteger converts through limbs.  Each of the first three ran past
      *  this harness's twenty million bytecodes before; leading zeros are
      *  still a length.
+     *
+     *  The server's refusal is checked by what it is for, that the digits
+     *  are never converted (Bugs08 FIXES-3): asInteger is quick now, so a
+     *  413 alone came out the same with the refusal taken away.  The
+     *  length is a String subclass counting its asInteger sends, put in a
+     *  request's headers: 8,000 nines over a limit of 1000 are refused
+     *  without one, and 1001, as a control, is converted once and refused
+     *  by its value.  Without the refusal: (413 1 413 1 ).
      */
     check_string("| crlf | crlf := String with: Character cr with: Character lf. "
                  "^([HttpRequest fromString: 'POST / HTTP/1.1', crlf, 'Host: x', crlf, "
                  "'Content-Length: ', (String new: 8000 withAll: $9), crlf, crlf] "
                  "on: HttpError do: [:e | e status]) printString",
                  "413");
+    check_string("| c r | c := String variableByteSubclass: #Bugs8lDigits "
+                 "instanceVariableNames: '' classVariableNames: 'Sends' "
+                 "poolDictionaries: '' category: 'Bugs8l'. "
+                 "c compile: 'asInteger Sends := Sends + 1. ^super asInteger'. "
+                 "c class compile: 'sends: n | was | was := Sends. Sends := n. ^was'. "
+                 "r := OrderedCollection new. "
+                 "^[#(8000 1001) do: [:digits | | request text | "
+                 "text := digits = 8000 ifTrue: [c new: 8000 withAll: $9] "
+                 "ifFalse: [(c new: 4) replaceFrom: 1 to: 4 with: '1001'; yourself]. "
+                 "request := HttpRequest new. request "
+                 "instVarAt: (HttpRequest allInstVarNames indexOf: 'headers') "
+                 "put: (Dictionary new at: 'content-length' put: text; yourself). "
+                 "c sends: 0. r add: ([request readBodyFrom: (ReadStream on: '') "
+                 "maxBodyBytes: 1000 continue: nil. #read] "
+                 "on: HttpError do: [:e | e status]); add: (c sends: 0)]. "
+                 "r asArray printString] ensure: [c removeFromSystem]",
+                 "(413 0 413 1 )");
     check_string("^([HttpBodyStream on: (ReadStream on: '') status: 200 "
                  "headers: (Dictionary new at: 'content-length' put: (String new: 8000 withAll: $9); "
                  "yourself) maxBodyBytes: 1000000] on: NetError do: [:e | e messageText])",
