@@ -70,8 +70,15 @@ RestConnectionPool >> setConnectionString: aString size: anInteger [
 { #category : 'opening' }
 RestConnectionPool >> open [
 	"Open every connection now, so a server that cannot reach its database
-	 says so at start rather than at the first request."
-	size timesRepeat: [queue nextPut: (DbConnection open: connectionString)]
+	 says so at start rather than at the first request.
+
+	 All or none (Bugs08 NET-22).  When the k-th open raises -- a server
+	 database at its connection limit, a network that drops part way --
+	 the k - 1 already open were left in the queue, and the error went to
+	 a caller that had no pool to close: closeAll here closes them and
+	 marks the pool closed before the error goes on."
+	[size timesRepeat: [queue nextPut: (DbConnection open: connectionString)]]
+		ifCurtailed: [self closeAll]
 ]
 
 { #category : 'opening' }

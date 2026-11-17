@@ -273,6 +273,10 @@ the server has no database. Either method raising **stops the start**: the
 pool is closed again, nothing is listening, and the error reaches whoever
 sent `start` — an application that could not initialise must not be taking
 requests. A class that defines only one of the two is sent only that one.
+A start that fails anywhere after the pool is opened — `init2:`, or the
+listen itself, a port already in use — closes the pool again before the
+error goes on, so a start retried in a workspace holds no more database
+connections than one that never ran.
 `RestServerTest` and `RestLiveTest` check all of it against
 `tests/rest-init-backend`, including that a row written before `init2:`
 raised is not there afterwards.

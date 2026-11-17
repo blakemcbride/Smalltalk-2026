@@ -3596,7 +3596,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3319971);
+    check_integer("(SourceFiles at: 1) contents size", 3320927);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16555,6 +16555,51 @@ test_bugs8l_2b(void)
                  "  t allowsWithoutAuthentication: 'services/MyService' method: 'addNumbers'} "
                  "  printString",
                  "(true true false true false false false true )");
+
+    /*
+     *  NET-22.  A RestServer>>start that failed at the listen -- the port
+     *  in use -- left its whole database pool open, stop could not close
+     *  it (nothing was running), and each retry opened another.  The
+     *  start from the pool to the listen is one protected block now.  A
+     *  listener here holds the port; three connections to SQLite are
+     *  counted after each failed start, after stop, and after a start
+     *  once the port is free and its stop.  Skipped where there is no
+     *  SQLITE3 driver.  Before: (0 NetError 3 NetError 6 6 false true 9
+     *  6 ).
+     */
+    {
+        const char *db = st_test_path("bugs8l-net22.db");
+        char        expression[2048];
+
+        unlink(db);
+        snprintf(expression, sizeof expression,
+                 "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s;') close. true] "
+                 "on: Error do: [:e | false]", db);
+        if (evaluate(expression) == ST_TRUE) {
+            snprintf(expression, sizeof expression,
+                     "| l s open r base | "
+                     "open := [(DbConnection allInstances select: [:c | c isOpen]) size - base]. "
+                     "base := 0. base := open value. "
+                     "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 1. "
+                     "s := RestServer new port: l localPort; bindAddress: '127.0.0.1'; "
+                     "  backendDirectory: '%s.none'; "
+                     "  database: 'DRIVER=SQLITE3;Database=%s;'; connectionPoolSize: 3; yourself. "
+                     "r := OrderedCollection new. r add: open value. "
+                     "r add: ([s start. 'started'] on: Error do: [:e | e class name]); "
+                     "  add: open value. "
+                     "r add: ([s start. 'started'] on: Error do: [:e | e class name]); "
+                     "  add: open value. "
+                     "s stop. r add: open value; add: s isRunning. l close. "
+                     "r add: ([s start. s isRunning] on: Error do: [:e | e messageText]); "
+                     "  add: open value. "
+                     "s stopWaitingAtMost: 0. r add: open value. ^r asArray printString",
+                     db, db);
+            check_string(expression,
+                         "(0 NetError 0 NetError 0 0 false true 3 0 )");
+        } else
+            printf("  skipped NET-22: no SQLITE3 driver\n");
+        unlink(db);
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

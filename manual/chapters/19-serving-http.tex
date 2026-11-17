@@ -494,7 +494,8 @@ open and before the listener is, with a connection of its own in a
 transaction committed when it returns and rolled back when it raises---nil
 when there is no database, as Kiss passes null. Either raising stops the
 start: the pool is closed again, nothing listens, and under \ct{-serve} the
-image exits 1. The demo's \ct{Init} makes its tables from
+image exits 1. So does a listen that fails, a port already in use: the pool
+is closed before the error reaches whoever sent \ct{start}. The demo's \ct{Init} makes its tables from
 \ct{schema.sqlite} the first time, which is why the demo has no database
 step.
 

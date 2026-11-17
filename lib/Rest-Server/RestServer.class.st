@@ -456,23 +456,30 @@ RestServer >> start [
 	 reached stops the start rather than the first request; so does the
 	 application's Init class raising from init: or init2: (see the class
 	 comment, STARTUP), and then the pool is closed again, because a start
-	 that did not finish must leave nothing open."
-	| initClass initialised |
+	 that did not finish must leave nothing open.
+
+	 NOTHING OPEN MEANS NOTHING, the listen included (Bugs08 NET-22).  Only
+	 init2: was inside the cleanup, and the listen comes after it: a port
+	 already in use -- an earlier server, another program, the ordinary
+	 workspace retry -- raised to the caller with the whole pool open and
+	 kept, stop answered at once because nothing was running, and the
+	 next start made a new pool over the old one, whose connections were
+	 then out of reach until the image exited.  So everything from the
+	 pool's opening to the listen is one protected block, and leaving it
+	 any way but the end closes the pool and forgets the HttpServer that
+	 did not start."
+	| initClass |
 	self isRunning ifTrue: [^self].
 	self userCache; loader.
 	initClass := self initClass.
 	(initClass notNil and: [initClass respondsTo: #init:])
 		ifTrue: [initClass init: self].
-	connectionString notNil ifTrue: [
+	[connectionString notNil ifTrue: [
 		pool := RestConnectionPool on: connectionString size: poolSize.
 		pool open].
-	(initClass notNil and: [initClass respondsTo: #init2:])
-		ifTrue: [
-			initialised := false.
-			[self withConnectionDo: [:db | initClass init2: db].
-			 initialised := true]
-				ensure: [initialised ifFalse: [self closePool]]].
-	httpServer := HttpServer new
+	 (initClass notNil and: [initClass respondsTo: #init2:])
+		ifTrue: [self withConnectionDo: [:db | initClass init2: db]].
+	 httpServer := HttpServer new
 		port: port;
 		bindAddress: bindAddress;
 		documentRoot: documentRoot;
@@ -480,11 +487,14 @@ RestServer >> start [
 		maxRequestBytes: maxRequestBytes;
 		name: name;
 		yourself.
-	requestSeconds notNil ifTrue: [httpServer requestSeconds: requestSeconds].
-	writeSeconds notNil ifTrue: [httpServer writeSeconds: writeSeconds].
-	maxConnections notNil ifTrue: [httpServer maxConnections: maxConnections].
-	httpServer at: '/rest' put: (RestDispatcher on: self).
-	httpServer start.
+	 requestSeconds notNil ifTrue: [httpServer requestSeconds: requestSeconds].
+	 writeSeconds notNil ifTrue: [httpServer writeSeconds: writeSeconds].
+	 maxConnections notNil ifTrue: [httpServer maxConnections: maxConnections].
+	 httpServer at: '/rest' put: (RestDispatcher on: self).
+	 httpServer start]
+		ifCurtailed: [
+			self closePool.
+			httpServer := nil].
 	userCache startPurging.
 	RestLog info: name, ': serving ', backendDirectory, ' on port ', self port printString,
 		(documentRoot isNil ifTrue: [''] ifFalse: [', files from ', documentRoot]),
