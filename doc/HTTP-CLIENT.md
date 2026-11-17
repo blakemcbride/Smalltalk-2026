@@ -96,7 +96,9 @@ or trailer line at 64 KB, and the headers (and the trailers) at 256 KB and
 
 **And it is read strictly.** The status is exactly three digits; the
 headers end only at a blank line, so a reply cut off inside them is a
-`NetError`, not a 200 with whatever arrived; `chunked` is the only
+`NetError`, not a 200 with whatever arrived; a header folded onto a
+line that begins with a space or a tab is joined to the header above it,
+and a header name with whitespace in it is a `NetError`; `chunked` is the only
 transfer coding accepted, and each chunk's data must end with CR LF where
 its size says. A URL's fragment is dropped before the request, a `?`
 straight after the host means the path `/`, an IPv6 literal such as

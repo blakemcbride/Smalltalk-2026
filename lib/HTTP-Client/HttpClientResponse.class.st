@@ -127,21 +127,50 @@ HttpClientResponse >> readHeadersFrom: aStream [
 	 say nothing about framing.
 
 	 BOUNDED, line by line, in total and in number (Bugs5 NET-4): see
-	 HttpBodyStream class>>nextLineFrom:limit:."
-	| colon name value old |
+	 HttpBodyStream class>>nextLineFrom:limit:.
+
+	 A LINE THAT BEGINS WITH A SPACE OR A TAB CONTINUES THE HEADER ABOVE
+	 IT (Bugs08 NET-6).  That is the obsolete line folding RFC 9112
+	 section 5.2 tells a user agent to undo -- the fold is a space in the
+	 value -- and it was read as a header of its own once its leading
+	 whitespace was trimmed away: `X-A: a', then ` Content-Length: 3' on
+	 the next line, framed the body at three bytes where the server had
+	 sent no length at all.  That is the disagreement between two readers
+	 of one reply that the rest of this method refuses.  A continuation
+	 with nothing above it is refused; one under a line that was not a
+	 header is passed over with it.  And a name with whitespace in it --
+	 `Content-Length : 3' -- is refused rather than trimmed, as
+	 HttpRequest refuses it: a reader that trims and one that does not see
+	 different headers."
+	| colon name value old last first |
 	headers := Dictionary new.
+	last := nil.
+	first := true.
 	HttpBodyStream headerLinesFrom: aStream do: [:line |
-		colon := line indexOf: $:.
-		colon > 1 ifTrue: [
-			name := (line copyFrom: 1 to: colon - 1) trimmed asLowercase.
-			value := (line copyFrom: colon + 1 to: line size) trimmed.
-			old := headers at: name ifAbsent: [nil].
-			(old notNil
-			 and: [(name = 'content-length' or: [name = 'transfer-encoding'])
-			 and: [old ~= value]])
-				ifTrue: [^NetError new signal: 'the reply frames its body two ways: ',
-					name, ' is both ', old printString, ' and ', value printString].
-			headers at: name put: value]]
+		(line first = Character space or: [line first = Character tab])
+			ifTrue: [
+				first ifTrue: [^NetError new signal:
+					'the reply''s headers begin with a continuation line: ', line printString].
+				last isNil ifFalse: [
+					headers at: last put: ((headers at: last), ' ', line trimmed) trimmed]]
+			ifFalse: [
+				last := nil.
+				colon := line indexOf: $:.
+				colon > 1 ifTrue: [
+					name := (line copyFrom: 1 to: colon - 1) asLowercase.
+					(name anySatisfy: [:c | c asInteger <= 32 or: [c asInteger = 127]])
+						ifTrue: [^NetError new signal: 'the reply has a header name holding whitespace: ',
+							name printString].
+					value := (line copyFrom: colon + 1 to: line size) trimmed.
+					old := headers at: name ifAbsent: [nil].
+					(old notNil
+					 and: [(name = 'content-length' or: [name = 'transfer-encoding'])
+					 and: [old ~= value]])
+						ifTrue: [^NetError new signal: 'the reply frames its body two ways: ',
+							name, ' is both ', old printString, ' and ', value printString].
+					headers at: name put: value.
+					last := name]].
+		first := false]
 ]
 
 { #category : 'accessing' }

@@ -3558,7 +3558,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3288886);
+    check_integer("(SourceFiles at: 1) contents size", 3290347);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16896,6 +16896,30 @@ test_bugs8l_1b(void)
                  "[r add: (post value: 'http://127.0.0.1:', s port printString, '/x')] ensure: [s stop]. "
                  "^r asArray printString",
                  "((413 3 ) 'send:' (413 34 ) )");
+
+    /*
+     *  NET-6.  HttpClientResponse read a folded header's continuation line
+     *  as a header of its own: `X-A: a' and then ` Content-Length: 3'
+     *  framed the body at three bytes.  A line beginning with a space or a
+     *  tab now continues the header above it; a continuation with nothing
+     *  above it, and a name with whitespace before its colon, are a
+     *  NetError; an ordinary reply is read as before.  Before:
+     *  ((200 'hel' 'a' ) (200 'hello' 'a' ) (200 'hel' nil ) (200 'hello'
+     *  'a' ) (200 'hello' 'a' ) ).
+     */
+    check_string("| crlf run | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "run := [:text | [ | r | r := HttpClientResponse readFrom: (ReadStream on: text). "
+                 "  {r status. r body. r headerAt: 'x-a'}] on: NetError do: [:e | 'NetError']]. "
+                 "^{run value: 'HTTP/1.1 200 OK', crlf, 'X-A: a', crlf, ' Content-Length: 3', crlf, crlf, 'hello'. "
+                 "run value: 'HTTP/1.1 200 OK', crlf, 'X-A: a', crlf, (String with: Character tab), 'b', "
+                 "  crlf, 'Content-Length: 5', crlf, crlf, 'hello'. "
+                 "run value: 'HTTP/1.1 200 OK', crlf, 'Content-Length : 3', crlf, crlf, 'hello'. "
+                 "run value: 'HTTP/1.1 200 OK', crlf, ' X-A: a', crlf, 'Content-Length: 5', crlf, crlf, 'hello'. "
+                 "run value: 'HTTP/1.1 200 OK', crlf, 'X-A: a', crlf, 'Content-Length: 5', crlf, crlf, 'hello'} "
+                 "printString",
+                 "((200 'hello' 'a Content-Length: 3' ) (200 'hello' 'a b' ) 'NetError' 'NetError' "
+                 "(200 'hello' 'a' ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
