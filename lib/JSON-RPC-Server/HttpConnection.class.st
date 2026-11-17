@@ -18,7 +18,7 @@ that worker nothing.
 Class {
 	#name : 'HttpConnection',
 	#superclass : 'Object',
-	#instVars : [ 'socket', 'stream', 'server', 'served', 'busy' ],
+	#instVars : [ 'socket', 'stream', 'server', 'served', 'busy', 'handling' ],
 	#category : 'JSON-RPC-Server'
 }
 
@@ -33,7 +33,8 @@ HttpConnection >> setSocket: aSocket server: aServer [
 	server := aServer.
 	stream := SocketStream on: aSocket.
 	served := 0.
-	busy := false
+	busy := false.
+	handling := false
 ]
 
 { #category : 'accessing' }
@@ -78,8 +79,17 @@ HttpConnection >> beBusy [
 { #category : 'private' }
 HttpConnection >> markBusy [
 	"Sent by the server, under the lock its stop looks at connections
-	 under: see HttpServer>>requestBegun:."
-	busy := true
+	 under: see HttpServer>>requestBegun:.  Busy reading the request; not
+	 handling it yet."
+	busy := true.
+	handling := false
+]
+
+{ #category : 'private' }
+HttpConnection >> markHandling [
+	"Sent by the server, under the same lock: the request is read, and is
+	 the server's to answer.  See HttpServer>>requestRead:."
+	handling := true
 ]
 
 { #category : 'accessing' }
@@ -87,6 +97,14 @@ HttpConnection >> isBusy [
 	"Whether a request is being read, handled or answered on this
 	 connection -- false while it waits for the next one."
 	^busy
+]
+
+{ #category : 'accessing' }
+HttpConnection >> isHandling [
+	"Whether this connection's request has been read and is being handled
+	 or answered -- false while it waits for one, and while it reads one.
+	 The requests a stopping server lets finish (Bugs08 NET-10)."
+	^handling
 ]
 
 { #category : 'private' }
@@ -100,6 +118,7 @@ HttpConnection >> closeSocket [
 
 { #category : 'private' }
 HttpConnection >> beIdle [
+	handling := false.
 	busy ifTrue: [busy := false. server requestEnded]
 ]
 
@@ -128,6 +147,18 @@ HttpConnection >> serveOne [
 			self write: (HttpResponse error: e status reason: e messageText) keepAlive: false.
 			^false].
 	request isNil ifTrue: [^false].
+	"READ, AND ONLY NOW THE SERVER'S TO ANSWER (Bugs08 NET-10).  A
+	 request was in flight from its first byte, and a stopping server
+	 waited for every one -- for a client that sent `POST /rest HTTP/1.1'
+	 and a few bytes more and nothing after, the whole of the read
+	 timeout, and for one that sent a byte every few seconds the whole
+	 grace: one stalled client made every restart a half-minute outage.
+	 A request not read yet has nothing to finish -- no handler has run
+	 and nothing is open -- so stop closes a connection still reading,
+	 as it closes an idle one, and one whose read ends after the stop
+	 has looked is not handled: the decision is made under the lock stop
+	 decides under (HttpServer>>requestRead:)."
+	(server requestRead: self) ifFalse: [^false].
 	stream deadlineIn: nil.
 	request remoteAddress: ([socket peerAddress] on: NetError do: [:e | nil]).
 	response := [server handle: request]

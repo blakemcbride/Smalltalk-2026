@@ -214,8 +214,9 @@ cannot be opened, the pool keeps a place for it that the next `acquire`
 fills, so the pool never shrinks; and an `acquire` that has waited
 `waitSeconds` (thirty) is refused with a `RestLogError` rather than left
 waiting for ever. `stop` closes the listener and every kept-alive connection
-waiting for its next request (a request that begins after the stop is not
-read; one in flight is answered with `Connection: close`), waits up to ten
+waiting for its next request or still reading one (a request that begins
+after the stop is not read, and one not yet read whole is not handled; one
+in flight is answered with `Connection: close`), waits up to ten
 seconds for the requests in flight (`stopWaitingAtMost:` takes another bound), and then
 closes the pool for good: a connection still out in a request is closed when
 that request hands it back, after its transaction is decided, and a request

@@ -87,9 +87,11 @@ the root, since a link inside the root that points out of it leaves nothing in
 the path to see. \ct{stop} closes the listener; connections in flight finish
 the request they are in, answer it with \ct{Connection: close}, and close,
 and a kept-alive connection waiting for its next request is closed at once,
-so no request is read after the stop.
-\ct{requestsInFlight} counts those requests---an idle kept-alive connection
-is not one---and \ct{waitForRequestsAtMost: ms} waits for them to finish.
+as is one still reading a request no handler has seen yet, so no request is
+read or handled after the stop.
+\ct{requestsInFlight} counts the requests begun---an idle kept-alive
+connection is not one---and \ct{waitForRequestsAtMost: ms} waits for them
+to finish.
 
 A port of 0 asks the system for one, and \ct{server port} answers it once the
 server has started, which is how the tests avoid stepping on each other.

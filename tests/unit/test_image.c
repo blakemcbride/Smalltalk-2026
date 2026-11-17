@@ -909,8 +909,12 @@
  *
  *  3597 -> 3598 with Bugs08 NET-9: RestDispatcher>>failed:core:in:, the
  *  envelope for a Login or a Logout that raised any Error.
+ *
+ *  3598 -> 3601 with Bugs08 NET-10: HttpConnection>>markHandling and
+ *  isHandling and HttpServer>>requestRead:, so a stop closes a connection
+ *  still reading its request.
  */
-#define LIB_METHODS             3598
+#define LIB_METHODS             3601
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3564,7 +3568,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3294586);
+    check_integer("(SourceFiles at: 1) contents size", 3297106);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17067,6 +17071,32 @@ test_bugs8l_1b(void)
             printf("  skipped NET-9 through SQLite: no SQLITE3 driver\n");
         unlink(db);
     }
+
+    /*
+     *  NET-10.  A request was in flight from its first byte, so a stopping
+     *  server waited for a client that had sent half a request and
+     *  stopped -- for its whole read timeout.  stop now closes a
+     *  connection still reading, as it closes an idle one, and waits only
+     *  for the requests it found read: a server of the check's own with
+     *  one such client and one 500 ms request is stopped 200 ms in, has
+     *  none in flight well inside the 3 s it is given, and the request
+     *  that was read is still answered.  Before: (1 false 'HTTP/1.1 200
+     *  OK' ).
+     */
+    check_string("| crlf s half busy t0 r buf n | crlf := String with: (Character value: "
+                 "13) with: (Character value: 10). buf := String new: 15. s := HttpServer "
+                 "new port: 0; bindAddress: '127.0.0.1'; yourself. s at: '/slow' put: [:q "
+                 "| (Delay forMilliseconds: 500) wait. HttpResponse text: 'done']. s "
+                 "start. [half := Socket connectTo: '127.0.0.1' port: s port. half send: "
+                 "'POST /slow HTTP/1.1', crlf, 'Host: x', crlf, 'Content-Le'. busy := "
+                 "Socket connectTo: '127.0.0.1' port: s port. busy send: 'GET /slow "
+                 "HTTP/1.1', crlf, 'Host: x', crlf, crlf. (Delay forMilliseconds: 200) "
+                 "wait. t0 := Time millisecondClockValue. s stop. r := s "
+                 "waitForRequestsAtMost: 3000. t0 := Time millisecondClockValue - t0. n "
+                 ":= busy receiveInto: buf timeout: 2000] ensure: [s stop. half close. "
+                 "busy close]. ^{r. t0 < 2500. n isNil ifTrue: [nil] ifFalse: [buf "
+                 "copyFrom: 1 to: n]} printString",
+                 "(0 true 'HTTP/1.1 200 OK' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -53,7 +53,11 @@ back to waiting for the next one or closes, and the server counts them:
 waitForRequestsAtMost: is how a server that has been asked to stop lets
 those finish before its image quits (RestServer class>>serve).  An idle
 kept-alive connection is not one -- it has nothing to lose -- so a browser
-holding its connections open does not keep a stopping server up.
+holding its connections open does not keep a stopping server up.  Nor does
+a request still being read when the stop comes: no handler has run for it,
+so it has nothing to finish either, and stop closes its connection as it
+closes an idle one (Bugs08 NET-10).  What the stop waits for is the
+requests it found read and being answered.
 
 ORIGINS.  A page served from this host on another port -- Kiss's
 development layout, the front end on 8000 and this server on 8001 -- is
@@ -293,8 +297,9 @@ HttpServer >> start [
 
 { #category : 'starting and stopping' }
 HttpServer >> stop [
-	"Stop accepting.  Connections in flight finish what they are doing and
-	 close; connections waiting for their next request are closed now.
+	"Stop accepting.  Connections answering a request finish it and close;
+	 connections waiting for their next request, or still reading one, are
+	 closed now.
 
 	 Closing the listener used to be all of it, and a kept-alive
 	 connection went on reading and answering requests for as long as its
@@ -306,13 +311,21 @@ HttpServer >> stop [
 	 busy under (requestBegun:), so none is closed in the middle of a
 	 request it has begun reading; one whose next request comes after
 	 running is false is refused there instead.  Nothing here waits: the
-	 requests in flight are waitForRequestsAtMost:'s."
+	 requests in flight are waitForRequestsAtMost:'s.
+
+	 A connection still READING its request is closed with the idle ones
+	 (Bugs08 NET-10): it has not been handed to a handler, so there is
+	 nothing of its to finish, and a client that sent half a request and
+	 stopped held the stop for its whole read timeout.  A connection's
+	 change from reading to handling is made under connectionsLock too
+	 (requestRead:), so each is either handling before this looks, and
+	 finishes, or closed here and not handled."
 	| idle |
 	running ifFalse: [^self].
 	running := false.
 	listener close.
 	listener := nil.
-	idle := connectionsLock critical: [(live reject: [:each | each isBusy]) asArray].
+	idle := connectionsLock critical: [(live reject: [:each | each isHandling]) asArray].
 	idle do: [:each | each closeSocket].
 	self log: 'stopped'
 ]
@@ -461,6 +474,20 @@ HttpServer >> requestBegun: aConnection [
 	^connectionsLock critical: [
 		running
 			ifTrue: [inFlight := inFlight + 1. aConnection markBusy. true]
+			ifFalse: [false]]
+]
+
+{ #category : 'private' }
+HttpServer >> requestRead: aConnection [
+	"A connection has read its request: mark it handling, and answer true
+	 -- or answer false when the server has stopped, and the request is
+	 not to be handled.  Under connectionsLock, which is what stop decides
+	 which connections to close under, so a request is either being
+	 handled before stop looks, and is waited for, or is not handled at
+	 all (Bugs08 NET-10)."
+	^connectionsLock critical: [
+		running
+			ifTrue: [aConnection markHandling. true]
 			ifFalse: [false]]
 ]
 
