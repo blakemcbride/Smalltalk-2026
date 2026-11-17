@@ -203,3 +203,30 @@ ClassDescription >> selectorsInProtocol: aName [
 	 such category."
 	^self organization listAtCategoryNamed: aName asSymbol
 ]
+
+{ #category : '*Kernel-Protocol' }
+ClassDescription >> kindOfSubclass [
+	"The keyword of the message that defines a class of my shape, as
+	 definition writes it -- and so as the Browser shows a class and as
+	 fileOut writes it, the text a file-in sends.
+
+	 1983's knew four shapes: plain, variable, variable byte and variable
+	 word.  A weak class is a variable pointer class with the weak bit set
+	 and an ephemeron class a plain one with the ephemeron bit, so the two
+	 were written variableSubclass: and subclass:, the definitions of
+	 different, strong classes: filed out and filed into an image without
+	 the class, a weak class came back holding its elements strongly (a
+	 cache that never empties) and an ephemeron came back an ordinary
+	 object (Bugs08 COMP-20).  weakSubclass: and ephemeronSubclass: are the
+	 messages that make them (Class), and the ones TonelWriter's
+	 `#type : ''weak''' and `''ephemeron''' already stood for."
+	self isEphemeron ifTrue: [^' ephemeronSubclass: '].
+	self isWeak ifTrue: [^' weakSubclass: '].
+	self isVariable
+		ifTrue: [self isBits
+					ifTrue: [self isBytes
+								ifTrue: [^' variableByteSubclass: ']
+								ifFalse: [^' variableWordSubclass: ']]
+					ifFalse: [^' variableSubclass: ']]
+		ifFalse: [^' subclass: ']
+]

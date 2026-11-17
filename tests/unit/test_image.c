@@ -1009,8 +1009,11 @@
  *  3654 -> 3657 with Bugs08 COMP-19: TonelReader>>refuse:, >>reading:
  *  and >>skipWhiteSpace -- a refusal nobody handles ends the read, and a
  *  comment stands wherever white space may, as in the C reader.
+ *
+ *  3657 -> 3658 with Bugs08 COMP-20: ClassDescription>>kindOfSubclass,
+ *  which names weakSubclass: and ephemeronSubclass:.
  */
-#define LIB_METHODS             3657
+#define LIB_METHODS             3658
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3671,7 +3674,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3360576);
+    check_integer("(SourceFiles at: 1) contents size", 3361784);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15659,6 +15662,31 @@ test_bugs8l_4a(void)
                  "r := TonelReader loadString: text named: 'Bugs8lTe.class.st'. "
                  "^{r. Smalltalk includesKey: #Bugs8lTe} printString",
                  "(nil false )");
+
+    /*
+     *  COMP-20.  A weak class's definition is weakSubclass: and an
+     *  ephemeron class's ephemeronSubclass:, so the text the Browser shows
+     *  and fileOut writes makes the class again with its shape.  Before:
+     *  `Object variableSubclass: #...' and `Object subclass: #...', and
+     *  the class they made was strong (false false).
+     */
+    check_string("| w e d1 d2 r | r := OrderedCollection new. "
+                 "w := Object weakSubclass: #Bugs8lWk instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "e := Object ephemeronSubclass: #Bugs8lEp instanceVariableNames: "
+                 "  'key value' classVariableNames: '' poolDictionaries: '' "
+                 "  category: 'Bugs8l'. "
+                 "d1 := w definition. d2 := e definition. "
+                 "r add: (d1 copyFrom: 1 to: 30); add: (d2 copyFrom: 1 to: 35). "
+                 "w removeFromSystem. e removeFromSystem. "
+                 "Compiler evaluate: d1. Compiler evaluate: d2. "
+                 "r add: (Smalltalk at: #Bugs8lWk) isWeak; "
+                 "  add: (Smalltalk at: #Bugs8lEp) isEphemeron. "
+                 "(Smalltalk at: #Bugs8lWk) removeFromSystem. "
+                 "(Smalltalk at: #Bugs8lEp) removeFromSystem. "
+                 "^r asArray printString",
+                 "('Object weakSubclass: #Bugs8lWk' "
+                 "'Object ephemeronSubclass: #Bugs8lEp' true true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
