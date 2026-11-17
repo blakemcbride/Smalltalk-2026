@@ -7056,10 +7056,19 @@ bugs8_om1(void)
         expect(out, "==> (caught (told told told ) true )",
                "Bugs08 OM-1 the others are told while a handler runs");
         expect(out, "3 + 4 ==> 7", "Bugs08 OM-1 the pool carried on");
+        /*
+         *  The bound is half the 170 the fault made, not a margin over the
+         *  26 an idle machine makes: how many collections the three
+         *  runaways pay depends on how far each gets while P1's handler
+         *  runs, and on a loaded machine that is further -- 47 was seen
+         *  once, beside a full build, and 45 failed it (Bugs08 TESTS-7).
+         *  The fault is a collection every few allocations, and 85 still
+         *  tells it from the fix.
+         */
         ++st_test_checks;
-        if (collections > 45) {
+        if (collections > 85) {
             ++st_test_failures;
-            printf("  FAIL Bugs08 OM-1: %u collections, want 45 or fewer\n",
+            printf("  FAIL Bugs08 OM-1: %u collections, want 85 or fewer\n",
                    collections);
         }
     }
