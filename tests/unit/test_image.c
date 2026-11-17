@@ -1045,8 +1045,12 @@
  *  defined twice in one file is deleted -- Collection>>flatCollect:,
  *  copyWithout:, isCollection and printElementsOn:, and
  *  Object>>isCollection.
+ *
+ *  3670 -> 3671 with Bugs08 COMP-30: AltoFile class>>initialize in
+ *  lib/Files-Fixes, 1983's own with the disk-command words stored one
+ *  key each.
  */
-#define LIB_METHODS             3670
+#define LIB_METHODS             3671
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3710,7 +3714,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3377618);
+    check_integer("(SourceFiles at: 1) contents size", 3378203);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15798,6 +15802,23 @@ test_bugs8l_4a(void)
     check_refused("2r12", "unexpected token");
     check_refused("8r18", "unexpected token");
     check_refused("16rG", "digits expected after 16r");
+
+    /*
+     *  COMP-30.  AltoFilePool holds the four disk-command words one key
+     *  each, and the AltoFile methods that name them read the words.
+     *  Before: one key, the Array #(CRR CCR CCW CWW ), and every method's
+     *  CCR, CCW and CWW read nil.
+     */
+    check_string("| words | words := Set new. "
+                 "AltoFile selectors do: [:sel | "
+                 "  (AltoFile compiledMethodAt: sel) literals do: [:l | "
+                 "    ((l isKindOf: Association) and: [#(CRR CCR CCW CWW) "
+                 "      includes: l key]) ifTrue: [words add: l value]]]. "
+                 "^{#(CRR CCR CCW CWW) collect: [:k | AltoFilePool at: k "
+                 "  ifAbsent: [nil]]. "
+                 "  AltoFilePool keys allSatisfy: [:k | k isSymbol]. "
+                 "  words asSortedCollection asArray} printString",
+                 "((18496 18512 18520 18536 ) true (18512 18520 18536 ) )");
 
     /*
      *  COMP-26 and COMP-27/31, from the binary.
