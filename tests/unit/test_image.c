@@ -20276,6 +20276,12 @@ test_bugs8l_1b(void)
         } else
             printf("  skipped NET-9 through SQLite: no SQLITE3 driver\n");
         unlink(db);
+        /*
+         *  The back end directory goes too, Login.class.st and all, or
+         *  every run leaves one in build/mt/tests (Bugs08 TESTS-6).
+         */
+        snprintf(expression, sizeof expression, "rm -rf '%s'", dir);
+        (void) system(expression);
     }
 
     /*
@@ -20346,6 +20352,9 @@ test_bugs8l_1b(void)
                      "((301 '/sub/' ) (301 '/sub/?a=1' ) (200 nil ) (200 nil ) "
                      "(404 nil ) (404 nil ) (301 '/sub/?b=2' ) (301 '/sub/' ) "
                      "(301 '/sub/' ) )");
+        /* The document root it made goes too (Bugs08 TESTS-6). */
+        snprintf(expression, sizeof expression, "rm -rf '%s'", root);
+        (void) system(expression);
     }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
