@@ -133,8 +133,20 @@ RestUserData >> noteLoginChecked [
 RestUserData >> secondsSinceLoginCheck [
 	"Seconds since the login, or since the application last agreed in
 	 checkLogin:request: that this user may stay, whichever is later;
-	 see noteLoginChecked."
-	^self clockSeconds - lastChecked
+	 see noteLoginChecked.
+
+	 NEVER CHECKED IS CHECKED NOW (Bugs08 NET-28).  lastChecked came with
+	 NET-17, and a session made before the class gained it -- a running
+	 server given a newer Rest-Server by a Browser edit or a Tonel reload
+	 keeps the users already logged in -- has it nil: the subtraction
+	 raised, and that user's next request failed in RestDispatcher where
+	 it should have been checked.  Nil is the application never having
+	 said this user may stay, so the answer is longer than any interval:
+	 the login is checked at the next request, which sets the stamp."
+	| checked |
+	checked := lastChecked.
+	checked isNil ifTrue: [^SmallInteger maxVal].
+	^self clockSeconds - checked
 ]
 
 { #category : 'data' }

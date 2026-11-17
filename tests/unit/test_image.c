@@ -3605,7 +3605,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3325935);
+    check_integer("(SourceFiles at: 1) contents size", 3326569);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16713,6 +16713,23 @@ test_bugs8l_2b(void)
                  "'POST /collections/docs%2Fpoints%2Fx%2F..%2F..%2F..%2Fother/points/delete HTTP/1.1' "
                  "'DELETE /collections/a%20b HTTP/1.1' 'ok' 'ok' 'ok' 'ok' 'ok' 'ok' "
                  "LLMError LLMError )");
+
+    /*
+     *  NET-28.  A RestUserData made before the class gained lastChecked
+     *  -- a live reshape of a running server -- has it nil, and
+     *  secondsSinceLoginCheck raised, so that user's next request failed
+     *  where its login should have been checked.  Nil is never checked
+     *  now: longer than the two-minute interval, and a check sets it.
+     *  Before: (0 Error 0 ) -- the second element an Error.
+     */
+    check_string("| u fresh nilled after | "
+                 "u := RestUserData username: 'u' password: 'p' userId: 1. "
+                 "fresh := u secondsSinceLoginCheck. "
+                 "u instVarAt: (RestUserData allInstVarNames indexOf: 'lastChecked') put: nil. "
+                 "nilled := [u secondsSinceLoginCheck >= 120] on: Error do: [:e | e class name]. "
+                 "u noteLoginChecked. after := u secondsSinceLoginCheck. "
+                 "^{fresh. nilled. after} printString",
+                 "(0 true 0 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
