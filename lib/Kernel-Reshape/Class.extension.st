@@ -83,6 +83,36 @@ Class >> copy [
 ]
 
 { #category : '*Kernel-Reshape' }
+Class >> addClassVarName: aString [
+	"Add the argument, aString, as a class variable of the receiver --
+	 taking the binding a method compiled before the declaration already
+	 holds, when there is one in Undeclared.
+
+	 1983's, with its last line the class-definition template's
+	 (Class>>declare:).  1983 added a fresh Association and left the one
+	 in Undeclared where it was, so a method compiled while the name was
+	 undeclared -- a file-in, a compile:, a Tonel load -- went on reading
+	 a variable the class's later methods never set: two halves of the
+	 class on two variables.  The Browser comes here when a method naming
+	 an undeclared variable is accepted with `declare as class variable'
+	 (Encoder>>declareClassVar:) (Bugs08 KERNB-20).  Squeak's does the
+	 same: `classPool declare: aSymbol from: Undeclared'.  declare:from:
+	 takes the Undeclared side under the globals lock (Bugs6 KERNB-6)."
+
+	aString first isLowercase
+		ifTrue: [^self error: aString, ' class variable name should be capitalized; proceed to include anyway.'].
+	self withAllSubclasses do:
+		[:subclass |
+		subclass
+			poolHas: aString asSymbol
+			ifTrue:
+				[:ignored |
+				^self error: aString , ' is already used as a variable name in ' , subclass name]].
+	classPool := self classPool.  "might be nil"
+	classPool declare: aString asSymbol from: Undeclared
+]
+
+{ #category : '*Kernel-Reshape' }
 Class >> removeClassVarName: aString [
 	"Remove the class variable whose name is the argument, aString, from
 	 the names defined in the receiver, a class -- refused while a method

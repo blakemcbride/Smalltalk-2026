@@ -1064,8 +1064,11 @@
  *
  *  3675 -> 3676 with Bugs08 KERNB-9: OrderedCollection>>
  *  errorNoSuchElement, which raises SubscriptOutOfBounds.
+ *
+ *  3676 -> 3677 with Bugs08 KERNB-20: Class>>addClassVarName:, which
+ *  takes the binding a method already holds from Undeclared.
  */
-#define LIB_METHODS             3676
+#define LIB_METHODS             3677
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3729,7 +3732,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3391659);
+    check_integer("(SourceFiles at: 1) contents size", 3392989);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20418,6 +20421,24 @@ test_bugs8l_5a(void)
                  "#a) asArray. ^r asArray printString",
                  "((As yet unclassified ) ok (As yet unclassified ) (a b c ) "
                  "(b c a ) (b c a ) (a ) )");
+
+    /*
+     *  KERNB-20.  addClassVarName: takes the binding in Undeclared that a
+     *  method compiled before the declaration holds, so getA reads what
+     *  setA: wrote.  Before: (nil true (setA: ) ...).
+     */
+    check_string("| k | k := Object subclass: #Bugs8l5aCv "
+                 "instanceVariableNames: '' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. k compile: 'getA "
+                 "^Bugs8l5aZa' classified: 'x'. k addClassVarName: "
+                 "'Bugs8l5aZa'. k compile: 'setA: x Bugs8l5aZa := x' "
+                 "classified: 'x'. k new setA: 1. ^{k new getA. Undeclared "
+                 "includesKey: #Bugs8l5aZa. (k whichSelectorsReferTo: (k "
+                 "classPool associationAt: #Bugs8l5aZa)) asSortedCollection "
+                 "asArray. [k addClassVarName: 'Bugs8l5aZa'] on: Error do: [:e "
+                 "| e messageText]} printString",
+                 "(1 false (getA setA: ) "
+                 "'Bugs8l5aZa is already used as a variable name in Bugs8l5aCv' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
