@@ -719,6 +719,52 @@ TONEL_read(const char *path, const st_source_sink *sink, void *user,
             snprintf(error, error_len, "%s: a Tonel class has no #name", path);
             return 0;
         }
+        /*
+         *  The keys of the header are looked at, not only looked up (Bugs08
+         *  COMP-13).  A key this reader does not know was ignored, and so a
+         *  misspelt one said nothing: `#superClass : 'TnB'' left the class
+         *  with no #superclass at all, which read as a root class -- built
+         *  under nil, with every inherited message, printString included,
+         *  not understood.  #superclass is required, as Chapter 28 says,
+         *  and a root class writes `#superclass : nil'; a key the reader
+         *  does not know is handed to the sink to report.
+         */
+        {
+            static const char *const known[] = {
+                "name", "superclass", "instVars", "slots", "classVars",
+                "classInstVars", "pools", "category", "package", "tag",
+                "type", "traits", "classTraits"
+            };
+            unsigned    i;
+            unsigned    k;
+
+            for (i = 0; i < pair_count && !def.unknown_key; ++i) {
+                for (k = 0; k < sizeof known / sizeof known[0]; ++k) {
+                    if (strcmp(pairs[i].key, known[k]) == 0)
+                        break;
+                }
+                if (k == sizeof known / sizeof known[0])
+                    def.unknown_key = pairs[i].key;
+            }
+            if (!is_trait
+             && !SRC_ston_pair_named(pairs, pair_count, "superclass")) {
+                if (def.unknown_key)
+                    snprintf(error, error_len,
+                             "%s: the class %s has no #superclass, and "
+                             "#%s is not a key a Tonel class has; a root "
+                             "class writes #superclass : nil",
+                             path, def.name, def.unknown_key);
+                else
+                    snprintf(error, error_len,
+                             "%s: the class %s has no #superclass; a root "
+                             "class writes #superclass : nil",
+                             path, def.name);
+                SRC_ston_free(pairs, pair_count);
+                free(comment);
+                free(text);
+                return 0;
+            }
+        }
         if (sink->class_def && !sink->class_def(&def, user))
             ok = 0;
         if (ok && comment && comment[0] && sink->comment)

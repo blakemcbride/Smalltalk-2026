@@ -1934,6 +1934,68 @@ make_format(unsigned fixed, int pointers, int indexable, int bytes, int weak,
 #define METACLASS_FIXED_FIELDS  7
 
 /*
+ *  Whether the names a class declares are names it may declare (Bugs08
+ *  COMP-13): each one a name, none of the six the language defines, none
+ *  inherited and none declared twice.  `names' are the class's own, and
+ *  the first `inherited' of `all' are what its superclasses declare.
+ *
+ *  The image refuses all of these when a class is defined at run time --
+ *  `x is reserved (maybe in a superclass)' -- and the bootstrap took them
+ *  as given.  A package built a class with two slots called x, where the
+ *  second is dead weight no method can reach, or a slot called self, or
+ *  '3x', laid out and unusable.  So the class is refused, by name, as a
+ *  superclass cycle and a class defined twice are.
+ */
+static int
+declared_names_are_new(const boot_class *c, const name_list *names,
+                       const name_list *all, unsigned inherited,
+                       const char *what)
+{
+    unsigned    i;
+    unsigned    j;
+
+    for (i = 0; i < names->count; ++i) {
+        const char *name = names->items[i];
+        const char *p    = name;
+
+        if (!isalpha((unsigned char) *p) && *p != '_') {
+            boot_fail("class %s declares the %s '%s', which is not a name",
+                      c->name, what, name);
+            return 0;
+        }
+        for (; *p; ++p) {
+            if (!isalnum((unsigned char) *p) && *p != '_') {
+                boot_fail("class %s declares the %s '%s', which is not a "
+                          "name", c->name, what, name);
+                return 0;
+            }
+        }
+        if (strcmp(name, "self") == 0 || strcmp(name, "super") == 0
+         || strcmp(name, "thisContext") == 0 || strcmp(name, "nil") == 0
+         || strcmp(name, "true") == 0 || strcmp(name, "false") == 0) {
+            boot_fail("class %s declares the %s %s, which is reserved",
+                      c->name, what, name);
+            return 0;
+        }
+        for (j = 0; j < inherited && j < all->count; ++j) {
+            if (strcmp(all->items[j], name) == 0) {
+                boot_fail("class %s declares the %s %s, which it inherits",
+                          c->name, what, name);
+                return 0;
+            }
+        }
+        for (j = 0; j < i; ++j) {
+            if (strcmp(names->items[j], name) == 0) {
+                boot_fail("class %s declares the %s %s twice",
+                          c->name, what, name);
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/*
  *  Resolve a class's full instance-variable list by walking to the root and
  *  concatenating on the way back down.  The order is what the compiler
  *  assigns indices from, so it has to match what the interpreter expects:
@@ -1981,6 +2043,12 @@ resolve_ivars(boot_class *c, unsigned depth)
             c->words     = super->words;
         }
     }
+    if (!declared_names_are_new(c, &c->ivars, &c->all_ivars,
+                                c->all_ivars.count, "instance variable")
+     || !declared_names_are_new(c, &c->class_ivars, &c->all_class_ivars,
+                                c->all_class_ivars.count,
+                                "class-side instance variable"))
+        return 0;
     for (i = 0; i < c->ivars.count && c->all_ivars.count < MAX_IVARS; ++i)
         name_list_add(&c->all_ivars, c->ivars.items[i]);
     for (i = 0; i < c->class_ivars.count
@@ -2594,6 +2662,10 @@ sink_class_def(const st_source_class_def *def, void *user)
     if (!state->definitions)
         return 1;
 
+    /*  Reported, and ignored as it always was (Bugs08 COMP-13).  */
+    if (def->unknown_key)
+        boot_note("%s: #%s is not a key a Tonel class header has, and is "
+                  "ignored", def->name, def->unknown_key);
     if (def->unsupported_shape) {
         boot_note("%s: %s is not supported here", def->name,
                   def->unsupported_shape);

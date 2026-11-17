@@ -15443,6 +15443,77 @@ test_bugs8l_3a(void)
                  "  printString",
                  "(refused 0.0 0.0 refused )");
 
+    /*
+     *  COMP-13.  The bootstrap refuses, by class and by name, the class
+     *  definitions the image refuses at run time: an instance variable
+     *  the class inherits, declares twice, or that is reserved or not a
+     *  name, a class-side one declared twice, and a Tonel class with no
+     *  #superclass, whose misspelt key it names.  A key it does not know
+     *  in a header that has one is reported and ignored.  Before: every
+     *  one of these built, Bugs8lC with ('x' 'x' 'y') or under nil.
+     */
+    {
+        static const char *const cases[][2] = {
+            { "#superClass : 'Bugs8lB', #instVars : [ 'y' ]",
+              "the class Bugs8lC has no #superclass, and #superClass is not a key" },
+            { "#superclass : 'Bugs8lB', #instVars : [ 'x', 'y' ]",
+              "class Bugs8lC declares the instance variable x, which it inherits" },
+            { "#superclass : 'Bugs8lB', #instVars : [ 'y', 'z', 'y' ]",
+              "class Bugs8lC declares the instance variable y twice" },
+            { "#superclass : 'Bugs8lB', #instVars : [ 'self' ]",
+              "class Bugs8lC declares the instance variable self, which is reserved" },
+            { "#superclass : 'Bugs8lB', #instVars : [ '3x' ]",
+              "class Bugs8lC declares the instance variable '3x', which is not a name" },
+            { "#superclass : nil, #classInstVars : [ 'k', 'k' ]",
+              "class Bugs8lC declares the class-side instance variable k twice" },
+            { "#superclass : 'Bugs8lB', #colour : 'red', #instVars : [ 'y' ]",
+              "Bugs8lC: #colour is not a key a Tonel class header has, and is ignored" }
+        };
+        char        dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char        command[4096];
+        char        path[512];
+        char        text[16384];
+        FILE       *f;
+        unsigned    i;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-13: no temporary directory\n");
+        } else {
+            for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+                snprintf(path, sizeof path, "%s/p%u", dir, i);
+                mkdir(path, 0700);
+                snprintf(path, sizeof path, "%s/p%u/package.st", dir, i);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fprintf(f, "Package { #name : 'Bugs8lP%u' }\n", i);
+                    fclose(f);
+                }
+                snprintf(path, sizeof path, "%s/p%u/Bugs8lB.class.st", dir, i);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fprintf(f, "Class { #name : 'Bugs8lB', #superclass : 'Object',"
+                               " #instVars : [ 'x' ], #category : 'Bugs8l' }\n");
+                    fclose(f);
+                }
+                snprintf(path, sizeof path, "%s/p%u/Bugs8lC.class.st", dir, i);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fprintf(f, "Class { #name : 'Bugs8lC', %s, #category : 'Bugs8l' }\n",
+                            cases[i][0]);
+                    fclose(f);
+                }
+                snprintf(command, sizeof command,
+                         "\"$ST2026\" -bootstrap -profile " PROFILE " '%s/p%u'"
+                         " -eval \"^Bugs8lC allInstVarNames\"", dir, i);
+                bugs7f_shell(dir, command, text, sizeof text);
+                bugs7f_expect(text, cases[i][1], "COMP-13 a class definition");
+            }
+            /*  The last one built, with the key ignored.  */
+            bugs7f_expect(text, "('x' 'y' )\nrc=0", "COMP-13 an unknown key");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

@@ -92,6 +92,11 @@ typedef struct {
      */
     const char *traits;
     const char *unsupported_shape;  /*  "immediate", "compiledMethod" ... */
+    /*
+     *  The first key of a Tonel header that the reader does not know, for
+     *  the sink to report; NULL when every key is known (Bugs08 COMP-13).
+     */
+    const char *unknown_key;
 } st_source_class_def;
 
 /*
