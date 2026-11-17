@@ -53,7 +53,11 @@ separately; `https` checks servers against Windows' own certificate store.
    `C:\Program Files`, which ordinary programs cannot write to. (Started
    from such a folder, `st2026` still runs: it says once that the image's
    changes file cannot be written, and keeps the source of what that run
-   compiles in memory, which saving the image somewhere writable keeps.) The zip
+   compiles in memory, which saving the image somewhere writable keeps.)
+   Move or copy an image with its changes file, `st2026.image.changes`
+   beside `st2026.image`: the source of every method accepted since the
+   image was built is in that file, and an image started without it says
+   so and shows those methods with no source. The zip
    holds one folder, `windows-x86_64`; rename it to `st2026`. In a Command
    Prompt, with the zip in your Downloads folder:
 

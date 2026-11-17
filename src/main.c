@@ -931,6 +931,13 @@ choose_the_saved_spelling(const char *image_path, const char *have,
     return 0;
 }
 
+/*
+ *  Whether name_changes_file_after has said that the file the image's
+ *  methods point into could not be copied to the image's own name, which
+ *  says what say_if_the_source_is_missing would.
+ */
+static int  source_loss_said;
+
 static int
 name_changes_file_after(const char *image_path)
 {
@@ -979,11 +986,13 @@ name_changes_file_after(const char *image_path)
      *  without its source; it is the Browser that will show nothing.
      */
     if (have[0] && file_size_of(want) <= 0 && file_size_of(have) > 0
-     && !same_file(have, want) && copy_file(have, want) != 0)
+     && !same_file(have, want) && copy_file(have, want) != 0) {
         fprintf(stderr,
                 "st2026: cannot copy %s to %s: %s; the methods compiled\n"
                 "st2026: before this image was saved have no source here.\n",
                 have, want, strerror(errno));
+        source_loss_said = 1;
+    }
     fresh = OM_instantiate_bytes(ST_CLASS_STRING, (uint32_t) n);
     if (!OM_is_present(fresh))
         return 0;
@@ -1288,6 +1297,76 @@ cut_back_the_changes_file(const char *image_path)
             "st2026: saved are moved to %s, and the file is cut\n"
             "st2026: back to the %lld bytes it was saved with.\n",
             path, (long long) (size - saved), unsaved, (long long) saved);
+}
+
+/*
+ *  An image started without the changes file it was saved with says what
+ *  that costs: the source of every method accepted since the image was
+ *  built (Bugs08 FILES-23).
+ *
+ *  It is the oldest way to lose source -- copy app.im somewhere and not
+ *  app.im.changes -- and the only thing that said so was, in a directory
+ *  that cannot be written, keep_changes_in_memory_if_unwritable's line
+ *  that the file `cannot be written (No such file or directory)', which is
+ *  about the run's own compiles; in one that can, hold_the_changes_file
+ *  made a new empty file and nothing was said at all.  Since FILES-11 an
+ *  image alone in a read-only directory starts and serves, so the copy
+ *  is easy to deploy by accident, and only the Browser showed that every
+ *  method's source was gone.
+ *
+ *  The image notes the length its changes file had when it was saved
+ *  (ChangesFileStamps' third element; see cut_back_the_changes_file).  A
+ *  file that is not there, or is empty, where that length is not zero is
+ *  the missing file; one that is the file the image was saved with --
+ *  the same condense id -- and is shorter is a cut-off one.  A file with
+ *  another condense id is put_back_the_changes_file's case and is said
+ *  there, and a file name_changes_file_after could not copy to the
+ *  image's own name is said there too.  Called after both and before
+ *  anything runs.
+ */
+static void
+say_if_the_source_is_missing(const char *image_path)
+{
+    st_oop  stamps = image_global("ChangesFileStamps");
+    st_oop  noted;
+    st_oop  id;
+    int64_t saved;
+    int64_t size;
+    char    path[1024];
+    char    want[64];
+    char    have[64];
+
+    if (source_loss_said
+     || changes_file_of(image_path, path, sizeof path) <= 0
+     || !is_instance(stamps) || !OM_pointer_bit(stamps)
+     || OM_fetch_word_length(stamps) < 3)
+        return;
+    noted = OM_fetch_pointer(2, stamps);
+    if (!OM_is_int(noted) || OM_int_value(noted) <= 0)
+        return;
+    saved = (int64_t) OM_int_value(noted);
+    size = file_size_of(path);
+    if (size > 0) {
+        want[0] = '\0';
+        id = OM_fetch_pointer(0, stamps);
+        if (is_instance(id) && !OM_pointer_bit(id))
+            OM_string_of(id, want, sizeof want);
+        condensed_id_of(path, have, sizeof have);
+        if (strcmp(have, want) != 0 || size >= saved)
+            return;
+        fprintf(stderr,
+                "st2026: %s is %lld bytes, and the image was saved\n"
+                "st2026: with %lld: methods whose source is past its end show\n"
+                "st2026: no source.  The changes file goes with its image.\n",
+                path, (long long) size, (long long) saved);
+        return;
+    }
+    fprintf(stderr,
+            "st2026: %s is not beside the image: the source of\n"
+            "st2026: every method accepted since the image was built was in it\n"
+            "st2026: (%lld bytes), and those methods show no source.  The\n"
+            "st2026: changes file goes with its image.\n",
+            path, (long long) saved);
 }
 
 /*
@@ -1788,6 +1867,7 @@ do_run(const char *path, uint64_t max_cycles)
     }
     keep_the_changes_file();
     put_back_the_changes_file(path);
+    say_if_the_source_is_missing(path);
     keep_changes_in_memory_if_unwritable(path);
     GFX_set_screen_hook(screen_follows_display);
     report_font_age(path);
@@ -2336,6 +2416,7 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
     keep_the_changes_file();
     put_back_the_changes_file(path);
     cut_back_the_changes_file(path);
+    say_if_the_source_is_missing(path);
     keep_changes_in_memory_if_unwritable(path);
     warn_if_changes_nearly_full(path);
     SCHED_reset();

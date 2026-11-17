@@ -21208,6 +21208,52 @@ test_bugs8l_5b(void)
     } else
         printf("  skipped FILES-19: no SQLITE3 driver\n");
 
+    /*
+     *  FILES-23.  An image started without the changes file it was saved
+     *  with -- copied alone into a read-only directory, and into a
+     *  writable one, with the file it was saved with moved away as it is
+     *  when the copy goes to another machine -- says on standard error
+     *  that the source of the methods accepted since the build is
+     *  missing; the same image beside its changes file says nothing of
+     *  the kind.  Before: the read-only
+     *  start said only that the file `cannot be written (No such file or
+     *  directory)', and the writable one nothing.
+     */
+    {
+        int     ok;
+
+        snprintf(expression, sizeof expression,
+            "(D=%s/f23; mkdir $D $D/ro $D/rw && cp %s/base.im $D/dev.im"
+            " && : >$D/dev.im.changes || exit 1;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/dev.im -workers 1"
+            " \"Object compile: 'f23Work ^#accepted' classified: 'mine'."
+            " Smalltalk saveAs: '$D/app' thenQuit: false. 1\""
+            " >/dev/null 2>&1;"
+            " cp $D/app.im $D/ro/app.im && cp $D/app.im $D/rw/app.im"
+            " && chmod 555 $D/ro || exit 1;"
+            " echo \"control $(" ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve"
+            " $D/app.im -workers 1 nil 2>&1 | grep -c 'not beside')\";"
+            " mv $D/app.changes $D/away.changes;"
+            " for w in ro rw; do " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve"
+            " $D/$w/app.im -workers 1 nil; done;"
+            " chmod 755 $D/ro)",
+            dir, dir);
+        ok = bugs8l_5b_image()
+          && bugs5_sys_output_has(dir, expression,
+                 "f23/ro/app.im.changes is not beside the image: the source")
+          && bugs8n_output_has(dir,
+                 "f23/rw/app.im.changes is not beside the image: the source")
+          && bugs8n_output_has(dir, "control 0");
+        ++st_test_checks;
+        if (!ok) {
+            ++st_test_failures;
+            keep = 1;
+            printf("  FAIL FILES-23: an image without its changes file should"
+                   " say its source is missing (output in %s/out.txt)\n",
+                   dir);
+        }
+    }
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);

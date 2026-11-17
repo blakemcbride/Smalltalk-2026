@@ -155,7 +155,10 @@ source of what that run compiles in memory instead, the file's existing
 contents with it, so every method's source still reads back. A service's
 source is its file, so nothing is lost when such a server stops; an image
 saved from such a run (to somewhere it can write) carries that source
-inside itself.
+inside itself. Install the image's changes file with it, `app.im.changes`
+beside `app.im`: the source of every method accepted since the image was
+built is there, and an image started without it says so on standard error
+and shows those methods with no source.
 
 A service's name must not be a name the image already uses. The back end
 shares the image's one namespace, so a file `services/Bag.class.st` read in

@@ -82,7 +82,11 @@ work beside itself — such as your home directory. Started where it cannot
 write (a server installed under a root-owned directory, a read-only
 container), `st2026` still runs: it says once that the image's changes file
 cannot be written, and keeps the source of what that run compiles in
-memory, which saving the image somewhere writable keeps.
+memory, which saving the image somewhere writable keeps. Move or copy an
+image with its changes file, `st2026.image.changes` beside
+`st2026.image`: the source of every method accepted since the image was
+built is in that file, and an image started without it says so and shows
+those methods with no source.
 
 ```sh
 tar -xzf @DIR@.tar.gz -C ~
