@@ -458,17 +458,13 @@ HttpRequest >> contentType [
 
 { #category : 'accessing' }
 HttpRequest >> contentTypeParameterAt: aName [
-	"A parameter of the content type -- `boundary', `charset' -- or nil."
-	| full |
+	"A parameter of the content type -- `boundary', `charset' -- or nil.
+	 The first of that name; see parametersIn: for how they are read."
+	| full key |
 	full := self headerAt: 'content-type'.
 	full isNil ifTrue: [^nil].
-	(full substrings: ';') do: [:piece | | eq p |
-		p := piece trimmed.
-		eq := p indexOf: $=.
-		(eq > 1 and: [(p copyFrom: 1 to: eq - 1) trimmed asLowercase = aName asLowercase]) ifTrue: [ | v |
-			v := (p copyFrom: eq + 1 to: p size) trimmed.
-			(v size >= 2 and: [v first = $" and: [v last = $"]]) ifTrue: [v := v copyFrom: 2 to: v size - 1].
-			^v]].
+	key := aName asLowercase.
+	(self parametersIn: full) do: [:each | each key = key ifTrue: [^each value]].
 	^nil
 ]
 
@@ -615,7 +611,14 @@ HttpRequest >> parseParts [
 	 the finding again by another road.  No form has ten thousand fields;
 	 Bugs5 NET-15's four thousand files were an audit's, and they pass.
 	 The scan stops where the cap is passed, so the work is bounded there
-	 too."
+	 too.
+
+	 A DELIMITER BEGINS A LINE (Bugs08 NET-16).  RFC 2046 section 5.1.1
+	 makes it CRLF `--boundary', and forbids the boundary in a part's
+	 bytes only on a line by itself or at the start of one; the search
+	 here found `--boundary' anywhere, so a file holding it in the middle
+	 of a line was cut there and the rest read as a part with no headers
+	 -- 400.  See indexOfDelimiter:in:from:."
 	| boundary delimiter out position |
 	self isMultipart ifFalse: [^#()].
 	boundary := self contentTypeParameterAt: 'boundary'.
@@ -625,7 +628,7 @@ HttpRequest >> parseParts [
 			reason: 'a multipart boundary is 1 to 70 characters, not ', boundary size printString].
 	delimiter := '--', boundary.
 	out := OrderedCollection new.
-	position := body indexOfSubstring: delimiter startingAt: 1.
+	position := self indexOfDelimiter: delimiter in: body from: 1.
 	position = 0 ifTrue: [^out].
 	position := position + delimiter size.
 	[ | next headerEnd partHeaders partBody |
@@ -638,7 +641,7 @@ HttpRequest >> parseParts [
 	 position := headerEnd.
 	 position := self skipLineEndIn: body from: position.
 	 position := self skipLineEndIn: body from: position.
-	 next := body indexOfSubstring: delimiter startingAt: position.
+	 next := self indexOfDelimiter: delimiter in: body from: position.
 	 next = 0 ifTrue: [HttpError status: 400 reason: 'a part is not closed'].
 	 partBody := body copyFrom: position to: (self trimLineEndBefore: next in: body) - 1.
 	 out size >= 10000 ifTrue: [HttpError status: 400 reason: 'a multipart body has more than 10000 parts'].
@@ -690,9 +693,89 @@ HttpRequest >> indexOfBlankLineIn: aString from: i [
 ]
 
 { #category : 'private - multipart' }
+HttpRequest >> indexOfDelimiter: aDelimiter in: aString from: i [
+	"The index of the first aDelimiter -- `--boundary' -- at or after i that
+	 begins a line: just after an LF (a CRLF's, or a bare one, which this
+	 parser takes as a line end throughout), or at the very start of the
+	 body, where the first one may stand with no line before it.  0 when
+	 there is none.  The search from i - 1 finds one that begins at i
+	 itself, after the line end the part's headers ended with.
+
+	 Only at a line start, because that is where RFC 2046 section 5.1.1
+	 puts it and the only place it promises the boundary never appears
+	 in a part's own bytes: `abc--boundaryxyz' inside a file is the
+	 file's (Bugs08 NET-16).  The LF and the delimiter are searched for
+	 together, by the same search in C, so the cost is what it was."
+	| k |
+	(i = 1 and: [aString size >= aDelimiter size
+		and: [(aString copyFrom: 1 to: aDelimiter size) = aDelimiter]]) ifTrue: [^1].
+	k := aString
+		indexOfSubstring: (String with: (Character value: 10)), aDelimiter
+		startingAt: (i - 1 max: 1).
+	^k = 0 ifTrue: [0] ifFalse: [k + 1]
+]
+
+{ #category : 'private - multipart' }
+HttpRequest >> parametersIn: aString [
+	"The name=value parameters of a header value, in order, as Associations
+	 from the name in lower case to the value: `form-data; name=""f"";
+	 filename=""a;b.txt""' gives name -> 'f' and filename -> 'a;b.txt'.
+	 A piece with no `=' -- the disposition, the media type -- is not one.
+
+	 A QUOTED VALUE RUNS TO ITS CLOSING QUOTE, semicolons and all (Bugs08
+	 NET-16).  Content-Disposition's filename and name, and a content
+	 type's parameters, are quoted strings (RFC 7578 section 4.2, RFC 9110
+	 section 5.6.4), and the form encoding every browser uses escapes
+	 only the quote, CR and LF in them, as %22, %0D and %0A: a `;' is sent
+	 as it is.  This split the value at every `;' first, so `a;b.txt'
+	 arrived as `""a' -- the lone opening quote left on, since only a
+	 matched pair was stripped -- and `report; final.pdf' as `""report',
+	 its extension gone.  An unclosed quote runs to the end of the value.
+
+	 Of the quoted-pair escapes, only a backslash before a quote is one
+	 here, and it stands for the quote: older clients send a quote that
+	 way.  A backslash before anything else is itself, because browsers
+	 send it unescaped, and a Windows client's `C:\Users\me\a.txt' must
+	 still reach HttpPart>>fileName with its separators."
+	| out i n |
+	out := OrderedCollection new.
+	n := aString size.
+	i := 1.
+	[i <= n] whileTrue: [ | start name value |
+		start := i.
+		[i <= n and: [(aString at: i) ~= $; and: [(aString at: i) ~= $=]]]
+			whileTrue: [i := i + 1].
+		(i <= n and: [(aString at: i) = $=]) ifTrue: [
+			name := (aString copyFrom: start to: i - 1) trimmed asLowercase.
+			i := i + 1.
+			[i <= n and: [(aString at: i) isSeparator]] whileTrue: [i := i + 1].
+			(i <= n and: [(aString at: i) = $"])
+				ifTrue: [ | v |
+					v := WriteStream on: (String new: 32).
+					i := i + 1.
+					[i <= n and: [(aString at: i) ~= $"]] whileTrue: [
+						((aString at: i) = $\ and: [i < n and: [(aString at: i + 1) = $"]])
+							ifTrue: [i := i + 1].
+						v nextPut: (aString at: i).
+						i := i + 1].
+					value := v contents.
+					"Past the closing quote and anything after it before the next `;'."
+					[i <= n and: [(aString at: i) ~= $;]] whileTrue: [i := i + 1]]
+				ifFalse: [
+					start := i.
+					[i <= n and: [(aString at: i) ~= $;]] whileTrue: [i := i + 1].
+					value := (aString copyFrom: start to: i - 1) trimmed].
+			name isEmpty ifFalse: [out add: name -> value]].
+		"Past the `;'."
+		i := i + 1].
+	^out
+]
+
+{ #category : 'private - multipart' }
 HttpRequest >> parsePartHeaders: aString [
 	"The headers of one part, as a Dictionary: the content-disposition's
-	 name and filename parameters flattened in beside content-type."
+	 name and filename parameters flattened in beside content-type.  The
+	 parameters are read by parametersIn:, quoted strings whole."
 	| dict lf |
 	dict := Dictionary new.
 	lf := Character value: 10.
@@ -704,14 +787,8 @@ HttpRequest >> parsePartHeaders: aString [
 			value := (line copyFrom: colon + 1 to: line size) trimmed.
 			name = 'content-disposition'
 				ifTrue: [
-					(value substrings: ';') do: [:piece | | p eq |
-						p := piece trimmed.
-						eq := p indexOf: $=.
-						eq > 1 ifTrue: [ | v |
-							v := (p copyFrom: eq + 1 to: p size) trimmed.
-							(v size >= 2 and: [v first = $" and: [v last = $"]])
-								ifTrue: [v := v copyFrom: 2 to: v size - 1].
-							dict at: (p copyFrom: 1 to: eq - 1) trimmed asLowercase put: v]]]
+					(self parametersIn: value) do: [:each |
+						dict at: each key put: each value]]
 				ifFalse: [dict at: name put: value]]].
 	^dict
 ]

@@ -925,8 +925,12 @@
  *  forgetHandlesFromBeforeResume and Socket>>forgetHandleFromBeforeResume,
  *  which a resumed image sends, and HttpServer>>acceptFailed:on:, an
  *  accept loop that ends with its own listener (acceptLoop is acceptOn:).
+ *
+ *  3606 -> 3608 with Bugs08 NET-16: HttpRequest>>parametersIn:, a header
+ *  value's parameters with quoted strings read whole, and
+ *  indexOfDelimiter:in:from:, a multipart delimiter only at a line start.
  */
-#define LIB_METHODS             3606
+#define LIB_METHODS             3608
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3580,7 +3584,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3309189);
+    check_integer("(SourceFiles at: 1) contents size", 3312719);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16354,6 +16358,54 @@ test_bugs8l_2b(void)
                  "^r asArray printString",
                  "('still waiting' true 'ERR the socket is closed' false true true false "
                  "false true 200 )");
+
+    /*
+     *  NET-16.  The part headers were split at every `;' before the
+     *  quotes were looked at, so filename="a;b.txt" reached a service as
+     *  `"a' -- the lone opening quote kept, since only a matched pair was
+     *  stripped -- and "report; final.pdf" as `"report'.  A quoted value
+     *  runs to its closing quote now, a backslash before a quote is the
+     *  quote, and a content type's parameters are read the same way.
+     *  Before: (('"a' '"report' '"semi' '"uote.txt' 'a' 'x=y.txt' )
+     *  ('"a' 'utf-8' 'q\"r' ) ).
+     */
+    check_string("| crlf part body req r | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "part := [:i :fn | '--B', crlf, 'Content-Disposition: form-data; name=\"_file-', "
+                 "  i printString, '\"; filename=\"', fn, '\"', crlf, crlf, 'x', crlf]. "
+                 "req := [:b :type | HttpRequest fromString: 'POST /rest HTTP/1.1', crlf, "
+                 "  'Host: t', crlf, 'Content-Type: ', type, crlf, "
+                 "  'Content-Length: ', b size printString, crlf, crlf, b]. "
+                 "body := (part value: 0 value: 'a;b.txt'), (part value: 1 value: 'report; final.pdf'), "
+                 "  (part value: 2 value: 'semi;colon;many.txt'), (part value: 3 value: 'q\\\"uote.txt'), "
+                 "  (part value: 4 value: 'C:\\Users\\me\\a;b c.txt'), (part value: 5 value: 'x=y.txt'), "
+                 "  '--B--', crlf. "
+                 "r := req value: body value: 'multipart/form-data; boundary=B'. "
+                 "req := req value: '' value: 'text/plain; x=\"a;b\"; charset=utf-8; y = \"q\\\"r\" '. "
+                 "^{(r parts collect: [:p | p fileName]) asArray. "
+                 "  #('x' 'charset' 'y') collect: [:n | req contentTypeParameterAt: n]} printString",
+                 "(('a;b.txt' 'report; final.pdf' 'semi;colon;many.txt' 'q\"uote.txt' "
+                 "'a;b c.txt' 'x=y.txt' ) ('a;b' 'utf-8' 'q\"r' ) )");
+
+    /*
+     *  NET-16, the second half.  The delimiter was found anywhere, so a
+     *  file holding `--B' in the middle of a line was cut there and the
+     *  rest read as a part with no headers, 400.  RFC 2046 puts it at the
+     *  start of a line, and only there now.  Before: '400 a part has no
+     *  headers'.
+     */
+    check_string("| crlf body http | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "body := '--B', crlf, 'Content-Disposition: form-data; name=\"f\"; filename=\"f.bin\"', "
+                 "  crlf, crlf, 'abc--Bxyz and more', crlf, '--B', crlf, "
+                 "  'Content-Disposition: form-data; name=\"g\"', crlf, crlf, 'tail --B', crlf, "
+                 "  '--B--', crlf. "
+                 "http := HttpRequest fromString: 'POST /rest HTTP/1.1', crlf, 'Host: t', crlf, "
+                 "  'Content-Type: multipart/form-data; boundary=B', crlf, "
+                 "  'Content-Length: ', body size printString, crlf, crlf, body. "
+                 "^([(http parts collect: [:p | p name -> p body]) asArray] "
+                 "  on: HttpError do: [:e | e status printString, ' ', e messageText]) printString",
+                 "('f'->'abc--Bxyz and more' 'g'->'tail --B' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
