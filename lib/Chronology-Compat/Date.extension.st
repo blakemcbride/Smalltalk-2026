@@ -46,3 +46,28 @@ Date >> subtractDate: aDate [
 	 name are still not =, as they are not in Pharo."
 	^((self start - aDate asDateAndTime) asNanoSeconds / 86400000000000) rounded
 ]
+
+{ #category : '*Chronology-Compat' }
+Date >> yyyymmdd [
+	"Me as ISO 8601 writes a day, `2002-10-22', and a day before the year
+	 1 as its expanded form writes it, `-0016-06-19': the sign, then four
+	 digits.
+
+	 Pharo's prints the year with printOn:base:length:padded: to four
+	 characters SIGN INCLUDED, so 16 BC came out as `-016-06-19' -- three
+	 digits, where DateAndTime>>printOn: in the same package writes
+	 `-0016-06-19T00:00:00', and where Date class>>readFrom: took the minus
+	 for a separator and answered 19 June AD 16 (Bugs08 KERNA-4).  This is
+	 DateAndTime>>printYMDOn:'s layout.  A year of 10,000 or more has all
+	 its digits, as there."
+
+	| year |
+	year := self year.
+	^String new: 11 streamContents: [:aStream |
+		year negative ifTrue: [aStream nextPut: $-].
+		year abs printOn: aStream base: 10 length: 4 padded: true.
+		aStream nextPut: $-.
+		self monthIndex printOn: aStream base: 10 length: 2 padded: true.
+		aStream nextPut: $-.
+		self dayOfMonth printOn: aStream base: 10 length: 2 padded: true]
+]

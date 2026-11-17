@@ -58,7 +58,8 @@ Date class >> readFrom: aStream [
 		<day> <month name> <year>       5 April 1982   5-APR-82   5APR82
 		<month name> <day> <year>       April 5, 1982
 		<month number> <day> <year>     4/5/82
-		<year> <month number> <day>     2024-01-02  (the year has four digits)
+		<year> <month number> <day>     2024-01-02  -0044-03-15
+		                                (the year has four digits, or a sign)
 
 	 The three fields are runs of digits or of letters; whatever lies
 	 between them -- spaces, slashes, dashes, commas -- is skipped, as 1983
@@ -83,14 +84,19 @@ Date class >> readFrom: aStream [
 	 it reads back as itself.  A minus straight after the month, as in
 	 `5-apr-82', is still a separator.
 
-	 Every field is checked -- a month name that names no month, a month
-	 past twelve, a day past the end of its month, a February 29th in a
-	 year that has none -- and refused with the same error, because a
-	 caller with bad text wants one thing to catch."
-	| fields widths field day month year yearIndex names previous c start negativeYear |
+	 And so is a minus before the FIRST number, when that number is the
+	 year: `-0016-06-19' is ISO 8601's 16 BC, the expanded form, and what
+	 DateAndTime prints for that day.  It was skipped as a separator like
+	 any other, and the text read as 19 June AD 16 -- a valid date, the
+	 wrong one, and nothing refused (Bugs08 KERNA-4).  A minus before a
+	 first number that turns out to be a month or a day is refused: no
+	 month or day has a sign, and reading `-12/25/2024' as Christmas would
+	 be the same silent guess."
+	| fields widths field day month year yearIndex names previous c start negativeYear leadingMinus |
 	fields := OrderedCollection new.
 	widths := OrderedCollection new.
 	negativeYear := false.
+	leadingMinus := false.
 	[fields size < 3 and: [aStream atEnd not]] whileTrue: [
 		aStream peek isDigit
 			ifTrue: [
@@ -109,11 +115,13 @@ Date class >> readFrom: aStream [
 						previous := nil]
 					ifFalse: [
 						c := aStream next.
-						(c = $- and: [fields size = 2
-							and: [previous notNil
-							and: [(previous isSeparator or: [previous = $,])
-							and: [aStream atEnd not and: [aStream peek isDigit]]]]])
-								ifTrue: [negativeYear := true].
+						(c = $- and: [aStream atEnd not and: [aStream peek isDigit]])
+							ifTrue: [
+								fields isEmpty ifTrue: [leadingMinus := true].
+								(fields size = 2
+									and: [previous notNil
+									and: [previous isSeparator or: [previous = $,]]])
+										ifTrue: [negativeYear := true]].
 						previous := c]]].
 	fields size = 3 ifFalse: [^self notADate: aStream].
 	(fields at: 3) isString ifTrue: [^self notADate: aStream].
@@ -128,6 +136,9 @@ Date class >> readFrom: aStream [
 						ifTrue: [year := fields at: 1. month := fields at: 2. day := fields at: 3.
 							yearIndex := 1]
 						ifFalse: [month := fields at: 1. day := fields at: 2. year := fields at: 3]]].
+	leadingMinus ifTrue: [
+		yearIndex = 1 ifFalse: [^self notADate: aStream].
+		negativeYear := true].
 	negativeYear
 		ifTrue: [year := year negated]
 		ifFalse: [(widths at: yearIndex) <= 2 ifTrue: [year := 1900 + year]].

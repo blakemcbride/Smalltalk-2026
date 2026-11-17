@@ -3617,7 +3617,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3337905);
+    check_integer("(SourceFiles at: 1) contents size", 3338435);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16333,6 +16333,64 @@ test_bugs8l_3b(void)
                  "it contains itself' JSONError JSONError '\"abc\"' '[\"ab\"]' 2 JSONError "
                  "JSONError JSONError JSONError '[1,\"x\"]' '[1,[2,\"sym\"],\"c\"]' '[1,2,3]' "
                  "'{\"k\":[1,2]}' 1001 )");
+
+    /*
+     *  KERNA-4.  A minus before a year-first date's year was skipped as a
+     *  separator, so `-0016-06-19' -- ISO 8601's 16 BC, and what
+     *  DateAndTime prints -- read as 19 June AD 16.  It is the year's sign
+     *  now, and refused before a first number that is a month or a day.
+     *  Before: '19 June 0016' twice, and `-12/25/2024' read as Christmas.
+     */
+    check_string("^{(Date readFrom: (ReadStream on: '-0016-06-19')) printString. "
+                 "  (Date readFrom: (ReadStream on: '-016-06-19')) printString. "
+                 "  (Date readFrom: (ReadStream on: '19 June -16')) printString. "
+                 "  (Date readFrom: (ReadStream on: "
+                 "    (Date newDay: 15 month: 'March' year: -44) printString)) printString. "
+                 "  [Date readFrom: (ReadStream on: '-12/25/2024')] on: Error do: [:e | #refused]. "
+                 "  [Date readFrom: (ReadStream on: '-16-06-19')] on: Error do: [:e | #refused]. "
+                 "  (Date readFrom: (ReadStream on: '5-apr-82')) printString. "
+                 "  (Date readFrom: (ReadStream on: '2024-01-02')) printString. "
+                 "  (Date readFrom: (ReadStream on: '0012-03-04')) printString} printString",
+                 "('19 June -16' '19 June -16' '19 June -16' '15 March -44' refused refused "
+                 "'5 April 1982' '2 January 2024' '4 March 0012' )");
+    /*
+     *  And under profiles/pharo-time, Pharo's Date>>yyyymmdd padded the
+     *  year to four characters sign included, `-016-06-19'; it writes the
+     *  sign and four digits now, as DateAndTime does, and every one reads
+     *  back as the Date it came from.  Before: `-016-06-19', `-001-12-31',
+     *  and none of the BC ones read back.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-k4-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL KERNA-4: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/pharo-time.profile -eval \"| ds |"
+                " ds := {Date year: -16 month: 6 day: 19. Date year: -1 month: 12 day: 31."
+                " Date year: 0 month: 1 day: 1. Date year: 2002 month: 10 day: 22."
+                " Date year: 16 month: 6 day: 19. Date year: -10000 month: 2 day: 29."
+                " Date year: 12345 month: 1 day: 2}."
+                " ^{ds collect: [:d | d yyyymmdd]."
+                " ds collect: [:d | (Date readFrom: (ReadStream on: d yyyymmdd)) = d]}"
+                " printString\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "(('-0016-06-19' '-0001-12-31' '0000-01-01' '2002-10-22' "
+                    "'0016-06-19' '-10000-02-29' '12345-01-02' ) "
+                    "(true true true true true true true ) )")) {
+                ++st_test_failures;
+                printf("  FAIL KERNA-4: pharo-time's yyyymmdd should write a BC"
+                       " year as a sign and four digits, and read back\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
