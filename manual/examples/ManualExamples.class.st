@@ -82,7 +82,7 @@ ManualExamples >> objectsAndMessages [
 	"Object superclass >>> nil"
 	"SmallInteger superclass >>> Integer"
 	"('abc' = 'abc') >>> true"
-	"('abc' == 'abc') >>> false"
+	"('abc' == 'abc' copy) >>> false"
 	"(#abc == #abc) >>> true"
 	"(3 = 3.0) >>> true"
 	"(3 isKindOf: Number) >>> true"
