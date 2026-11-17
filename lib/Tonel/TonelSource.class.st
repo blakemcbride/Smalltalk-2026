@@ -73,7 +73,7 @@ refusal names them.
 A FILE MAY HOLD METHODS OF OTHER CLASSES.  Both readers accept
 `Number >> mxB [ ... ]' in a file whose header names Object, and install it
 on Number, and the library is written that way: lib/Json/Object.extension.st
-defines asJsonValue on eight other classes.  The registry knew such a file
+defines asJsonValue on nine other classes.  The registry knew such a file
 only as its named class's, so an accept on Number never reached it -- the
 next load put the old method back -- and an accept on Object rewrote it with
 Object's methods alone, every other class's deleted from the disk without a

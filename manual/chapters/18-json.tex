@@ -110,7 +110,9 @@ Both are on \ct{Object}, so nothing has to be built by hand first:
 \end{st}
 
 A \ct{Dictionary} becomes an object, every other collection becomes an array,
-a \ct{Symbol} and a \ct{Character} become strings, and anything else raises.
+a \ct{Symbol}, a \ct{Character} and a \ct{Text} become strings, and anything
+else raises---and so does a collection that contains itself, as soon as it
+passes 512 levels.
 A class of your own joins in by implementing \ct{asJsonValue} and answering
 something that is already a JSON value.
 
@@ -438,8 +440,9 @@ reads one value and leaves the stream where it stopped.
 \textbf{JSONArray} & \\
 \ctp{add:} \ctp{addAll:} \ctp{first} \ctp{last} & \\
 \ctp{removeAt:} \ctp{removeFirst} \ctp{removeLast} & \\
-\ctp{select:} \ctp{reject:} \ctp{collect:} \ctp{detect:ifNone:} & collect: answers an OrderedCollection \\
-\ctp{inject:into:} \ctp{asArray} \ctp{asOrderedCollection} & \\
+\ctp{select:} \ctp{reject:} \ctp{collect:} & collect: answers an OrderedCollection \\
+\ctp{detect:} \ctp{detect:ifNone:} \ctp{inject:into:} & \\
+\ctp{asArray} \ctp{asOrderedCollection} & \\
 \bottomrule
 \end{tabular}
 \end{center}

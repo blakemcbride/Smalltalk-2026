@@ -15,8 +15,11 @@ The conversions are the obvious ones.  nil, true, false, a String, an
 Integer, a Fraction and a Float are JSON values already and answer
 themselves.  A Symbol answers its String and a Character answers a String
 of one, because JSON has neither and both are text to everybody who reads
-it.  A Dictionary becomes a JSONObject and every other Collection becomes a
-JSONArray.  Everything else raises, which is the point.
+it; a Text answers its String for the same reason.  A Dictionary becomes a
+JSONObject and every other Collection becomes a JSONArray, counting its
+levels as it goes, so that one that contains itself is refused rather than
+converted for ever (asJsonValueWithin:).  Everything else raises, which is
+the point.
 
 asJsonString is the reverse and is on Object so that anything at all can be
 asked for its JSON: `#(1 2 3) asJsonString' is '[1,2,3]' without a
@@ -129,12 +132,47 @@ Character >> asJsonValue [
 ]
 
 { #category : '*Json' }
+Object >> asJsonValueWithin: levels [
+	"asJsonValue, for a value that many levels from the bottom of a
+	 collection being converted.  Only a collection has levels to count;
+	 see Collection>>asJsonValueWithin:."
+
+	^self asJsonValue
+]
+
+{ #category : '*Json' }
 Collection >> asJsonValue [
 	"Any collection is an array.  A Set and a Bag included, in whatever
 	 order they enumerate: JSON has no unordered array, so an order has to
-	 be chosen and theirs is the only one available."
+	 be chosen and theirs is the only one available.
 
-	^JSONArray withAll: self
+	 512 levels, the parser's and the writer's: see asJsonValueWithin:."
+
+	^self asJsonValueWithin: 512
+]
+
+{ #category : '*Json' }
+Collection >> asJsonValueWithin: levels [
+	"Me as a JSONArray, each element converted with a level fewer, or a
+	 JSONError when there are none left.
+
+	 COUNTED, because the conversion recurses into the elements, and a
+	 collection that contains itself -- an Array put in its own slot, an
+	 OrderedCollection added to itself -- was converted for ever.  It
+	 never reached the writer's 512-level guard, which counts what it
+	 WRITES and runs after the conversion; it went on until the virtual
+	 machine's own depth limit and raised RecursionDepthExceeded, which
+	 the handler the manual shows, `on: JSONError do:', does not catch
+	 (Bugs08 KERNA-7).  The count goes down the argument, so it costs one
+	 subtraction a level and nothing is shared between processes."
+
+	| array |
+	levels <= 0 ifTrue: [
+		^JSONError signal: 'this value nests more than 512 levels deep, ',
+			'which usually means it contains itself'].
+	array := JSONArray new.
+	self do: [:each | array add: (each asJsonValueWithin: levels - 1)].
+	^array
 ]
 
 { #category : '*Json' }
@@ -145,5 +183,50 @@ Dictionary >> asJsonValue [
 	 become a three-element array with the names thrown away, in hash
 	 order, silently."
 
-	^JSONObject withAll: self
+	^self asJsonValueWithin: 512
+]
+
+{ #category : '*Json' }
+Dictionary >> asJsonValueWithin: levels [
+	"Me as a JSONObject, each value converted with a level fewer, or a
+	 JSONError when there are none left: Collection>>asJsonValueWithin:'s
+	 count, for a Dictionary that holds itself.  The object is given room
+	 for my names first, as JSONObject class>>withAll: gives it (Bugs08
+	 KERNA-11)."
+
+	| object |
+	levels <= 0 ifTrue: [
+		^JSONError signal: 'this value nests more than 512 levels deep, ',
+			'which usually means it contains itself'].
+	object := JSONObject new.
+	object roomFor: self size.
+	self keysAndValuesDo: [:key :value |
+		object at: key put: (value asJsonValueWithin: levels - 1)].
+	^object
+]
+
+{ #category : '*Json' }
+String >> asJsonValueWithin: levels [
+	"A String is a value, not a collection of characters to count."
+
+	^self asJsonValue
+]
+
+{ #category : '*Json' }
+Text >> asJsonValue [
+	"My String.  A Text is an ArrayedCollection and not a String, so it
+	 took Collection>>asJsonValue and was written as an array of
+	 one-character strings -- `'abc' asText asJsonString' answered
+	 [""a"",""b"",""c""], and no error -- although it is text to anybody who
+	 has one, and a text pane hands one over where a String was expected
+	 (Bugs08 KERNA-7).  The emphasis has no JSON spelling and is dropped."
+
+	^self asString
+]
+
+{ #category : '*Json' }
+Text >> asJsonValueWithin: levels [
+	"As String's: a value, not a collection to count."
+
+	^self asJsonValue
 ]

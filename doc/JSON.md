@@ -142,7 +142,11 @@ is reduced by dividing out the twos and fives that are all a power of ten can
 hold, rather than by a `gcd:` on numbers hundreds of digits long.
 
 The writer has the same 512-level guard, where it catches the other version of
-the same accident: a `JSONObject` put inside itself.
+the same accident: a `JSONObject` put inside itself. And so does the
+conversion, `asJsonValue`, for an Array, an OrderedCollection or a Dictionary
+put inside itself: it converts the elements before the writer sees anything,
+so without a count of its own it went on to the virtual machine's depth limit
+and raised `RecursionDepthExceeded`, which `on: JSONError do:` does not catch.
 
 ## Absent, and null
 
@@ -301,6 +305,9 @@ knowing what a Person is.
 convenience: `Collection>>do:` over a Dictionary answers its *values*, so
 without the override a Dictionary of three names would have become a
 three-element array with the names thrown away, in hash order, silently.
+`Text>>asJsonValue` answers its String for the same kind of reason: a Text is
+an ArrayedCollection and not a String, and would have been written as an array
+of one-character strings.
 
 ## The classes
 
@@ -387,7 +394,8 @@ order, which is the order of its buckets. Into a map that started small and
 doubled, that order swept each stretch of the source across all of the
 smaller table and piled up long clusters: 40,000 names took 51 seconds. The
 map is now given room for every name before the first is added
-(`JSONObject class>>withAll:`), so it never grows during the copy, and with
+(`JSONObject>>roomFor:`, sent by `JSONObject class>>withAll:` and by
+`Dictionary>>asJsonValue`), so it never grows during the copy, and with
 linear probing the order then costs nothing: 40,000 names convert in 0.8
 seconds and are written in 3.4, where both took 51. The library's other
 copies between hashed collections (`select:`, `keys`, `values`, `asSet`,

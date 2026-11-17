@@ -950,8 +950,13 @@
  *
  *  3617 -> 3618 with Bugs08 NET-27: Qdrant>>segment:, a collection name or
  *  a point id as one percent-encoded path segment.
+ *
+ *  3618 -> 3626 with Bugs08 KERNA-7: asJsonValueWithin: on Object,
+ *  Collection, Dictionary, String and Text, which count a conversion's
+ *  levels; Text>>asJsonValue, its String; JSONArray>>detect:; and
+ *  JSONParser>>characterAt:, the refusal of a stream of non-characters.
  */
-#define LIB_METHODS             3618
+#define LIB_METHODS             3626
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3605,7 +3610,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3329085);
+    check_integer("(SourceFiles at: 1) contents size", 3333150);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16167,6 +16172,40 @@ test_bugs8l_3b(void)
                  "^{total. n17} printString",
                  "(33209 801 )");
 
+    /*
+     *  KERNA-7.  Everything in lib/Json raises JSONError, says the manual,
+     *  and three things did not: an Array, OrderedCollection or
+     *  Dictionary that contains itself was converted by asJsonValue for
+     *  ever, before the writer's 512-level guard could see it, and raised
+     *  RecursionDepthExceeded; JSONArray had detect:ifNone: and no
+     *  detect:; and a stream of numbers handed to the parser was a
+     *  doesNotUnderstand of isDigit.  And a Text, an ArrayedCollection,
+     *  was written as an array of one-character strings.  The conversion
+     *  counts its levels now.  Before: (RecursionDepthExceeded ...
+     *  '["a","b","c"]' '[["a","b"]]' MessageNotUnderstood ...).
+     */
+    check_string("| a d o | a := Array new: 1. a at: 1 put: a. "
+                 "d := Dictionary new. d at: 'me' put: d. "
+                 "o := OrderedCollection new. o add: 1; add: o. "
+                 "^{[a asJsonString] on: Error do: [:e | e class name]. "
+                 "  [a asJsonString] on: JSONError do: [:e | e messageText]. "
+                 "  [d asJsonString] on: Error do: [:e | e class name]. "
+                 "  [JSONArray withAll: o] on: Error do: [:e | e class name]. "
+                 "  'abc' asText asJsonString. (Array with: 'ab' asText) asJsonString. "
+                 "  (JSONArray withAll: #(1 2 3)) detect: [:x | x > 1]. "
+                 "  [(JSONArray withAll: #(1 2)) detect: [:x | x > 5]] on: Error do: [:e | e class name]. "
+                 "  [JSONParser parse: (ReadStream on: #(1 2))] on: Error do: [:e | e class name]. "
+                 "  [JSONParser parse: (ReadStream on: #[49 50])] on: Error do: [:e | e class name]. "
+                 "  [JSONParser parse: (ReadStream on: {$[. $1. $,. 2. $]})] on: Error do: [:e | e class name]. "
+                 "  (JSONParser parse: (ReadStream on: '[1, \"x\"]')) asJsonString. "
+                 "  #(1 #(2 #sym) $c) asJsonString. (1 to: 3) asJsonString. "
+                 "  (Dictionary new at: 'k' put: #(1 2); yourself) asJsonString. "
+                 "  ((1 to: 500) inject: 7 into: [:x :i | Array with: x]) asJsonString size} printString",
+                 "(JSONError 'this value nests more than 512 levels deep, which usually means "
+                 "it contains itself' JSONError JSONError '\"abc\"' '[\"ab\"]' 2 JSONError "
+                 "JSONError JSONError JSONError '[1,\"x\"]' '[1,[2,\"sym\"],\"c\"]' '[1,2,3]' "
+                 "'{\"k\":[1,2]}' 1001 )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
@@ -16389,7 +16428,7 @@ test_bugs8m_lib(void)
     /*
      *  COMP-18.  A Tonel file may hold methods of classes other than the
      *  one it names -- lib/Json/Object.extension.st defines asJsonValue
-     *  on eight others -- and TonelSource knew such a file only as its
+     *  on nine others -- and TonelSource knew such a file only as its
      *  named class's: an accept on Number never reached it, and an accept
      *  on Object rewrote it with Object's methods alone.  The file is
      *  registered under every class it holds methods of now and written

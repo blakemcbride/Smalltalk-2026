@@ -21,8 +21,8 @@ lock.
 
 The cost of not inheriting is the collection protocol, which has to be
 written out.  Most of it is one line over an OrderedCollection and the list
-is deliberately short: do:, collect:, select:, reject:, detect:ifNone:,
-inject:into: and the accessors.  Anything past that is asOrderedCollection
+is deliberately short: do:, collect:, select:, reject:, detect: and
+detect:ifNone:, inject:into: and the accessors.  Anything past that is asOrderedCollection
 away -- and that answers a plain OrderedCollection, which is not
 thread-safe, which is what asking for one means.
 
@@ -294,6 +294,18 @@ JSONArray >> select: aBlock [
 { #category : 'enumerating' }
 JSONArray >> reject: aBlock [
 	^self select: [:each | (aBlock value: each) not]
+]
+
+{ #category : 'enumerating' }
+JSONArray >> detect: aBlock [
+	"My first element for which aBlock is true, or a JSONError when there
+	 is none.  It was missing beside detect:ifNone:, and its absence was a
+	 doesNotUnderstand -- one of the errors from this package that was
+	 not a JSONError (Bugs08 KERNA-7).  None found is a JSONError for the
+	 same reason an index past the end is: see the class comment."
+
+	^self detect: aBlock ifNone: [
+		JSONError signal: 'no element of this array satisfies the condition']
 ]
 
 { #category : 'enumerating' }

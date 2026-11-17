@@ -346,7 +346,7 @@ JSONParser >> nextValue [
 	self skipWhitespace.
 	stream atEnd ifTrue: [
 		self error: 'the text ended where a value was expected'].
-	character := stream peek.
+	character := self characterAt: stream peek.
 	character = ${ ifTrue: [^self nextObject].
 	character = $[ ifTrue: [^self nextArray].
 	character = $" ifTrue: [^self nextString].
@@ -927,6 +927,27 @@ JSONParser >> setStream: aStringOrStream [
 				ifFalse: [^JSONError signal: 'JSON is read from a String or a Stream, not ',
 					aStringOrStream class name article, ' ', aStringOrStream class name].
 			stream := aStringOrStream]
+]
+
+{ #category : 'private' }
+JSONParser >> characterAt: anObject [
+	"anObject, when it is a Character, which is all a document is made of;
+	 otherwise the refusal, naming what the stream held instead.
+
+	 A stream over an Array of numbers, or over a ByteArray, passes
+	 setStream:'s test -- it answers atEnd and next -- and its first
+	 element went on to isDigit and was a MessageNotUnderstood, an error
+	 about this parser's insides where everything else in the package is
+	 a JSONError (Bugs08 KERNA-7).  nextValue asks this of the first
+	 element of every value, so such a stream is refused at the start of
+	 the document, and an element that is not a Character in the middle of
+	 one at the start of the value it is in.  Not when the stream is
+	 given: looking at a stream before parse is sent would wait on a
+	 network stream earlier than the caller asked for."
+
+	anObject isCharacter ifTrue: [^anObject].
+	^self error: 'JSON is text, and this stream holds ',
+		anObject class name article, ' ', anObject class name
 ]
 
 { #category : 'private' }
