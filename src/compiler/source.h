@@ -178,6 +178,8 @@ typedef struct {
     size_t      length;
     size_t      pos;
     unsigned    line;
+    unsigned    unclosed_comment;   /*  0, or the line a comment that ran
+                                        to the end of the text opened on  */
 } st_cursor;
 
 typedef struct {

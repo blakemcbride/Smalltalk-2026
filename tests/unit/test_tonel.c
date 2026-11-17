@@ -1170,6 +1170,53 @@ test_no_method_twice(void)
     }
 }
 
+/*
+ *  Bugs08, the side-finds of the low-medium and low pass (2026-11-17).
+ */
+static void
+test_bugs8l_8(void)
+{
+    recorder    r;
+    char        error[512];
+
+    /*
+     *  COMP-33.  A stray quote between two methods opens a comment that
+     *  runs to the end of the file: the file is refused, naming the line
+     *  the comment opened on.  Before: it read, with the one method before
+     *  the quote, and the build went on without the other two.  A comment
+     *  that does close, in the same place, still reads all three.
+     */
+    error[0] = '\0';
+    CHECK(!read_text("Tq.class.st",
+        "Class { #name : 'Tq', #superclass : 'Object', #category : 'Tq' }\n"
+        "\n{ #category : 'x' }\nTq >> one [ ^1 ]\n"
+        "\n\"a comment that is not closed\n"
+        "\n{ #category : 'x' }\nTq >> two [ ^2 ]\n"
+        "\n{ #category : 'x' }\nTq >> three [ ^3 ]\n",
+        &r, error, sizeof error));
+    CHECK(strstr(error, ":6: a comment is not closed") != NULL);
+    if (!strstr(error, ":6: a comment is not closed"))
+        printf("  COMP-33: the refusal was \"%s\"\n", error);
+    error[0] = '\0';
+    CHECK(!read_text("Tq.class.st",
+        "Class { #name : 'Tq', #superclass : 'Object', #category : 'Tq' }\n"
+        "\n{ #category : 'x' }\nTq >> one [ ^1 ]\n"
+        "\n{ #category : 'x' }\n\"not closed either\n"
+        "Tq >> two [ ^2 ]\n",
+        &r, error, sizeof error));
+    CHECK(strstr(error, ":7: a comment is not closed") != NULL);
+    error[0] = '\0';
+    CHECK(read_text("Tq.class.st",
+        "Class { #name : 'Tq', #superclass : 'Object', #category : 'Tq' }\n"
+        "\n{ #category : 'x' }\nTq >> one [ ^1 ]\n"
+        "\n\"a comment that is \"\"closed\"\"\"\n"
+        "\n{ #category : 'x' }\nTq >> two [ ^2 ]\n"
+        "\n{ #category : 'x' }\nTq >> three [ ^3 ]\n\"and one at the end\"\n",
+        &r, error, sizeof error));
+    CHECK_EQ_INT((int) r.method_count, 3);
+    CHECK_EQ_STR(error, "");
+}
+
 int
 main(void)
 {
@@ -1187,6 +1234,7 @@ main(void)
     test_profiles();
     test_bugs7f_comp();
     test_bugs8l_4a();
+    test_bugs8l_8();
     test_no_method_twice();
 
     return ST_TEST_END();

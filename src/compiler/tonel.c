@@ -109,6 +109,28 @@ skip_separators(tonel *t, char *comment, size_t comment_len)
     SRC_skip_separators(&t->c, comment, comment_len);
 }
 
+/*
+ *  Whether the end of the file the reader has come to is a comment that
+ *  never closed, refusing the file if it is.
+ *
+ *  A stray quote between two methods opens a comment that runs to the end
+ *  of the file, and the end of the file is where the methods stop: every
+ *  method after it was dropped, and the build went on without a word
+ *  (Bugs08 COMP-33).  The image's TonelReader refuses such a file, `a "
+ *  is not closed'; this says so too, with the line the comment opened on.
+ */
+static int
+ran_into_a_comment(tonel *t)
+{
+    if (!t->c.unclosed_comment)
+        return 0;
+    if (t->error && t->error_len && !t->error[0])
+        snprintf(t->error, t->error_len,
+                 "%s:%u: a comment is not closed", t->path,
+                 t->c.unclosed_comment);
+    return 1;
+}
+
 /*  ----------  Method bodies  ----------  */
 
 /*
@@ -778,8 +800,10 @@ TONEL_read(const char *path, const st_source_sink *sink, void *user,
         unsigned    meta_count = 0;
 
         skip_separators(&t, NULL, 0);
-        if (at_end(&t))
+        if (at_end(&t)) {
+            ok = !ran_into_a_comment(&t);
             break;
+        }
         memset(method_meta, 0, sizeof method_meta);
         if (here(&t) == '{') {
             const char *named;
@@ -794,7 +818,8 @@ TONEL_read(const char *path, const st_source_sink *sink, void *user,
                 snprintf(category, sizeof category, "%s", named);
             skip_separators(&t, NULL, 0);
             if (at_end(&t)) {
-                            SRC_ston_free(method_meta, meta_count);
+                SRC_ston_free(method_meta, meta_count);
+                ok = !ran_into_a_comment(&t);
                 break;
             }
         }

@@ -136,18 +136,23 @@ skip_separators_taking(st_cursor *c, int want_text)
     size_t  capacity = 0;
 
     for (;;) {
-        size_t  n = 0;
+        size_t      n = 0;
+        unsigned    opened;
+        int         closed = 0;
 
         while (!cur_at_end(c) && isspace((unsigned char) cur_here(c)))
             cur_advance(c);
         if (cur_here(c) != '"')
             return text;
+        opened = c->line;
         cur_advance(c);
         while (!cur_at_end(c)) {
             if (cur_here(c) == '"') {
                 cur_advance(c);
-                if (cur_here(c) != '"')
+                if (cur_here(c) != '"') {
+                    closed = 1;
                     break;          /*  the comment ends  */
+                }
             }
             if (want_text) {
                 if (n + 2 > capacity) {
@@ -169,6 +174,15 @@ skip_separators_taking(st_cursor *c, int want_text)
             }
             cur_advance(c);
         }
+        /*
+         *  A comment with no closing quote is the rest of the text, and to
+         *  a caller the end of the text is where its file stops -- tonel.c
+         *  took it for the last method and dropped every one after the
+         *  stray quote without a word (Bugs08 COMP-33).  Noted on the
+         *  cursor, so a reader that meets the end can tell the two apart.
+         */
+        if (!closed)
+            c->unclosed_comment = opened;
         if (want_text && text)
             text[n] = '\0';        /*  the last comment wins  */
     }
