@@ -1087,8 +1087,11 @@
  *
  *  3683 -> 3684 with Bugs08 KERNB-1: ContextPart>>
  *  hasReturnedFromCurtailedReceiver, which runUnwindBlock asks.
+ *
+ *  3684 -> 3685 with Bugs08 FILES-3: SystemDictionary>>copyChangesTo:,
+ *  which moves the changes-file lock onto the copy saveAs: installs.
  */
-#define LIB_METHODS             3684
+#define LIB_METHODS             3685
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3751,8 +3754,11 @@ test_browsing(void)
      *
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
+     *
+     *  3404252 -> 3406526 with Bugs08 FILES-3: copyChangesTo: moves the
+     *  changes-file lock onto the copy saveAs: installs.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3404252);
+    check_integer("(SourceFiles at: 1) contents size", 3406526);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -19951,12 +19957,39 @@ test_bugs8l_1b(void)
  */
 static char bugs8l_5b_dir[512];
 
+/*
+ *  An image of this run's, `<dir>/base.im', whose startup evaluates its
+ *  first argument -- made once, the first time a check asks, and copied
+ *  by each check that runs the binary.  Answers whether it is there.
+ */
+static int
+bugs8l_5b_image(void)
+{
+    static int  made = -1;
+    char        command[2048];
+
+    if (made < 0) {
+        snprintf(command, sizeof command,
+                 "\"$ST2026\" -bootstrap -profile " PROFILE " -startup"
+                 " \"Compiler evaluate: (Smalltalk arguments isEmpty"
+                 " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])\""
+                 " -o %s/base.im >%s/base.txt 2>&1", bugs8l_5b_dir,
+                 bugs8l_5b_dir);
+        made = system(command) == 0;
+        if (!made)
+            printf("  FAIL bugs8l_5b: cannot bootstrap %s/base.im\n",
+                   bugs8l_5b_dir);
+    }
+    return made;
+}
+
 static void
 test_bugs8l_5b(void)
 {
     static char expression[8192];
     char        command[1100];
     const char *dir;
+    int         keep = 0;      /*  a check failed: its output stays  */
 
     test_dialect = ST_DIALECT_CLOSURES;
     snprintf(bugs8l_5b_dir, sizeof bugs8l_5b_dir, "%s/bugs8l-5b-XXXXXX",
@@ -20025,8 +20058,54 @@ test_bugs8l_5b(void)
         }
     }
 
-    snprintf(command, sizeof command, "rm -rf '%s'", dir);
-    (void) system(command);
+    /*
+     *  FILES-3.  saveAs:thenQuit: -- the desktop's save under a new name
+     *  -- makes `<name>.changes' the running image's changes file, and the
+     *  lock that keeps a second st2026 off a changes file goes with it.
+     *  A saves x.im as y and waits; B, `-serve y.im', is refused; C,
+     *  `-serve x.im', is admitted -- A no longer holds x's file -- and its
+     *  own save as y is refused, since A holds y.changes.  Before: B was
+     *  admitted (`serving y.im') and C refused (`x.im.changes is already
+     *  open').
+     */
+    {
+        int     ok;
+
+        snprintf(expression, sizeof expression,
+            "cp %s/base.im %s/x.im && : >%s/x.im.changes && "
+            "(" ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s/x.im -workers 1"
+            " \"| r | r := Smalltalk saveAs: '%s/y' thenQuit: false. r ifTrue:"
+            " [| n | n := 0. [(Disk includesKey: '%s/go') or: [(n := n + 1)"
+            " > 600]] whileFalse: [(Delay forMilliseconds: 50) wait]]."
+            " ('A saved ', r printString) displayNl\" >%s/a.txt 2>&1 &"
+            " n=0; while [ ! -s %s/y.im ] && [ $n -lt 300 ]; do sleep 0.1;"
+            " n=$((n+1)); done;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s/y.im -workers 1"
+            " nil; echo \"B exit $?\";"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s/x.im -workers 1"
+            " \"([Smalltalk saveAs: '%s/y' thenQuit: false] on: Error do:"
+            " [:e | e messageText]) displayNl\";"
+            " touch %s/go; wait; cat %s/a.txt)",
+            dir, dir, dir, dir, dir, dir, dir, dir, dir, dir, dir, dir, dir);
+        ok = bugs8l_5b_image()
+          && bugs5_sys_output_has(dir, expression,
+                 "y.changes is already open by another st2026")
+          && bugs8n_output_has(dir, "B exit 1")
+          && bugs8n_output_has(dir, "cannot be made this image's changes file")
+          && bugs8n_output_has(dir, "A saved true");
+        ++st_test_checks;
+        if (!ok) {
+            ++st_test_failures;
+            printf("  FAIL FILES-3: the changes-file lock should follow"
+                   " saveAs: (output in %s/out.txt)\n", dir);
+            keep = 1;
+        }
+    }
+
+    if (!keep) {
+        snprintf(command, sizeof command, "rm -rf '%s'", dir);
+        (void) system(command);
+    }
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

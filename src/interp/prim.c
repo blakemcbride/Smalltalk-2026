@@ -2116,6 +2116,34 @@ st_replace_carrying_lock(const char *from, const char *to)
     return ST_file_replace(from, to);
 }
 
+/*
+ *  Take this process's changes-file lock on `path' -- see the POSIX half
+ *  (Bugs08 FILES-3).  Here the lock is `<path>.lock', taken for the life
+ *  of the process by ST_file_lock_for_life, and the lock on the file the
+ *  process started with is not let go: Windows keeps it until st2026
+ *  ends, so a second st2026 on the image saved FROM is refused while this
+ *  one runs, where POSIX admits it.  Not run on Windows; compiled with
+ *  zig.
+ */
+static int
+st_take_changes_lock(const char *path)
+{
+    char    lock[4096 + sizeof ".lock"];
+    int     taken;
+    int     n = snprintf(lock, sizeof lock, "%s.lock", path);
+
+    if (n < 0 || (size_t) n >= sizeof lock) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    taken = ST_file_lock_for_life(lock);
+    if (taken == 1)
+        return 0;
+    if (taken == 0)
+        errno = EBUSY;
+    return -1;
+}
+
 static int
 st_file_truncate(int fd, int64_t end)
 {
@@ -2461,6 +2489,56 @@ st_replace_carrying_lock(const char *from, const char *to)
         close(ST_changes_lock_fd);
         ST_changes_lock_fd = fd;
     }
+    return 0;
+}
+
+/*
+ *  Hold this process's changes-file lock (Bugs4 FILES-B) on the file at
+ *  `path' from now on, and let go of the one it held (Bugs08 FILES-3).
+ *  0, or -1 with errno -- EWOULDBLOCK when another process holds it.
+ *
+ *  saveAs:thenQuit: -- the desktop's save under any name but `snapshot'
+ *  -- copies the changes file to `<name>.changes' and makes the copy the
+ *  running image's changes file, and the lock stayed on the file the
+ *  process had started with.  From then on it logged every accepted
+ *  method into a file it held no lock on: a second st2026 on the saved
+ *  image found that file unlocked, took it, and was admitted, the two
+ *  losing each other's method source -- the very thing the lock refuses
+ *  -- while one on the image saved FROM, whose file nobody writes any
+ *  more, was refused.  condenseChanges carries the lock across the file
+ *  it replaces (st_replace_carrying_lock); this is the other place the
+ *  image changes its changes file, and SystemDictionary>>copyChangesTo:
+ *  sends it, through command 8 of primitive 131, before it copies
+ *  anything: a file another st2026 holds is refused, and is not written
+ *  over.  The file is made if it is not there -- the copy makes it next.
+ *  A process that held no lock (a bootstrap, an image whose changes are
+ *  kept in memory) takes one now, as the process writing the file.
+ */
+static int
+st_take_changes_lock(const char *path)
+{
+    struct stat held;
+    struct stat named;
+    int         fd;
+
+    if (ST_changes_lock_fd >= 0
+     && fstat(ST_changes_lock_fd, &held) == 0
+     && stat(path, &named) == 0
+     && held.st_dev == named.st_dev && held.st_ino == named.st_ino)
+        return 0;                       /*  ours already  */
+    fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    if (fd < 0)
+        return -1;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        int saved = errno;
+
+        close(fd);
+        errno = saved;
+        return -1;
+    }
+    if (ST_changes_lock_fd >= 0)
+        close(ST_changes_lock_fd);
+    ST_changes_lock_fd = fd;
     return 0;
 }
 
@@ -3898,8 +3976,10 @@ primitive_file_command(void)
  *
  *  1 removes a file, 2 renames one, 3 answers the names in a directory,
  *  4 answers whether a name is a directory, 5 answers its real path, and
- *  6 answers whether there is anything of that name at all, and 7 renames
- *  replacing, for condenseChanges (Bugs5 FILES-9).
+ *  6 answers whether there is anything of that name at all, 7 renames
+ *  replacing, for condenseChanges (Bugs5 FILES-9), and 8 moves this
+ *  process's changes-file lock onto a file, for copyChangesTo: (Bugs08
+ *  FILES-3).
  *  2 never replaces: renaming onto a name that is taken fails with EEXIST,
  *  as FileDirectory>>rename:newName: says it must (Bugs5 FILES-8).
  *  3 walks the directory the system was started in unless it is told
@@ -3966,6 +4046,18 @@ primitive_directory_command(void)
                            a, sizeof a))
             return 0;
         answer = st_replace_carrying_lock(a, b) == 0 ? ST_TRUE : ST_FALSE;
+        if (answer == ST_FALSE)
+            posix_errno = errno;
+        break;
+
+    case 8:                                     /*  lock arg1 as ours  */
+        /*
+         *  See st_take_changes_lock.  False, with errno for lastError,
+         *  when another process holds the file or it cannot be opened.
+         */
+        if (!c_from_string(arg1, a, sizeof a))
+            return 0;
+        answer = st_take_changes_lock(a) == 0 ? ST_TRUE : ST_FALSE;
         if (answer == ST_FALSE)
             posix_errno = errno;
         break;

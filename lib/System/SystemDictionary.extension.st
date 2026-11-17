@@ -928,6 +928,54 @@ SystemDictionary >> copyChangesFileTo: newFileName [
 ]
 
 { #category : '*System-Snapshot' }
+SystemDictionary >> copyChangesTo: newFileName [
+	"Copy the changes file to newFileName and make the copy this image's
+	 changes file -- what saveAs:thenQuit: does for every name but
+	 `snapshot' -- holding the lock that keeps a second st2026 off it.
+
+	 1983's method, with the lock moved and the copy made through
+	 copyChangesFileTo: (Bugs08 FILES-3).  The lock of Bugs4 FILES-B stayed
+	 on the file the process had started with, so from the save on this
+	 image logged every accepted method into a file it held no lock on: a
+	 second `st2026 -serve' of the saved image was admitted, and the two
+	 lost each other's method source, which is what the lock is there to
+	 refuse.  Command 8 of primitive 131 takes the lock on the new file and
+	 lets the old one go, BEFORE anything is copied: a file another st2026
+	 holds is refused, the save with it, and is not written over.  Should
+	 the copy then fail, the lock goes back to the file this image goes on
+	 writing.
+
+	 Nothing is done when there is no changes file (an image built without
+	 -o keeps its changes in memory and saves them with itself), or when
+	 the new name is the changes file already.  The copy is page by page,
+	 under the sources lock, through a stream of its own, and the file is
+	 cut at the end of what was copied, where 1983 wrote over a longer
+	 file and left its tail."
+	| changes old target |
+	SourceFiles == nil ifTrue: [^self].
+	changes := SourceFiles at: 2.
+	(changes isKindOf: FileStream) ifFalse: [^self].
+	old := changes name.
+	target := Disk pathFor: newFileName.
+	target = old ifTrue: [^self].
+	((Disk includesKey: target)
+		and: [(Disk realPathNamed: target) = (Disk realPathNamed: old)])
+		ifTrue: [^self].
+	LibraryLocks holdingSources: [
+		(Disk doPrimitive: 8 arg1: target arg2: nil) == true ifFalse: [
+			| f |
+			f := Disk fileClass new.
+			^self error: target , ' cannot be made this image''s changes file: '
+				, (f errorString: f lastError)
+				, '; another st2026 writing it would lose this one''s method source'].
+		[Transcript cr; show: 'Copying ' , old , ' to ' , target , '...'.
+		 self copyChangesFileTo: newFileName.
+		 SourceFiles at: 2 put: ((FileStream oldFileNamed: target) readOnly; yourself).
+		 Transcript show: ' done'; cr]
+			ifCurtailed: [Disk doPrimitive: 8 arg1: old arg2: nil]]
+]
+
+{ #category : '*System-Snapshot' }
 SystemDictionary >> imagePrefixFrom: aString [
 	"Answer aString without a trailing '.im' or '.image', in either case.
 

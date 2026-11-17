@@ -338,6 +338,13 @@ would stop the image's own reads and writes of it. The `.lock` file is left
 behind when `st2026.exe` ends; the lock goes with the process, and the file
 can be deleted whenever no `st2026.exe` has the image open.
 
+Saving the image under a new name from the desktop makes `<name>.changes` the
+running image's changes file, and the lock is taken on it as well, so a second
+`st2026.exe` on the saved image is refused. On Windows the lock on the file the
+process started with is kept until the process ends, so the image saved from
+cannot be opened by another `st2026.exe` meanwhile either; on Linux and macOS
+that lock is let go at the save.
+
 ### Two habits of the interface
 
 Menus are press-and-hold, and a new window is placed by dragging out its
