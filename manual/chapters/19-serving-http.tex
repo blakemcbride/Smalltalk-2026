@@ -521,43 +521,24 @@ The other direction is the Browser. A method accepted or removed in it, on a
 class that came from a file, writes the file---Chapter~\ref{ch:keeping} has
 the mechanism. The file on disk is the class.
 
-\begin{stnote}
-Two things the image's own compiler could not do until this needed them. It
-did not read \ct{:=}---every file in \ct{lib/} is spelt that way, and every
-one was compiled by the C bootstrap, so nothing had ever compiled that
-spelling \emph{inside} the image---and a compile error with nobody to tell
-opened 1983's \ct{SyntaxError} notifier and suspended the process, which in
-a headless server is a hang. Both are fixed: \ct{Scanner} reads \ct{:=}, and
-a compile error in a file is a \ct{TonelError} naming the file, the method
-and the character.
+\begin{stnote}[What the image's compiler does with a file]
+It reads \ct{:=}, the spelling of every file in \ct{lib/}, and a compile
+error in a file is a \ct{TonelError} naming the file, the method and the
+character---not 1983's \ct{SyntaxError} notifier, which suspends the
+process, and in a headless server would be a hang. A method may send a
+selector defined later in its own file: 1983's \ct{Parser} asks its
+editor's user about a selector no method has yet---\emph{proceed, correct,
+abort}---and \ct{TonelReader}, which has no user, has it interned instead.
+\ct{TonelReaderTest} holds the error and the later selector, and anything
+compiled at run time is smoked under \ct{-serve}, in a loaded image, as
+well as in the tests.
 \end{stnote}
 
-\begin{stnote}[Two more, found by the demo]
-A method that sent a selector defined later in its own file compiled in
-every test and would not compile on the server. 1983's \ct{Parser} puts a
-selector no method has yet to its editor's user---\emph{proceed, correct,
-abort}---and \ct{TonelReader} had no \ct{editor}, so the answer was
-whatever an unhandled \ct{doesNotUnderstand:} answered, which is nil in the
-bootstrap process and not nil in an image read back from disk. A reader
-with no user now gets the selector interned. And the image's own compiler
-is 1983's: it has no block-local temporaries, so a service declares
-\ct{| row |} at the method and not inside \ct{[:each | ...]}, which the
-bootstrap's closures dialect would have accepted and every test therefore
-missed. Both are in \ct{TonelReaderTest}; the first is the reason anything
-compiled at run time is smoked under \ct{-serve}, in a loaded image, and
-not only in the tests.
-\end{stnote}
-
-\begin{stnote}[One more, found by a browser]
-Every test, the \ct{curl} above and the smoke runs spelled a service
-\ct{services.Adder}, and the loader took nothing else. Kiss's front end
-spells it \ct{services/Adder}---Kiss reads the two the same way---so the
-first browser pointed at the demo found every screen but the login
-answering \emph{not a class name}, and the CRUD grid simply empty. The
-loader takes both spellings now, and the demo's tests send what the front
-end sends. The lesson is the one above with the other party changed: what
-the tests send is not what a browser sends until a test sends the
-browser's exact text.
+\begin{stnote}[Two spellings of a service]
+The loader takes \ct{services.Adder} and \ct{services/Adder} as the same
+class, as Kiss does; Kiss's front end sends the second. The demo's tests
+send exactly what the front end sends, because what the tests send is not
+what a browser sends until a test sends the browser's exact text.
 \end{stnote}
 
 \section{Running a server image}

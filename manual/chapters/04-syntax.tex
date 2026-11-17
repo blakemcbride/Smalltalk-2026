@@ -131,11 +131,11 @@ not three symbols spelled like them: \ct|#(true) first class| answers
 what Squeak, Pharo and VisualWorks all answer.
 
 The 1983 grammar makes every bare word a symbol, those three included, and
-this system read it that way until an audit noticed. The failure was silent
-in the worst way---\ct|#nil printString| is \ct{'nil'}, so nothing printed
-could tell you---and it made \ct|#(1 nil 2) copyWithout: nil| remove nothing.
-The Blue Book dialect still reads 1983's way, because 1983's own library
-depends on it; see \ct{doc/LanguageExtensions.md}.
+read that way the difference is silent in the worst
+way---\ct|#nil printString| is \ct{'nil'}, so nothing printed can tell
+you---while \ct|#(1 nil 2) copyWithout: nil| removes nothing. The Blue Book dialect
+reads it 1983's way, because 1983's own library depends on it; see
+\ct{doc/LanguageExtensions.md}.
 \end{stnote}
 
 \subsection{Byte arrays}

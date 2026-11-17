@@ -170,19 +170,13 @@ system adopts it. For each piece of shared state, choose one:
 
 The last two are what keep the audit finite.
 
-\section{What the audit found}
+\section{What the image shares, and how}
 \label{sec:audit-found}
 
-Every class variable in the image was scanned, and then the image itself was
-run on eight and on thirty-one workers with a kernel for each piece of state
-it shares, each answering a number only a correct run can produce. Eight
-workers at once: the Symbol table made two Symbols for one string 1{,}170
-times in 2{,}400; \ct{Smalltalk at:put:} lost 245 globals of 1{,}600; the
-dependents table lost 143 of 1{,}600; \ct{Compiler evaluate:} answered nil
-138 times in 800; two workers waiting on \ct{Delay}s hung every run; and the
-\ct{Transcript}'s one \ct{String} was written by eight threads while
-\ct{become:} replaced it. Each is now serialized, replicated or reorganized in
-\ct{lib/}, with the choice written at the method:
+Every piece of state the 1983 library shares between processes---the Symbol
+table, the globals, the dependents table, \ct{Compiler evaluate:}, the
+\ct{Delay} timing process, the \ct{Transcript}---is serialized, replicated
+or reorganized in \ct{lib/}, with the choice written at the method:
 
 \begin{center}
 \small
@@ -203,18 +197,20 @@ the caches \ct{TempNameCache}, \ct{CachedClassNames} & replicate & read once\\
 \end{tabular}
 \end{center}
 
-The \ct{Delay} and \ct{yield} kernels did not fail in the library. They
-failed in the scheduler, six ways, and each looked like something else until
-one invariant was written down: \emph{a process runs on one worker at a
-time, and a worker holds what it runs}. A process was linked onto its
-semaphore before its registers were parked; a preempted process was put on
-the ready list while still running; an idle worker never looked at a process
-nominated to it; the timer's signal did not take the semaphore's lock; a
-running process was kept alive by nothing but the last worker's switch; and
-the safepoint wrote a parked process's registers over a running one's. The
-scheduler now refuses to nominate a process still on a list. The whole
-account is in \ct{doc/CONCURRENCY.md}, and \ct{tests/unit/test_parallel_shared.c}
-is the gate.
+\ct{tests/unit/test_parallel_shared.c} runs a kernel for each of them on
+eight and on thirty-one workers, each answering a number only a correct run
+can produce: a Symbol table that makes two Symbols for one string, or a
+\ct{Smalltalk at:put:} that loses a global, changes the number.
+
+The scheduler keeps one invariant: \emph{a process runs on one worker at a
+time, and a worker holds what it runs}. A process's registers are parked
+before it is linked onto a semaphore; a preempted process goes on the ready
+list only once it has stopped running; an idle worker looks at a process
+nominated to it; the timer's signal takes the semaphore's lock; a running
+process holds a count of its own; the safepoint never writes a parked
+process's registers over a running one's; and a process still on a list is
+never nominated. The whole account is in \ct{doc/CONCURRENCY.md}, and the
+\ct{Delay} and \ct{yield} kernels of the same suite are its gate.
 
 \section{Rules that follow}
 

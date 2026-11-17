@@ -202,13 +202,11 @@ The packages add errors of their own beside these---\ct{DbError},
 
 \ct{NonBooleanReceiver}, \ct{SyntaxErrorNotification}, \ct{OutOfMemory},
 \ct{RecursionDepthExceeded} and \ct{CorruptMethod} are raised by the VM or by
-the compiler rather than by library code, and each replaced something that
-could not be caught at all.
+the compiler rather than by library code, and each can be caught like any
+other exception.
 
 \ct{NonBooleanReceiver} is what \ct|x ifTrue: [...] ifFalse: [...]| raises
-when \ct{x} is neither \ct{true} nor \ct{false}. The interpreter used to
-print a line and stop---no send, so nothing to catch, and the process was
-simply gone along with every other worker's work. It arrives almost always
+when \ct{x} is neither \ct{true} nor \ct{false}. It arrives almost always
 from an instance variable that \ct{new} never set, so \ct{e object} answers
 the value and the message text names it. \ct{Object>>mustBeBoolean} answers
 \ct{true} when nobody handles it, which is 1983's `proceed for truth', and

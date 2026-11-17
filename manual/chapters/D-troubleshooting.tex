@@ -137,9 +137,9 @@ st2026: N input events were dropped
   nothing ready, no timer armed, no socket waited on and no signal queued,
   and prints what each worker was holding. It is given only while no worker
   is running Smalltalk: one worker computing for an hour while the rest idle
-  is not it. On one worker it usually means what it says. On many it once
-  meant a process the scheduler had lost, and the line under it is the
-  evidence to bring.
+  is not it. On one worker it usually means what it says. On many it can
+  also mean a process the scheduler has lost, which is a fault to report,
+  and the line under it is the evidence to bring.
 \item[The Transcript output is interleaved] Between sends, expected: lines
   from different workers arrive in the order they were sent. Within one
   send it cannot be---each \ct{show:} holds the Transcript's lock---so build
@@ -200,11 +200,11 @@ st2026: N input events were dropped
   another tool call: the tool's result is not what the model needs, or the
   prompt asks for something no tool answers. \ct{messages} on the
   conversation shows the exchange.
-\item[The Ollama screen says the server is not running, and it is] An
-  older image took the first address \ct{localhost} resolves to, which is
-  often \ct{::1} while Ollama listens on \ct{127.0.0.1} alone;
-  \ct{connectTo:port:} tries every address now. Rebuild the image, or name
-  the server outright with \ct{OllamaUrl} in \ct{server.json}.
+\item[The Ollama screen says the server is not running, and it is]
+  \ct{localhost} often resolves to \ct{::1} first while Ollama listens on
+  \ct{127.0.0.1} alone; \ct{connectTo:port:} tries every address a name
+  resolves to, so either is found. If the screen still says so, name the
+  server outright with \ct{OllamaUrl} in \ct{server.json}.
 \item[The login page appears, then \emph{Error communicating with the server}]
   The pages are being served but nothing answers \ct{/rest}: you started
   an \ct{HttpServer} with the demo's front end as its document root, which

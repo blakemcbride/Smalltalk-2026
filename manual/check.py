@@ -54,6 +54,14 @@ for f in sorted(glob.glob('chapters/*.tex')):
         if '\\ct' in arg:
             bad.append((f, line, 'nested \\ct', arg))
 
+# \ct with a delimiter other than a brace -- \ct|...| -- is lstinline too,
+# and a line break before the closing delimiter is the same hard error.
+for f in sorted(glob.glob('chapters/*.tex')):
+    for n, line in enumerate(open(f), 1):
+        for m in re.finditer(r'\\ct([^{a-zA-Z\s])', line):
+            if m.group(1) not in line[m.end():]:
+                bad.append((f, n, '\\ct' + m.group(1) + ' spans a line', line.strip()[:60]))
+
 # \ctp takes a braced argument, not lstinline delimiters.
 for f in sorted(glob.glob('chapters/*.tex')):
     for n, line in enumerate(open(f), 1):
@@ -160,6 +168,35 @@ for f in sorted(glob.glob('chapters/*.tex')):
                    for got, want in doctests):
             bad.append((f, n, 'an answer the book prints with no doctest in '
                         'examples/ManualExamples.class.st', line.strip()[:60]))
+
+#  The manual is in the present tense: it says what the system does, and
+#  leaves what this system used to do, and when it was mended, to the source
+#  comments and doc/CONCURRENCY.md.  Contrast with 1983's behaviour is fine;
+#  narrating Smalltalk-2026's own past is not.  These phrases are the ones
+#  that narration has been written in.  `used to' after a form of `be' is a
+#  purpose -- `is used to look up' -- and not history; the pattern skips it.
+#  Prose only: a listing quotes what it quotes.
+HISTORY = re.compile(r"""(?ix)
+    (?<!\bis\ )(?<!\bare\ )(?<!\bwas\ )(?<!\bwere\ )(?<!\bbe\ )(?<!\bbeen\ )
+        \bused\ to\b
+  | \buntil\ an\ audit\b | \b(?:both|all|each)\ (?:is|are)\ fixed\b
+  | \b(?:is|are|was|were)\ now\ fixed\b
+  | \bolder\ image\b | \bfound\ by\ (?:the|a|an)\ (?:demo|browser|audit)\b
+  | \bonce\ meant\b | \bnow\ refuses\b | \bspellings\ now\b
+  | \baddress\ now\b | \bno\ longer\ (?:does|did|needs)\b""")
+for f in sorted(glob.glob('chapters/*.tex')):
+    env = None
+    for n, line in enumerate(open(f, encoding='utf-8'), 1):
+        m = re.match(r'\\(begin|end)\{(st|sh|plain)\}', line)
+        if m:
+            env = m.group(1) == 'begin'
+            continue
+        if env:
+            continue
+        m = HISTORY.search(line)
+        if m:
+            bad.append((f, n, 'history in the manual (present tense only): '
+                        + repr(m.group(0)), line.strip()[:60]))
 
 for f, line, why, arg in bad:
     print(f'{f}:{line}: {why}  {arg}')
