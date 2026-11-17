@@ -16034,6 +16034,56 @@ test_bugs8l_3b(void)
                  "-1000000000000000019884624838656 true -9007199254740992 -9007199254740992 "
                  "true -4 -4 -402975273204876391568726 zero zero )");
 
+    /*
+     *  KERNA-9, under profiles/pharo-weak, which runs Pharo's Set,
+     *  Dictionary, IdentitySet, IdentityDictionary, Bag, WeakSet and
+     *  WeakKeyDictionary.  They choose a slot as `hash \\ size' and
+     *  SmallInteger>>hash was the number, so 1 to n filled one run of
+     *  slots and each ascending removal walked the rest of it: 8,000
+     *  Set>>remove:s took 47 s.  lib/Collections-Compat mixes a
+     *  SmallInteger's hash and identityHash now.  Each collection is
+     *  filled with 4,000 and emptied in order, inside -eval's 200,000,000
+     *  bytecodes; difference: and removeAllSuchThat: likewise; and equal
+     *  numbers still hash alike.  Before: `expression did not finish'.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-k9-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL KERNA-9: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/pharo-weak.profile -eval \"| keys r |"
+                " keys := (1 to: 4000) asArray. r := OrderedCollection new."
+                " r add: ((Set withAll: keys) removeAll: keys; yourself) size;"
+                " add: ((IdentitySet withAll: keys) removeAll: keys; yourself) size;"
+                " add: ((Bag withAll: keys) removeAll: keys; yourself) size;"
+                " add: ((WeakSet new) addAll: keys; removeAll: keys; yourself) size."
+                " {Dictionary. IdentityDictionary. WeakKeyDictionary} do: [:c | | d |"
+                " d := c new. keys do: [:k | d at: k put: k]."
+                " keys do: [:k | d removeKey: k]. r add: d size]."
+                " r add: ((1 to: 4000) asSet difference: (1 to: 2000) asSet) size;"
+                " add: ((1 to: 4000) asSet removeAllSuchThat: [:x | x even];"
+                " yourself) size; add: 5 hash = 5.0 hash;"
+                " add: (2 raisedTo: 40) hash = (2 raisedTo: 40) asFloat hash;"
+                " add: 7 identityHash = 7 hash;"
+                " add: ((Set withAll: #(1 2 3 2.0)) includes: 3.0)."
+                " ^r asArray printString\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "(0 0 0 0 0 0 0 2000 2000 true true true true )")) {
+                ++st_test_failures;
+                printf("  FAIL KERNA-9: emptying Pharo's hashed collections of"
+                       " 4,000 consecutive integers should be linear\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
