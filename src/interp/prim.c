@@ -7331,6 +7331,36 @@ net_is_bytes(st_oop p)
     return OM_is_object(p) && !OM_pointer_bit(p);
 }
 
+/*
+ *  A byte object the VM may write into: what the two commands that WRITE
+ *  bytes -- a receive, and the entropy source -- are given to fill.
+ *
+ *  net_is_bytes was the whole check, and every byte object is one: `Socket
+ *  primCommand: 16 with: #sym with: nil with: nil' answered true having
+ *  overwritten an interned Symbol, so the symbol table held an object whose
+ *  characters no longer matched where it was hashed, for the life of the
+ *  image and into the next snapshot (Bugs08 NET-3); a CompiledMethod given
+ *  to a receive would have had its bytecodes replaced by what the network
+ *  sent.  The objects refused are those whose bytes ARE what they mean and
+ *  whose class the VM can name: a Symbol (any, sealed or not -- a Symbol
+ *  being interned is no buffer either), a CompiledMethod, a Float and a
+ *  LargePositiveInteger.  A String or a ByteArray is a buffer, as Socket
+ *  always passes; ByteArray is not a guaranteed pointer, so it cannot be
+ *  the one class allowed, and LargeNegativeInteger is not one either, so
+ *  it is the one meaningful byte object this cannot see.
+ */
+static int
+net_is_writable_bytes(st_oop p)
+{
+    st_oop  class;
+
+    if (!net_is_bytes(p) || is_a_symbol(p))
+        return 0;
+    class = OM_fetch_class(p);
+    return class != ST_CLASS_COMPILED_METHOD && class != ST_CLASS_FLOAT
+        && class != ST_CLASS_LARGE_POSITIVE_INTEGER;
+}
+
 /*  A Semaphore or nil, or not.  */
 static int
 net_is_semaphore_or_nil(st_oop p)
@@ -7460,7 +7490,7 @@ primitive_net_command(void)
         long        n;
         long        i;
 
-        if (handle < 0 || !net_is_bytes(b) || !OM_is_int(c))
+        if (handle < 0 || !net_is_writable_bytes(b) || !OM_is_int(c))
             return 0;
         room = OM_fetch_byte_length(b);
         want = (size_t) OM_int_value(c);
@@ -7696,7 +7726,7 @@ primitive_net_command(void)
         uint32_t    n;
         uint32_t    i;
 
-        if (!net_is_bytes(a))
+        if (!net_is_writable_bytes(a))
             return 0;
         n = OM_fetch_byte_length(a);
         if (n > NET_SCRATCH_BYTES)

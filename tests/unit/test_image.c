@@ -16791,6 +16791,35 @@ test_bugs8l_1b(void)
                  "(('the peer took nothing for 1000 ms' true ) "
                  "('the peer had not taken everything sent before its deadline' true ) )");
 
+    /*
+     *  NET-3.  The two socket commands that write bytes -- 16, the
+     *  entropy source, and 5, a receive -- took any byte object, so
+     *  `Socket primCommand: 16 with: #sym ...' answered true having
+     *  overwritten an interned Symbol.  A Symbol, a Float and a
+     *  LargePositiveInteger now fail the primitive (the fallback's
+     *  NetError), for the entropy source and for a receive with bytes
+     *  waiting, and the Symbol keeps its spelling; a String and a
+     *  ByteArray are filled as before, and the bytes the refused receive
+     *  would have taken are still there to read.  Before: (true false
+     *  true true true true 3 'nothing' ).
+     */
+    check_string("| f l c a r buf n | r := OrderedCollection new. buf := String new: 3. "
+                 "f := [:b | [Socket primCommand: 16 with: b with: nil with: nil] "
+                 "  on: NetError do: [:e | e return: 'refused']]. "
+                 "r add: (f value: #bugs8Net3Sym); "
+                 "  add: #bugs8Net3Sym == ('bugs8Net3', 'Sym') asSymbol; "
+                 "  add: (f value: 1.5 copy); add: (f value: (2 raisedTo: 100)); "
+                 "  add: (f value: (String new: 8)); add: (f value: (ByteArray new: 8)). "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 4. "
+                 "c := Socket connectTo: '127.0.0.1' port: l localPort. a := l accept. "
+                 "c send: 'abc'. (Delay forMilliseconds: 100) wait. "
+                 "r add: ([Socket primCommand: 5 with: a handle with: #bugs8Net3Rcv with: 3] "
+                 "  on: NetError do: [:e | e return: 'refused']). "
+                 "n := a receiveInto: buf timeout: 1000. "
+                 "r add: (n isNil ifTrue: ['nothing'] ifFalse: [buf copyFrom: 1 to: n]). "
+                 "c close. a close. l close. ^r asArray printString",
+                 "('refused' true 'refused' 'refused' true true 'refused' 'abc' )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
