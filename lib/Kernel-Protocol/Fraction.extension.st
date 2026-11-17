@@ -325,6 +325,43 @@ Fraction >> floorLog: radix [
 ]
 
 { #category : '*Kernel-Protocol' }
+Fraction >> < aNumber [
+	"Less than, by cross-multiplying.
+
+	 1983 answers whether the DIFFERENCE is negative, and the difference is
+	 a whole Fraction sum -- an lcm, two exact divisions, two products and
+	 the gcd that reduces the result -- built to learn one sign: (1/3) <
+	 (2/7) took 26 microseconds where two products take one, sorting two
+	 thousand small Fractions took 0.6 s, and every Integer or Float
+	 compared with a Fraction is coerced to one and paid the same (Bugs08
+	 KERNA-17).  The sign needs none of it.  A denominator is positive --
+	 setNumerator:denominator: puts the sign in the numerator, and
+	 coprimeNumerator:denominator:'s caller promises it -- so n1/d1 < n2/d2
+	 exactly when n1*d2 < n2*d1, which is Pharo's Fraction>><.  An Integer
+	 is n2/1.  Anything else -- a Float, a NaN, something that is not a
+	 number -- is retried as before, so the coercions and refusals stay
+	 what they were."
+
+	(aNumber isMemberOf: Fraction) ifTrue: [
+		^numerator * aNumber denominator < (aNumber numerator * denominator)].
+	aNumber isInteger ifTrue: [^numerator < (aNumber * denominator)].
+	^self retry: #< coercing: aNumber
+]
+
+{ #category : '*Kernel-Protocol' }
+Fraction >> > aNumber [
+	"Greater than, by cross-multiplying.  See <.  Magnitude's is `aNumber
+	 < self', which is the same sum reached from the other side, and which
+	 sent < to a non-number: `(1/2) > nil' was nil's doesNotUnderstand
+	 rather than the refusal `(1/2) < nil' gives."
+
+	(aNumber isMemberOf: Fraction) ifTrue: [
+		^numerator * aNumber denominator > (aNumber numerator * denominator)].
+	aNumber isInteger ifTrue: [^numerator > (aNumber * denominator)].
+	^self retry: #> coercing: aNumber
+]
+
+{ #category : '*Kernel-Protocol' }
 Fraction >> <= aNumber [
 	"Less than or equal: decided against another Fraction by > and not, as
 	 1983 decided every argument through Magnitude, and against anything

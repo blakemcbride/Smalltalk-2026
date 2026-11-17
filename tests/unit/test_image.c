@@ -1016,8 +1016,11 @@
  *  3658 -> 3660 with Bugs08 COMP-21: MethodNode>>printPrimitiveOn: and
  *  Encoder>>namedPrimitiveDescriptor, a named primitive decompiled as the
  *  form it was written in.
+ *
+ *  3660 -> 3662 with Bugs08 KERNA-17: Fraction>>< and >, which
+ *  cross-multiply where 1983 built the difference to learn its sign.
  */
-#define LIB_METHODS             3660
+#define LIB_METHODS             3662
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3678,7 +3681,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3365545);
+    check_integer("(SourceFiles at: 1) contents size", 3367159);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17026,6 +17029,38 @@ test_bugs8l_4b(void)
         "(true true true true 1 2 5000 5000 )",
         "under pharo-time a Date and the one-day Timespan it equals should"
         " hash alike");
+
+    /*
+     *  KERNA-17.  Fraction>>< built the difference -- an lcm, two exact
+     *  divisions, two products and a reducing gcd -- to learn its sign,
+     *  and > (Magnitude's `aNumber < self') went the same way: sorting
+     *  two thousand small Fractions took 0.6 s.  Both cross-multiply now,
+     *  and take an Integer as n/1.  The first check sorts four thousand
+     *  inside the budget, where the old comparisons did not finish; the
+     *  second holds the answers at the edges -- signs, equality, an
+     *  Integer and a Float on either side, a NaN, an infinity, and the
+     *  refusal of nil, which > now gives as < does.  Before: `did not
+     *  finish', and for `(1/2) > nil' nil's doesNotUnderstand of <.
+     */
+    check_string("| f s | "
+                 "f := (1 to: 4000) collect: [:i | (i * 7919 \\\\ 1000 + 1) / (i \\\\ 97 + 2)]. "
+                 "s := f asSortedCollection asArray. "
+                 "^{s size. s first. s last. "
+                 "  (1 to: s size - 1) allSatisfy: [:i | (s at: i) <= (s at: i + 1)]} printString",
+                 "(4000 (1/92) 432 true )");
+    check_string("| t | t := [:blk | [blk value] on: Error do: [:e | e messageText]]. "
+                 "^{(1/3) < (2/7). (2/7) < (1/3). (1/3) > (2/7). (1/3) < (1/3). "
+                 "  (1/3) <= (1/3). (1/3) >= (1/3). (-1/3) < (1/3). (-1/3) > (-1/2). "
+                 "  (7/2) < 4. (7/2) > 3. (-7/2) > -4. 3 < (7/2). 4 > (7/2). "
+                 "  (1/3) < 0.3334. (1/3) > (1/3) asFloat. (1/2) < Float nan. "
+                 "  (1/2) > Float nan. (1/2) < Float infinity. (1/2) > Float infinity negated. "
+                 "  (1/3) < ((10 raisedTo: 30) + 1 / (3 * (10 raisedTo: 30))). "
+                 "  ((1/3) max: (2/7)). ((1/3) min: (2/7)). "
+                 "  t value: [(1/2) < nil]. t value: [(1/2) > nil]} printString",
+                 "(false true true false true true true true true true true true true "
+                 "true true false false true true true (1/3) (2/7) "
+                 "'a UndefinedObject is not a Number, so (1/2) < it has no answer' "
+                 "'a UndefinedObject is not a Number, so (1/2) > it has no answer' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
