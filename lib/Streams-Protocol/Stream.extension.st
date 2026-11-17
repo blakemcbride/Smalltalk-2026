@@ -11,6 +11,9 @@ This way a class says how it writes itself and << needs no changes.
 What << writes is the DISPLAY form, not the printed one: 'abc' goes on as
 abc, without the quotes, because << is for building text a person will read.
 print: is still there for the other job.
+
+And readStream, which a stream answers with itself, as Pharo's do, so that a
+method taking `aStringOrStream' can send it to either.
 "
 Extension { #name : 'Stream' }
 
@@ -60,4 +63,21 @@ Stream >> display: anObject [
 	 a keyword.  Not displayOn: -- that selector is the graphics one, and a
 	 Form asked to displayOn: a stream would try to draw itself on it."
 	self nextPutAll: anObject displayString
+]
+
+{ #category : '*Streams-Protocol' }
+Stream >> readStream [
+	"Myself.  A String answers a ReadStream on itself, and a stream is
+	 already one, so code that takes either -- `aStringOrStream
+	 readStream', as Pharo writes it -- works with both.  It was not
+	 understood, so under profiles/pharo-time `Date readFrom: aStream
+	 pattern: 'd/m/y'', whose argument is named aStringOrStream, was a
+	 doesNotUnderstand and only the String half worked (Bugs08 KERNA-13).
+
+	 Decided: every stream answers itself, a WriteStream too, whose
+	 reading is refused as it always was, rather than a stream over what
+	 it holds -- because itself is what the selector promises for the
+	 streams that read, and inventing a copy for the ones that do not
+	 would be a second meaning for one message."
+	^self
 ]

@@ -972,8 +972,11 @@
  *  3637 -> 3639 with Bugs08 KERNA-13: Float>>exactRemainderOf:by:ifNot:,
  *  rem: and \\ by a number no Float can stand for, and Float>>negated,
  *  which flips the sign bit.
+ *
+ *  3639 -> 3640 with Bugs08 KERNA-13: Stream>>readStream, a stream
+ *  answering itself as a String answers a stream on itself.
  */
-#define LIB_METHODS             3639
+#define LIB_METHODS             3640
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3627,7 +3630,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3343524);
+    check_integer("(SourceFiles at: 1) contents size", 3345123);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16587,6 +16590,58 @@ test_bugs8l_3b(void)
                  "  0.0 negated = 0.0} printString",
                  "(5.0 5.0 -5.0 inf 0.0 0.0 1.0e300 1.5 1.5 0.5 0.09999999999999995 1.0 "
                  "zero '-0.0' '0.0' -3.5 -inf '0.0' true )");
+
+    /*
+     *  KERNA-13, words and streams.  substrings split on the space alone,
+     *  so a tab or a line end stayed in a word; it splits on the five
+     *  separators isSeparator knows now.  And a stream did not understand
+     *  readStream, which Pharo's answer with themselves -- see the
+     *  pharo-time check below.  Before: (('a<TAB>b') ('aa<LF>') ...) and
+     *  a doesNotUnderstand.
+     */
+    check_string("| t l r | t := String with: (Character value: 9). "
+                 "l := String with: (Character value: 10). r := ReadStream on: 'abc'. "
+                 "^{('a', t, 'b') substrings asArray. ('aa', l) substrings asArray. "
+                 "  ('  one two', l, 'three', t, t, 'four  ') substrings asArray. "
+                 "  '' substrings asArray. '   ' substrings asArray. "
+                 "  ('a', t, 'b') subStrings asArray. 'a,,b' substrings asArray. "
+                 "  ('a,,b' substrings: ',') asArray. "
+                 "  ('a', (String with: (Character value: 13)), 'b', "
+                 "    (String with: (Character value: 12)), 'c') substrings size. "
+                 "  r readStream == r. r readStream next. "
+                 "  (WriteStream on: String new) readStream class} printString",
+                 "(('a' 'b' ) ('aa' ) ('one' 'two' 'three' 'four' ) () () ('a' 'b' ) "
+                 "('a,,b' ) ('a' 'b' ) 3 true $a WriteStream )");
+    /*
+     *  Under profiles/pharo-time, Date class>>readFrom:pattern: sends
+     *  readStream to its argument, named aStringOrStream: the stream half
+     *  was a doesNotUnderstand.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-k13s-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL KERNA-13: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/pharo-time.profile -eval \"^{(Date readFrom:"
+                " (ReadStream on: '05/06/2024') pattern: 'dd/mm/yyyy') printString."
+                " (Date readFrom: '05/06/2024' pattern: 'dd/mm/yyyy') printString}"
+                " printString\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "('5 June 2024' '5 June 2024' )")) {
+                ++st_test_failures;
+                printf("  FAIL KERNA-13: pharo-time's Date readFrom:pattern:"
+                       " should read from a stream\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

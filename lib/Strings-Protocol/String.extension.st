@@ -88,7 +88,27 @@ String >> indexOfSubstring: aString startingAt: start [
 
 { #category : '*Strings-Protocol' }
 String >> substrings [
-	^self substrings: ' '
+	"My words: the pieces between runs of separators -- space, tab,
+	 carriage return, line feed and form feed, the five isSeparator
+	 answers true for -- with no empty piece.
+
+	 It was `substrings: ' '', the space alone, so a tab or a line end
+	 stayed inside a word: `'a<TAB>b' substrings' was one piece and
+	 `'aa<LF>' substrings' kept the line feed, while trimBoth and lines in
+	 this file and Character>>isSeparator treat all five alike, and
+	 Pharo's substrings splits on all of them (Bugs08 KERNA-13)."
+	| pieces start |
+	pieces := OrderedCollection new.
+	start := nil.
+	1 to: self size do: [:i |
+		(self at: i) isSeparator
+			ifTrue: [
+				start isNil ifFalse: [
+					pieces add: (self copyFrom: start to: i - 1).
+					start := nil]]
+			ifFalse: [start isNil ifTrue: [start := i]]].
+	start isNil ifFalse: [pieces add: (self copyFrom: start to: self size)].
+	^pieces
 ]
 
 { #category : '*Strings-Protocol' }
@@ -443,7 +463,8 @@ String >> subStrings: separators [
 
 { #category : '*Strings-Protocol' }
 String >> subStrings [
-	"My words, split on spaces: substrings under its other spelling."
+	"My words, split on runs of separators: substrings under its other
+	 spelling."
 	^self substrings
 ]
 
