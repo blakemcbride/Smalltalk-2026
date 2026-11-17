@@ -689,7 +689,9 @@ TonelReader >> define: header comment: commentOrNil as: aSymbol [
 	 hook wants it.  The two shapes the 1983 messages have no word for --
 	 weak and ephemeron -- are the variable and the plain shape with the
 	 bit set afterwards; lib/Kernel-Protocol's Class>>weakSubclass:... is
-	 the same thing for the Browser."
+	 the same thing for the Browser.  A header with no #type of its own
+	 under a weak or an ephemeron class asks for that class's bit (see
+	 typeIn:under:)."
 	| superName superclass ivars cvars civars pools type category class |
 	superName := header at: 'superclass' ifAbsent: ['nil'].
 	superclass := superName = 'nil' ifTrue: [nil] ifFalse: [
@@ -698,9 +700,9 @@ TonelReader >> define: header comment: commentOrNil as: aSymbol [
 	cvars := self namesFrom: (header at: 'classVars' ifAbsent: [#()]).
 	civars := self namesFrom: (header at: 'classInstVars' ifAbsent: [#()]).
 	pools := self namesFrom: (header at: 'pools' ifAbsent: [#()]).
-	type := header at: 'type' ifAbsent: ['normal'].
 	category := header at: 'category' ifAbsent: [header at: 'package' ifAbsent: ['Unclassified']].
 	superclass isNil ifTrue: [^self fail: 'a class with no superclass cannot be made at run time'].
+	type := self typeIn: header under: superclass.
 	class := type = 'bytes'
 		ifTrue: [superclass variableByteSubclass: aSymbol instanceVariableNames: ivars
 					classVariableNames: cvars poolDictionaries: pools category: category]
@@ -722,7 +724,8 @@ TonelReader >> define: header comment: commentOrNil as: aSymbol [
 						class]]]].
 	"The definition messages carry a weak or ephemeron bit the class
 	 already has (Behavior>>format:variable:words:pointers:); a header
-	 that no longer asks for one is obeyed."
+	 that no longer asks for one is obeyed.  One with no #type under a
+	 weak class asks for weak, so a file loaded twice makes one shape."
 	(type = 'weak' or: [type = 'ephemeron']) ifFalse: [class beStrong].
 	class class instanceVariableNames: civars.
 	commentOrNil notNil ifTrue: [class comment: commentOrNil].
@@ -747,9 +750,35 @@ TonelReader >> header: header describesShapeOf: aClass [
 	(self sortedNamesFrom: (header at: 'pools' ifAbsent: [#()]))
 		= (self sortedNamesFrom: (aClass sharedPools collect: [:pool | Smalltalk keyAtValue: pool]))
 			ifFalse: [^false].
-	type := header at: 'type' ifAbsent: ['normal'].
+	type := self typeIn: header under: aClass superclass.
 	wanted := type = 'normal' ifTrue: [nil] ifFalse: [type].
 	^(TonelWriter typeOf: aClass) = wanted
+]
+
+{ #category : 'private - definitions' }
+TonelReader >> typeIn: header under: superclass [
+	"The #type the header asks for: its own, or, when it names none, a
+	 weak or an ephemeron superclass's -- 'normal' otherwise.
+
+	 A class under WeakArray is weak and one under an ephemeron class an
+	 ephemeron unless its definition says otherwise, as its indexed shape
+	 is inherited, and as in Pharo, whose class builder takes the
+	 superclass's layout when a definition names none (Bugs08 KERNB-17).
+	 Read as 'normal', a header with no #type under WeakArray made a
+	 strong class -- define:comment:as: sent it beStrong -- so the
+	 subclass held on to everything it was made to let go.  The
+	 bootstrap's loader reads such a header the same way (src/boot/
+	 bootstrap.c, resolve_ivars), and TonelWriter writes #type weak for
+	 any weak class, inherited or not.  A header that says 'normal' is
+	 read as one that says nothing, as the bootstrap reads it, so that
+	 the two readers agree.  And one that says 'variable' under
+	 WeakArray asks for a strong variable class, and gets one."
+	| type |
+	type := header at: 'type' ifAbsent: ['normal'].
+	(type = 'normal' and: [superclass notNil]) ifFalse: [^type].
+	(superclass isVariable and: [superclass isWeak]) ifTrue: [^'weak'].
+	(superclass isVariable not and: [superclass isEphemeron]) ifTrue: [^'ephemeron'].
+	^type
 ]
 
 { #category : 'private - definitions' }

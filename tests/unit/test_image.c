@@ -1090,8 +1090,12 @@
  *
  *  3684 -> 3685 with Bugs08 FILES-3: SystemDictionary>>copyChangesTo:,
  *  which moves the changes-file lock onto the copy saveAs: installs.
+ *
+ *  3685 -> 3686 with Bugs08 KERNB-17: TonelReader>>typeIn:under:, the
+ *  #type a header asks for, a weak or ephemeron superclass's when it
+ *  names none.
  */
-#define LIB_METHODS             3685
+#define LIB_METHODS             3686
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3757,8 +3761,11 @@ test_browsing(void)
      *
      *  3404252 -> 3406526 with Bugs08 FILES-3: copyChangesTo: moves the
      *  changes-file lock onto the copy saveAs: installs.
+     *
+     *  3406526 -> 3408047 with Bugs08 KERNB-17: TonelReader>>typeIn:under:
+     *  and the two readers that ask it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3406526);
+    check_integer("(SourceFiles at: 1) contents size", 3408047);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15951,7 +15958,50 @@ test_bugs8l_4a(void)
     }
 
     /*
-     *  COMP-26, COMP-27/31 and COMP-24, from the binary.
+     *  KERNB-17, the Tonel half.  A header with no #type of its own under
+     *  WeakArray makes a weak class -- one whose slot a collection clears
+     *  -- and under an ephemeron class an ephemeron, and a second load of
+     *  the same header keeps it so; TonelWriter writes the weak one's
+     *  #type, so its file reads back weak.  A header that says
+     *  'variable' under WeakArray gets a strong class, and a class that
+     *  was weak by its own #type and is loaded again without one is strong
+     *  again.  Before: the reader sent beStrong to the first two, and
+     *  all seven were false.
+     */
+    check_string("| load at s r | "
+                 "load := [:text | TonelReader loadString: text named: 'kernb17']. "
+                 "at := [:name | Smalltalk at: name]. "
+                 "r := OrderedCollection new. "
+                 "load value: 'Class { #name : ''Kb17W'', "
+                 "#superclass : ''WeakArray'', #category : ''Kb17'' }'. "
+                 "s := (at value: #Kb17W) new: 1. "
+                 "s at: 1 put: (Array with: 3 with: 4). "
+                 "Smalltalk garbageCollect. Smalltalk garbageCollect. "
+                 "r add: (at value: #Kb17W) isWeak; add: (s at: 1) isNil. "
+                 "load value: 'Class { #name : ''Kb17W'', "
+                 "#superclass : ''WeakArray'', #category : ''Kb17'' }'. "
+                 "r add: (at value: #Kb17W) isWeak; "
+                 "add: ((TonelWriter sourceFor: (at value: #Kb17W)) "
+                 "includesSubstring: '#type : ''weak'''). "
+                 "load value: 'Class { #name : ''Kb17E'', "
+                 "#superclass : ''FinalizationRegistryEntry'', #category : ''Kb17'' }'. "
+                 "r add: (at value: #Kb17E) isEphemeron. "
+                 "load value: 'Class { #name : ''Kb17V'', #superclass : "
+                 "''WeakArray'', #type : ''variable'', #category : ''Kb17'' }'. "
+                 "r add: (at value: #Kb17V) isWeak. "
+                 "load value: 'Class { #name : ''Kb17K'', "
+                 "#superclass : ''Object'', #type : ''weak'', #category : ''Kb17'' }'. "
+                 "load value: 'Class { #name : ''Kb17K'', "
+                 "#superclass : ''Object'', #category : ''Kb17'' }'. "
+                 "r add: (at value: #Kb17K) isWeak. "
+                 "#(Kb17W Kb17E Kb17V Kb17K) do: [:name | "
+                 "TonelSource forget: (at value: name). "
+                 "(at value: name) removeFromSystem]. "
+                 "^r asArray printString",
+                 "(true true true true true false false )");
+
+    /*
+     *  COMP-26, COMP-27/31, COMP-24 and KERNB-17, from the binary.
      */
     {
         char    dir[] = "/tmp/st2026-bugs8l4a-XXXXXX";
@@ -16083,6 +16133,49 @@ test_bugs8l_4a(void)
                           "COMP-24 a nearly full changes file is named");
             bugs7f_expect(text, "Smalltalk\nst2026: condenseChanges",
                           "COMP-24 and the remedy given");
+
+            /*
+             *  KERNB-17, the bootstrap's half.  Tonel files named on the
+             *  -bootstrap line: a class under WeakArray and one under an
+             *  ephemeron class with no #type of their own are weak and an
+             *  ephemeron, and the weak one lets its referent go; one that
+             *  says 'variable' under WeakArray is strong.  Before:
+             *  `(false false false true )'.
+             */
+            snprintf(path, sizeof path, "%s/Kb17BW.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Class { #name : 'Kb17BW', #superclass : 'WeakArray',"
+                           " #category : 'Kb17' }\n");
+                fclose(f);
+            }
+            snprintf(path, sizeof path, "%s/Kb17BE.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Class { #name : 'Kb17BE',"
+                           " #superclass : 'FinalizationRegistryEntry',"
+                           " #category : 'Kb17' }\n");
+                fclose(f);
+            }
+            snprintf(path, sizeof path, "%s/Kb17BV.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Class { #name : 'Kb17BV', #superclass : 'WeakArray',"
+                           " #type : 'variable', #category : 'Kb17' }\n");
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
+                     " %s/Kb17BW.class.st %s/Kb17BE.class.st %s/Kb17BV.class.st"
+                     " -eval \"| s | s := Kb17BW new: 1."
+                     " s at: 1 put: (Array with: 3 with: 4)."
+                     " Smalltalk garbageCollect. Smalltalk garbageCollect."
+                     " {Kb17BW isWeak. (s at: 1) isNil. Kb17BE isEphemeron."
+                     " Kb17BV isWeak not}\" 2>&1 | tail -1",
+                     cwd, dir, dir, dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "(true true true true )",
+                          "KERNB-17 the bootstrap inherits weak and ephemeron");
 
             snprintf(command, sizeof command, "rm -rf '%s'", dir);
             (void) system(command);

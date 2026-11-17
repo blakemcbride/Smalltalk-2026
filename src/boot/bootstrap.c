@@ -2068,11 +2068,28 @@ resolve_ivars(boot_class *c, unsigned depth)
             name_list_add(&c->all_class_ivars,
                           super->all_class_ivars.items[i]);
         }
-        /*  Shape is inherited unless the subclass declares its own.  */
+        /*
+         *  Shape is inherited unless the subclass declares its own -- and
+         *  with it the weak and ephemeron bits, which are as much a part
+         *  of the shape as the indexed words beside them (Bugs08
+         *  KERNB-17).  Only the three words were copied, so a Tonel class
+         *  under WeakArray with no #type of its own was a strong variable
+         *  class, and one under an ephemeron class an ordinary object:
+         *  the whole reason for subclassing either, letting the referents
+         *  go, silently stopped.  Pharo's class builder takes the
+         *  superclass's layout when a definition names none, and the
+         *  image's own subclass: now gives the bit (ClassDescription>>
+         *  subclassOf:oldClass:...); TonelReader reads such a header the
+         *  same way.  A subclass that declares a shape -- `#type :
+         *  'variable'' under WeakArray -- has that shape and no bit.
+         */
         if (!c->indexable && super->indexable) {
             c->indexable = super->indexable;
             c->bytes     = super->bytes;
             c->words     = super->words;
+            c->weak      = super->weak;
+        }  else if (!c->indexable && !c->ephemeron && super->ephemeron) {
+            c->ephemeron = 1;
         }
     }
     if (!declared_names_are_new(c, &c->ivars, &c->all_ivars,

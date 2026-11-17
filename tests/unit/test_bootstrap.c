@@ -31,13 +31,46 @@
 
 static int  built;
 
+/*
+ *  Bugs08 KERNB-17: five Tonel classes built with the kernel, for
+ *  test_weak_shape_is_inherited -- a weak class and an ephemeron class,
+ *  a subclass of each with no #type, and a subclass of the weak one that
+ *  declares a strong variable shape of its own.
+ */
+static const struct { const char *file; const char *text; } shapes[] = {
+    { "KbW.class.st",
+      "Class { #name : 'KbW', #superclass : 'Object', #type : 'weak' }\n" },
+    { "KbWS.class.st",
+      "Class { #name : 'KbWS', #superclass : 'KbW' }\n" },
+    { "KbWV.class.st",
+      "Class { #name : 'KbWV', #superclass : 'KbW', #type : 'variable' }\n" },
+    { "KbE.class.st",
+      "Class { #name : 'KbE', #superclass : 'Object', #instVars : [ 'key' ],"
+      " #type : 'ephemeron' }\n" },
+    { "KbES.class.st",
+      "Class { #name : 'KbES', #superclass : 'KbE' }\n" }
+};
+#define SHAPES  (sizeof shapes / sizeof shapes[0])
+
 static int
 build_once(void)
 {
-    static const char  *paths[1] = { KERNEL };
+    static const char  *paths[1 + SHAPES] = { KERNEL };
     st_bootstrap_result res;
+    unsigned            count = 1;
+    unsigned            i;
 
-    if (BOOT_build(paths, 1, &res) != 0) {
+    for (i = 0; i < SHAPES; ++i) {
+        const char *path = st_test_path(shapes[i].file);
+        FILE       *f = fopen(path, "w");
+
+        if (f) {
+            fputs(shapes[i].text, f);
+            fclose(f);
+            paths[count++] = path;
+        }
+    }
+    if (BOOT_build(paths, count, &res) != 0) {
         printf("  bootstrap failed: %s\n", res.error);
         /*  A failed suite under make, which sets ST2026_BIN (Bugs6 DOCS-8).  */
         if (getenv("ST2026_BIN")) {
@@ -283,6 +316,48 @@ test_metaclass_graph(void)
     CHECK_EQ_INT(OM_fetch_class(OM_fetch_class(metaclass)), metaclass);
 }
 
+/*
+ *  Bugs08 KERNB-17: a subclass with no #type of its own takes its
+ *  superclass's weak or ephemeron bit with the rest of its shape -- bit 12
+ *  of the format word is weak, bit 16 ephemeron (make_format) -- and one
+ *  that declares a shape has that shape and no bit.  Only the indexed
+ *  words were inherited: KbWS was a strong variable class and KbES an
+ *  ordinary object, so a subclass of WeakArray held on to everything.
+ */
+static void
+test_weak_shape_is_inherited(void)
+{
+    static const struct { const char *name; int weak; int ephemeron; }
+        want[] = {
+            { "KbW", 1, 0 }, { "KbWS", 1, 0 }, { "KbWV", 0, 0 },
+            { "KbE", 0, 1 }, { "KbES", 0, 1 }
+        };
+    unsigned    i;
+
+    for (i = 0; i < sizeof want / sizeof want[0]; ++i) {
+        st_oop      class_oop = BOOT_global(want[i].name);
+        uint64_t    format;
+
+        CHECK(OM_is_present(class_oop));
+        if (!OM_is_present(class_oop))
+            continue;
+        format = (uint64_t) OM_fetch_pointer(2, class_oop);
+        if (((format >> 12) & 1) != (uint64_t) want[i].weak
+         || ((format >> 16) & 1) != (uint64_t) want[i].ephemeron) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL KERNB-17 %s: weak %d, ephemeron %d; want %d, %d\n",
+                   want[i].name, (int) ((format >> 12) & 1),
+                   (int) ((format >> 16) & 1), want[i].weak,
+                   want[i].ephemeron);
+        }  else
+            ++st_test_checks;
+        CHECK(((format >> 13) & 1) == (want[i].ephemeron ? 0u : 1u));
+    }
+    for (i = 0; i < SHAPES; ++i)
+        remove(st_test_path(shapes[i].file));
+}
+
 static void
 test_snapshot_round_trip(void)
 {
@@ -449,6 +524,7 @@ main(void)
     test_objects();
     test_snapshot_round_trip();
     test_literal_ceiling_in_a_real_method();
+    test_weak_shape_is_inherited();
 
     OM_shutdown();
     return ST_TEST_END();
