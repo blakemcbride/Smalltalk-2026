@@ -15514,6 +15514,27 @@ test_bugs8l_3a(void)
         }
     }
 
+    /*
+     *  COMP-14.  What the compiler took and then meant something else by
+     *  is refused -- a reserved name declared, a primitive number that is
+     *  not a number, a second primitive, a Symbol that begins with a
+     *  digit -- and a keyword glued to a word in a literal array is one
+     *  Symbol, as `#e:f' is.  Before: (compiled compiled compiled compiled
+     *  compiled 2 foo:bar: 2 ), `foo: self' answering the receiver,
+     *  primitive 0, primitive 110, and #'123'.
+     */
+    check_string("| cls r | "
+                 "cls := Object subclass: #Bugs8lQi instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "r := OrderedCollection new. "
+                 "#('foo: self ^self' 'bar | true | ^true' 'p1 <primitive: 1.5> ^3' "
+                 "  'p2 <primitive: 60> <primitive: 110> ^3' 'p3 ^#123') do: [:s | "
+                 "  r add: ([cls compile: s classified: 'probe' notifying: nil. #compiled] "
+                 "    on: Error do: [:e | #refused])]. "
+                 "r add: #(e:f) size; add: #(foo:bar:baz) first; add: #(e: f) size. "
+                 "^r asArray printString",
+                 "(refused refused refused refused refused 1 foo:bar:baz 2 )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

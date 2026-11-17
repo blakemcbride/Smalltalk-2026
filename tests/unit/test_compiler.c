@@ -1350,6 +1350,44 @@ test_bugs8l_3a(void)
         CHECK(t.real == 96.0);
         LEX_close(lx);
     }
+
+    /*
+     *  COMP-14.  What the compiler took and then meant something else by
+     *  is refused: one of the six reserved names declared as an argument
+     *  or a temporary, a primitive whose number is not a number, a second
+     *  primitive, and a Symbol that begins with a digit.  Each compiled:
+     *  the declared name could not be reached, `<primitive: 1.5>' made no
+     *  primitive, the second primitive replaced the first, and `#123' was
+     *  the Symbol #'123'.
+     */
+    {
+        static const char *const refused[] = {
+            "foo: self ^self",
+            "foo | true | ^true",
+            "foo ^[:nil | nil]",
+            "foo ^[:a | | super | a]",
+            "foo ^[ | thisContext | 3]",
+            "foo <primitive: 1.5> ^3",
+            "foo <primitive: 60> <primitive: 110> ^3",
+            "foo <primitive: 60 error: false> ^3",
+            "foo ^#123"
+        };
+        unsigned    i;
+
+        for (i = 0; i < sizeof refused / sizeof refused[0]; ++i) {
+            if (compiles_as(refused[i], ST_DIALECT_CLOSURES)
+             || compiles_as(refused[i], ST_DIALECT_BLUE_BOOK)) {
+                printf("  compiled: %s\n", refused[i]);
+                CHECK(0);
+            }
+        }
+        /*  What is still a send, a name or one primitive compiles.  */
+        CHECK(compiles_as("foo: a ^[:b | a | b]", ST_DIALECT_CLOSURES));
+        CHECK(compiles_as("foo ^true | false", ST_DIALECT_BLUE_BOOK));
+        CHECK(compiles_as("foo | trueish | ^#a123", ST_DIALECT_CLOSURES));
+        CHECK(compiles_as("foo <primitive: 60> <foo: 1.5> ^3",
+                          ST_DIALECT_CLOSURES));
+    }
 }
 
 int

@@ -278,6 +278,8 @@ typedef struct {
         unsigned    argc;
     }           pragmas[MAX_PRAGMAS];
     unsigned    pragma_count;
+    /*  How many of the three primitive forms this pass has read.  */
+    unsigned    primitives_read;
 
     /*
      *  The innermost literal-array buffer being filled, or NULL; see
@@ -1661,6 +1663,31 @@ resolve(st_compiler *c, const char *name)
  *  not against the enclosing method's, because shadowing an outer name
  *  is legal and 1983's block arguments do it on purpose.
  */
+/*
+ *  The six names the language itself defines, which no declaration may
+ *  take (Bugs08 COMP-14).  resolve_for answers them before it looks at a
+ *  declared name, so `foo: self ^self' compiled and answered the receiver,
+ *  and `| true | true := 5. ^true' answered true: the declared variable
+ *  could never be reached.  The same names as INSTANCE variables are
+ *  refused, and 1983's Encoder and Pharo refuse them here too.
+ */
+static int
+is_reserved_name(const char *name)
+{
+    return strcmp(name, "self") == 0 || strcmp(name, "super") == 0
+        || strcmp(name, "thisContext") == 0 || strcmp(name, "nil") == 0
+        || strcmp(name, "true") == 0 || strcmp(name, "false") == 0;
+}
+
+static int
+refuse_reserved_name(st_compiler *c, const char *name)
+{
+    if (!is_reserved_name(name))
+        return 0;
+    fail(c, "'%s' is reserved and cannot be declared", name);
+    return 1;
+}
+
 static int
 name_declared_since(const st_compiler *c, const char *name, unsigned from)
 {
@@ -1676,6 +1703,8 @@ name_declared_since(const st_compiler *c, const char *name, unsigned from)
 static int
 add_name(st_compiler *c, const char *name, unsigned from, int is_argument)
 {
+    if (refuse_reserved_name(c, name))
+        return 0;
     if (name_declared_since(c, name, from)) {
         fail(c, "'%s' is already declared", name);
         return 0;
@@ -1988,6 +2017,8 @@ parse_literal_array_body(st_compiler *c)
             size_t      capacity = sizeof stack;
             size_t      n        = 0;
             int         ran_out  = 0;
+            int         joined_word = 0;
+            int         ends_in_colon;
 
             for (;;) {
                 const char *part = LEX_text(&c->token);
@@ -2012,8 +2043,23 @@ parse_literal_array_body(st_compiler *c)
                 }
                 memcpy(joined + n, part, len);
                 n += len;
+                /*  part is the token's own text, which advance replaces.  */
+                ends_in_colon = len > 0 && part[len - 1] == ':';
                 advance(c);
-                if (!at(c, ST_TOK_KEYWORD) || c->token.after_space)
+                /*
+                 *  And a word glued to the last keyword ends the Symbol,
+                 *  as it does after a #: `#(e:f)' holds #e:f, as the 1983
+                 *  Scanner and Pharo read it and as `#e:f' is here.  It
+                 *  held #e: and #f, two elements where one was written
+                 *  (Bugs08 COMP-14).
+                 */
+                if (ends_in_colon && at(c, ST_TOK_IDENTIFIER)
+                 && !c->token.after_space) {
+                    joined_word = 1;
+                    continue;
+                }
+                if (joined_word || !at(c, ST_TOK_KEYWORD)
+                 || c->token.after_space)
                     break;
             }
             if (ran_out) {
@@ -2296,6 +2342,38 @@ static void
 apply_pragma(st_compiler *c, const char *selector,
              const pragma_arg *args, unsigned argc)
 {
+    /*
+     *  Two things the compiler took and then meant something else by
+     *  (Bugs08 COMP-14).  A second primitive replaced the first --
+     *  `<primitive: 60> <primitive: 110>' made a method of primitive 110
+     *  -- and a primitive: whose argument is not a number fell through to
+     *  the pragmas that mean nothing to the compiler, so `<primitive: 1.5>'
+     *  made a method with no primitive at all, as `<primitive: 60 error:
+     *  false>' did, whose second argument is not the name of a temporary.
+     *  All of them are refused, as 1983's Parser and Pharo's refuse them.
+     *  A string is the named primitive's spelling, `<primitive: 'fn'
+     *  module: 'Mod'>', and is read as it was.
+     */
+    if (strcmp(selector, "primitive:") == 0
+     || strcmp(selector, "primitive:error:") == 0
+     || strcmp(selector, "primitive:module:") == 0) {
+        if (!args[0].is_integer && !args[0].is_string) {
+            fail(c, "<%s> takes a primitive number, a whole number from 1 "
+                    "to 65535", selector);
+            return;
+        }
+        if (strcmp(selector, "primitive:error:") == 0
+         && !args[1].is_identifier) {
+            fail(c, "<primitive:error:> names the temporary the error code "
+                    "goes in, and its second argument is not a name");
+            return;
+        }
+        if (c->primitives_read++ > 0) {
+            fail(c, "a method has one primitive, and <%s> is a second",
+                 selector);
+            return;
+        }
+    }
     if (strcmp(selector, "primitive:") == 0 && argc == 1
      && args[0].is_integer) {
         if (args[0].integer < 1 || args[0].integer > 65535) {
@@ -2333,6 +2411,8 @@ apply_pragma(st_compiler *c, const char *selector,
         }
         c->out->primitive = (unsigned) args[0].integer;
         c->out->primitive_encodable = args[0].integer <= 255;
+        if (refuse_reserved_name(c, args[1].text))
+            return;
         if (c->name_count < MAX_TEMPS) {
             name_fits(c, args[1].text);
             snprintf(c->names[c->name_count], MAX_NAME, "%s", args[1].text);
@@ -2583,6 +2663,8 @@ static void
 declare_in_block(st_compiler *c, const char *name, unsigned first_decl,
                  int is_argument)
 {
+    if (refuse_reserved_name(c, name))
+        return;
     if (c->pass == 0 && block_declared(c, name, first_decl)) {
         fail(c, "'%s' is already declared", name);
         return;
@@ -2657,16 +2739,22 @@ compile_closure(st_compiler *c)
     if (at(c, ST_TOK_BAR)) {
         compiler_mark   before_temps;
         char            duplicate[sizeof c->token.text];
+        char            reserved[sizeof c->token.text];
 
         duplicate[0] = '\0';
+        reserved[0] = '\0';
         mark(c, &before_temps);
         advance(c);
         while (at(c, ST_TOK_IDENTIFIER)) {
             /*
              *  Speculative, like the Blue Book path: `[:a | a | c]' is a
              *  send, not a declaration, and the duplicate can only be
-             *  reported once the closing bar has made it one.
+             *  reported once the closing bar has made it one.  So can a
+             *  reserved name: `[:a | true | false]' is the send `true |
+             *  false'.
              */
+            if (!reserved[0] && is_reserved_name(c->token.text))
+                snprintf(reserved, sizeof reserved, "%s", c->token.text);
             if (c->pass == 0 && !duplicate[0]
              && block_declared(c, c->token.text, first_decl))
                 snprintf(duplicate, sizeof duplicate, "%s", c->token.text);
@@ -2674,6 +2762,11 @@ compile_closure(st_compiler *c)
             advance(c);
         }
         if (accept(c, ST_TOK_BAR)) {
+            if (reserved[0]) {
+                refuse_reserved_name(c, reserved);
+                c->current_scope = outer_scope;
+                return;
+            }
             if (duplicate[0]) {
                 fail(c, "'%s' is already declared", duplicate);
                 c->current_scope = outer_scope;
@@ -3064,8 +3157,10 @@ compile_primary(st_compiler *c, var_ref *out_var)
         if (at(c, ST_TOK_BAR)) {
             compiler_mark   before_temps;
             char            duplicate[sizeof c->token.text];
+            char            reserved[sizeof c->token.text];
 
             duplicate[0] = '\0';
+            reserved[0] = '\0';
             mark(c, &before_temps);
             advance(c);
             while (at(c, ST_TOK_IDENTIFIER)) {
@@ -3085,7 +3180,13 @@ compile_primary(st_compiler *c, var_ref *out_var)
                  *  and reported only once the closing bar has been seen.
                  *  Bugs3 B31.
                  */
-                if (name_declared_since(c, LEX_text(&c->token), first_arg)) {
+                /*  And a reserved name likewise; see compile_closure.  */
+                if (is_reserved_name(c->token.text)) {
+                    if (!reserved[0])
+                        snprintf(reserved, sizeof reserved, "%s",
+                                 c->token.text);
+                }  else if (name_declared_since(c, LEX_text(&c->token),
+                                                first_arg)) {
                     if (!duplicate[0])
                         snprintf(duplicate, sizeof duplicate, "%s",
                                  c->token.text);
@@ -3095,6 +3196,10 @@ compile_primary(st_compiler *c, var_ref *out_var)
                 advance(c);
             }
             if (accept(c, ST_TOK_BAR)) {
+                if (reserved[0]) {
+                    refuse_reserved_name(c, reserved);
+                    return;
+                }
                 if (duplicate[0]) {
                     fail(c, "'%s' is already declared", duplicate);
                     return;
@@ -4857,6 +4962,7 @@ to_bytecodes(st_compiler *c, const char *source, size_t length,
         c->inline_seen   = 0;
         c->current_scope = 0;
         c->pragma_count  = 0;
+        c->primitives_read = 0;
         c->depth         = 0;
         out->length        = 0;
         out->literal_count = 0;

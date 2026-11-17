@@ -1038,6 +1038,19 @@ lex_token(st_lexer *lx, st_token *out)
             buffer_close(lx, &buf, out);
             return 1;
         }
+        /*
+         *  A Symbol's name is a name, and a name does not begin with a
+         *  digit.  `#123' was the Symbol #'123', where 1983's Scanner
+         *  refuses it and Pharo reads the number: two other meanings, and
+         *  a third here nobody would guess (Bugs08 COMP-14).  Refused,
+         *  with both spellings that mean something.
+         */
+        if (!at_end(lx) && isdigit((unsigned char) lx->source[lx->pos])) {
+            lex_fail(lx, out, "line %u: a Symbol cannot begin with a digit; "
+                              "write #'...' for the Symbol, or the number "
+                              "without the #", out->line);
+            return 1;
+        }
         {
             /*  A symbol may be several keywords run together.  */
             lex_text_buffer buf;
