@@ -20760,6 +20760,23 @@ test_bugs8l_5b(void)
     }
     ++st_test_checks;
 
+    /*
+     *  FILES-2.  A file that cannot be created in a directory this process
+     *  may not write is refused for that reason, not as a missing name.
+     *  Before: `open:, No such file or directory' -- the fallback open for
+     *  reading's errno.  Not as root, who may write anywhere.
+     */
+    snprintf(command, sizeof command, "%s/rodir", dir);
+    if (geteuid() != 0 && mkdir(command, 0555) == 0) {
+        snprintf(expression, sizeof expression,
+                 "^[(FileStream fileNamed: '%s/rodir/new.txt') close. 'made']"
+                 " on: Error do: [:e | e return: (e messageText copyFrom:"
+                 " (e messageText indexOf: $,) to: e messageText size)]",
+                 dir);
+        check_string(expression, ", Permission denied");
+        chmod(command, 0755);
+    }
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);

@@ -3481,8 +3481,12 @@ posix_fd_for(st_oop file, int for_writing)
         return -1;
     fd = st_file_open(path, for_writing ? ST_OPEN_RDWR_CREATE : ST_OPEN_RDWR);
     if (fd < 0 && !for_writing) {
+        int first = errno;                        /*  see command 4  */
+
         fd = st_file_open(path, ST_OPEN_RDONLY);  /*  readable is enough  */
         read_only = fd >= 0;                      /*  and is all it is  */
+        if (fd < 0)
+            errno = first;
     }
     if (fd < 0) {
         posix_errno = errno;
@@ -3592,9 +3596,24 @@ primitive_file_command(void)
         int     read_only = 0;
 
         fd = st_file_open(path, ST_OPEN_RDWR_CREATE);
+        /*
+         *  And a failed fallback reports the first open's reason (Bugs08
+         *  FILES-2).  The open that creates fails for the real one --
+         *  EACCES in a directory this process cannot write, ENOSPC or
+         *  EDQUOT, EROFS -- and the open for reading then fails with
+         *  ENOENT, the file never having been made; that errno was the one
+         *  kept, so the image said `open:, No such file or directory' for a
+         *  name whose directory is there, sending the user after a missing
+         *  path when the fault was a permission or a full disk.  For a file
+         *  that is there and cannot be opened at all both fail alike.
+         */
         if (fd < 0) {
+            int first = errno;
+
             fd = st_file_open(path, ST_OPEN_RDONLY);  /*  readable is enough  */
             read_only = fd >= 0;
+            if (fd < 0)
+                errno = first;
         }
         if (fd < 0 || posix_own(fd, file) < 0) {
             if (fd >= 0)
