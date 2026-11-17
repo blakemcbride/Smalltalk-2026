@@ -199,7 +199,18 @@ DbConnection >> transact: aBlock [
 	 whose work is in the database (Bugs07 FILES-1).  The roll-back on the
 	 way out of a block that raised never raises itself: it runs while
 	 the block's own error is unwinding, and one raised there would take
-	 that error's place."
+	 that error's place.
+
+	 A ^ out of the block rolls back too.  The block did not finish, and
+	 an exit that is not the block's own end is the one thing ifCurtailed:
+	 sees: `db transact: [record insert. found ifTrue: [^x]]' discards
+	 the insert and the method answers x with nothing raised (Bugs08
+	 FILES-19).  That is the convention of the transaction blocks this
+	 follows -- Glorp's inTransactionDo: is the same -- and it is kept on
+	 purpose: an early exit is as likely to mean `abandon this' as `done',
+	 and only the roll-back can be undone by trying again.  To keep the
+	 work, let the block answer and return after: `x := db transact:
+	 [record insert. found]'."
 	| answer |
 	answer := [aBlock value] ifCurtailed: [self abandonTransaction].
 	self commit.

@@ -307,7 +307,8 @@ raises `DbError` with the driver's words on anything but `true`. For the
 transaction commands that is also a promise about the connection: a `COMMIT`
 the database refuses is rolled back before `DbConnection>>commit` raises, so a
 `transact:` that returns is one whose work was kept and the next transaction
-starts clean; and a rollback the database refuses closes the connection before
+starts clean (a `^` out of its block is not a return of `transact:`: it rolls
+back, as a raise does); and a rollback the database refuses closes the connection before
 it raises, since closing is the one way left to be sure the work is discarded
 rather than kept by the next commit.
 

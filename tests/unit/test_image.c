@@ -3876,8 +3876,11 @@ test_browsing(void)
      *
      *  3435488 -> 3437109 with Bugs08 FILES-18: a DbError carries its
      *  SQLSTATE.
+     *
+     *  3437109 -> 3437759 with Bugs08 FILES-19: transact: says a ^ out of
+     *  its block rolls back.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3437109);
+    check_integer("(SourceFiles at: 1) contents size", 3437759);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -21174,6 +21177,36 @@ test_bugs8l_5b(void)
                      "would not execute: SQLExecute: ' )");
     } else
         printf("  skipped FILES-18: no SQLITE3 driver\n");
+
+    /*
+     *  FILES-19, a pin of the behaviour kept.  A ^ out of a transact:
+     *  block rolls the work back and the method answers what it returned,
+     *  nothing raised -- documented now in the method, chapter 17 and
+     *  doc/DATABASE.md -- and a block that finishes commits.  Through
+     *  SQLite, so skipped where there is no driver.
+     */
+    snprintf(expression, sizeof expression,
+             "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s/f19.db;') "
+             "close. true] on: Error do: [:e | false]", dir);
+    if (evaluate(expression) == ST_TRUE) {
+        snprintf(expression, sizeof expression,
+                 "| c d r | c := DbConnection open: "
+                 "'DRIVER=SQLITE3;Database=%s/f19.db;'. c execute: 'create "
+                 "table t (id integer)'. c commit. Object compile: "
+                 "'files19Probe: db db transact: [db execute: ''insert into "
+                 "t values (7)''. true ifTrue: [^#early]]. ^#late' "
+                 "classified: 'probe'. r := OrderedCollection new. r add: "
+                 "(nil files19Probe: c). Object removeSelector: "
+                 "#files19Probe:. d := DbConnection open: "
+                 "'DRIVER=SQLITE3;Database=%s/f19.db;'. r add: (d fetchAll: "
+                 "'select * from t') size; add: (c fetchAll: 'select * from "
+                 "t') size. d rollback. c transact: [c execute: 'insert into "
+                 "t values (8)']. r add: (d fetchAll: 'select * from t') "
+                 "size. c "
+                 "close. d close. ^r asArray printString", dir, dir);
+        check_string(expression, "(early 0 0 1 )");
+    } else
+        printf("  skipped FILES-19: no SQLITE3 driver\n");
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);

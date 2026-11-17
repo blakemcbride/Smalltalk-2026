@@ -79,7 +79,11 @@ is durable until you say so:
 db transact: [ record update. other delete ]
 \end{st}
 
-\ct{transact:} commits when the block finishes and rolls back if it raises.
+\ct{transact:} commits when the block finishes and rolls back if it
+raises---or if a \ct{^} returns out of it, since then the block has not
+finished either. Work the block did before an early return is discarded,
+with nothing raised; to keep it, let the block answer the value and return
+after \ct{transact:} answers it.
 Prefer it over \ct{commit} and \ct{rollback} by hand: an exception through a
 half-finished transaction otherwise leaves the connection holding locks the
 server will not release until somebody decides, and this decides.
