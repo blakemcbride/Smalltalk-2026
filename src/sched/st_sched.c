@@ -1959,13 +1959,27 @@ idle_wait_slices(void)
  *  slices do touch the object memory, and they do it back inside the
  *  epoch, which OM_epoch_resume rejoins before returning.
  */
+/*
+ *  And parked while it sleeps, as a worker blocked in a database driver is
+ *  (Bugs08 OM-13).  A safepoint waits until every running worker has
+ *  parked, and an idle worker parked only at the poll after its slice:
+ *  every become: -- so every Set, Dictionary and OrderedCollection that
+ *  grows -- and every collection waited out the longest of the idle
+ *  workers' remaining sleeps.  20,000 become:s took 58 ms on one worker,
+ *  251 ms with four idle and 1,392 ms with eight idle, against 165 ms
+ *  with the same eight busy: a quiet pool was the slow case, and the
+ *  default pool is four workers a CPU.  The sleep touches nothing, which
+ *  is the promise WORKER_enter_native asks for, and it takes the worker
+ *  out of the reclamation epoch as well; WORKER_leave_native waits for a
+ *  safepoint begun meanwhile to end, and puts it back in.
+ */
 static void
 idle_sleep(void)
 {
 #ifdef ST_OM_MT
-    OM_epoch_quiesce();
+    WORKER_enter_native();
     ST_sleep_ns(IDLE_WAIT_SLICE_NS);
-    OM_epoch_resume();
+    WORKER_leave_native();
 #else
     ST_sleep_ns(IDLE_WAIT_SLICE_NS);
 #endif

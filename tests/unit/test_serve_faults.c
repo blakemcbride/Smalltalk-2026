@@ -6837,6 +6837,54 @@ bugs8_sched14(void)
 }
 
 /*
+ *  Bugs08 OM-13.  A safepoint waited for every running worker to park, and
+ *  an idle worker parked only at the poll after its tenth-of-a-millisecond
+ *  sleep, so every become: on a quiet pool waited out the longest of the
+ *  idle workers' remaining sleeps: about 100 microseconds each with eight
+ *  workers, against 3 to 5 on one.  An idle worker is parked for the whole
+ *  of its sleep now.  Eight workers, the driver's the only busy one,
+ *  20,000 become:s, under 500 ms.  After: 70 to 98 ms.  Before: 2,080 and
+ *  2,147 ms.
+ */
+static void
+bugs8_om13(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs8-om13.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| a b t |\n"
+        "(Delay forMilliseconds: 100) wait.\n"
+        "a := Array new: 2. b := Array new: 3.\n"
+        "t := Time millisecondsToRun: [20000 timesRepeat: [a become: b]].\n"
+        "('  OM-13: 20,000 become: on an idle pool of eight took ', "
+        "t printString, ' ms') displayNl.\n"
+        "^t < 500\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL OM-13: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 8, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL OM-13: could not run the server\n");
+    } else {
+        if (strstr(out, "  OM-13: "))
+            printf("%.*s\n", (int) strcspn(strstr(out, "  OM-13: "), "\n"),
+                   strstr(out, "  OM-13: "));
+        expect(out, "contentsOfEntireFile ==> true",
+               "Bugs08 OM-13 a become: does not wait out idle workers' sleeps");
+    }
+}
+
+/*
  *  Bugs08 OM-1: one server run of a probe on a small table, its answer and
  *  the pool's looked for, and the log handed back for counting.
  */
@@ -7679,6 +7727,7 @@ main(void)
     bugs8_sched_snapshots();
     bugs8_sched10();
     bugs8_sched14();
+    bugs8_om13();
     bugs8_om1();
 
     unlink(IMAGE);
