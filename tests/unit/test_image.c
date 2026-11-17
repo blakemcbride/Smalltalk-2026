@@ -17234,6 +17234,25 @@ test_bugs8l_4b(void)
                  "true true true true true true false (a b C ) "
                  "'a UndefinedObject is not a String, so ''a'' <= it has no answer' )");
 
+    /*
+     *  BB-8, under profiles/pharo-collections (pharo-weak loads the same
+     *  lib/Collections-Compat).  1983's allClassVarNames and
+     *  allVarNamesSelect: add to what a pool's keys answered, a Set in
+     *  1983 and an Array from Pharo's Dictionary, so both were refused as
+     *  `This message is not appropriate for this object' for every class
+     *  with a class variable above it.  Class>>classVarNames and
+     *  Behavior>>allVarNamesSelect: make the names a Set there now.
+     *  Before: the refusal, and Array for classVarNames' class.
+     */
+    bugs8l_4b_profile_check("BB-8", "pharo-collections",
+        "^{Float allClassVarNames size. Float classVarNames class name."
+        " (Float allVarNamesSelect: [:k | k == #Transcript]) asArray."
+        " (Float allVarNamesSelect: [:k | true]) includesAll: Float allClassVarNames."
+        " Float class allClassVarNames size. Object allClassVarNames size} printString",
+        "(14 Set (Transcript ) true 5 2 )",
+        "under pharo-collections a class should answer its variable names as"
+        " a Set, as 1983 does");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
