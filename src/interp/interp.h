@@ -640,9 +640,19 @@ void        ST_refresh_receiver_limit(void);
 /*
  *  How many frames the running stack really has, counted by walking it.
  *  st_vm.call_depth is the cheap running total; this is the truth, and is
- *  what puts the total right after a non-local move.
+ *  what puts the total right after a non-local move.  A chain that loops
+ *  back on itself is not a stack: the walk gives up, and the process is
+ *  ended at the next bytecode (Bugs08 INTERP-2).
  */
 int         ST_stack_depth(void);
+
+/*
+ *  Walking a sender chain from C (Bugs08 INTERP-2).  The most links any
+ *  walk takes -- more than an acyclic chain can have -- and the next link
+ *  down from a context, or nil where there is no sender field to read.
+ */
+uint32_t    ST_sender_walk_limit(void);
+st_oop      ST_sender_of(st_oop ctx);
 
 /*
  *  Move the runaway-recursion ceiling from C, answering what it was.

@@ -15744,6 +15744,43 @@ test_bugs8l_2a(void)
                  "^log asArray printString",
                  "(8 8 8 8 4 4 )");
 
+    /*
+     *  INTERP-2.  A sender chain the image made loop -- here a frame made
+     *  its own sender -- was walked for ever in C by the depth recount of
+     *  the first handled exception, inside the primitive, past every
+     *  safepoint: the whole image stopped and SIGTERM was ignored.  Every
+     *  walk in C is bounded by the object table now, and the process
+     *  whose stack is not a stack is ended; the rest of the image goes
+     *  on.  In a child, because the old behaviour never ends.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-interp2-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL INTERP-2: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -bootstrap -profile " PROFILE
+                " -eval \"| p r | r := OrderedCollection new."
+                " p := [ | c | c := thisContext."
+                " [c instVarAt: 1 put: c. Error signal: 'x']"
+                " on: Error do: [:e | e return: 9]. r add: #p] fork."
+                " Processor yield."
+                " ('chain ', {r size. p suspendedContext isNil} printString)"
+                " displayNl\"");
+            if (!bugs5_sys_output_has(dir, command, "chain (0 true )")) {
+                ++st_test_failures;
+                printf("  FAIL INTERP-2: a process whose sender chain loops"
+                       " should be ended, and the image go on\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

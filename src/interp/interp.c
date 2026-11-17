@@ -2027,21 +2027,93 @@ ST_interp_set_max_call_depth(int depth)
 }
 
 /*
+ *  ----------  Walking a sender chain  ----------
+ *
+ *  A context's sender is an instance variable like any other.
+ *  `thisContext instVarAt: 1 put: thisContext', debugger code that swaps
+ *  senders, a simulator bug: any of them makes a chain that loops, and
+ *  every walk down a chain in C was `while there is a link, take its
+ *  sender' -- the depth recount every handled exception makes, the
+ *  handler and unwind searches, the live test of return: and resume:.
+ *  The first handled exception in a process whose chain looped never
+ *  came back from C (Bugs08 INTERP-2).  The worker was inside a
+ *  primitive, so it never reached its safepoint poll: the next
+ *  collection or become: on any other worker waited for it for ever,
+ *  the whole image with it, and SIGTERM was ignored.  The same loop
+ *  walked by Smalltalk code can be interrupted and the process
+ *  terminated; this could not.
+ *
+ *  So every walk is bounded, by the number of objects there are: an
+ *  acyclic chain cannot hold more distinct contexts than the object
+ *  table has entries in use, so the bound never cuts a real chain short
+ *  however deep it is -- the reason context_is_live was once given no
+ *  limit at all, a guard short of a real stack's depth having cost a
+ *  hang of its own -- and a loop is walked once round the table and
+ *  given up.  Each walk says what giving up means for it: not found, for
+ *  the searches; for the depth, a stack that is not one.  And a link
+ *  with no sender field to read -- a SmallInteger, a String, an empty
+ *  object stored there -- ends the walk, where it was read past.
+ */
+uint32_t
+ST_sender_walk_limit(void)
+{
+#ifdef ST_OM_MT
+    return (uint32_t) ST_load_relaxed(&st_om_table_limit);
+#else
+    /*  Every oop the Blue Book's sixteen-bit memory has.  */
+    return UINT32_C(1) << 16;
+#endif
+}
+
+st_oop
+ST_sender_of(st_oop ctx)
+{
+    if (!OM_is_object(ctx) || !OM_pointer_bit(ctx)
+     || OM_fetch_word_length(ctx) <= ST_CTX_SENDER)
+        return ST_NIL;
+    return OM_fetch_pointer(ST_CTX_SENDER, ctx);
+}
+
+/*
+ *  What corrupt_method is handed for a chain that loops: told apart by
+ *  identity, since a stack that is not a stack has no sender to return
+ *  an error to, and the process is ended instead.
+ */
+static const char   chain_loops[] =
+    "a sender chain that loops back on itself";
+
+/*
  *  The true depth of the running stack, by walking it.
  *
  *  st_vm.call_depth is a counter, and a counter cannot see a handler that
  *  returns past a million frames in one jump.  Every non-local move calls
  *  this to put the counter right; see the field's comment in interp.h.
+ *
+ *  A chain that does not end within ST_sender_walk_limit loops (see
+ *  above).  Its process cannot go on: every return walks it round, and
+ *  every handler search and unwind finds nothing in it.  So the
+ *  activation is marked as corrupt_method marks one -- the instruction
+ *  pointer put at the end of the method, where the top of the dispatch
+ *  loop looks before it fetches -- with chain_loops for the reason, and
+ *  corrupt_method ends the process there.  This runs inside returns,
+ *  jumps and process switches, none of which can end a process
+ *  themselves.
  */
 int
 ST_stack_depth(void)
 {
-    st_oop  scan = st_vm.active_context;
-    int     depth = 0;
+    st_oop      scan  = st_vm.active_context;
+    uint32_t    hops  = ST_sender_walk_limit();
+    int         depth = 0;
 
     while (OM_is_present(scan)) {
+        if (hops-- == 0) {
+            st_vm.corrupt_reason      = chain_loops;
+            st_vm.instruction_pointer = st_vm.method_end;
+            return depth;
+        }
         ++depth;
-        scan = OM_fetch_pointer(ST_CTX_SENDER, scan);
+        scan = ST_sender_of(scan);
     }
     return depth;
 }
@@ -2891,14 +2963,19 @@ ST_context_primitive(st_oop ctx)
     return ST_method_primitive_index(method);
 }
 
+/*
+ *  Bounded like every walk down a chain (Bugs08 INTERP-2): a chain that
+ *  loops finds no unwind block and no home, which is what is in it.
+ */
 static st_oop
 find_unwind_between(st_oop from, st_oop home, int *home_found, int *frames)
 {
-    st_oop  ctx = OM_fetch_pointer(ST_CTX_SENDER, from);
+    st_oop      ctx  = ST_sender_of(from);
+    uint32_t    hops = ST_sender_walk_limit();
 
     *home_found = 0;
     *frames     = 1;                    /*  `from' itself  */
-    while (OM_is_present(ctx)) {
+    while (OM_is_present(ctx) && hops-- > 0) {
         ++*frames;
         if (ctx == home) {
             *home_found = 1;
@@ -2906,7 +2983,7 @@ find_unwind_between(st_oop from, st_oop home, int *home_found, int *frames)
         }
         if (ST_context_primitive(ctx) == 198)
             return ctx;
-        ctx = OM_fetch_pointer(ST_CTX_SENDER, ctx);
+        ctx = ST_sender_of(ctx);
     }
     return ST_NIL;
 }
@@ -2914,18 +2991,21 @@ find_unwind_between(st_oop from, st_oop home, int *home_found, int *frames)
 /*
  *  How many contexts a non-local return from `from' discards: `from'
  *  itself, every caller between it and `home', and `home'.  -1 when home
- *  is not on the chain at all.  The Blue Book block's chain is its caller
- *  links, which share the field with a method context's sender.
+ *  is not on the chain at all -- nor within ST_sender_walk_limit links of
+ *  `from', for a chain that loops (Bugs08 INTERP-2).  The Blue Book
+ *  block's chain is its caller links, which share the field with a method
+ *  context's sender.
  */
 static int
 frames_through(st_oop from, st_oop home)
 {
-    st_oop  ctx = from;
-    int     n = 1;
+    st_oop      ctx  = from;
+    uint32_t    hops = ST_sender_walk_limit();
+    int         n = 1;
 
     while (ctx != home) {
-        ctx = OM_fetch_pointer(ST_CTX_CALLER, ctx);
-        if (!OM_is_present(ctx))
+        ctx = ST_sender_of(ctx);
+        if (!OM_is_present(ctx) || hops-- == 0)
             return -1;
         ++n;
     }
@@ -3225,6 +3305,24 @@ corrupt_method(const char *reason)
     st_vm.corrupt_reason = NULL;
     if (!name_method(receiver, st_vm.method, name, sizeof name))
         snprintf(name, sizeof name, "?");
+    /*
+     *  A chain that loops, found by ST_stack_depth (Bugs08 INTERP-2), has
+     *  no caller to answer to that is not this context again, and nothing
+     *  on it can handle an error: the PROCESS is ended, as
+     *  abandon_active_process ends one -- without its pop, since this is
+     *  between bytecodes with nothing of a send on the stack, and the
+     *  stack goes with the process.
+     */
+    if (reason == chain_loops) {
+        if (errors_reported)
+            fprintf(stderr, "st2026: cannot run %s: %s; the process is "
+                            "ended\n", name, reason);
+        ST_report_backtrace();
+        ++st_vm.unhandled_errors;
+        if (!SCHED_end_active())
+            SCHED_suspend_active();
+        return;
+    }
     if (errors_reported)
         fprintf(stderr, "st2026: cannot run %s: %s; the activation is "
                         "abandoned\n", name, reason);

@@ -1465,8 +1465,8 @@ is_a_context(st_oop p)
  *  resumed later -- which is a mistake worth a message rather than a crash.
  */
 /*
- *  The walk has no step limit, and taking one out is what this comment is
- *  about.
+ *  The walk has no step limit short of a real stack, and taking one out is
+ *  what this comment is about.
  *
  *  It used to give up after 100,000 hops and answer `not live'.  That is a
  *  wrong answer rather than a cheap one, and the shape of what it caused is
@@ -1487,15 +1487,26 @@ is_a_context(st_oop p)
  *  reach.  ST_MAX_CALL_DEPTH is where a stack that is too deep is stopped,
  *  before it can be walked at all.
  */
+/*
+ *  Except that the chain is NOT always built by this interpreter one link
+ *  at a time: a sender is an instance variable, and a chain the image has
+ *  made loop walked here for ever, inside the primitive, past every
+ *  safepoint (Bugs08 INTERP-2).  So all three walks take at most
+ *  ST_sender_walk_limit links -- every object there is, more than any
+ *  acyclic chain can hold, so no real stack is cut short -- and a loop is
+ *  given up after one trip round the table: not live, no handler, no
+ *  unwind block.
+ */
 static int
 context_is_live(st_oop ctx)
 {
-    st_oop  scan = st_vm.active_context;
+    st_oop      scan = st_vm.active_context;
+    uint32_t    hops = ST_sender_walk_limit();
 
-    while (OM_is_present(scan)) {
+    while (OM_is_present(scan) && hops-- > 0) {
         if (scan == ctx)
             return 1;
-        scan = OM_fetch_pointer(ST_CTX_SENDER, scan);
+        scan = ST_sender_of(scan);
     }
     return 0;
 }
@@ -1567,19 +1578,20 @@ primitive_context_resume(void)
 static int
 primitive_find_next_handler(void)
 {
-    st_oop  ctx = ST_stack_value(0);
-    st_oop  scan;
+    st_oop      ctx = ST_stack_value(0);
+    st_oop      scan;
+    uint32_t    hops = ST_sender_walk_limit();     /*  see context_is_live  */
 
     if (!is_a_context(ctx))
         return 0;
-    scan = OM_fetch_pointer(ST_CTX_SENDER, ctx);
-    while (OM_is_present(scan)) {
+    scan = ST_sender_of(ctx);
+    while (OM_is_present(scan) && hops-- > 0) {
         if (ST_context_primitive(scan) == 199) {
             ST_pop_n(1);
             ST_push(scan);
             return 1;
         }
-        scan = OM_fetch_pointer(ST_CTX_SENDER, scan);
+        scan = ST_sender_of(scan);
     }
     ST_pop_n(1);
     ST_push(ST_NIL);
@@ -1589,20 +1601,21 @@ primitive_find_next_handler(void)
 static int
 primitive_find_next_unwind_up_to(void)
 {
-    st_oop  ctx   = ST_stack_value(1);
-    st_oop  limit = ST_stack_value(0);
-    st_oop  scan;
+    st_oop      ctx   = ST_stack_value(1);
+    st_oop      limit = ST_stack_value(0);
+    st_oop      scan;
+    uint32_t    hops  = ST_sender_walk_limit();    /*  see context_is_live  */
 
     if (!is_a_context(ctx))
         return 0;
-    scan = OM_fetch_pointer(ST_CTX_SENDER, ctx);
-    while (OM_is_present(scan) && scan != limit) {
+    scan = ST_sender_of(ctx);
+    while (OM_is_present(scan) && scan != limit && hops-- > 0) {
         if (ST_context_primitive(scan) == 198) {
             ST_pop_n(2);
             ST_push(scan);
             return 1;
         }
-        scan = OM_fetch_pointer(ST_CTX_SENDER, scan);
+        scan = ST_sender_of(scan);
     }
     ST_pop_n(2);
     ST_push(ST_NIL);
