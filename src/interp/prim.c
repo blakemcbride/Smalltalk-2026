@@ -4357,15 +4357,33 @@ primitive_input_semaphore(void)
     return 1;                   /*  receiver remains as the result  */
 }
 
+/*
+ *  The word is a 16-bit quantity, a 4-bit type over a 12-bit value, and is
+ *  answered as a positive integer (Bugs08 BB-3).  OM_int_oop does no range
+ *  check, and the Blue Book memory's SmallIntegers stop at 16383, so every
+ *  word of type 4 and up -- a button or key let go, an absolute or a delta
+ *  time -- went to the image negative: a red-button release, 16514, arrived
+ *  as -16254, its type as -4, and the 1983 InputState raised `Bad event
+ *  type' in the one process that reads input, at the first click.  Past
+ *  16383 it is a LargePositiveInteger, as primitive 75's hash is.  That
+ *  takes an object, so the word is read first and taken from the queue
+ *  only once its answer exists: with no room the primitive fails and the
+ *  word is still there.
+ */
 static int
 primitive_input_word(void)
 {
     uint16_t    word;
+    st_oop      answer;
 
-    if (!GFX_next_event_word(&word))
+    if (!GFX_peek_event_word(0, &word))
         return 0;               /*  empty buffer: the primitive fails  */
+    answer = positive_16bit_integer_for(word);
+    if (answer == ST_OOP_INVALID)
+        return 0;
+    (void) GFX_next_event_word(&word);
     ST_pop_n(1);
-    ST_push(OM_int_oop((st_int) word));
+    ST_push(answer);
     return 1;
 }
 

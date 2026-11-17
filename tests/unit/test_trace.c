@@ -27,6 +27,8 @@
 
 #include "om.h"
 #include "interp.h"
+#include "prim.h"
+#include "gfx.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,6 +317,78 @@ test_the_image_leaves_room_for_closures(void)
     OM_shutdown();
 }
 
+/*
+ *  Bugs08 BB-3.  Primitive 95 answered the input word with OM_int_oop,
+ *  which in this memory keeps fifteen bits and says nothing, so a button
+ *  let go -- type 4, 16384 and up -- reached the image negative and the
+ *  1983 InputState stopped at the first click with `Bad event type'.  A
+ *  red-button click is two words, 12418 down and 16514 up; the second is a
+ *  LargePositiveInteger now, its bytes least significant first.  The run
+ *  is the image's own active context, which the primitive only borrows
+ *  the top of.
+ */
+static unsigned
+bb3_value(st_oop answer, int *large)
+{
+    *large = 0;
+    if (OM_is_int(answer))
+        return OM_int_value(answer) < 0 ? 0xFFFFFFFFu
+                                        : (unsigned) OM_int_value(answer);
+    if (OM_is_object(answer)
+     && OM_fetch_class(answer) == ST_CLASS_LARGE_POSITIVE_INTEGER
+     && OM_fetch_byte_length(answer) == 2) {
+        *large = 1;
+        return OM_fetch_byte(0, answer)
+             | ((unsigned) OM_fetch_byte(1, answer) << 8);
+    }
+    return 0xFFFFFFFFu;
+}
+
+static void
+test_a_released_button_is_a_positive_word(void)
+{
+    char        err[256];
+    unsigned    got[4];
+    int         large[4];
+    unsigned    n = 0;
+
+    if (OM_init() != 0 || OM_image_load(IMAGE_PATH, err, sizeof err) != 0
+     || ST_interp_init(err, sizeof err) != 0) {
+        printf("  cannot start %s: %s\n", IMAGE_PATH, err);
+        CHECK(0);
+        return;
+    }
+    while (GFX_event_pending()) {       /*  from nothing  */
+        uint16_t    word;
+
+        (void) GFX_next_event_word(&word);
+    }
+    GFX_inject_button(130, 1);
+    GFX_inject_button(130, 0);
+    while (n < 4) {
+        ST_push(ST_NIL);
+        st_vm.argument_count = 0;
+        st_vm.success = 1;
+        if (!ST_primitive_dispatch(95)) {
+            ST_pop_n(1);
+            break;
+        }
+        got[n] = bb3_value(ST_stack_top(), &large[n]);
+        ST_pop_n(1);
+        ++n;
+    }
+    printf("  a red-button click: %u words, %u and %u\n", n,
+           n > 0 ? got[0] : 0, n > 1 ? got[1] : 0);
+    CHECK_EQ_INT((int) n, 2);
+    if (n == 2) {
+        CHECK_EQ_INT((int) got[0], (3 << 12) | 130);
+        CHECK_EQ_INT(large[0], 0);
+        CHECK_EQ_INT((int) got[1], (4 << 12) | 130);
+        CHECK_EQ_INT(large[1], 1);
+    }
+    OM_shutdown();
+}
+
 int
 main(void)
 {
@@ -327,6 +401,7 @@ main(void)
     test_the_image_leaves_room_for_closures();
     test_trace2();
     test_trace3_prefix();
+    test_a_released_button_is_a_positive_word();
     return ST_TEST_END();
 }
 
