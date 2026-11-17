@@ -2735,6 +2735,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
          */
         const char *names[256];
         unsigned    n = BOOT_undeclared(names, 256);
+        unsigned    named = n < 256 ? n : 256;  /*  the ones in names[]  */
         st_undeclared_use   still[32];
         unsigned    unfixed = BOOT_undeclared_still_read(still, 32);
         unsigned    i;
@@ -2743,12 +2744,12 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
             fprintf(stderr, "st2026: %u undeclared global%s:", n,
                     n == 1 ? "" : "s");
             {
-                unsigned limit = getenv("ST_BOOT_LOG") ? n : 12;
+                unsigned limit = getenv("ST_BOOT_LOG") ? named : 12;
 
-                for (i = 0; i < n && i < limit; ++i)
+                for (i = 0; i < named && i < limit; ++i)
                     fprintf(stderr, " %s", names[i]);
-                if (n > limit)
-                    fprintf(stderr, " ... and %u more", n - limit);
+                if (n > i)
+                    fprintf(stderr, " ... and %u more", n - i);
             }
             fprintf(stderr, "\n");
         }

@@ -1305,10 +1305,48 @@ define_global(const char *name, st_oop value)
  *
  *  They are counted and can be listed, because "undeclared" is a fact worth
  *  seeing.  A typo becomes a global here exactly as it would in 1983.
+ *
+ *  Each name once, and every one of them.  A name was recorded at every
+ *  reference that reached the end of the lookup, and a name bound for a
+ *  pool rather than made a global reaches it again from the next class
+ *  that does not share the pool -- the st2026 profile listed Transcript
+ *  three times and TextConstants twice, and before Bugs08 COMP-17 put the
+ *  pools first a Pharo pool's variables were most of the list, 160 of
+ *  pharo-time's 243 (Bugs08 COMP-27, COMP-31).  And the list stopped
+ *  growing at 256, so a larger package's count was short as well.  The
+ *  line the manual explains as "names referenced but never defined" is
+ *  only worth reading if a typo in it is one name among the real ones.
  */
-static char         undeclared_names[256][64];
+static char       (*undeclared_names)[64];
+static unsigned     undeclared_capacity;
 static unsigned     undeclared_count;
 static unsigned     undeclared_lowercase;
+
+/*  Record NAME as undeclared, unless it is already.  */
+static void
+note_undeclared(const char *name)
+{
+    unsigned    i;
+
+    for (i = 0; i < undeclared_count; ++i)
+        if (strncmp(undeclared_names[i], name, 63) == 0)
+            return;
+    if (undeclared_count == undeclared_capacity) {
+        unsigned    want  = undeclared_capacity ? undeclared_capacity * 2 : 128;
+        void       *grown = realloc(undeclared_names,
+                                    want * sizeof *undeclared_names);
+
+        if (!grown)
+            return;                 /*  the report is short; the build is not  */
+        undeclared_names    = grown;
+        undeclared_capacity = want;
+    }
+    snprintf(undeclared_names[undeclared_count], sizeof undeclared_names[0],
+             "%.63s", name);
+    ++undeclared_count;
+    if (!(name[0] >= 'A' && name[0] <= 'Z'))
+        ++undeclared_lowercase;
+}
 
 /*
  *  Bindings that belong in a pool dictionary.
@@ -1732,13 +1770,7 @@ BOOT_lookup_global(const char *name, void *user)
      *  They are counted apart from the capitalised ones, which are ordinary
      *  forward references to globals an image build creates.
      */
-    if (undeclared_count < 256) {
-        snprintf(undeclared_names[undeclared_count],
-                 sizeof undeclared_names[0], "%.63s", name);
-        ++undeclared_count;
-        if (!(name[0] >= 'A' && name[0] <= 'Z'))
-            ++undeclared_lowercase;
-    }
+    note_undeclared(name);
     /*
      *  A capitalised name first seen while compiling a class that shares a
      *  Dictionary pool is probably one of that pool's.  Bind it, remember

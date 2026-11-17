@@ -15773,7 +15773,7 @@ test_bugs8l_4a(void)
                  "(true + true 60 117 ('m' 'f' 0 0 ) )");
 
     /*
-     *  COMP-26, from the binary.
+     *  COMP-26 and COMP-27/31, from the binary.
      */
     {
         char    dir[] = "/tmp/st2026-bugs8l4a-XXXXXX";
@@ -15790,6 +15790,9 @@ test_bugs8l_4a(void)
             ++st_test_failures;
             printf("  FAIL bugs8l 4a: no temporary directory\n");
         }  else  {
+            unsigned    m;
+            unsigned    k;
+
             /*
              *  COMP-26.  A file named on the -bootstrap line beside a
              *  closure profile is compiled as closures, in either order:
@@ -15818,6 +15821,60 @@ test_bugs8l_4a(void)
             bugs7f_expect(text, "((1 2 3 ) BlockClosure )\n((1 2 3 ) BlockClosure )",
                           "COMP-26 a file beside a closure profile is closures");
 
+            /*
+             *  COMP-27 and COMP-31.  The undeclared-globals line counts
+             *  each name once and every one of them: three hundred names,
+             *  each read twice, from ten methods, are three hundred more,
+             *  however many the library brings.  Before: each read was
+             *  counted, and the count stopped at 256.  With ST_BOOT_LOG
+             *  the line names the first 256 and says how many more.
+             */
+            snprintf(path, sizeof path, "%s/Ud.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Class { #name : 'Ud', #superclass : 'Object',"
+                           " #category : 'Ud' }\n");
+                for (m = 0; m < 10; ++m) {
+                    fprintf(f, "\nUd >> m%u [\n", m);
+                    for (k = 0; k < 30; ++k)
+                        fprintf(f, "\tZzUd%u. ZzUd%u.\n", m * 30 + k,
+                                m * 30 + k);
+                    fprintf(f, "]\n");
+                }
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
+                     " -eval 3 2>&1 | grep -o '^st2026: [0-9]* undeclared'"
+                     " | cut -d' ' -f2; "
+                     "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
+                     " %s -eval 3 2>&1 | grep -o '^st2026: [0-9]* undeclared'"
+                     " | cut -d' ' -f2; "
+                     "ST_BOOT_LOG=1 \"$ST2026\" -bootstrap -profile"
+                     " %s/profiles/st2026.profile %s -eval 3 2>&1"
+                     " | grep 'undeclared globals' | tr ' ' '\\n' | sort"
+                     " | uniq -d | wc -l",
+                     cwd, cwd, path, cwd, path);
+            bugs7f_shell(dir, command, text, sizeof text);
+            {
+                unsigned    library = 0;
+                unsigned    with = 0;
+                unsigned    repeated = 99;
+
+                if (sscanf(text, "%u\n%u\n%u", &library, &with,
+                           &repeated) == 3) {
+                    ++st_test_checks;
+                    if (with != library + 300 || repeated != 0) {
+                        ++st_test_failures;
+                        printf("  FAIL COMP-27 undeclared: %u alone, %u with"
+                               " 300 more, %u repeated\n", library, with,
+                               repeated);
+                    }
+                }  else  {
+                    bugs7f_expect(text, "(three counts)",
+                                  "COMP-27 undeclared counts");
+                }
+            }
             snprintf(command, sizeof command, "rm -rf '%s'", dir);
             (void) system(command);
         }
