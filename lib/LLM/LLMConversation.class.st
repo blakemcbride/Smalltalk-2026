@@ -22,6 +22,10 @@ model; to talk to another, start another.
 Tools are the conversation's, not the model's: the same model answers a
 plain question in one conversation and runs tools in another.  With tools
 the answer is whole, not streamed; the LLM class comment says why.
+
+An ask that fails -- the service refusing, a timeout, a tool raising --
+leaves messages as it was before the ask, so the conversation can go on
+and the same question can be asked again.
 "
 Class {
 	#name : 'LLMConversation',
@@ -93,6 +97,27 @@ LLMConversation >> ask: aPrompt image: aPathOrNil [
 
 { #category : 'asking' }
 LLMConversation >> ask: aPrompt image: aPathOrNil do: aBlockOrNil [
-	messages add: (llm userMessage: aPrompt image: aPathOrNil).
-	^llm answerFor: messages tools: tools do: aBlockOrNil
+	"The answer, as the others; and an ask that fails leaves the
+	 conversation as it was before it.
+
+	 A FAILED ASK IS TAKEN BACK WHOLE (Bugs08 NET-19).  The question went
+	 into messages before it was sent, and the tool loop adds the model's
+	 turn that asks for tools before it runs them, so a failure left
+	 either behind.  A tool that raised -- which LLMTool's comment makes
+	 the caller's error, raised out of the ask -- left a tool_use (or
+	 tool_calls) with no result after it, which both services refuse in
+	 every later request of the conversation, 400 about the request rather
+	 than about the tool, until clear threw the whole history away.  Any
+	 other failure -- a 529 the service calls transient, a timeout, a
+	 malformed reply -- left the question unanswered, and asking it again,
+	 the natural retry, sent it twice in a row.  Taken back to its size
+	 before the ask, the conversation holds only complete exchanges, and
+	 the same ask can simply be made again.  ifCurtailed: covers every way
+	 out but the answer: an error handled outside, a terminate, an
+	 unwind."
+	| before |
+	before := messages size.
+	^[messages add: (llm userMessage: aPrompt image: aPathOrNil).
+	  llm answerFor: messages tools: tools do: aBlockOrNil]
+		ifCurtailed: [[messages size > before] whileTrue: [messages removeLast]]
 ]

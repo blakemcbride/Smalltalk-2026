@@ -3584,7 +3584,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3312719);
+    check_integer("(SourceFiles at: 1) contents size", 3314103);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16406,6 +16406,47 @@ test_bugs8l_2b(void)
                  "^([(http parts collect: [:p | p name -> p body]) asArray] "
                  "  on: HttpError do: [:e | e status printString, ' ', e messageText]) printString",
                  "('f'->'abc--Bxyz and more' 'g'->'tail --B' )");
+
+    /*
+     *  NET-19.  An ask that failed left the conversation in a state no
+     *  service would take: a tool that raised left the model's
+     *  tool_calls with no result after them, and every later request
+     *  carried them; a 529 left the question, and asking it again sent
+     *  it twice.  A failed ask is taken back whole now.  A local server
+     *  stands in for Ollama: a tool call and then `ok' to a conversation
+     *  whose tool raises, then a 529 and `ok' to another; the sizes are
+     *  of the conversation after each ask and of the messages the second
+     *  request carried.  Before: ('the tool failed' 2 'ok' 3 4 LLMError
+     *  1 'ok' 2 3 ).
+     */
+    check_string("| srv bodies replies url talk r call ok | "
+                 "bodies := OrderedCollection new. replies := OrderedCollection new. "
+                 "call := '{\"model\":\"m\",\"message\":{\"role\":\"assistant\",\"content\":\"\","
+                 "\"tool_calls\":[{\"function\":{\"name\":\"boom\",\"arguments\":{}}}]},\"done\":true}'. "
+                 "ok := '{\"model\":\"m\",\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},"
+                 "\"done\":true}'. "
+                 "srv := HttpServer new port: 0; bindAddress: '127.0.0.1'; yourself. "
+                 "srv at: '/api/chat' put: [:q | bodies add: (JSONObject fromString: q body). "
+                 "  replies removeFirst value]. "
+                 "srv start. r := OrderedCollection new. "
+                 "[url := 'http://127.0.0.1:', srv port printString. "
+                 " talk := (Ollama new url: url; model: 'm'; yourself) conversation. "
+                 " talk tools: (Array with: (LLMTool name: 'boom' description: 'd' "
+                 "   do: [:a | nil error: 'the tool failed'])). "
+                 " replies add: [HttpResponse json: call]; add: [HttpResponse json: ok]. "
+                 " r add: ([talk ask: 'first'] on: Error do: [:e | e messageText]); "
+                 "   add: talk messages size. "
+                 " r add: (talk ask: 'second'); add: (bodies last arrayAt: 'messages') size; "
+                 "   add: talk messages size. "
+                 " talk := (Ollama new url: url; model: 'm'; yourself) conversation. "
+                 " replies add: [HttpResponse error: 529 reason: 'overloaded']; "
+                 "   add: [HttpResponse json: ok]. "
+                 " r add: ([talk ask: 'What is 2+2?'] on: Error do: [:e | e class name]); "
+                 "   add: talk messages size. "
+                 " r add: (talk ask: 'What is 2+2?'); add: (bodies last arrayAt: 'messages') size; "
+                 "   add: talk messages size] ensure: [srv stop]. "
+                 "^r asArray printString",
+                 "('the tool failed' 0 'ok' 1 2 LLMError 0 'ok' 1 2 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -124,7 +124,10 @@ Anthropic's content blocks, OpenAI's `tool_calls` — because a tool
 exchange must be echoed back exactly as the service wrote it, and sends
 the whole of them with every question; the service remembers nothing.
 `messages` is the history, `clear` forgets it. A conversation belongs to
-one model.
+one model. An ask that fails — the service refusing or overloaded, a
+timeout, a tool that raises — leaves `messages` as it was before the ask,
+so the conversation holds only complete exchanges and the same question
+can be asked again.
 
 ## Embeddings, and Qdrant
 
