@@ -975,8 +975,11 @@
  *
  *  3639 -> 3640 with Bugs08 KERNA-13: Stream>>readStream, a stream
  *  answering itself as a String answers a stream on itself.
+ *
+ *  3640 -> 3641 with Bugs08 KERNA-13: Date class>>notAYear:, the refusal
+ *  of a year that is not a whole number.
  */
-#define LIB_METHODS             3640
+#define LIB_METHODS             3641
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3630,7 +3633,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3345123);
+    check_integer("(SourceFiles at: 1) contents size", 3346282);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16642,6 +16645,27 @@ test_bugs8l_3b(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  KERNA-13, a Date of a fraction of a day.  newDay:year:, which
+     *  addDays: and subtractDays: are written in, took a fractional count
+     *  as it came and made a Date that printed `16.5 March 2024'; it
+     *  lands in the day the count falls in now.  A year or a day of the
+     *  month that is not a whole number is refused.  Before: '16.5 March
+     *  2024', '2.5 July 0001' and a day of 1.5 accepted.
+     */
+    check_string("| d | d := Date fromDays: 45000. "
+                 "^{(d addDays: 0.5) printString. (d addDays: -0.5) printString. "
+                 "  (d subtractDays: 0.5) printString. (d addDays: 3/2) printString. "
+                 "  (d addDays: 3) printString. (Date fromDays: 0.5) printString. "
+                 "  (Date newDay: -0.5 year: 2000) printString. "
+                 "  [Date newDay: 1 month: 1 year: 1.5] on: Error do: [:e | e messageText]. "
+                 "  [Date newDay: 1.5 month: 1 year: 2000] on: Error do: [:e | e messageText]. "
+                 "  (Date newDay: 15 month: #March year: -44) printString} printString",
+                 "('16 March 2024' '15 March 2024' '15 March 2024' '17 March 2024' "
+                 "'19 March 2024' '1 January 1901' '30 December 1999' "
+                 "'a year is a whole number, and 1.5 is not' 'illegal day in month' "
+                 "'15 March -44' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

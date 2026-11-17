@@ -171,12 +171,20 @@ Date class >> newDay: day month: monthName year: year [
 	 Written against this file's own helpers and newDay:year:, not 1983's
 	 class variables, so that it compiles in profiles/pharo-time too,
 	 where Pharo's Date and its own newDay:month:year: replace it.  The
-	 month may be a name or, as Pharo also takes it, an index."
+	 month may be a name or, as Pharo also takes it, an index.
+
+	 The day and the year are whole numbers or refused: `Date newDay: 1
+	 month: 1 year: 1.5' made a Date that printed as `2.5 July 0001', a
+	 day that is no day, and a day of 1.5 was taken as between 1 and 31
+	 (Bugs08 KERNA-13).  Decided: refused rather than truncated, because
+	 a fraction here is a mistake in the caller and truncating it would
+	 pick a day silently."
 	| monthIndex dayOfYear |
+	year isInteger ifFalse: [^self notAYear: year].
 	monthIndex := monthName isInteger
 		ifTrue: [monthName]
 		ifFalse: [self indexOfMonth: monthName].
-	(day between: 1 and: (self daysInMonthNumber: monthIndex year: year))
+	(day isInteger and: [day between: 1 and: (self daysInMonthNumber: monthIndex year: year)])
 		ifFalse: [^self error: 'illegal day in month'].
 	dayOfYear := day.
 	1 to: monthIndex - 1 do: [:m |
@@ -343,13 +351,29 @@ Date class >> newDay: dayCount year: referenceYear [
 	 walked to the right year one year at a time, adding or subtracting a
 	 year's days per iteration, which is fine for a week and does not
 	 finish for `addDays: (2 raisedTo: 40)' (Bugs4 CHRON-7).  Here the
-	 whole count is turned into a day number and turned back."
+	 whole count is turned into a day number and turned back.
+
+	 A fractional count lands in the day it falls in -- the floor:
+	 `(Date fromDays: 45000) addDays: 0.5' made a Date of day 76.5 that
+	 printed as `16.5 March 2024' (Bugs08 KERNA-13).  A Date is a whole
+	 day, so half a day after the start of 16 March is 16 March and half
+	 a day before it is 15 March, which is what Pharo's Date, adding
+	 through DateAndTime, answers too.  A year that is not a whole number
+	 is refused; see newDay:month:year:."
 	| absolute year |
-	absolute := (self daysFrom1901ToStartOfYear: referenceYear) + dayCount - 1.
+	referenceYear isInteger ifFalse: [^self notAYear: referenceYear].
+	absolute := (self daysFrom1901ToStartOfYear: referenceYear) + dayCount floor - 1.
 	year := self yearForDaysFrom1901: absolute.
 	^self new
 		day: absolute - (self daysFrom1901ToStartOfYear: year) + 1
 		year: year
+]
+
+{ #category : '*Kernel-Protocol' }
+Date class >> notAYear: anObject [
+	"The refusal of a year that is not a whole number (Bugs08 KERNA-13;
+	 see newDay:month:year:)."
+	^self error: 'a year is a whole number, and ', anObject printString, ' is not'
 ]
 
 { #category : '*Kernel-Protocol' }
