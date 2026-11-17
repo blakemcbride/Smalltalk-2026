@@ -509,6 +509,61 @@ test_literal_ceiling_in_a_real_method(void)
     CHECK(strstr(res.error, "literals") != NULL);
 }
 
+/*
+ *  Bugs08 COMP-35.  A second build in one process starts afresh: it does
+ *  not list the first build's undeclared names, and it works.  The first
+ *  build here adds a class whose method reads a name nothing defines;
+ *  the second is the kernel alone.  Before: the second listed
+ *  ZqNeverDefined as its own, and took the first build's symbol table
+ *  for ready and its SystemDictionary for installed.
+ */
+static void
+test_a_second_build_starts_afresh(void)
+{
+    static const char  *paths[2] = { KERNEL };
+    st_bootstrap_result res;
+    const char         *names[64];
+    unsigned            n;
+    unsigned            i;
+    int                 listed;
+    const char         *path = st_test_path("Zq35.class.st");
+    FILE               *f = fopen(path, "w");
+
+    if (!f) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL COMP-35: cannot write %s\n", path);
+        return;
+    }
+    fputs("Class { #name : 'Zq35', #superclass : 'Object' }\n"
+          "\n{ #category : 'x' }\nZq35 >> zq [ ^ZqNeverDefined ]\n", f);
+    fclose(f);
+    paths[1] = path;
+
+    OM_shutdown();
+    CHECK(BOOT_build(paths, 2, &res) == 0);
+    n = BOOT_undeclared(names, 64);
+    listed = 0;
+    for (i = 0; i < n && i < 64; ++i)
+        listed |= strcmp(names[i], "ZqNeverDefined") == 0;
+    CHECK(listed);
+
+    OM_shutdown();
+    CHECK(BOOT_build(paths, 1, &res) == 0);
+    n = BOOT_undeclared(names, 64);
+    listed = 0;
+    for (i = 0; i < n && i < 64; ++i)
+        listed |= strcmp(names[i], "ZqNeverDefined") == 0;
+    CHECK(!listed);
+    if (listed)
+        printf("  COMP-35: the second build listed the first one's "
+               "ZqNeverDefined\n");
+    test_arithmetic();
+    test_objects();
+    check_oop("#zq35 == #zq35", ST_TRUE, "true");
+    remove(path);
+}
+
 int
 main(void)
 {
@@ -525,6 +580,7 @@ main(void)
     test_snapshot_round_trip();
     test_literal_ceiling_in_a_real_method();
     test_weak_shape_is_inherited();
+    test_a_second_build_starts_afresh();
 
     OM_shutdown();
     return ST_TEST_END();

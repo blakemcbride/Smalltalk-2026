@@ -1373,6 +1373,10 @@ static struct {
 } pool_bindings[512];
 static unsigned     pool_binding_count;
 
+/*  The references repoint_to_pools moved, for its note; see there.  */
+static unsigned     rebound_references;
+static char         rebound_list[256];
+
 /*
  *  NOT GLOBALS (Bugs08 COMP-17).
  *
@@ -3250,6 +3254,24 @@ reset_bootstrap_state(void)
     }
     source_current    = 0;
     source_overflowed = 0;
+
+    /*
+     *  And what the build learns as it goes, which nothing reset either: a
+     *  second build in one process listed the first one's undeclared names
+     *  as its own, could answer a pool binding the first one made -- an
+     *  oop of the object memory OM_init has since made afresh -- took the
+     *  symbol table of that memory for ready and the SystemDictionary for
+     *  installed before either existed, and counted the first build's
+     *  rebound references in its own note (Bugs08 COMP-35).
+     */
+    undeclared_count     = 0;
+    undeclared_lowercase = 0;
+    memset(pool_bindings, 0, sizeof pool_bindings);
+    pool_binding_count   = 0;
+    symbol_table_ready          = 0;
+    system_dictionary_installed = 0;
+    rebound_references = 0;
+    rebound_list[0]    = '\0';
 }
 
 /*  ----------  Applying a trait  ----------  */
@@ -7232,10 +7254,9 @@ pool_binding_index(st_oop association)
  *  pass of all of them, read the pool's Space as well.
  *
  *  Only a method's own literal frame is looked at: a block in the closure
- *  dialect reads its method's literals.
+ *  dialect reads its method's literals.  (Its count and names are defined
+ *  above reset_bootstrap_state, which clears them.)
  */
-static unsigned     rebound_references;
-static char         rebound_list[256];
 
 static void
 repoint_to_pools(int settled)
