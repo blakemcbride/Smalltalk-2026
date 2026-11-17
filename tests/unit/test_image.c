@@ -3982,8 +3982,11 @@ test_browsing(void)
      *
      *  3449956 -> 3452754 with Bugs08 GUI-10: ContextInspector's fields
      *  in Kernel-Methods.
+     *
+     *  3452754 -> 3454218 with Bugs08 FIXES-2: File>>readOrAdd: fills
+     *  out the last page before extending the file.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3452754);
+    check_integer("(SourceFiles at: 1) contents size", 3454218);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17578,6 +17581,56 @@ test_bugs8l_6a(void)
         }
     }
 #endif
+
+    /*
+     *  FIXES-2.  A writer positioned exactly on the boundary one page past
+     *  its file's last page -- 1024 on a file of 300 bytes, 2048 on one of
+     *  1100 -- left the file a page short: File>>readOrAdd: began filling
+     *  pages after the last, which was empty on the disk, so nothing
+     *  extended the file, and stepping back into the gap made that page
+     *  the last one.  The file is now filled out to the boundary.  Each
+     *  row is the size there, the size 100 bytes back, how many of those
+     *  100 next: reads, the file's length after 4 bytes are written, where
+     *  they landed, and whether the gap reads as zeros -- a binary and a
+     *  text stream, and one two pages past (1536) as the control, each
+     *  on a file of its own.
+     *  Before: (1024 924 0 928 924 false ) and (2048 1948 0 1952 1948
+     *  false ).
+     */
+    {
+        const char *turn = st_test_path("bugs8l-6a-fixes2-");
+        const char *ats[] = {"1024", "2048", "1536"};
+        char        expression[2048];
+        char        name[1024];
+        int         i;
+
+        snprintf(expression, sizeof expression,
+                 "| f r | f := '%s'. r := OrderedCollection new. "
+                 "#(#(300 1024 true) #(1100 2048 false) #(300 1536 true)) "
+                 "do: [:row | | s len at a b c g as | len := row first. "
+                 "at := row at: 2. s := FileStream fileNamed: f , at printString. "
+                 "as := (row at: 3) ifTrue: [s binary. #asByteArray] "
+                 "ifFalse: [#yourself]. "
+                 "s nextPutAll: ((String new: len withAll: $a) perform: as). "
+                 "s position: at. a := s size. s position: at - 100. "
+                 "b := s size. c := (s next: 100) size. "
+                 "s nextPutAll: ('HDR!' perform: as). s close. "
+                 "g := (FileStream oldFileNamed: f , at printString) binary; "
+                 "readOnly; contentsOfEntireFile. "
+                 "r add: (Array with: a with: b with: c with: g size "
+                 "with: (g indexOf: $H asInteger) - 1 "
+                 "with: ((g copyFrom: len + 1 to: at) allSatisfy: [:x | x = 0]))]. "
+                 "^r asArray printString",
+                 turn);
+        check_string(expression,
+                     "((1024 1024 100 1028 1024 true ) "
+                     "(2048 2048 100 2052 2048 true ) "
+                     "(1536 1536 100 1540 1536 true ) )");
+        for (i = 0; i < 3; ++i) {
+            snprintf(name, sizeof name, "%s%s", turn, ats[i]);
+            unlink(name);
+        }
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

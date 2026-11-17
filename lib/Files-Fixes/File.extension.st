@@ -133,12 +133,38 @@ File >> readOrAdd: aFilePage [
 	 as zeros up to where the writing starts, as it does on every system
 	 that has a file.  Write: answers a fresh empty page after a full last
 	 one, which is what the loop carries forward, and lastPageNumber
-	 advances inside it."
-	| pageNumber filePage |
+	 advances inside it.
+
+	 The last page is between the old end and the page asked for as well,
+	 and it is filled out first: read, zeros after whatever it holds, and
+	 written full (Bugs08 FIXES-2).  1983 began the loop after it.  The
+	 last page is very often empty -- a file whose last page fills has an
+	 empty one glued on after it, and FileStream>>read: fills the page it
+	 leaves before it asks for one further on -- and an empty page on the
+	 disk is no bytes at all.  So for the page right after it, the loop
+	 wrote nothing, the page answered was empty, and nothing extended the
+	 file: positioned on the boundary one page beyond its last page, a
+	 writer's file was a page short of where it stood, and moving back
+	 into that page made it the last one, with the end wherever the
+	 stream then was -- size dropped, a read inside what size had
+	 promised answered nothing, and the next write landed early.  One
+	 byte past the boundary was right only because writing that byte
+	 extended the file.  The pages after it are the ones that were after
+	 it before it was written, because writing a full last page glues on
+	 another and moves lastPageNumber."
+	| pageNumber filePage last first |
 	filePage := aFilePage.
 	pageNumber := filePage pageNumber.
 	pageNumber <= lastPageNumber ifTrue: [^self read: filePage].
-	lastPageNumber + 1 to: pageNumber - 1 do: [:intermediate |
+	first := lastPageNumber + 1.
+	(lastPageNumber >= 1
+	 and: [(last := self read: (self initPageNumber: lastPageNumber)) notNil
+	 and: [last isFull not]]) ifTrue: [
+		last headerSize + last size + 1 to: last headerSize + last dataSize do: [:index |
+			last page at: index put: 0].
+		last size: last dataSize.
+		self write: last].
+	first to: pageNumber - 1 do: [:intermediate |
 		filePage pageNumber: intermediate.
 		filePage page atAllPut: 0.
 		filePage size: filePage dataSize.
