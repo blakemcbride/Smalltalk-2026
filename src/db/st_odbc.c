@@ -697,13 +697,33 @@ new_statement(st_odbc_handle connection, SQLHDBC dbc, SQLHSTMT *out)
     return id;
 }
 
+/*
+ *  Free a statement this file has just failed to make, keeping the error
+ *  that says why (Bugs08 FILES-5).
+ *
+ *  The failure paths of ST_odbc_prepare and the catalogue queries record
+ *  the driver's diagnostic and then free the statement, and they freed it
+ *  through ST_odbc_close_statement, whose first act is clear_error: the
+ *  text was gone before the image asked for it, and every statement the
+ *  driver refused to prepare -- with SQLite every SELECT naming a table
+ *  or column that is not there, every syntax error, two statements in
+ *  one -- was raised as a DbError with no words at all.
+ */
+static int discard_statement(st_odbc_handle statement);
+
 int
 ST_odbc_close_statement(st_odbc_handle statement)
+{
+    clear_error();
+    return discard_statement(statement);
+}
+
+static int
+discard_statement(st_odbc_handle statement)
 {
     st_odbc_statement  *s;
     SQLHSTMT            handle = SQL_NULL_HSTMT;
 
-    clear_error();
     lock_tables();
     s = statement_at(statement);
     if (s) {
@@ -1029,7 +1049,7 @@ ST_odbc_prepare(st_odbc_handle connection, const char *sql)
         return -1;
     if (!SQL_SUCCEEDED(blocking_prepare(stmt, (SQLCHAR *) sql))) {
         record_diagnostic(SQL_HANDLE_STMT, stmt, "SQLPrepare");
-        ST_odbc_close_statement(id);
+        discard_statement(id);
         return -1;
     }
     return id;
@@ -1998,7 +2018,7 @@ catalogue(st_odbc_handle connection, int which, const char *schema, const char *
 
     if (!SQL_SUCCEEDED(r)) {
         record_diagnostic(SQL_HANDLE_STMT, stmt, "a catalogue query");
-        ST_odbc_close_statement(id);
+        discard_statement(id);
         return -1;
     }
     return id;

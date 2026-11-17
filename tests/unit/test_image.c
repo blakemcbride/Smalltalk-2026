@@ -20134,6 +20134,35 @@ test_bugs8l_5b(void)
         }
     }
 
+    /*
+     *  FILES-5.  A statement the driver refuses to prepare raises with the
+     *  driver's words: a table that is not there, a column that is not
+     *  there, a statement cut short.  Before: (false false false ) and
+     *  three empty messages -- the statement's close wiped the text the prepare had
+     *  just recorded.  Through SQLite, so skipped where there is no
+     *  driver.
+     */
+    snprintf(expression, sizeof expression,
+             "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s/f5.db;') "
+             "close. true] on: Error do: [:e | false]", dir);
+    if (evaluate(expression) == ST_TRUE) {
+        snprintf(expression, sizeof expression,
+                 "| c r | c := DbConnection open: "
+                 "'DRIVER=SQLITE3;Database=%s/f5.db;'. c execute: 'create "
+                 "table m (id integer primary key)'. c commit. "
+                 "r := #('select * from nosuch' 'select nocol from m' "
+                 "'select') collect: [:sql | [c fetchAll: sql. 'ok'] on: "
+                 "DbError do: [:e | e return: e messageText]]. c close. "
+                 "^({r with: #('no such table: nosuch' 'no such column: "
+                 "nocol' 'incomplete input') collect: [:m :w | (m "
+                 "indexOfSubCollection: w startingAt: 1) > 0]} , {r collect: "
+                 "[:m | m copyFrom: 1 to: (m size min: 12)]}) printString",
+                 dir);
+        check_string(expression, "((true true true ) ('SQLPrepare: ' "
+                     "'SQLPrepare: ' 'SQLPrepare: ' ) )");
+    } else
+        printf("  skipped FILES-5: no SQLITE3 driver\n");
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);
