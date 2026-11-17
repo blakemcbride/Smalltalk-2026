@@ -25,6 +25,7 @@
 #include "gfx.h"
 #include "worker.h"
 #include "st_atomic.h"
+#include "finalize.h"
 
 #include <stdio.h>
 #include <limits.h>
@@ -1401,6 +1402,21 @@ ST_interp_swap_forbidden(st_oop p)
      */
     if (p == GFX_display_form() || p == SCHED_input_semaphore()
      || p == SCHED_timer_semaphore() || p == SCHED_pending_process())
+        return 1;
+    /*
+     *  The ProcessorScheduler, and the Semaphore the finalization process
+     *  waits on (Bugs08 OM-9).  Only the scheduler's association is a
+     *  guaranteed pointer, and C reads the scheduler's quiescentProcessLists
+     *  and activeProcess through it at every switch: `Processor
+     *  becomeForward: Object new' was accepted and the next fork stopped
+     *  the image (`activePriority' not understood by an Object, then every
+     *  process blocked), and a swap with `ProcessorScheduler basicNew' the
+     *  same way, with `priority too high'.  The mourn Semaphore is held by
+     *  C (finalize.c) like the input and timer Semaphores above: swapped
+     *  or forwarded, the body the finalization process waits on moved to
+     *  an object nobody signals and finalization was over for the run.
+     */
+    if (p == SCHED_scheduler() || p == OM_mourn_semaphore())
         return 1;
     /*  A Semaphore the socket table names: the I/O thread will signal it.  */
     if (NET_holds_token((uintptr_t) p))

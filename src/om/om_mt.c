@@ -2675,9 +2675,10 @@ OM_can_forward_identity(st_oop from, st_oop to)
  *  threads defining classes -- printed fifty-five thousand refusals.
  *
  *  So: a guaranteed pointer may exchange bodies with an object of its own
- *  class and with nothing else.  `nil become: Object new' is UndefinedObject
- *  against Object and is refused; `true become: false' is True against False
- *  and is refused; Smalltalk growing into a bigger SystemDictionary is the
+ *  class and size and with nothing else -- Smalltalk with one of its own
+ *  class of any size.  `nil become: Object new' is UndefinedObject against
+ *  Object and is refused; `true become: false' is True against False and
+ *  is refused; Smalltalk growing into a bigger SystemDictionary is the
  *  same class on both sides and is exactly what become: is for.
  */
 int
@@ -2689,6 +2690,22 @@ OM_can_swap_identities(st_oop a, st_oop b)
         return 1;
     if ((a <= ST_LAST_IMMORTAL_OOP || b <= ST_LAST_IMMORTAL_OOP)
      && OM_fetch_class(a) != OM_fetch_class(b))
+        return 0;
+    /*
+     *  And the same SIZE, but for Smalltalk (Bugs08 OM-9).  The class was
+     *  the whole test, and two of the guaranteed pointers are Arrays the
+     *  interpreter indexes by number without asking their size:
+     *  SpecialSelectors, a selector and an argument count for each of the
+     *  special bytecodes, and CharacterTable, one Character per code
+     *  point.  `Smalltalk specialSelectors become: (Array new: 2)' passed,
+     *  and every special send after it read oops from the heap past a
+     *  two-slot body -- seven and a half million `cannot run' lines in
+     *  thirty seconds, never ending.  Smalltalk is the one that has to
+     *  change size: SystemDictionary>>grow is this become:.
+     */
+    if ((a <= ST_LAST_IMMORTAL_OOP || b <= ST_LAST_IMMORTAL_OOP)
+     && a != ST_SMALLTALK && b != ST_SMALLTALK
+     && OM_head(a)->size != OM_head(b)->size)
         return 0;
     /*
      *  A Character names its code point for the image's life: there is one

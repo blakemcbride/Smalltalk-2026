@@ -314,19 +314,22 @@ Object >> become: otherObject [
 	 three cases, and none of them is a caller error worth guessing at:
 
 	 A GUARANTEED POINTER may only exchange bodies with an object of its own
-	 class.  nil, true, false and the fixed classes name themselves for the
-	 whole image's life, and `nil become: Object new' used to SUCCEED --
-	 after which `nil printString' answered 'an Object' and the image was
-	 finished.  Not an error and not a wrong answer that could be traced
-	 back: every nil in the heap quietly naming somebody else's body.  Same
-	 class on both sides is still allowed and has to be, because
+	 class and size.  nil, true, false and the fixed classes name themselves
+	 for the whole image's life, and `nil become: Object new' used to
+	 SUCCEED -- after which `nil printString' answered 'an Object' and the
+	 image was finished.  Not an error and not a wrong answer that could be
+	 traced back: every nil in the heap quietly naming somebody else's body.
+	 The size because the interpreter indexes the special selectors and the
+	 CharacterTable without asking theirs.  Same class on both sides is
+	 still allowed for Smalltalk at any size, and has to be, because
 	 SystemDictionary>>grow is a become: and every global added at run time
 	 goes through one.
 
 	 A PINNED object may not be swapped at all -- what C holds in a place
 	 with no setter, the context a worker is executing in, the method it is
-	 executing -- because changing its body under the interpreter leaves it
-	 reading freed memory.
+	 executing, the ProcessorScheduler, a Semaphore the VM signals --
+	 because changing its body under the interpreter leaves it reading
+	 freed memory or waiting on a body nobody signals.
 
 	 A SmallInteger fails as well, as it always did: it has no body to
 	 exchange.
@@ -344,8 +347,8 @@ Object >> become: otherObject [
 	self isSymbol | otherObject isSymbol
 		ifTrue: [^self error: 'become: refused: a Symbol names itself for the whole image''s life; the symbol table and every method dictionary are keyed by its identity'].
 	^self error: 'become: refused: nil, true, false and the fixed classes '
-		, 'may only exchange bodies with their own class, and a pinned '
-		, 'object may not exchange at all'
+		, 'may only exchange bodies with their own class and size, and a '
+		, 'pinned object may not exchange at all'
 ]
 
 { #category : '*Kernel-Protocol' }

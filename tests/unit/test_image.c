@@ -3575,7 +3575,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3303444);
+    check_integer("(SourceFiles at: 1) contents size", 3303692);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15310,6 +15310,59 @@ test_bugs8l_1a(void)
                  "  add: nil identityHash = hb. "
                  "^r asArray printString",
                  "(found true true 1 true true true true '3' true )");
+
+    /*
+     *  OM-9.  become: let a guaranteed pointer exchange bodies with any
+     *  object of its class, whatever its size, and did not pin the
+     *  ProcessorScheduler or the finalization Semaphore at all: the
+     *  special selectors and the CharacterTable taken from a two- and a
+     *  one-slot Array, every special send and every String at: read past
+     *  the body, without end; Processor forwarded or swapped stopped the
+     *  image at the next fork.  Each is refused now; Smalltalk still
+     *  grows, and the special selectors still swap with a copy of their
+     *  own size.  In a child, because the old behaviour never ends.  The
+     *  probe waits first: C learns the mourn Semaphore when the
+     *  finalization process first drains, and an -eval runs before it has.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-om9-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL OM-9: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -bootstrap -profile " PROFILE
+                " -eval \"| t n | t := [:b | [b value. #accepted] on: Error"
+                " do: [:e | e return: #refused]]. n := Smalltalk basicSize."
+                " (Delay forMilliseconds: 100) wait."
+                " ({t value: [Smalltalk specialSelectors become: (Array new: 2)]."
+                " t value: [Character characterTable become: (Array new: 1)]."
+                " t value: [Processor becomeForward: Object new]."
+                " t value: [Processor become: ProcessorScheduler basicNew]."
+                " t value: [Finalizer mournSemaphore become: Semaphore new]."
+                " t value: [Finalizer mournSemaphore becomeForward: Semaphore new]."
+                " t value: [Smalltalk specialSelectors become:"
+                " Smalltalk specialSelectors copy]."
+                " t value: [1 to: 3000 do: [:i |"
+                " Smalltalk at: ('Bugs8lG', i printString) asSymbol put: i]]."
+                " Smalltalk basicSize > n. 'abc' = 'abd'. ('abc' at: 3) value."
+                " ([3 + 4] fork; yourself) isNil}"
+                " printString) displayNl\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "(refused refused refused refused refused refused"
+                    " accepted accepted true false 99 false )")) {
+                ++st_test_failures;
+                printf("  FAIL OM-9: a fixed Array of another size, the"
+                       " scheduler and the mourn Semaphore should refuse"
+                       " become:\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
