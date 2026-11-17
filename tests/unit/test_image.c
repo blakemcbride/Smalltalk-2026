@@ -929,8 +929,12 @@
  *  3606 -> 3608 with Bugs08 NET-16: HttpRequest>>parametersIn:, a header
  *  value's parameters with quoted strings read whole, and
  *  indexOfDelimiter:in:from:, a multipart delimiter only at a line start.
+ *
+ *  3608 -> 3610 with Bugs08 NET-20: HttpClient>>checkNotFraming:, the
+ *  three headers the client keeps to itself, and headerValueAt:, the
+ *  caller's value written in place of a default.
  */
-#define LIB_METHODS             3608
+#define LIB_METHODS             3610
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3584,7 +3588,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3314103);
+    check_integer("(SourceFiles at: 1) contents size", 3316401);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16447,6 +16451,53 @@ test_bugs8l_2b(void)
                  "   add: talk messages size] ensure: [srv stop]. "
                  "^r asArray printString",
                  "('the tool failed' 0 'ok' 1 2 LLMError 0 'ok' 1 2 )");
+
+    /*
+     *  NET-20.  The client wrote Host, User-Agent and Accept, and then
+     *  every header the caller had set, so a caller's User-Agent went out
+     *  beside the default -- two of each, two Hosts being 400 at any
+     *  conformant server -- and a Content-Type set as a header beside the
+     *  request's own.  The caller's value replaces the default now, the
+     *  request's contentType: wins over a Content-Type header, and
+     *  Content-Length, Transfer-Encoding and Connection, which the client
+     *  frames each request with, are refused.  A listener here records
+     *  each request's head, its port written P.  Before: both User-Agents
+     *  and both Accepts, two Content-Types, two Hosts, and ('set' 'set'
+     *  'set' 'set' ).
+     */
+    check_string("| l heads crlf url | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 8. "
+                 "heads := OrderedCollection new. "
+                 "[[[true] whileTrue: [ | s in line head len | "
+                 "  s := l accept. in := SocketStream on: s. head := ''. len := 0. in nextLine. "
+                 "  [(line := in nextLine) isEmpty] whileFalse: [head := head, line, '|'. "
+                 "    (line asLowercase startsWith: 'content-length:') ifTrue: "
+                 "      [len := (line copyFrom: 16 to: line size) trimmed asNumber]]. "
+                 "  len > 0 ifTrue: [in next: len]. "
+                 "  heads add: (head copyReplaceAll: l localPort printString with: 'P'). "
+                 "  s send: 'HTTP/1.1 200 OK', crlf, 'Content-Length: 0', crlf, crlf. s close]] "
+                 "  on: Error do: [:e | nil]] fork. "
+                 "url := 'http://127.0.0.1:', l localPort printString, '/'. "
+                 "[(HttpClient new headerAt: 'User-Agent' put: 'MyApp/1.0'; "
+                 "   headerAt: 'Accept' put: 'application/json'; yourself) get: url. "
+                 " (HttpClient new headerAt: 'content-type' put: 'text/x-a'; yourself) "
+                 "   post: url body: '{}' contentType: 'application/json'. "
+                 " (HttpClient new headerAt: 'HOST' put: 'api.example.test'; yourself) get: url. "
+                 " (HttpClient new headerAt: 'Content-Type' put: 'text/x-mine'; yourself) "
+                 "   post: url body: 'abc' contentType: nil] ensure: [l close]. "
+                 "^heads asArray printString",
+                 "('Host: 127.0.0.1:P|User-Agent: MyApp/1.0|Accept: application/json|"
+                 "Connection: close|' 'Host: 127.0.0.1:P|User-Agent: Smalltalk-2026|"
+                 "Accept: */*|Connection: close|Content-Type: application/json|"
+                 "Content-Length: 2|' 'Host: api.example.test|User-Agent: Smalltalk-2026|"
+                 "Accept: */*|Connection: close|' 'Host: 127.0.0.1:P|"
+                 "User-Agent: Smalltalk-2026|Accept: */*|Connection: close|"
+                 "Content-Type: text/x-mine|Content-Length: 3|' )");
+    check_string("^(#('Content-Length' 'connection' 'Transfer-Encoding' 'X-Fine') "
+                 "  collect: [:n | [HttpClient new headerAt: n put: '0'. 'set'] "
+                 "    on: Error do: [:e | 'refused']]) printString",
+                 "('refused' 'refused' 'refused' 'set' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

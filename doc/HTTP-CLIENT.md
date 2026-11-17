@@ -35,6 +35,19 @@ closes — a 413 for a body over its limit, a proxy's 401 — is that reply,
 not the failed send: the reply is read, and only when there is none is
 the send's `NetError` raised.
 
+## What a request carries
+
+`Host`, `User-Agent: Smalltalk-2026`, `Accept: */*` and `Connection:
+close`, the headers set with `headerAt:put:`, and for a body its
+`Content-Type` and `Content-Length`. One line of each name: a `Host`,
+`User-Agent`, `Accept` or `Content-Type` set with `headerAt:put:` replaces
+the client's own, except that the `contentType:` a request is given wins
+over a `Content-Type` header. `Content-Length`, `Transfer-Encoding` and
+`Connection` belong to the client, which frames every request and closes
+every connection itself, and `headerAt:put:` refuses them. A line ending
+or a NUL in a name, a value, the method or the URL is an `Error`, never a
+second header.
+
 ## TLS
 
 An `https` URL connects and then sends `startTls:` to the socket, which

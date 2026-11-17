@@ -64,7 +64,11 @@ WHAT IS SENT IS WHAT THE CALLER WROTE.  A CR, an LF or a NUL in a header
 value, in a header name, in the method or in the request target is an
 Error rather than a request: it would be two headers where the caller
 wrote one, or two requests where it wrote one.  Bugs3 B54 made that rule
-on the server side; NET-3 found this side without it.
+on the server side; NET-3 found this side without it.  And one line of a
+name: Host, User-Agent, Accept and Content-Type set by the caller replace
+what the client would write, and the three it frames the message with --
+Content-Length, Transfer-Encoding, Connection -- are its own, and refused
+(headerAt:put:).
 
 THE BODY IS BOUNDED, at 64 MB unless maxBodyBytes: says otherwise.  The
 reply comes from a server this program did not write, and until Bugs3 B57
@@ -194,10 +198,43 @@ HttpClient >> headerAt: aName put: aValue [
 	 to the wire, two headers where the caller wrote one, and past a blank
 	 line the client's own request BODY is the stranger's too.  There is no
 	 reading under which a header value holding a line ending is the value
-	 the caller meant."
+	 the caller meant.
+
+	 ONE OF A NAME ON THE WIRE, the caller's (Bugs08 NET-20).  Host,
+	 User-Agent and Accept, which the client writes when nobody has said
+	 otherwise, take the value set here instead, and Content-Type does
+	 unless the request is given one of its own -- see write:url:body:
+	 contentType:on:.  The defaults were written as well, so a caller who
+	 set User-Agent sent two, Host two (which a conformant server refuses,
+	 400, this project's own included), and Accept `*/*' beside the one
+	 asked for, which says `anything'.  Content-Length, Transfer-Encoding
+	 and Connection RAISE: the client frames the message and closes the
+	 connection itself, and a second Content-Length is the framing RFC
+	 9112 calls unrecoverable -- the shape of request smuggling to any
+	 proxy between."
 	self checkHeaderName: aName value: aValue.
+	self checkNotFraming: aName.
 	headers := headers reject: [:pair | pair key asLowercase = aName asLowercase].
 	headers add: aName -> aValue
+]
+
+{ #category : 'private' }
+HttpClient >> checkNotFraming: aName [
+	"Raise if aName is a header this client must write itself: see
+	 headerAt:put: (Bugs08 NET-20)."
+	(#('content-length' 'transfer-encoding' 'connection') includes: aName asLowercase)
+		ifTrue: [^self error: 'HttpClient writes ', aName,
+			' itself: it frames each request and closes its connection']
+]
+
+{ #category : 'private' }
+HttpClient >> headerValueAt: aName [
+	"The value of the header of that name the caller set, whatever its
+	 case, or nil."
+	| key |
+	key := aName asLowercase.
+	headers do: [:pair | pair key asLowercase = key ifTrue: [^pair value]].
+	^nil
 ]
 
 { #category : 'configuration' }
@@ -357,17 +394,27 @@ HttpClient >> write: aMethod url: aUrl body: aStringOrNil contentType: aTypeOrNi
 	 door and `headers' is an OrderedCollection a caller can reach, and a
 	 check only at the front door is a check somebody walks around.  See
 	 checkHeaderName:value: -- Bugs4 NET-3."
-	| crlf |
+	| crlf ours |
 	self checkRequestLine: aMethod target: aUrl path.
-	headers do: [:pair | self checkHeaderName: pair key value: pair value].
+	headers do: [:pair |
+		self checkHeaderName: pair key value: pair value.
+		self checkNotFraming: pair key].
 	aTypeOrNil isNil ifFalse: [self checkHeaderName: 'Content-Type' value: aTypeOrNil].
 	crlf := String with: (Character value: 13) with: (Character value: 10).
+	"Host, User-Agent and Accept where the defaults go -- Host first, as
+	 RFC 9112 asks -- with the caller's value when there is one; and the
+	 caller's Content-Type only when the request brings none of its own
+	 (Bugs08 NET-20).  Those the caller's loop below then leaves out."
+	ours := OrderedCollection withAll: #('host' 'user-agent' 'accept').
+	(aStringOrNil notNil and: [aTypeOrNil notNil]) ifTrue: [ours add: 'content-type'].
 	aStream nextPutAll: aMethod; space; nextPutAll: aUrl path; nextPutAll: ' HTTP/1.1'; nextPutAll: crlf;
-		nextPutAll: 'Host: '; nextPutAll: aUrl hostHeader; nextPutAll: crlf;
-		nextPutAll: 'User-Agent: Smalltalk-2026'; nextPutAll: crlf;
-		nextPutAll: 'Accept: */*'; nextPutAll: crlf;
+		nextPutAll: 'Host: '; nextPutAll: ((self headerValueAt: 'Host') ifNil: [aUrl hostHeader]); nextPutAll: crlf;
+		nextPutAll: 'User-Agent: '; nextPutAll: ((self headerValueAt: 'User-Agent') ifNil: ['Smalltalk-2026']); nextPutAll: crlf;
+		nextPutAll: 'Accept: '; nextPutAll: ((self headerValueAt: 'Accept') ifNil: ['*/*']); nextPutAll: crlf;
 		nextPutAll: 'Connection: close'; nextPutAll: crlf.
-	headers do: [:pair | aStream nextPutAll: pair key; nextPutAll: ': '; nextPutAll: pair value; nextPutAll: crlf].
+	headers do: [:pair |
+		(ours includes: pair key asLowercase) ifFalse: [
+			aStream nextPutAll: pair key; nextPutAll: ': '; nextPutAll: pair value; nextPutAll: crlf]].
 	aStringOrNil notNil ifTrue: [
 		aTypeOrNil notNil ifTrue: [aStream nextPutAll: 'Content-Type: '; nextPutAll: aTypeOrNil; nextPutAll: crlf].
 		aStream nextPutAll: 'Content-Length: '; nextPutAll: aStringOrNil size printString; nextPutAll: crlf].
