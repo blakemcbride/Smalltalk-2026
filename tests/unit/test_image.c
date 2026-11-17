@@ -3605,7 +3605,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3328727);
+    check_integer("(SourceFiles at: 1) contents size", 3329085);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16136,6 +16136,36 @@ test_bugs8l_3b(void)
                  "  JSONParser parse: '1.20'. JSONParser parse: '3.000e-2'. "
                  "  JSONParser parse: '-0.75'} printString",
                  "(151 true true true true (1/800) (1/400) (1/16) (25/2) (6/5) (3/100) (-3/4) )");
+
+    /*
+     *  KERNA-2.  Primitive 255 printed the correctly rounded decimal of
+     *  the fewest digits that reads back, and at an exact power of two
+     *  that is not always the shortest that does: the double below is
+     *  half as far as the double above, and the decimal a unit higher can
+     *  read back where the correctly rounded one does not.  46 of the
+     *  2,098 powers of two printed a digit longer than Python's repr --
+     *  2^-24 as 5.9604644775390625e-8.  The five here are Python's, and
+     *  over every power of two from 2^-1074 to 2^1023 the significant
+     *  digits printed now total 33,209, 801 of them seventeen digits
+     *  long, which are Python's counts.  Before: 33,255 and 847.
+     */
+    check_string("^{(1.0 timesTwoPower: -24) printString. (1.0 timesTwoPower: -44) printString. "
+                 "  (1.0 timesTwoPower: 89) printString. (1.0 timesTwoPower: 122) printString. "
+                 "  (1.0 timesTwoPower: -24) negated printString. "
+                 "  ((1.0 timesTwoPower: -24) printString asNumber) = (1.0 timesTwoPower: -24). "
+                 "  0.1 printString. (1.0 timesTwoPower: 1023) printString. "
+                 "  (1.0 timesTwoPower: -1074) printString} printString",
+                 "('5.960464477539063e-8' '5.684341886080802e-14' '6.189700196426902e26' "
+                 "'5.316911983139664e36' '-5.960464477539063e-8' true '0.1' "
+                 "'8.98846567431158e307' '5.0e-324' )");
+    check_string("| n17 total | n17 := 0. total := 0. "
+                 "-1074 to: 1023 do: [:e | | d | "
+                 "  d := ((1.0 timesTwoPower: e) printString copyUpTo: $e) select: [:c | c isDigit]. "
+                 "  [d notEmpty and: [d first = $0]] whileTrue: [d := d copyFrom: 2 to: d size]. "
+                 "  [d notEmpty and: [d last = $0]] whileTrue: [d := d copyFrom: 1 to: d size - 1]. "
+                 "  total := total + d size. d size = 17 ifTrue: [n17 := n17 + 1]]. "
+                 "^{total. n17} printString",
+                 "(33209 801 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

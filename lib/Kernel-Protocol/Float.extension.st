@@ -45,7 +45,12 @@ Float >> shortestPrintString [
 	 Primitive 255 formats with the C library, whose %.*g is correctly
 	 rounded and whose strtod is its exact inverse, and tries fifteen
 	 digits before sixteen before seventeen -- so 0.1 prints as 0.1 and not
-	 as 0.10000000000000001."
+	 as 0.10000000000000001.  At an exact power of two it tries the decimal
+	 one unit above the correctly rounded one at each length as well,
+	 because there the shortest that reads back can be that one: 2^-24 is
+	 5.960464477539063e-8, as Python and Pharo print it, and not the
+	 seventeen digits the correctly rounded decimals alone come to (Bugs08
+	 KERNA-2; see src/interp/prim.c)."
 	<primitive: 255>
 	"No primitive: answer what 1983 would have, which is at least a number
 	 rather than nothing at all."

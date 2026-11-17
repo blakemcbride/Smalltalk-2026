@@ -6720,6 +6720,104 @@ primitive_signal_at_milliseconds(void)
  *  ignorant of how the image wants to print; Float>>printOn: puts it
  *  wherever it is going.
  */
+/*
+ *  The decimal of `digits' significant digits one unit in the last place
+ *  above the correctly rounded one, in magnitude, written as %.*g writes
+ *  at that precision -- or 0 when the text would not fit.
+ *
+ *  For primitive_float_print_string below, at an exact power of two.
+ *  Everywhere else the doubles that read back as a given double lie
+ *  symmetrically about it, half a unit in the last place either way, so
+ *  the correctly rounded decimal of n digits is the nearest of all
+ *  n-digit decimals and reads back whenever any of them does.  A power of
+ *  two is where the exponent steps: the double below it is half as far
+ *  away as the double above, so the interval that reads back is a quarter
+ *  unit deep below and half a unit high above.  The correctly rounded
+ *  decimal can then fall below that quarter while the decimal one unit
+ *  higher is still inside the half above.  Only that one can: a
+ *  correctly rounded decimal that misses ABOVE is more than half a unit
+ *  high, and the decimal under it is at least as far below, past the
+ *  quarter (Bugs08 KERNA-2).
+ *
+ *  The digits come from %.*e, which writes exactly `digits' of them; the
+ *  unit is added to them as an integer, seventeen digits at most, and a
+ *  carry out of the top (9.99e5 to 1.00e6) moves the exponent.  The text
+ *  is then laid out by %g's own rule -- scientific when the exponent is
+ *  below -4 or not below the precision, positional otherwise, trailing
+ *  zeros gone -- so that what the caller does next to it is what it does
+ *  to %g's.
+ */
+static int
+float_text_one_unit_up(double value, int digits, char *out, size_t size)
+{
+    char                e[64];
+    char                mantissa[32];
+    const char         *p = e;
+    unsigned long long  m = 0;
+    unsigned long long  top = 1;
+    int                 n = 0;
+    int                 kept;
+    int                 exp10;
+    int                 i;
+    size_t              at = 0;
+
+    if (digits < 1 || digits > 17)
+        return 0;
+    snprintf(e, sizeof e, "%.*e", digits - 1, fabs(value));
+    for (; *p != '\0' && *p != 'e' && *p != 'E'; ++p)
+        if (*p >= '0' && *p <= '9') {
+            m = m * 10 + (unsigned) (*p - '0');
+            ++n;
+        }
+    if (*p == '\0' || n != digits)
+        return 0;
+    exp10 = atoi(p + 1);
+    for (i = 0; i < n; ++i)
+        top *= 10;
+    if (++m == top) {
+        m = top / 10;
+        ++exp10;
+    }
+    snprintf(mantissa, sizeof mantissa, "%0*llu", n, m);
+    kept = n;
+    while (kept > 1 && mantissa[kept - 1] == '0')
+        --kept;
+
+#define PUT(c)  do { if (at + 1 >= size) return 0; out[at++] = (c); } while (0)
+    if (value < 0.0)
+        PUT('-');
+    if (exp10 < -4 || exp10 >= digits) {
+        PUT(mantissa[0]);
+        if (kept > 1) {
+            PUT('.');
+            for (i = 1; i < kept; ++i)
+                PUT(mantissa[i]);
+        }
+        if (at + 8 >= size)
+            return 0;
+        at += (size_t) snprintf(out + at, size - at, "e%c%02d",
+                                exp10 < 0 ? '-' : '+', abs(exp10));
+    } else if (exp10 >= 0) {
+        for (i = 0; i <= exp10; ++i)
+            PUT(mantissa[i]);
+        if (kept > exp10 + 1) {
+            PUT('.');
+            for (i = exp10 + 1; i < kept; ++i)
+                PUT(mantissa[i]);
+        }
+    } else {
+        PUT('0');
+        PUT('.');
+        for (i = 0; i < -exp10 - 1; ++i)
+            PUT('0');
+        for (i = 0; i < kept; ++i)
+            PUT(mantissa[i]);
+    }
+#undef PUT
+    out[at] = '\0';
+    return 1;
+}
+
 static int
 primitive_float_print_string(void)
 {
@@ -6768,11 +6866,38 @@ primitive_float_print_string(void)
          *  long way gives the right answer.
          */
         int first = (value != 0.0 && fabs(value) < DBL_MIN) ? 1 : 15;
+        int power_of_two = 0;
 
+        /*
+         *  At an exact power of two the correctly rounded decimal is not
+         *  always the shortest that reads back: the one a unit above it
+         *  may, where it does not.  `(1.0 timesTwoPower: -24) printString'
+         *  was 5.9604644775390625e-8, seventeen digits, where
+         *  5.960464477539063e-8 reads back as the same double -- 46 of the
+         *  2,046 normal powers of two printed a digit longer than Python's
+         *  repr, JavaScript or Pharo (Bugs08 KERNA-2).  So there, and only
+         *  there, that one is tried too before a longer precision; see
+         *  float_text_one_unit_up for why no other double needs it.
+         */
+        if (first == 15 && value != 0.0 && isfinite(value)) {
+            int     binary_exponent;
+            double  fraction = frexp(value, &binary_exponent);
+
+            power_of_two = fraction == 0.5 || fraction == -0.5;
+        }
         for (digits = first; digits <= 17; ++digits) {
             snprintf(text, sizeof text, "%.*g", digits, value);
             if (strtod(text, NULL) == value)
                 break;
+            if (power_of_two && digits < 17) {
+                char    up[64];
+
+                if (float_text_one_unit_up(value, digits, up, sizeof up)
+                 && strtod(up, NULL) == value) {
+                    memcpy(text, up, strlen(up) + 1);
+                    break;
+                }
+            }
         }
     }
     /*
