@@ -764,6 +764,7 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
         head->hash      = hash;
         /*  Counts live beside the table now; see om_mt.h.  */
         ST_store_relaxed(&st_om_refcounts[index], 0);
+        ST_store_relaxed(&st_om_rises[index], 0);
         if (flags & ST_FMT_POINTERS) {
             uint32_t    i;
 

@@ -16,6 +16,7 @@
 
 st_atomic_ptr  *st_om_table;
 st_atomic_uint *st_om_refcounts;
+st_atomic_uint *st_om_rises;
 uint32_t         st_om_table_size;
 uint32_t         st_om_table_max = ST_OM_MAX_OBJECTS_CEILING;
 
@@ -600,6 +601,29 @@ bucket_release(om_magazine *mag, unsigned bucket)
          */
         if (!head || (head->flags & ST_FMT_FREE))
             continue;
+        /*
+         *  Freed at the release of its last retirement, and no earlier.
+         *
+         *  An object dropped, stored again by a thread that still held it
+         *  -- what the epoch is there to allow -- and dropped again is
+         *  retired twice, into two buckets, maybe two workers' (Bugs08
+         *  OM-17).  The first bucket freed it on its count, zero again by
+         *  then, while the second drop's own two epochs had not passed: a
+         *  thread holding it from that drop read a freed entry.  And the
+         *  second bucket then freed whatever had taken the entry since, a
+         *  new object whose count was still zero because nothing had
+         *  stored it yet.  So each rise of the count from zero is counted
+         *  (OM_increase_ref_object) and each release takes one back: an
+         *  object is freed only by the release that takes the last, when
+         *  every retirement has had its two epochs.  A release that leaves
+         *  a rise standing was overtaken by a later store; an object whose
+         *  count is above zero is alive; either way it is left, to a later
+         *  release or to the collector.  An entry freed and reused cannot
+         *  be reached here: every retirement of the old object was
+         *  released before the last one freed it.
+         */
+        if (ST_fetch_sub_acq_rel(&st_om_rises[mag->pending[bucket][i]], 1) != 1)
+            continue;
         if (ST_load_relaxed(OM_refcount_of(p)) != 0)
             continue;       /*  resurrected; leave it to the collector  */
         OM_deallocate(p);
@@ -867,7 +891,9 @@ OM_init(void)
     if (ST_vm_commit((void *) st_om_table,
                      (size_t) initial * sizeof *st_om_table) != 0
      || ST_vm_commit((void *) st_om_refcounts,
-                     (size_t) initial * sizeof *st_om_refcounts) != 0) {
+                     (size_t) initial * sizeof *st_om_refcounts) != 0
+     || ST_vm_commit((void *) st_om_rises,
+                     (size_t) initial * sizeof *st_om_rises) != 0) {
         release_tables();
         return -1;
     }
@@ -1006,6 +1032,9 @@ grow_tables_within(uint32_t entries, uint32_t cap)
         size = table_reserved;
     if (ST_vm_commit((void *) st_om_refcounts,
                      (size_t) size * sizeof *st_om_refcounts) != 0)
+        return 0;
+    if (ST_vm_commit((void *) st_om_rises,
+                     (size_t) size * sizeof *st_om_rises) != 0)
         return 0;
     if (ST_vm_commit((void *) st_om_table,
                      (size_t) size * sizeof *st_om_table) != 0)
@@ -1169,8 +1198,11 @@ release_tables(void)
                   (size_t) table_reserved * sizeof *st_om_table);
     ST_vm_release((void *) st_om_refcounts,
                   (size_t) table_reserved * sizeof *st_om_refcounts);
+    ST_vm_release((void *) st_om_rises,
+                  (size_t) table_reserved * sizeof *st_om_rises);
     st_om_table     = NULL;
     st_om_refcounts = NULL;
+    st_om_rises     = NULL;
     table_reserved  = 0;
 }
 
@@ -1190,7 +1222,9 @@ reserve_tables(void)
                               (size_t) want * sizeof *st_om_table);
         st_om_refcounts = (st_atomic_uint *) ST_vm_reserve(
                               (size_t) want * sizeof *st_om_refcounts);
-        if (st_om_table && st_om_refcounts)
+        st_om_rises     = (st_atomic_uint *) ST_vm_reserve(
+                              (size_t) want * sizeof *st_om_rises);
+        if (st_om_table && st_om_refcounts && st_om_rises)
             break;
         release_tables();
         if (want <= least)
@@ -1661,6 +1695,7 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
                 reuse->size      = size;
                 reuse->flags     = format;
                 ST_store_relaxed(&st_om_refcounts[index], 0);
+                ST_store_relaxed(&st_om_rises[index], 0);
                 reuse->hash      = next_identity_hash(mag);
                 mag->live_delta  += 1;
                 note_bytes(mag, (int64_t) bytes);
@@ -1721,6 +1756,7 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
                 free(OM_table_get(index));
                 OM_table_set(index, head);
                 ST_store_relaxed(&st_om_refcounts[index], 0);
+                ST_store_relaxed(&st_om_rises[index], 0);
                 mag->live_delta  += 1;
                 note_bytes(mag, (int64_t) bytes);
                 OM_increase_ref(class_pointer);
@@ -1849,6 +1885,7 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
     }
     OM_table_set(index, head);
     ST_store_relaxed(&st_om_refcounts[index], 0);
+    ST_store_relaxed(&st_om_rises[index], 0);
     if (index >= (uint32_t) ST_load_relaxed(&st_om_table_limit))
         ST_store_release(&st_om_table_limit, index + 1);
     live_bytes += bytes;
@@ -2113,6 +2150,7 @@ release_one(st_oop p)
             head->flags     = ST_FMT_FREE;
             head->size      = (uint32_t) freed_bytes;
             ST_store_relaxed(&st_om_refcounts[index], 0);
+            ST_store_relaxed(&st_om_rises[index], 0);
             head->class_oop = 0;        /*  not on the global chain  */
             OM_table_set(index, head);
             if (freed_bytes > OM_RECYCLE_CAP)
@@ -2147,6 +2185,7 @@ release_one(st_oop p)
     head->flags     = ST_FMT_FREE;
     head->size      = 0;
     ST_store_relaxed(&st_om_refcounts[index], 0);
+    ST_store_relaxed(&st_om_rises[index], 0);
     head->class_oop = free_head;
     OM_table_set(index, head);
     free_head = index;
@@ -2907,8 +2946,16 @@ OM_increase_ref_object(st_oop p)
     /*
      *  Relaxed: two threads counting the same object must not lose an
      *  update, but nothing else is ordered by this.
+     *
+     *  A count that rises from zero is noted beside it while workers run,
+     *  so that the epoch frees an object at the release of its LAST
+     *  retirement and at no earlier one (Bugs08 OM-17; see bucket_release).
+     *  The first store into a new object is a rise too; its retirement is
+     *  released against it.  Without workers nothing is retired, and an
+     *  object whose rises were not noted is left to the collector.
      */
-    ST_fetch_add_relaxed(OM_refcount_of(p), 1);
+    if (ST_fetch_add_relaxed(OM_refcount_of(p), 1) == 0 && WORKER_count() > 0)
+        ST_fetch_add_acq_rel(&st_om_rises[p >> 1], 1);
 }
 
 /*
@@ -3643,6 +3690,7 @@ collect_at_safepoint(void *unused)
     for (index = 1; index < (uint32_t) ST_load_relaxed(&st_om_table_limit); ++index) {
         if (OM_table_get(index))
             ST_store_relaxed(&st_om_refcounts[index], 0);
+            ST_store_relaxed(&st_om_rises[index], 0);
     }
 
     if (report)
@@ -3756,8 +3804,16 @@ collect_at_safepoint(void *unused)
             continue;
         if (OM_table_get(index)->flags & ST_FMT_FREE)
             continue;
-        if (ST_load_relaxed(&st_om_refcounts[index]) != 0)
+        /*
+         *  Every retirement is forgotten at a collection (the buckets are
+         *  emptied above) and the count is rebuilt, so the rises begin
+         *  again from it: one for a count above zero, the rise its next
+         *  retirement will be released against (Bugs08 OM-17).
+         */
+        if (ST_load_relaxed(&st_om_refcounts[index]) != 0) {
+            ST_store_relaxed(&st_om_rises[index], 1);
             continue;
+        }
         /*
          *  And not reached, whatever its count says.  The walk reached it
          *  and a thread the safepoint does not park -- the timer letting go
@@ -3788,6 +3844,7 @@ collect_at_safepoint(void *unused)
             head->flags     = ST_FMT_FREE;
             head->size      = 0;
             ST_store_relaxed(&st_om_refcounts[index], 0);
+            ST_store_relaxed(&st_om_rises[index], 0);
             head->class_oop = free_head;
             OM_table_set(index, head);
             free_head = index;

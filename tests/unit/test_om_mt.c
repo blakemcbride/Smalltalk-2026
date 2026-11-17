@@ -1808,6 +1808,71 @@ om14_worker(st_worker *self, void *user)
             ++om14_freed;
 }
 
+/*
+ *  OM-17: an object dropped, stored again and dropped again on a worker,
+ *  one epoch apart, so retired into two buckets.  What the release of the
+ *  first bucket leaves, and whether an object made after it survives the
+ *  release of the second.
+ */
+static int  om17_kept_after_first;
+static int  om17_new_survives;
+static int  om17_freed_after_last;
+
+/*
+ *  A worker moves the epoch on only once it has retired enough to be worth
+ *  it (ADVANCE_SCAN_MIN in om_mt.c), so each step here is given that many
+ *  small objects to retire first, and then moves it by exactly one.
+ */
+static void
+om17_step(void)
+{
+    unsigned    i;
+
+    for (i = 0; i < 64; ++i) {
+        st_oop  filler = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+
+        OM_increase_ref(filler);
+        OM_decrease_ref(filler);
+    }
+    OM_epoch_step();
+}
+
+static void
+om17_worker(st_worker *self, void *user)
+{
+    st_oop      holder;
+    st_oop      p;
+    st_oop      q;
+    unsigned    i;
+
+    (void) self;
+    (void) user;
+    holder = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+    OM_increase_ref(holder);
+    p = OM_instantiate_pointers(ST_CLASS_ARRAY, 2);
+    /*
+     *  Settled: after a step this worker has published the epoch before
+     *  the current one, G, so the next step enters G and moves it to G + 1.
+     */
+    for (i = 0; i < 3; ++i)
+        om17_step();
+    OM_store_pointer(0, holder, p);
+    OM_store_pointer(0, holder, ST_NIL);        /*  retired, at G  */
+    om17_step();                                /*  G + 1  */
+    OM_store_pointer(0, holder, p);             /*  stored again  */
+    OM_store_pointer(0, holder, ST_NIL);        /*  retired, at G + 1  */
+    om17_step();                                /*  G + 2  */
+    om17_step();                                /*  the bucket of G  */
+    om17_kept_after_first = OM_is_object(p);
+    q = OM_instantiate_pointers(ST_CLASS_ARRAY, 2);
+    om17_step();                                /*  the bucket of G + 1  */
+    om17_new_survives = OM_is_object(q)
+                     && OM_fetch_class(q) == ST_CLASS_ARRAY;
+    om17_freed_after_last = q != p && !OM_is_object(p);
+    OM_store_pointer(0, holder, q);
+    OM_decrease_ref(holder);
+}
+
 /*  Set, or with NULL remove, an environment variable OM_init reads.  */
 static void
 set_env(const char *name, const char *value)
@@ -1972,6 +2037,23 @@ test_bugs8l_om(void)
     CHECK_EQ_INT(WORKER_start(1, om14_worker, NULL), 0);
     WORKER_stop();
     CHECK_EQ_INT(om14_freed, OM14_BIG);
+    (void) OM_collect();
+
+    /*
+     *  OM-17.  An object retired twice, into the buckets of two epochs,
+     *  was freed by the first of them on its count, zero again by then,
+     *  while the second retirement's epochs had not passed; and the second
+     *  then freed the object made since in the same entry.  Freed now by
+     *  the release of its last retirement only.  Before: freed after the
+     *  first bucket, and the new object freed under the worker holding it.
+     */
+    printf("  Bugs08 OM-17: an object retired twice is freed by its last "
+           "retirement only\n");
+    CHECK_EQ_INT(WORKER_start(1, om17_worker, NULL), 0);
+    WORKER_stop();
+    CHECK(om17_kept_after_first);
+    CHECK(om17_new_survives);
+    CHECK(om17_freed_after_last);
     (void) OM_collect();
 }
 

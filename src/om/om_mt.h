@@ -187,6 +187,14 @@ typedef struct {
  */
 extern st_atomic_uint  *st_om_refcounts;
 
+/*
+ *  Beside each count, how many times it has risen from zero less how many
+ *  of the object's retirements have been released (Bugs08 OM-17; see
+ *  bucket_release in om_mt.c).  Kept only while workers run; zero, or
+ *  out of step, means `leave it to the collector', which is always safe.
+ */
+extern st_atomic_uint  *st_om_rises;
+
 static inline st_atomic_uint *
 OM_refcount_of(st_oop p)
 {
