@@ -1965,6 +1965,7 @@ win_errno(DWORD error)
     case ERROR_TOO_MANY_OPEN_FILES: return EMFILE;
     case ERROR_FILENAME_EXCED_RANGE: return ENAMETOOLONG;
     case ERROR_INVALID_NAME:        return EINVAL;
+    case ERROR_DIRECTORY:           return ENOTDIR;
     case ERROR_NOT_ENOUGH_MEMORY:
     case ERROR_OUTOFMEMORY:         return ENOMEM;
     default:                        return EIO;
@@ -2260,31 +2261,52 @@ st_file_pread(int fd, void *buf, size_t count, int64_t off)
     if (!ReadFile(h, buf, (DWORD) count, &got, &ov)) {
         /*  Reading at or past the end is an end, not a fault -- which is
          *  what a POSIX pread answers 0 for.  */
-        if (GetLastError() == ERROR_HANDLE_EOF)
+        DWORD   error = GetLastError();
+
+        if (error == ERROR_HANDLE_EOF)
             return 0;
-        errno = EIO;
+        errno = win_errno(error);
         return -1;
     }
     return (int64_t) got;
 }
 
+/*
+ *  All of it or -1 with errno, as the POSIX half is (Bugs07 FILES-12), and
+ *  with the reason Windows gave (Bugs08 FILES-9, the Windows item).  This
+ *  said EIO for every failure of WriteFile and answered a short count
+ *  as it came: a full disk or a quota was `write:, Input/output error'
+ *  here where POSIX says `No space left on device'.  The rest of a short
+ *  write is written, and the write that cannot place a byte fails with
+ *  the reason.
+ */
 static int64_t
 st_file_pwrite(int fd, const void *buf, size_t count, int64_t off)
 {
     HANDLE      h = (HANDLE) _get_osfhandle(fd);
-    OVERLAPPED  ov;
-    DWORD       put = 0;
+    const char *at = (const char *) buf;
+    size_t      done = 0;
 
     if (h == INVALID_HANDLE_VALUE) {
         errno = EBADF;
         return -1;
     }
-    win_overlapped(&ov, off);
-    if (!WriteFile(h, buf, (DWORD) count, &put, &ov)) {
-        errno = EIO;
-        return -1;
+    while (done < count) {
+        OVERLAPPED  ov;
+        DWORD       put = 0;
+
+        win_overlapped(&ov, off + (int64_t) done);
+        if (!WriteFile(h, at + done, (DWORD) (count - done), &put, &ov)) {
+            errno = win_errno(GetLastError());
+            return -1;
+        }
+        if (put == 0) {
+            errno = EIO;
+            return -1;
+        }
+        done += put;
     }
-    return (int64_t) put;
+    return (int64_t) done;
 }
 
 /*
@@ -2309,34 +2331,66 @@ st_file_append(int fd, const void *buf, size_t count, size_t *placed)
         errno = EBADF;
         return -1;
     }
-    memset(&ov, 0, sizeof ov);
-    ov.Offset     = 0xFFFFFFFFu;
-    ov.OffsetHigh = 0xFFFFFFFFu;
-    wrote = WriteFile(h, buf, (DWORD) count, &put, &ov);
-    *placed = (size_t) put;
-    if (!wrote || put != (DWORD) count || !GetFileSizeEx(h, &size)) {
-        errno = EIO;
+    /*
+     *  A short append is finished by a second append, as the POSIX half
+     *  finishes one, and a failure says what Windows said (Bugs08
+     *  FILES-9): EIO for all of them made a full disk `Input/output
+     *  error'.
+     */
+    while (*placed < count) {
+        memset(&ov, 0, sizeof ov);
+        ov.Offset     = 0xFFFFFFFFu;
+        ov.OffsetHigh = 0xFFFFFFFFu;
+        put = 0;
+        wrote = WriteFile(h, (const char *) buf + *placed,
+                          (DWORD) (count - *placed), &put, &ov);
+        *placed += (size_t) put;
+        if (!wrote) {
+            errno = win_errno(GetLastError());
+            return -1;
+        }
+        if (put == 0) {
+            errno = EIO;
+            return -1;
+        }
+    }
+    if (!GetFileSizeEx(h, &size)) {
+        errno = win_errno(GetLastError());
         return -1;
     }
     return (int64_t) size.QuadPart;
 }
 
+/*
+ *  The pattern has room for any path the callers allow, 4,096 bytes, and
+ *  one longer than that is refused rather than listed as a truncated
+ *  pattern -- one wrong directory, or `No such file' (Bugs08 FILES-9, the
+ *  Windows item); and a failure says what Windows said, where it was
+ *  ENOENT for every one.
+ */
 static int
 st_dir_open(st_dir *d, const char *path)
 {
-    char        pattern[1024];
+    char        pattern[4096 + sizeof "\\*"];
     wchar_t    *wpattern;
+    int         n;
 
     d->name = NULL;
     d->h = INVALID_HANDLE_VALUE;
-    snprintf(pattern, sizeof pattern, "%s\\*", path);
-    wpattern = ST_wide_from_utf8(pattern);
-    if (wpattern) {
-        d->h = FindFirstFileW(wpattern, &d->data);
-        free(wpattern);
+    n = snprintf(pattern, sizeof pattern, "%s\\*", path);
+    if (n < 0 || (size_t) n >= sizeof pattern) {
+        errno = ENAMETOOLONG;
+        return 0;
     }
+    wpattern = ST_wide_from_utf8(pattern);
+    if (!wpattern) {
+        errno = ENOMEM;
+        return 0;
+    }
+    d->h = FindFirstFileW(wpattern, &d->data);
+    free(wpattern);
     if (d->h == INVALID_HANDLE_VALUE) {
-        errno = ENOENT;
+        errno = win_errno(GetLastError());
         return 0;
     }
     d->pending = 1;
