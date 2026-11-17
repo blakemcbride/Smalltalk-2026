@@ -903,8 +903,11 @@
  *
  *  3595 -> 3596 with Bugs08 NET-5: HttpClient>>replyAfter:from:method:,
  *  the reply a server sent before it stopped taking the request.
+ *
+ *  3596 -> 3597 with Bugs08 NET-7: LLM>>reading:do:, so a reply that is
+ *  JSON in the wrong shape is an LLMError.
  */
-#define LIB_METHODS             3596
+#define LIB_METHODS             3597
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3558,7 +3561,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3290347);
+    check_integer("(SourceFiles at: 1) contents size", 3293372);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16920,6 +16923,74 @@ test_bugs8l_1b(void)
                  "printString",
                  "((200 'hello' 'a Content-Length: 3' ) (200 'hello' 'a b' ) 'NetError' 'NetError' "
                  "(200 'hello' 'a' ) )");
+
+    /*
+     *  NET-7.  A 2xx reply or stream event that is JSON in the wrong shape
+     *  escaped lib/LLM as a MessageNotUnderstood or a JSONError, which an
+     *  `on: LLMError do:' does not catch: a delta that is missing or a
+     *  String, a content that is a String or holds a number, a tool_use
+     *  whose input is a String, choices that are a number or hold one, a
+     *  message that is a String or a number, tool calls that are not
+     *  objects, and a tool call with no function, no name or arguments
+     *  that are not an object.  Each is now an LLMError, from a listener
+     *  of the check's own (LLMTestCase's); and Anthropic's events written
+     *  `data:  {' with two spaces, which were all skipped and the answer
+     *  reported cut off, are read.  Before: (MessageNotUnderstood
+     *  JSONError MessageNotUnderstood JSONError MessageNotUnderstood
+     *  JSONError LLMError LLMError ), (MessageNotUnderstood JSONError
+     *  JSONError MessageNotUnderstood MessageNotUnderstood
+     *  MessageNotUnderstood MessageNotUnderstood 'ok' ) and
+     *  (MessageNotUnderstood MessageNotUnderstood MessageNotUnderstood
+     *  MessageNotUnderstood MessageNotUnderstood 'ok' ).
+     */
+    check_string("| t run ev stop | t := AnthropicTest new. run := [:reply :streamed | t "
+                 "serving: reply do: [:url | [ | c | c := (Anthropic apiKey: 'k' model: "
+                 "'m') url: url; yourself. streamed ifTrue: [c send: 'hi' do: [:p | ]] "
+                 "ifFalse: [c send: 'hi']] on: Error do: [:e | e class name]]]. ev := "
+                 "'{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}'. "
+                 "stop := '{\"type\":\"message_stop\"}'. ^{run value: (t events: "
+                 "{'{\"type\":\"content_block_delta\",\"index\":0}'. ev. stop}) value: "
+                 "true. run value: (t events: "
+                 "{'{\"type\":\"content_block_delta\",\"delta\":\"x\"}'. ev. stop}) "
+                 "value: true. run value: (t events: {'{\"type\":\"message_delta\"}'. ev. "
+                 "stop}) value: true. run value: (t chunked: '{\"content\":\"plain\"}') "
+                 "value: false. run value: (t chunked: '{\"content\":[5]}') value: false. "
+                 "run value: (t chunked: "
+                 "'{\"content\":[{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"x\",\"input\":\"s\"}]}') "
+                 "value: false. run value: (t chunked: '5') value: false. run value: (t "
+                 "events: {' ', ev. ' ', stop}) value: true} printString",
+                 "(LLMError LLMError LLMError LLMError LLMError LLMError LLMError 'ok' )");
+    check_string("| t run ev | t := OpenAITest new. run := [:reply :streamed | t serving: "
+                 "reply do: [:url | [ | c | c := (OpenAI apiKey: 'k' model: 'm') url: "
+                 "url; yourself. streamed ifTrue: [c send: 'hi' do: [:p | ]] ifFalse: [c "
+                 "send: 'hi']] on: Error do: [:e | e class name]]]. ev := "
+                 "'{\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}'. ^{run value: (t "
+                 "events: {'{\"choices\":5}'. ev. '[DONE]'}) value: true. run value: (t "
+                 "events: {'{\"choices\":[5]}'. ev. '[DONE]'}) value: true. run value: (t "
+                 "chunked: '{\"choices\":[{\"message\":\"x\"}]}') value: false. run "
+                 "value: (t chunked: "
+                 "'{\"choices\":[{\"message\":{\"tool_calls\":[5]}}]}') value: false. run "
+                 "value: (t chunked: "
+                 "'{\"choices\":[{\"message\":{\"tool_calls\":\"x\"}}]}') value: false. "
+                 "run value: (t chunked: "
+                 "'{\"choices\":[{\"message\":{\"tool_calls\":[{\"id\":\"a\"}]}}]}') "
+                 "value: false. run value: (t chunked: "
+                 "'{\"choices\":[{\"message\":{\"tool_calls\":[{\"function\":{\"arguments\":\"{}\"}}]}}]}') "
+                 "value: false. run value: (t chunked: "
+                 "'{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}') value: false} "
+                 "printString",
+                 "(LLMError LLMError LLMError LLMError LLMError LLMError LLMError 'ok' )");
+    check_string("| t run | t := OllamaTest new. run := [:reply | t serving: reply do: "
+                 "[:url | [(Ollama model: 'm') url: url; send: 'hi'] on: Error do: [:e | "
+                 "e class name]]]. ^{run value: (t chunked: '{\"message\":5}'). run "
+                 "value: (t chunked: '{\"message\":{\"tool_calls\":[5]}}'). run value: (t "
+                 "chunked: '{\"message\":{\"tool_calls\":[{}]}}'). run value: (t chunked: "
+                 "'{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"f\",\"arguments\":5}}]}}'). "
+                 "run value: (t chunked: "
+                 "'{\"message\":{\"tool_calls\":[{\"function\":{\"arguments\":{}}}]}}'). "
+                 "run value: (t chunked: '{\"message\":{\"content\":\"ok\"}}')} "
+                 "printString",
+                 "(LLMError LLMError LLMError LLMError LLMError 'ok' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

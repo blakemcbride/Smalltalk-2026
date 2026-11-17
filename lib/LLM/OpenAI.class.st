@@ -182,11 +182,20 @@ OpenAI >> toolCallsOf: aReply [
 	calls := OrderedCollection new.
 	list := (self messageOf: aReply) at: 'tool_calls' ifAbsent: [nil].
 	list isNil ifTrue: [^calls].
-	list do: [:each |
+	list do: [:each | | name arguments |
 		function := each objectAt: 'function'.
 		text := (self string: 'arguments' of: function) ifNil: [''].
-		calls add: (LLMToolCall id: (each stringAt: 'id') name: (function stringAt: 'name')
-			arguments: (text trimmed isEmpty ifTrue: [JSONObject new] ifFalse: [self documentFrom: text]))].
+		arguments := text trimmed isEmpty ifTrue: [JSONObject new] ifFalse: [self documentFrom: text].
+		"A tool call with no name, or with arguments that are not an
+		 object, is a malformed reply, not a nil that `no tool named ',
+		 nil' fails on later or a send the tool's block fails on (Bugs08
+		 NET-7); with no id it is answered under '', as Anthropic's is."
+		(arguments isKindOf: JSONObject)
+			ifFalse: [^self malformed: aReply because: 'a tool call''s arguments are not an object'].
+		name := (self string: 'name' of: function)
+			ifNil: [^self malformed: aReply because: 'a tool call has no name'].
+		calls add: (LLMToolCall id: ((self string: 'id' of: each) ifNil: ['']) name: name
+			arguments: arguments)].
 	^calls
 ]
 

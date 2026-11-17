@@ -147,11 +147,18 @@ Ollama >> toolCallsOf: aReply [
 	message isNil ifTrue: [^calls].
 	list := message at: 'tool_calls' ifAbsent: [nil].
 	list isNil ifTrue: [^calls].
-	list do: [:each |
+	list do: [:each | | name |
 		function := each objectAt: 'function'.
 		arguments := function at: 'arguments' ifAbsent: [JSONObject new].
 		arguments isString ifTrue: [arguments := self documentFrom: arguments].
-		calls add: (LLMToolCall id: (function stringAt: 'name') name: (function stringAt: 'name') arguments: arguments)].
+		"Arguments that are not an object, and a call with no name, are a
+		 malformed reply here and not a send that fails when the tool runs
+		 (Bugs08 NET-7)."
+		(arguments isKindOf: JSONObject)
+			ifFalse: [^self malformed: aReply because: 'a tool call''s arguments are not an object'].
+		name := (self string: 'name' of: function)
+			ifNil: [^self malformed: aReply because: 'a tool call has no name'].
+		calls add: (LLMToolCall id: name name: name arguments: arguments)].
 	^calls
 ]
 

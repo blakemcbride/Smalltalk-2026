@@ -213,13 +213,21 @@ Anthropic >> streamedTextOf: aLine [
 ]
 
 { #category : 'the wire' }
-Anthropic >> streamedTextOfEvent: payload [
+Anthropic >> streamedTextOfEvent: aString [
 	"Server-sent events: `event: name' lines, which say nothing the data
 	 does not, and data that is a JSON document -- on one line or more;
 	 LLM>>nextEventFrom: has joined them.  The text is in
 	 content_block_delta's text_delta; message_delta carries the stop
-	 reason; message_stop is the end; error is an error."
-	| event type delta |
+	 reason; message_stop is the end; error is an error.
+
+	 THE DATA IS TRIMMED FIRST, as OpenAI's reader trims it (Bugs08
+	 NET-7).  The event-stream rule takes ONE space off after `data:', so
+	 `data:  {...}' hands over ` {...}' -- still JSON -- and this asked
+	 whether that began with `{' and skipped it: every delta of a stream
+	 written with two spaces was dropped and the answer reported cut off
+	 with no characters."
+	| payload event type delta |
+	payload := aString trimmed.
 	(payload startsWith: '{') ifFalse: [^''].
 	event := self documentFrom: payload.
 	type := (self string: 'type' of: event) ifNil: [''].

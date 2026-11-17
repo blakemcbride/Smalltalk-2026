@@ -449,14 +449,14 @@ LLM >> answerFor: messages tools: toolsOrNil do: aBlockOrNil [
 		aBlockOrNil notNil ifTrue: [^self streamFor: messages do: aBlockOrNil]].
 	rounds := 0.
 	[reply := self complete: messages tools: toolsOrNil.
-	 calls := self toolCallsOf: reply.
+	 calls := self reading: reply do: [self toolCallsOf: reply].
 	 calls isEmpty] whileFalse: [
 		(rounds := rounds + 1) > 20 ifTrue: [
 			^LLMError new signal: 'the model asked for tools twenty times in a row'].
-		messages add: (self assistantMessageOf: reply).
+		messages add: (self reading: reply do: [self assistantMessageOf: reply]).
 		results := calls collect: [:each | (self toolNamed: each name in: toolsOrNil) run: each arguments].
 		messages addAll: (self toolResultMessagesFor: calls results: results)].
-	text := self textOf: reply.
+	text := self reading: reply do: [self textOf: reply].
 	messages add: (self assistantMessage: text).
 	(aBlockOrNil notNil and: [text notEmpty]) ifTrue: [aBlockOrNil value: text].
 	^text
@@ -470,8 +470,11 @@ LLM >> checkConfigured [
 { #category : 'the loop' }
 LLM >> toolNamed: aName in: tools [
 	"The tool of that name, or one that says there is none: a model that
-	 invents a tool is told so, and asked again, rather than failed."
-	^tools detect: [:each | each name = aName] ifNone: [LLMTool missing: aName]
+	 invents a tool is told so, and asked again, rather than failed.  So is
+	 one that asks for a tool when it was offered none at all -- tools is
+	 nil then, and `nil detect:' escaped as a MessageNotUnderstood (Bugs08
+	 NET-7)."
+	^(tools ifNil: [#()]) detect: [:each | each name = aName] ifNone: [LLMTool missing: aName]
 ]
 
 { #category : 'the loop' }
@@ -482,7 +485,7 @@ LLM >> complete: messages tools: toolsOrNil [
 	lastStopReason := nil.
 	reply := self postJson: (self requestBodyFor: messages tools: toolsOrNil stream: false) to: self chatUrl.
 	lastResponse := reply.
-	lastStopReason := self stopReasonOf: reply.
+	lastStopReason := self reading: reply do: [self stopReasonOf: reply].
 	^reply
 ]
 
@@ -517,9 +520,10 @@ LLM >> streamFor: messages do: aBlock [
 	out := WriteStream on: (String new: 256).
 	self postJson: (self requestBodyFor: messages tools: nil stream: true) to: self chatUrl
 		linesUntil: [:line |
-			piece := self isEventStream
-				ifTrue: [self streamedTextOfEvent: line]
-				ifFalse: [self streamedTextOf: line].
+			piece := self reading: line do: [
+				self isEventStream
+					ifTrue: [self streamedTextOfEvent: line]
+					ifFalse: [self streamedTextOf: line]].
 			piece isNil ifTrue: [streamEnded := true].
 			(piece notNil and: [piece notEmpty]) ifTrue: [
 				out nextPutAll: piece.
@@ -607,6 +611,35 @@ LLM >> malformed: aReply because: aReason [
 		signal: self class name, ' answered ',
 			(lastStatus ifNil: ['a success']) printString,
 			' with a reply this client cannot read (', aReason, '): ', text
+]
+
+{ #category : 'http' }
+LLM >> reading: aReply do: aBlock [
+	"aBlock's value: a subclass reading aReply -- a whole reply, a
+	 streamed line or an event's data -- with a reply it cannot read an
+	 LLMError (malformed:because:) and not this package's own exception.
+
+	 A REPLY THAT IS JSON IN THE WRONG SHAPE IS MALFORMED TOO (Bugs08
+	 NET-7).  documentFrom: made a body that is not JSON an LLMError, and
+	 the readers made a missing content, choices or message one; one
+	 level further in they did not: a `delta' that is a String, `choices'
+	 that is a number, a tool call that is not an object, a `content'
+	 block that is a number -- each reached a typed accessor (objectAt:, arrayAt:)
+	 that raised JSONError, or an untyped one that answered nil or a
+	 number and a send to it that was not understood.  A gateway's 200
+	 with its own envelope is the case malformed:because: was written for,
+	 and an `on: LLMError do:' did not catch any of these.  So whatever a
+	 reader raises other than an LLMError -- these readers raise nothing
+	 of their own but LLMErrors, so anything else is the reply's shape --
+	 is the malformed reply, named and quoted.  Only the reading is
+	 wrapped: a tool's own block, and the caller's block a stream is
+	 handed to, raise what they raise."
+	^aBlock
+		on: Error
+		do: [:e |
+			(e isKindOf: LLMError)
+				ifTrue: [e pass]
+				ifFalse: [e return: (self malformed: aReply because: e messageText)]]
 ]
 
 { #category : 'http' }
