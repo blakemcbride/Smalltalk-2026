@@ -835,6 +835,30 @@ test_collector(void)
 }
 
 /*
+ *  VM-state slot 7, the processes a snapshot holds, is a root of this
+ *  collector as it is of the threaded one (Bugs08 BB-11): an Array named
+ *  by nothing but the slot outlives a collection, counted once.  Before,
+ *  nothing visited the slot here, and the collection freed the Array.
+ */
+static void
+test_held_processes_slot_is_a_root(void)
+{
+    st_oop  pairs = OM_instantiate_pointers(ST_CLASS_ARRAY, 2);
+
+    CHECK(OM_is_object(pairs));
+    if (!OM_is_object(pairs))
+        return;
+    OM_increase_ref(pairs);
+    st_om_vm_state[ST_VM_HELD_PROCESSES] = pairs;
+    (void) OM_collect();
+    CHECK(OM_is_object(pairs) && OM_fetch_class(pairs) == ST_CLASS_ARRAY);
+    CHECK_EQ_INT(OM_count_bits(pairs), 1);
+    st_om_vm_state[ST_VM_HELD_PROCESSES] = ST_NIL;
+    OM_decrease_ref(pairs);
+    CHECK(!OM_is_object(pairs));
+}
+
+/*
  *  become: here exchanges two table entries' bodies and leaves each
  *  entry's count where it was, because the count is how many references
  *  name the ENTRY.  And nextInstance walks the table: every instance
@@ -1104,6 +1128,7 @@ main(void)
     test_allocation();
     test_allocation_churn();
     test_collector();
+    test_held_processes_slot_is_a_root();
     test_become_and_instances();
     test_bugs7f_om();
     test_crossing_object_release();

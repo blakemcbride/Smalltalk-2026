@@ -6,6 +6,7 @@
  */
 
 #include "om_bb.h"
+#include "om.h"              /*  the VM-state slots, for OM_collect  */
 #include "st_atomic.h"
 
 #include <stdlib.h>
@@ -494,6 +495,16 @@ OM_collect(void)
      */
     for (entry = 2; entry <= ST_SELECTOR_CANNOT_INTERPRET; entry += 2)
         mark_visit((st_oop) entry);
+    /*
+     *  And the holds a snapshot was taken across, VM-state slot 7 (Bugs08
+     *  SCHED-6): a root of the collector's own, as in om_mt.c, because the
+     *  interpreter's root walk leaves that one slot to the collector -- the
+     *  threaded one visits it before any root provider is installed, and
+     *  this one did not visit it at all, so a collection between the
+     *  snapshot publishing the Array and the write, or after the load and
+     *  before SCHED_reset took it, freed it under the slot (Bugs08 BB-11).
+     */
+    mark_visit(st_om_vm_state[ST_VM_HELD_PROCESSES]);
     if (root_provider)
         root_provider(mark_visit);
 
