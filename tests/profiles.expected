@@ -384,9 +384,14 @@
 # the profile loads Pharo's System-Time as pharo-time does.  The other rows
 # do not move.
 #
+# lib/Crypto-Tests adds two with Bugs08 TESTS-1, an HMAC key and a PBKDF2
+# password of exactly the 64-byte block, the longest RFC 2104 uses as it
+# stands rather than hashing.  Every profile loads Crypto-Tests, so every row
+# moved by two.
+#
 # profile               run  passed
 st2026                  578  578
-pharo-announcements     641  641
-pharo-time              1200 1200
-pharo-weak              3236 3236
-pharo-collections       2314 2314
+pharo-announcements     643  643
+pharo-time              1202 1202
+pharo-weak              3238 3238
+pharo-collections       2316 2316
