@@ -16923,6 +16923,39 @@ test_bugs8_lib(void)
 }
 
 /*
+ *  Bugs08, the library's lows (group 4b): collections, strings, numbers,
+ *  and what pharo-collections and pharo-time put in place of 1983's.
+ *  Image-side, in-process doIts under evaluate()'s twenty-million-bytecode
+ *  budget, as test_bugs8_lib's; what belongs to a pharo-* profile is asked
+ *  of that profile's image through -eval.
+ */
+static void
+test_bugs8l_4b(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  KERNA-16.  A character literal is decoded from UTF-8 into the
+     *  Latin-1 Character of its code point; a string literal keeps its
+     *  UTF-8 bytes.  So e-acute is Character 233 after a $ and the two
+     *  bytes C3 A9 between quotes, and a character literal is not found
+     *  in a string that holds the same letter.  Chapter 15 says so now
+     *  and says to search with a String; these hold the reading it
+     *  describes and the String searches it recommends.
+     */
+    check_string("^{$\xC3\xA9 asInteger. '\xC3\xA9' size. "
+                 "  ('caf\xC3\xA9' includes: $\xC3\xA9). "
+                 "  ('caf\xC3\xA9' includesSubstring: '\xC3\xA9'). "
+                 "  ('caf\xC3\xA9' indexOfSubCollection: '\xC3\xA9' startingAt: 1). "
+                 "  ('caf\xC3\xA9' copyReplaceAll: '\xC3\xA9' with: 'e'). "
+                 "  [(String with: $\xC3\xA9) asJsonString] on: JSONError do: "
+                 "    [:e | #refused]} printString",
+                 "(233 2 false true 4 'cafe' refused )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the library's lows (group 3b): numbers, collections, strings,
  *  dates and JSON.  Image-side, in-process doIts under evaluate()'s
  *  twenty-million-bytecode budget, as test_bugs8_lib's; what belongs to a
@@ -20864,6 +20897,7 @@ main(void)
     test_bugs8m_vm();
     test_bugs8l_2a();
     test_bugs8_lib();
+    test_bugs8l_4b();
     test_bugs8l_3b();
     test_bugs8m_lib();
     test_bugs8l_2b();

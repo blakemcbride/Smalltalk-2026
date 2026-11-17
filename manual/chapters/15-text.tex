@@ -117,10 +117,27 @@ at the send.
 \ct{Character} here is the Blue Book's: a unique entry in
 \ct{CharacterTable}, which has 256 of them. \ct{Character value: 256} raises
 \ct{SubscriptOutOfBounds}, and a \ct{String} is a byte array of them, so there
-is no Unicode above Latin-1 and no wide string. Source files are read as
-UTF-8 and a multi-byte sequence in one is scanned as a single character, so a
-character literal past 255 is refused by its code point when the file is read
-rather than mis-scanned into two.
+is no Unicode above Latin-1 and no wide string.
+\end{stwarn}
+
+\begin{stwarn}
+\textbf{A character literal is Latin-1; a string literal is UTF-8.} Source
+files are UTF-8, and the compiler reads the two kinds of literal differently.
+After a \ct|$| it decodes the multi-byte sequence into one code point and
+answers the \ct{Character} of that number, so e-acute written after a \ct|$|
+is \ct{Character value: 233}, and a character literal past 255 is refused by
+its code point when the file is read rather than mis-scanned into two. Between
+quotes it decodes nothing: e-acute in a string or symbol literal is the two
+bytes \ct{C3 A9}, and so is every other piece of text the system handles---a
+JSON value, a request body, a Tonel source, a file read from disk. The two
+spellings of one non-ASCII character never meet. \ct{includes:},
+\ct{indexOf:} and \ct{occurrencesOf:} given such a character literal answer
+that it is absent from a string that holds it, and a \ct{String} built from
+one (\ct{String with:}, \ct{copyWith:}, \ct{nextPut:}) holds a Latin-1 byte
+that is not UTF-8, which \ct{asJsonString} refuses with \ct{JSONError}. To
+find, count or replace a non-ASCII character in text, write it as a String:
+\ct{includesSubstring:}, \ct{indexOfSubCollection:startingAt:} and
+\ct{copyReplaceAll:with:} take one. A character literal is for ASCII.
 \end{stwarn}
 
 \section{Building strings}
