@@ -2822,17 +2822,29 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
         unsigned        unrunnable = 0;
         unsigned        shown = 0;
         unsigned        broken = 0;
+        unsigned        unread = 0;
         uint64_t        saved_budget = evaluate_budget;
 
         evaluate_budget = UINT64_C(2000000);
         memset(&list, 0, sizeof list);
+        /*
+         *  A file that could not be read is a failure of the gate, not a
+         *  file with nothing in it (Bugs08 COMP-3).  It contributed no
+         *  examples, so none of them failed, and the status was 0: a
+         *  Makefile line whose path went stale after a rename -- or was
+         *  mistyped the day it was written -- passed for ever, the one
+         *  line on stderr the only sign.  -syntax and -primitives already
+         *  fail on an unreadable file; so does this.
+         */
         for (i = 0; i < doctest_paths->count; ++i) {
             char    scan_error[512] = "";
 
             if (!DOCTEST_scan(doctest_paths->items[i], &list,
-                              scan_error, sizeof scan_error))
+                              scan_error, sizeof scan_error)) {
                 fprintf(stderr, "st2026: %s: %s\n",
                         doctest_paths->items[i], scan_error);
+                ++unread;
+            }
         }
         for (i = 0; i < list.count; ++i) {
             /*
@@ -2917,12 +2929,16 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
         }
         fprintf(stderr, "st2026: %u doctests in %u methods of %u files: "
                         "%u passed, %u wrong, %u need something not here, "
-                        "%u broken\n",
+                        "%u broken",
                 list.count, list.methods, list.files,
                 passed, wrong, unrunnable, broken);
+        if (unread)
+            fprintf(stderr, "; %u file%s could not be read", unread,
+                    unread == 1 ? "" : "s");
+        fputc('\n', stderr);
         DOCTEST_free(&list);
         evaluate_budget = saved_budget;
-        if (wrong || unrunnable || broken)
+        if (wrong || unrunnable || broken || unread)
             return 1;
     }
 

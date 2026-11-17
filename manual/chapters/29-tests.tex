@@ -168,9 +168,11 @@ broken & it raised anything else, or would not compile. \textbf{This is a
 \end{center}
 
 Every example that did not pass is named with its reason, a dozen of them at
-most, and the exit status is 0 only when every example passed, so a run of
-\ct{-doctests} is a gate a build script can ask. A comment may hold several
-examples: each ends at the statement end after its expected value, so an
+most, and the exit status is 0 only when every example passed and every file
+named could be read, so a run of \ct{-doctests} is a gate a build script can
+ask: a path that is mistyped, or that a rename left behind, fails it. A
+comment may hold several examples: each ends at the statement end after its
+expected value, so an
 example may be written with a period after it, and the next may follow on
 the same line or the next.
 

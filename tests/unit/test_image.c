@@ -15241,6 +15241,33 @@ test_bugs8l_3a(void)
                  "^r asArray printString",
                  "(false 1 true nil false true false true )");
 
+    /*
+     *  COMP-3.  A file -doctests cannot read fails the run, and the summary
+     *  counts it.  Before: `cannot open', then `0 doctests in 0 methods of
+     *  0 files: 0 passed, 0 wrong, 0 need something not here, 0 broken'
+     *  and status 0, so a mistyped path passed a build script's gate.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char    command[4096];
+        char    text[16384];
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-3: no temporary directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile " PROFILE
+                     " -doctests '%s/nosuch.st'", dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "; 1 file could not be read\nrc=1",
+                          "COMP-3 -doctests of a file that is not there");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
