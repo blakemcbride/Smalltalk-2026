@@ -1291,12 +1291,29 @@ provide_roots(om_visit_fn visit)
     NET_visit_tokens(visit_token, NULL);
     SCHED_visit_async_roots(visit);
     visit(SCHED_pending_process());
-    visit(st_om_vm_state[ST_VM_INPUT_SEMAPHORE]);
-    visit(st_om_vm_state[ST_VM_DISPLAY]);
-    visit(st_om_vm_state[ST_VM_CLASS_BLOCK_CLOSURE]);
-    visit(st_om_vm_state[ST_VM_SELECTOR_ABOUT_TO_RETURN]);
-    visit(st_om_vm_state[ST_VM_SELECTOR_OUT_OF_MEMORY]);
-    visit(st_om_vm_state[ST_VM_SELECTOR_DEPTH_EXCEEDED]);
+    /*
+     *  And every VM-state slot, each once (Bugs08 OM-11).  These were named
+     *  one by one, and the list stopped at slot 5: #corruptMethod, slot 6,
+     *  added with image version 6 and counted by the bootstrap like the
+     *  others, was never visited.  The collector zeroes every count and
+     *  rebuilds it from what the roots reach, so the VM's reference to the
+     *  Symbol went uncounted at every collection; once the method, the
+     *  organization and the Symbol table let go of it the Symbol was
+     *  reclaimed under the slot, corrupt_method sent whatever took its
+     *  entry, and an image saved after that would not load (`VM state
+     *  slot 6 holds 0x709e, which is not an object').  A loop, so that the
+     *  next slot cannot be left out the same way.  All but the held
+     *  processes, which the threaded collector visits itself, before any
+     *  root provider is installed (Bugs08 SCHED-6): visited here too it
+     *  would be counted twice, and its Array never freed.
+     */
+    {
+        unsigned    slot;
+
+        for (slot = 0; slot < ST_VM_STATE_SLOTS; ++slot)
+            if (slot != ST_VM_HELD_PROCESSES)
+                visit(st_om_vm_state[slot]);
+    }
     if (extra_roots)
         extra_roots(visit);
 }

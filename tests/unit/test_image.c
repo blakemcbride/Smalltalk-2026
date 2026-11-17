@@ -15364,6 +15364,61 @@ test_bugs8l_1a(void)
         }
     }
 
+    /*
+     *  OM-11.  The root provider visited the VM-state slots 0 to 5 and not
+     *  6, #corruptMethod, so every collection recounted that Symbol without
+     *  the VM's reference.  Once the method, the organization and the
+     *  Symbol table let go of it, the next collection freed it under the
+     *  slot, and the image saved after that would not load.  Here a run
+     *  drops all three, collects, counts the #corruptMethod Symbols that
+     *  are left -- one, the VM's -- and saves and quits; a second run
+     *  loads that image, which goes on from the save and reports.  Before:
+     *  the count was 0 and the second run refused the image, `VM state
+     *  slot 6 holds 0x..., which is not an object'.  From a saved image,
+     *  since a -bootstrap run still holds the Symbol through the
+     *  bootstrap's own structures.
+     */
+    {
+        static const char *const startup =
+            "Compiler evaluate: (Smalltalk arguments isEmpty"
+            " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])";
+        char    dir[] = "/tmp/st2026-bugs8l-om11-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL OM-11: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE " -startup \"%s\""
+                " -o %s/om11.im >/dev/null 2>&1;"
+                " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/om11.im"
+                " -workers 1 \"| c | Symbol class compile: 'zzDrop: s | i |"
+                " i := (s stringhash rem: USTable size) + 1. USTable at: i put:"
+                " ((USTable at: i) copyWithout: s)' classified: 'probe'."
+                " Object removeSelectorSimply: ('corrupt', 'Method') asSymbol."
+                " Object organization removeElement:"
+                " ('corrupt', 'Method') asSymbol."
+                " Symbol zzDrop: ('corrupt', 'Method') asSymbol."
+                " Smalltalk garbageCollect."
+                " c := (Symbol allInstances select: [:s | s size = 13"
+                " and: [s asString = ('corrupt', 'Method')]]) size."
+                " Smalltalk snapshotAs: '%s/r6' thenQuit: true."
+                " ('om11 ', c printString, ' loads') displayNl\";"
+                " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/r6.im"
+                " -workers 1",
+                startup, dir, dir, dir, dir);
+            if (!bugs5_sys_output_has(dir, command, "om11 1 loads")) {
+                ++st_test_failures;
+                printf("  FAIL OM-11: the VM's #corruptMethod should outlive"
+                       " the image's references, and the image load\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
