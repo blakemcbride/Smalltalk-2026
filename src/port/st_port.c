@@ -1211,6 +1211,19 @@ ST_file_sync(FILE *f)
 {
     if (fflush(f) != 0)
         return -1;
+#ifdef __APPLE__
+    /*
+     *  On macOS fsync hands the bytes to the drive and goes no further:
+     *  the drive may hold them in its own cache, in any order, and the
+     *  documented way to reach the medium is F_FULLFSYNC (Bugs08 FILES-9,
+     *  the macOS item).  OM_image_save renames the new image over the old
+     *  one once this answers, so a power cut after `wrote x.im' could
+     *  leave the renamed image short there.  A file system that does not
+     *  do F_FULLFSYNC -- some network ones -- refuses it, and gets fsync.
+     */
+    if (fcntl(fileno(f), F_FULLFSYNC) == 0)
+        return 0;
+#endif
     return fsync(fileno(f)) == 0 ? 0 : -1;
 }
 
