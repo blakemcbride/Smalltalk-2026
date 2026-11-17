@@ -7030,6 +7030,48 @@ bugs8_om1(void)
     }
 }
 
+/*
+ *  Bugs08 OM-16.  OM-1 told a process with no lift after one collection
+ *  that left what is alive at the ceiling, and left the FIRST runaway --
+ *  the one the reserve is lifted for -- on the old loop: a whole-table
+ *  collection that freed what its own churn had used, a retry, and back,
+ *  twenty times at ST_MAX_OBJECTS=1048576 before it was told.  One
+ *  runaway alone, on two workers; it is told after one collection at the
+ *  ceiling now, beside the few the table's growth to it takes.
+ */
+static void
+bugs8_om16(void)
+{
+    static char out[65536];
+    int         status;
+    unsigned    collections;
+
+    status = bugs8_om1_run("bugs8-om16.st",
+        "| a r |\n"
+        "r := [a := OrderedCollection new. [a add: (Array new: 1)] repeat]\n"
+        "  on: OutOfMemory do: [:e | a := nil. e return: #caught].\n"
+        "^r\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL OM-16: could not run the server\n");
+    } else {
+        collections = om_collections_logged(out);
+        printf("  OM-16: a lone runaway was told after %u collections\n",
+               collections);
+        expect(out, "contentsOfEntireFile ==> caught",
+               "Bugs08 OM-16 the runaway is told");
+        expect(out, "3 + 4 ==> 7", "Bugs08 OM-16 the pool carried on");
+        ++st_test_checks;
+        if (collections > 12) {
+            ++st_test_failures;
+            printf("  FAIL Bugs08 OM-16: %u collections, want 12 or fewer\n",
+                   collections);
+        }
+    }
+}
+
 int
 main(void)
 {
@@ -7729,6 +7771,7 @@ main(void)
     bugs8_sched14();
     bugs8_om13();
     bugs8_om1();
+    bugs8_om16();
 
     unlink(IMAGE);
     unlink(BATCH);

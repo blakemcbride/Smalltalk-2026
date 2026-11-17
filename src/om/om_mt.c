@@ -1498,6 +1498,36 @@ reserve_full_here(void)
 }
 
 /*
+ *  The same question before any lift (Bugs08 OM-16).  OM-1's test asks it
+ *  only once the reserve is raised, so the FIRST process to run the table
+ *  up to the ceiling went round the old loop: a whole-table collection
+ *  freed the few entries its own churn had used, the retry took one, and
+ *  a handful of allocations later it was back -- twenty collections at
+ *  ST_MAX_OBJECTS=1048576, each finding 258, 195, 144 ... 3, 0 entries
+ *  free, before the table could not grow and it was told.  At the default
+ *  64M-entry ceiling each of those stops every worker for seconds.
+ *
+ *  Before a lift what is alive cannot pass the ceiling, so "at the
+ *  ceiling" is within a slack of it: a 1,024th of the ceiling, and never
+ *  under 1,024 entries.  A collection that leaves less free than that
+ *  buys fewer allocations than the next whole-table collection costs, and
+ *  a program left there does little but collect; it is told now, as it
+ *  would be at the end of that loop, and #outOfMemory gives it the first
+ *  lift.  Only once the table has stopped growing: below the ceiling a
+ *  full table grows instead.  Under the table lock, after a collection.
+ */
+static int
+ceiling_full_here(void)
+{
+    uint32_t    slack = st_om_table_max / 1024u;
+
+    if (slack < 1024u)
+        slack = 1024u;
+    return !reserve_raised && st_om_table_size >= st_om_table_max
+        && (uint64_t) live_objects + slack >= st_om_table_max;
+}
+
+/*
  *  The byte bound, set from what is alive now: at the end of a collection,
  *  and after an image is loaded.  Every worker is parked or there are none.
  */
@@ -1771,7 +1801,7 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
          *  a forked process's last send of terminateActive, ends that
          *  process and nothing else (interp.c, do_return).
          */
-        if (reserve_full_here()) {
+        if (reserve_full_here() || ceiling_full_here()) {
             ST_mutex_unlock(&table_lock);
             free(head);
             table_refused = 1;
