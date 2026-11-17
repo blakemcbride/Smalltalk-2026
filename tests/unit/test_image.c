@@ -1022,8 +1022,11 @@
  *
  *  3656 -> 3658 with Bugs08 KERNA-18: Dictionary>>intersection: and
  *  union:, over bindings where Collection's gathered values.
+ *
+ *  3658 -> 3660 with Bugs08 KERNA-19: Semaphore>>storeOn:, which writes
+ *  the excess signals, and Mutex>>storeOn:, a free Mutex.
  */
-#define LIB_METHODS             3664
+#define LIB_METHODS             3666
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3684,7 +3687,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3369988);
+    check_integer("(SourceFiles at: 1) contents size", 3371876);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17100,6 +17103,28 @@ test_bugs8l_4b(void)
                  "(1->2 3->5 6->7 ) 3 "
                  "'a Dictionary''s union: takes a Dictionary or Associations, "
                  "and 2 is not one' 2 )");
+
+    /*
+     *  KERNA-19.  A Semaphore stored as Collection>>storeOn: writes it:
+     *  `((Semaphore new))' and its waiters, never its excess signals, so
+     *  `Semaphore forMutualExclusion' read back with none and a Mutex
+     *  read back locked -- the copy's critical: waited for ever -- and a
+     *  held Mutex wrote its owner, a Process, which did not finish.  A
+     *  Semaphore writes its signals now and a Mutex writes `(Mutex new)',
+     *  whoever holds it, so a JSONObject read back can be compared.
+     *  Before: `did not finish'.
+     */
+    check_string("| s m j k | s := Semaphore forMutualExclusion. "
+                 "m := Compiler evaluate: s storeString. "
+                 "j := Mutex new. k := Compiler evaluate: (j critical: [j storeString]). "
+                 "^{s storeString. s critical: [#ran]. m critical: [#ran]. "
+                 "  (Compiler evaluate: (Semaphore new signal; signal; yourself) storeString) "
+                 "    storeString. "
+                 "  j critical: [j storeString]. k critical: [#ran]. "
+                 "  (Compiler evaluate: (JSONObject new at: #a put: 1; yourself) storeString) "
+                 "    = (JSONObject new at: #a put: 1; yourself)} printString",
+                 "('((Semaphore new) instVarAt: 3 put: 1; yourself)' ran ran "
+                 "'((Semaphore new) instVarAt: 3 put: 2; yourself)' '(Mutex new)' ran true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

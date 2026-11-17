@@ -160,3 +160,21 @@ Mutex >> printOn: aStream [
 	aStream nextPutAll: (owner isNil ifTrue: ['free'] ifFalse: ['held']).
 	aStream nextPut: $)
 ]
+
+
+{ #category : 'printing' }
+Mutex >> storeOn: aStream [
+	"`(Mutex new)': a free Mutex, whatever state I am in.
+
+	 Object>>storeOn: wrote my Semaphore and my owner.  The Semaphore's
+	 storeString dropped its signal (Bugs08 KERNA-19, mended in
+	 Semaphore>>storeOn:), so every stored Mutex read back held by nobody
+	 and the first critical: on it waited for ever; and a held one wrote
+	 its owner, a Process, whose storeString is its whole stack and did
+	 not finish.  Who holds a lock is a fact about a running process, not
+	 something an expression can make again: the copy a reader gets is a
+	 lock of its own, as JSONObject>>postCopy gives a copy a new Mutex.
+	 So every object holding one -- a JSONObject, a JSONArray, a
+	 connection, a cache -- stores into one that can be entered."
+	aStream nextPutAll: '(Mutex new)'
+]

@@ -579,9 +579,9 @@ JSONObject >> printOn: aStream [
 	 printString is what the Inspector, the Transcript and every debugger
 	 line shows, and for this class the JSON text IS the useful description.
 	 It is not re-readable Smalltalk, which is what printOn: is nominally
-	 for; storeOn: was never re-readable for this class either, and a name
-	 for the class in front of the text tells a reader nothing they cannot
-	 see from the braces."
+	 for; storeOn: is that, and makes a JSONObject whose Mutex can be
+	 entered (Bugs08 KERNA-19).  A name for the class in front of the text
+	 tells a reader nothing they cannot see from the braces."
 
 	JSONWriter write: self on: aStream
 ]

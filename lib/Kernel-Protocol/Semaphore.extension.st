@@ -1,5 +1,6 @@
 "
-A semaphore is not copied deeply, and a copy of one has none of its waiters.
+A semaphore is not copied deeply, and a copy of one has none of its waiters;
+nor does the expression its storeString writes.
 "
 Extension { #name : 'Semaphore' }
 
@@ -42,4 +43,28 @@ Semaphore >> copy [
 	"See shallowCopy: a Semaphore with my excess signals and none of my
 	 waiters.  LinkedList>>copy copies the links, which here are Processes."
 	^self shallowCopy postCopy
+]
+
+
+{ #category : '*Kernel-Protocol' }
+Semaphore >> storeOn: aStream [
+	"An expression for a Semaphore like me with nobody waiting on it: my
+	 excess signals, and any fields a subclass adds -- what shallowCopy
+	 keeps, for the reason it gives.
+
+	 Collection>>storeOn:, which a Semaphore inherits as a LinkedList,
+	 writes `((Semaphore new))' and then the elements -- the waiting
+	 processes -- and not the count, which is the whole of a Semaphore's
+	 state when nobody waits.  So `Semaphore forMutualExclusion' read back
+	 with no signal, and a Mutex, or anything holding one, read back
+	 locked for ever: the first critical: on the copy waited on a signal
+	 that was never coming (Bugs08 KERNA-19).  A process is not something
+	 an expression can make again, and is waiting on ONE semaphore, so no
+	 waiter is written."
+	aStream nextPutAll: '(('; nextPutAll: self class name; nextPutAll: ' new)'.
+	LinkedList instSize + 1 to: self class instSize do: [:i |
+		aStream nextPutAll: ' instVarAt: '; print: i; nextPutAll: ' put: '.
+		(self instVarAt: i) storeOn: aStream.
+		aStream nextPut: $;].
+	aStream nextPutAll: ' yourself)'
 ]
