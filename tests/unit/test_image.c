@@ -1094,8 +1094,11 @@
  *  3685 -> 3686 with Bugs08 KERNB-17: TonelReader>>typeIn:under:, the
  *  #type a header asks for, a weak or ephemeron superclass's when it
  *  names none.
+ *
+ *  3686 -> 3687 with Bugs08 FILES-7: SystemDictionary>>changesCopyFor:,
+ *  which tells an image snapshotAs: writes which changes file is its.
  */
-#define LIB_METHODS             3686
+#define LIB_METHODS             3687
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3764,8 +3767,11 @@ test_browsing(void)
      *
      *  3406526 -> 3408047 with Bugs08 KERNB-17: TonelReader>>typeIn:under:
      *  and the two readers that ask it.
+     *
+     *  3408047 -> 3410287 with Bugs08 FILES-7: snapshotAs: notes the copy
+     *  a start of the image it writes has to open (changesCopyFor:).
      */
-    check_integer("(SourceFiles at: 1) contents size", 3408047);
+    check_integer("(SourceFiles at: 1) contents size", 3410287);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20275,6 +20281,72 @@ test_bugs8l_5b(void)
              "oldFileNamed: '%s/r2.txt') contentsOfEntireFile. q} "
              "printString", dir, dir, dir, dir, dir, dir);
     check_string(expression, "('renamed' false 'onetwo' 'removed' )");
+
+    /*
+     *  FILES-7.  An image saved as app.im -- by saveAs: (f7a) and by
+     *  snapshotAs: (f7b) -- over an app.im that had been run and had
+     *  logged a method into app.im.changes comes back reading the
+     *  app.changes saved with it: myWork's source is myWork's.  While it
+     *  runs, a second st2026 of it is refused on app.changes, the file it
+     *  writes.  And an image copied by hand with its changes file as
+     *  hand.im.changes still reads that, with a stale hand.changes
+     *  beside it.  Before: `(false '...app.im.changes' 'arlier ^#a_...'
+     *  )' -- another method's text -- for both saves, and the second
+     *  st2026 refused on app.im.changes.
+     */
+    {
+        int     ok;
+
+        snprintf(expression, sizeof expression,
+            "(for m in a b; do D=%s/f7$m; mkdir $D && cp %s/base.im $D/dev.im"
+            " && : >$D/dev.im.changes && cp %s/base.im $D/app.im"
+            " && : >$D/app.im.changes || exit 1;"
+            " if [ $m = a ]; then s=saveAs; else s=snapshotAs; fi;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/app.im -workers 1"
+            " \"Object compile: 'earlier ^#a_method_accepted_in_the_earlier"
+            "_app_image_some_time_ago' classified: 'old'. 1\""
+            " >/dev/null 2>&1;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/dev.im -workers 1"
+            " \"| r | Object compile: 'myWork ^#accepted_in_dev' classified:"
+            " 'mine'. r := Smalltalk $s: '$D/app' thenQuit: false. (Array"
+            " with: r with: (SourceFiles at: 2) name with: ([(Object"
+            " sourceCodeAt: #myWork) asString] on: Error do: [:e | e return:"
+            " 'ERR'])) printString displayNl. r ifFalse: [| n | n := 0."
+            " (FileStream fileNamed: '$D/up') close. [(Disk includesKey:"
+            " '$D/go') or: [(n := n + 1) > 600]] whileFalse: [(Delay"
+            " forMilliseconds: 50) wait]]\" >/dev/null 2>&1;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/app.im -workers 1"
+            " nil >$D/a.txt 2>&1 &"
+            " n=0; while [ ! -e $D/up ] && [ $n -lt 300 ]; do sleep 0.1;"
+            " n=$((n+1)); done;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/app.im -workers 1"
+            " nil; echo \"B$m exit $?\"; touch $D/go; wait; cat $D/a.txt;"
+            " rm -f $D/up; done;"
+            " D=%s/f7a; cp $D/app.im $D/hand.im && cp $D/app.changes"
+            " $D/hand.im.changes && cp $D/app.im.changes $D/hand.changes &&"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/hand.im -workers 1"
+            " nil)",
+            dir, dir, dir, dir);
+        ok = bugs8l_5b_image()
+          && bugs5_sys_output_has(dir, expression,
+                 "f7a/app.changes' 'myWork ^#accepted_in_dev' )")
+          && bugs8n_output_has(dir,
+                 "f7b/app.changes' 'myWork ^#accepted_in_dev' )")
+          && bugs8n_output_has(dir,
+                 "f7a/app.changes is already open by another st2026")
+          && bugs8n_output_has(dir,
+                 "f7b/app.changes is already open by another st2026")
+          && bugs8n_output_has(dir, "Ba exit 1")
+          && bugs8n_output_has(dir,
+                 "f7a/hand.im.changes' 'myWork ^#accepted_in_dev' )");
+        ++st_test_checks;
+        if (!ok) {
+            ++st_test_failures;
+            printf("  FAIL FILES-7: a saved image should read the changes"
+                   " file saved with it (output in %s/out.txt)\n", dir);
+            keep = 1;
+        }
+    }
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);

@@ -2189,20 +2189,40 @@ st_replace_carrying_lock(const char *from, const char *to)
  *  one runs, where POSIX admits it.  Not run on Windows; compiled with
  *  zig.
  */
+/*
+ *  And the locks taken here are remembered (Bugs08 FILES-7), since
+ *  ST_file_lock_for_life answers 0 for a lock this process holds as for
+ *  one another process holds: saveAs: one name, then another, then the
+ *  first again was refused as `another st2026 writing it'.  A few are
+ *  enough -- each is a save under a new name -- and past them a name is
+ *  not remembered, which costs only that refusal.  Every caller holds the
+ *  sources lock or runs before the interpreter starts.
+ */
+static char     changes_locks_taken[8][4096 + sizeof ".lock"];
+static int      changes_locks_count;
+
 static int
 st_take_changes_lock(const char *path)
 {
     char    lock[4096 + sizeof ".lock"];
     int     taken;
+    int     i;
     int     n = snprintf(lock, sizeof lock, "%s.lock", path);
 
     if (n < 0 || (size_t) n >= sizeof lock) {
         errno = ENAMETOOLONG;
         return -1;
     }
+    for (i = 0; i < changes_locks_count; ++i)
+        if (strcmp(changes_locks_taken[i], lock) == 0)
+            return 0;
     taken = ST_file_lock_for_life(lock);
-    if (taken == 1)
+    if (taken == 1) {
+        if (changes_locks_count < 8)
+            memcpy(changes_locks_taken[changes_locks_count++], lock,
+                   (size_t) n + 1);
         return 0;
+    }
     if (taken == 0)
         errno = EBUSY;
     return -1;
@@ -2824,6 +2844,13 @@ int
 ST_replace_changes_file(const char *from, const char *to)
 {
     return st_replace_carrying_lock(from, to);
+}
+
+/*  See prim.h.  */
+int
+ST_take_changes_lock(const char *path)
+{
+    return st_take_changes_lock(path);
 }
 
 /*

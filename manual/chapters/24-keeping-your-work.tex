@@ -105,7 +105,9 @@ with the image, and why it is created beside it automatically.
 \ct{snapshotAs:} copies it beside the new image as \ct{saveAs:} does, and an
 image that arrives without a changes file of its own---a copy made with
 \ct{cp}---gets a copy of the one it names at its first load, if that file is
-still where it was.
+still where it was. An image saved as \ct{name.im} reads the
+\ct{name.changes} saved with it, even where a \ct{name.im.changes} that
+an earlier image of that name wrote is still beside it.
 
 An image started where its changes file cannot be written---a read-only
 directory, a read-only file---keeps the source of what that run compiles in

@@ -670,30 +670,39 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 condenseChanges keep the file as `.old' once more (Bugs08
 	 FILES-15).
 
-	 And ChangesFileStamps is made three long first, so that primitive 97
+	 And ChangesFileStamps is made four long first, so that primitive 97
 	 has somewhere to note how long the changes file is as it writes the
 	 image: a -serve start cuts the file back to that length (Bugs08
-	 COMP-24; see changesFileStamps)."
-	| justSnapped imageFile finalizer socket clocks held |
+	 COMP-24; see changesFileStamps).
+
+	 And the image written notes, in the fourth, the copy a start of it
+	 has to open when that is not the file the name would find first
+	 (Bugs08 FILES-7; see changesCopyFor:).  Set under Delay's lock with
+	 the file's name, so a second process's snapshot cannot write it into
+	 this one's image, and cleared with the lock, in this run and in the
+	 run that resumes, which has been handed its file by then."
+	| justSnapped imageFile finalizer socket clocks held stamps copy |
 	Cursor execute show.
 	self logChange: '''----SNAPSHOT----'''.
 	Disk == nil ifFalse:
 		[imageFile := Disk fileClass new.
 		 imageFile fileName: (Disk pathFor: imageFilePrefix , '.im').
-		 self copyChangesFileTo: imageFilePrefix , '.changes'].
+		 self copyChangesFileTo: imageFilePrefix , '.changes'.
+		 copy := self changesCopyFor: imageFilePrefix].
 	self releaseExternalViews.
 	Transcript cr; show: 'Snapshot at: ', Time dateAndTimeNow printString.
 	clocks := Delay snapshotClocks.
 	held := Array new: 1.
-	self changesFileStamps.
+	stamps := self changesFileStamps.
 	[Delay preSnapshot: held.
 	 Cursor wait show.
 	 "Name the file for primitive 97, which is how beSnapshotFile and
 	  snapshotPrimitive are one mechanism split across two sends."
-	 imageFile == nil ifFalse: [imageFile beSnapshotFile].
+	 imageFile == nil ifFalse: [imageFile beSnapshotFile. stamps at: 4 put: copy].
 	 justSnapped := self snapshotPrimitive isNil.
 	 justSnapped & quitIfTrue ifTrue: [self quitPrimitive]]
 		ensure: [(held at: 1) == true ifTrue: [
+			stamps at: 4 put: nil.
 			Delay postSnapshot: (justSnapped == true ifFalse: [clocks])]].
 	(justSnapped and: [imageFile notNil])
 		ifTrue: [self noteChangesSavedAs: imageFilePrefix].
@@ -840,13 +849,19 @@ SystemDictionary >> changesFileStamps [
 	 written, or nil: the VM notes it as it writes the image, and a -serve
 	 start cuts the file back to it, keeping what it cuts as
 	 `<changes>.unsaved' (src/main.c, cut_back_the_changes_file; Bugs08
-	 COMP-24).  An Array of two, from an image saved before there was a
-	 third, is lengthened here, which is why snapshotAs:thenQuit: asks."
+	 COMP-24).
+
+	 And fourth, nil but in the image a snapshotAs: writes: there, the
+	 copy of the changes file a start of that image has to open, where the
+	 name would find another first (src/main.c,
+	 choose_the_saved_spelling; Bugs08 FILES-7).  A shorter Array, from an
+	 image saved before there were these, is lengthened here, which is
+	 why snapshotAs:thenQuit: asks."
 	| stamps longer |
 	stamps := self at: #ChangesFileStamps ifAbsent: [nil].
-	stamps isNil ifTrue: [^self at: #ChangesFileStamps put: (Array new: 3)].
-	stamps size >= 3 ifTrue: [^stamps].
-	longer := Array new: 3.
+	stamps isNil ifTrue: [^self at: #ChangesFileStamps put: (Array new: 4)].
+	stamps size >= 4 ifTrue: [^stamps].
+	longer := Array new: 4.
 	1 to: stamps size do: [:i | longer at: i put: (stamps at: i)].
 	^self at: #ChangesFileStamps put: longer
 ]
@@ -856,23 +871,55 @@ SystemDictionary >> noteChangesSavedAs: imageFilePrefix [
 	"The image has just been written as imageFilePrefix, '.im'.  If the
 	 changes file a start of that image will open is this image's own,
 	 the image on disk now agrees with it, and condenseChanges may keep a
-	 copy of it as `.old' again (Bugs08 FILES-15).  A start opens
-	 <prefix>.im.changes when there is one and <prefix>.changes when there
-	 is not (src/main.c, changes_file_of); a snapshot to another name
-	 writes another image against a copy, and leaves this one's saved
+	 copy of it as `.old' again (Bugs08 FILES-15).
+
+	 A start opens this image's own file whenever it is one of the two
+	 spellings, <prefix>.im.changes or <prefix>.changes: the first because
+	 it is found first, the second because the image names it (src/main.c,
+	 choose_the_saved_spelling; Bugs08 FILES-7).  A snapshot to another
+	 name writes another image against a copy, and leaves this one's saved
 	 image where it was."
-	| stamps changes mine target |
+	| stamps changes mine |
 	stamps := self at: #ChangesFileStamps ifAbsent: [^self].
 	SourceFiles == nil ifTrue: [^self].
 	changes := SourceFiles at: 2.
 	(changes isKindOf: FileStream) ifFalse: [^self].
 	mine := Disk realPathNamed: changes name.
 	mine isNil ifTrue: [^self].
-	target := Disk pathFor: imageFilePrefix , '.im.changes'.
-	(Disk includesKey: target)
-		ifFalse: [target := Disk pathFor: imageFilePrefix , '.changes'].
-	((Disk includesKey: target) and: [(Disk realPathNamed: target) = mine])
-		ifTrue: [stamps at: 2 put: (stamps at: 1)]
+	(Array with: imageFilePrefix , '.im.changes' with: imageFilePrefix , '.changes')
+		do: [:each | | target |
+			target := Disk pathFor: each.
+			((Disk includesKey: target) and: [(Disk realPathNamed: target) = mine])
+				ifTrue: [^stamps at: 2 put: (stamps at: 1)]]
+]
+
+{ #category : '*System-Snapshot' }
+SystemDictionary >> changesCopyFor: imageFilePrefix [
+	"The copy of the changes file snapshotAs: has just written beside the
+	 image it is about to save as imageFilePrefix, '.im', when a start of
+	 that image has to be told to open it; nil when it does not.
+
+	 A start opens <prefix>.im.changes when there is one (src/main.c,
+	 changes_file_of).  When that is the file this image logs into -- a
+	 save under its own name -- it is the file the saved methods point
+	 into, and the copy is not wanted.  When it is any other file -- the
+	 changes file of an earlier image of that name, which the save
+	 overwrites -- the copy is the only file holding what the saved
+	 methods point into, and the image written has to say so: without
+	 this, its methods read their source from the earlier image's file, at
+	 offsets meaning nothing there (Bugs08 FILES-7).  saveAs: has made the
+	 copy this image's own, and the image names it; it is answered too."
+	| changes copy first mine |
+	SourceFiles == nil ifTrue: [^nil].
+	changes := SourceFiles at: 2.
+	(changes isKindOf: FileStream) ifFalse: [^nil].
+	copy := Disk pathFor: imageFilePrefix , '.changes'.
+	(Disk includesKey: copy) ifFalse: [^nil].
+	first := Disk pathFor: imageFilePrefix , '.im.changes'.
+	mine := Disk realPathNamed: changes name.
+	((Disk includesKey: first) and: [(Disk realPathNamed: first) = mine])
+		ifTrue: [^nil].
+	^copy
 ]
 
 { #category : '*System' }

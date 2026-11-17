@@ -54,6 +54,17 @@ extern int  ST_changes_lock_fd;
 int     ST_replace_changes_file(const char *from, const char *to);
 
 /*
+ *  Hold this process's changes-file lock on the file at `path' from now
+ *  on, letting go of the one held -- primitive 131's command 8, for the
+ *  driver's own use: an image loaded beside two changes files is handed
+ *  the one its methods point into, which need not be the one locked
+ *  before it was read (src/main.c, name_changes_file_after; Bugs08
+ *  FILES-7).  Zero, or -1 with errno: EWOULDBLOCK (EBUSY on Windows)
+ *  when another process holds it.
+ */
+int     ST_take_changes_lock(const char *path);
+
+/*
  *  What primitive 97 calls just before it writes the image, every other
  *  worker parked: the driver's note of what it has to know, at a later
  *  start, about the moment the image was saved -- the length of the

@@ -222,7 +222,7 @@ print_version(void)
 #endif
 }
 
-static void name_changes_file_after(const char *image_path);
+static int  name_changes_file_after(const char *image_path);
 static int  changes_file_of(const char *image_path, char *out,
                             size_t out_len);
 
@@ -239,7 +239,8 @@ load(const char *path)
         fprintf(stderr, "st2026: %s\n", err[0] ? err : "image load failed");
         return -1;
     }
-    name_changes_file_after(path);
+    if (name_changes_file_after(path) != 0)
+        return -1;
     return 0;
 }
 
@@ -306,6 +307,10 @@ load(const char *path)
 static char changes_made_here[1024];
 #endif
 
+/*  Whether this process holds the lock, so that it can be moved with the
+ *  file it guards (name_changes_file_after, Bugs08 FILES-7).  */
+static int  changes_locked;
+
 static int
 hold_the_changes_file(const char *image_path)
 {
@@ -316,9 +321,13 @@ hold_the_changes_file(const char *image_path)
 #ifdef ST_WINDOWS
     {
         char    lock[sizeof path + sizeof ".lock"];
+        int     taken;
 
         snprintf(lock, sizeof lock, "%s.lock", path);
-        if (ST_file_lock_for_life(lock) != 0)
+        taken = ST_file_lock_for_life(lock);
+        if (taken == 1)
+            changes_locked = 1;
+        if (taken != 0)
             return 1;       /*  ours, or a file we cannot open: see above  */
     }
 #else
@@ -331,8 +340,10 @@ hold_the_changes_file(const char *image_path)
     }
     if (ST_changes_lock_fd < 0)
         return 1;
-    if (flock(ST_changes_lock_fd, LOCK_EX | LOCK_NB) == 0)
+    if (flock(ST_changes_lock_fd, LOCK_EX | LOCK_NB) == 0) {
+        changes_locked = 1;
         return 1;
+    }
     close(ST_changes_lock_fd);
     ST_changes_lock_fd = -1;
 #endif
@@ -658,7 +669,8 @@ store_named(st_oop object, const char *name, st_oop value)
  *  changes file that does not exist, and the source it had already written
  *  would be orphaned beside it.  So the first spelling wins if that file is
  *  there, the second is used if that one is, and the first is made if
- *  neither is.
+ *  neither is -- save that when both are there, the image says which is
+ *  its own (choose_the_saved_spelling, Bugs08 FILES-7).
  *
  *  MADE BY COPYING, when there is something to copy (Bugs6 FILES-5).  The
  *  image's own methods point into the changes file it names: every method
@@ -753,6 +765,16 @@ copy_file(const char *from, const char *to)
     return failed ? -1 : 0;
 }
 
+/*
+ *  The changes file name_changes_file_after chose for the image it loaded,
+ *  when that is not the one changes_file_of finds first (Bugs08 FILES-7),
+ *  and the image path it was chosen for: every later question about that
+ *  image's changes file -- the put back, the cut back, the fallback to
+ *  memory -- is about the file the image was handed.
+ */
+static char changes_chosen[1024];
+static char changes_chosen_for[1024];
+
 /*  Where the changes file of the image at this path is, or should be.  */
 static int
 changes_file_of(const char *image_path, char *out, size_t out_len)
@@ -762,6 +784,10 @@ changes_file_of(const char *image_path, char *out, size_t out_len)
     int         n;
     int         m;
 
+    if (changes_chosen[0] && strcmp(image_path, changes_chosen_for) == 0) {
+        n = snprintf(out, out_len, "%s", changes_chosen);
+        return n > 0 && (size_t) n < out_len ? n : 0;
+    }
     n = snprintf(out, out_len, "%s.changes", image_path);
     if (n <= 0 || (size_t) n >= out_len)
         return 0;
@@ -779,7 +805,99 @@ changes_file_of(const char *image_path, char *out, size_t out_len)
     return m;
 }
 
-static void
+/*  The last component of a path, either separator.  */
+static const char *
+base_name_of(const char *path)
+{
+    const char *base = path;
+    const char *p;
+
+    for (p = path; *p; ++p)
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+    return base;
+}
+
+/*
+ *  Which of the two spellings is this image's, when both are there
+ *  (Bugs08 FILES-7).
+ *
+ *  A bootstrap names the changes file `<image>.changes' (app.im.changes),
+ *  and a save from inside the image writes the file beside the image it
+ *  saves as `<prefix>.changes' (app.changes): saveAs: makes that copy the
+ *  image's own, snapshotAs: writes it and goes on logging where it was.
+ *  changes_file_of takes the first spelling whenever that file exists, so
+ *  an image saved over the name of one that had been bootstrapped and
+ *  used -- anything logged into app.im.changes -- was handed the stale
+ *  file: every method trailer of the saved image is an offset into the
+ *  file it was saved against, and sourceCodeAt: answered whatever text
+ *  sat at that offset in the other one, another method's or half of one,
+ *  which the Browser showed as the method's source and an accept filed
+ *  back.  And the -serve start that cuts the file back to its saved length
+ *  (Bugs08 COMP-24) cut the wrong file.
+ *
+ *  So the image is asked.  The second spelling is this image's when the
+ *  image names it as its changes file -- what saveAs: leaves -- or when
+ *  the save that wrote the image noted it in ChangesFileStamps' fourth
+ *  element, which snapshotAs: does when it saves under a name whose
+ *  first spelling is not the file it logs into (see
+ *  SystemDictionary>>changesCopyFor:).  Last components are compared, since
+ *  a name was written from wherever the image was run; and the file must
+ *  be there.  Otherwise the first spelling wins as it always has: an image
+ *  run where it was bootstrapped, or copied by hand together with its
+ *  changes file, names the first.
+ *
+ *  The lock taken on the first spelling before the image was read
+ *  (hold_the_changes_file) moves onto the second; another st2026 holding
+ *  that one refuses this one, as two on one file are refused at start.
+ *  Answers 0, or -1 for that refusal.
+ */
+static int
+choose_the_saved_spelling(const char *image_path, const char *have,
+                          char *want, size_t want_len, int *n)
+{
+    st_oop      stamps = image_global("ChangesFileStamps");
+    st_oop      noted;
+    char        second[1024];
+    char        copy[1024];
+    size_t      len = strlen(image_path);
+    int         m;
+
+    if (len <= 3 || strcmp(image_path + len - 3, ".im") != 0)
+        return 0;
+    m = snprintf(second, sizeof second, "%.*s.changes", (int) (len - 3),
+                 image_path);
+    if (m <= 0 || (size_t) m >= sizeof second || (size_t) m >= want_len
+     || strcmp(want, second) == 0 || !file_is_there(second))
+        return 0;
+    copy[0] = '\0';
+    if (is_instance(stamps) && OM_pointer_bit(stamps)
+     && OM_fetch_word_length(stamps) >= 4) {
+        noted = OM_fetch_pointer(3, stamps);
+        if (is_instance(noted) && !OM_pointer_bit(noted))
+            OM_string_of(noted, copy, sizeof copy);
+    }
+    if (!(copy[0] && strcmp(base_name_of(copy), base_name_of(second)) == 0)
+     && !(have[0] && (strcmp(base_name_of(have), base_name_of(second)) == 0
+                      || same_file(have, second))))
+        return 0;
+    if (changes_locked && ST_take_changes_lock(second) != 0
+     && (errno == EWOULDBLOCK || errno == EAGAIN || errno == EBUSY)) {
+        fprintf(stderr,
+                "st2026: %s is already open by another st2026; two of them writing\n"
+                "st2026: one changes file lose each other's method source.  Copy\n"
+                "st2026: the image (" ST_COPY_COMMAND " %s other.im) and serve the copy.\n",
+                second, image_path);
+        return -1;
+    }
+    memcpy(want, second, (size_t) m + 1);
+    *n = m;
+    snprintf(changes_chosen_for, sizeof changes_chosen_for, "%s", image_path);
+    memcpy(changes_chosen, second, (size_t) m + 1);
+    return 0;
+}
+
+static int
 name_changes_file_after(const char *image_path)
 {
     st_oop      files;
@@ -794,14 +912,14 @@ name_changes_file_after(const char *image_path)
     uint32_t    i;
 
     if (!image_path || !*image_path)
-        return;
+        return 0;
     n = changes_file_of(image_path, want, sizeof want);
     if (n <= 0)
-        return;                         /*  a name we cannot hold  */
+        return 0;                       /*  a name we cannot hold  */
     files = image_global("SourceFiles");
     if (!is_instance(files) || !OM_pointer_bit(files)
      || OM_fetch_word_length(files) < 2)
-        return;
+        return 0;
     stream = OM_fetch_pointer(1, files);
     /*
      *  A changes stream that is not a file at all -- an image built without
@@ -811,12 +929,15 @@ name_changes_file_after(const char *image_path)
     if (!fetch_named(stream, "page", &page)
      || !fetch_named(page, "file", &file)
      || !fetch_named(file, "fileName", &name))
-        return;
+        return 0;
     have[0] = '\0';
     if (is_instance(name) && !OM_pointer_bit(name))
         OM_string_of(name, have, sizeof have);
+    if (choose_the_saved_spelling(image_path, have, want, sizeof want,
+                                  &n) != 0)
+        return -1;
     if (strcmp(have, want) == 0)
-        return;                         /*  already its own  */
+        return 0;                       /*  already its own  */
     /*
      *  Nothing behind the new name yet, and the old one still has the
      *  file the image's methods point into: copy it (see the comment at
@@ -831,13 +952,14 @@ name_changes_file_after(const char *image_path)
                 have, want, strerror(errno));
     fresh = OM_instantiate_bytes(ST_CLASS_STRING, (uint32_t) n);
     if (!OM_is_present(fresh))
-        return;
+        return 0;
     for (i = 0; i < (uint32_t) n; ++i)
         OM_store_byte(i, fresh, (uint8_t) want[i]);
     store_named(file, "fileName", fresh);
     store_named(file, "fd", ST_NIL);
     store_named(file, "lastPageNumber", ST_NIL);
     store_named(stream, "closed", ST_TRUE);
+    return 0;
 }
 
 /*
