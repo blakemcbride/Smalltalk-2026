@@ -408,51 +408,136 @@ SRC_ston_list(const st_ston_pair *pairs, unsigned count, const char *key)
 
 /*  ----------  Scraping chunk text  ----------  */
 
-/*  Pull the contents of the first single-quoted string out of a chunk.  */
+/*
+ *  The first string literal after `keyword' in a chunk, read as Smalltalk
+ *  reads one: two apostrophes inside it are one, and it is as long as it is.
+ *
+ *  It was copied into a 512-byte buffer up to the first apostrophe, and
+ *  stopped there or when the buffer was full, without a word (Bugs08
+ *  COMP-12).  So a class with more than 511 characters of instance
+ *  variable names was built with what fitted -- the tail of the list gone,
+ *  the name across byte 511 become a shorter one, and the methods that
+ *  named the rest compiled against undeclared globals -- and a category or
+ *  protocol holding a doubled apostrophe, which is how a file-out writes
+ *  one, came back cut at it: `category: 'Chk-It''s'' was Chk-It.
+ *
+ *  *out is a malloc'd copy, NULL when the keyword or a string after it is
+ *  not there at all.  Answers 0 when the string is never closed, or memory
+ *  ran out: a header that cannot be read whole is refused, not guessed at.
+ */
 static int
-quoted_after(const char *text, const char *keyword, char *out, size_t outlen)
+quoted_after(const char *text, const char *keyword, char **out)
 {
     const char *p = strstr(text, keyword);
     const char *q;
+    char       *copy;
     size_t      n = 0;
 
-    out[0] = '\0';
+    *out = NULL;
     if (!p)
-        return 0;
+        return 1;
     p += strlen(keyword);
     q = strchr(p, '\'');
     if (!q)
-        return 0;
+        return 1;
     ++q;
-    while (*q && *q != '\'' && n + 1 < outlen)
-        out[n++] = *q++;
-    out[n] = '\0';
+    copy = (char *) malloc(strlen(q) + 1);
+    if (!copy)
+        return 0;
+    for (;;) {
+        if (!*q) {
+            free(copy);
+            return 0;
+        }
+        if (*q == '\'') {
+            if (q[1] != '\'')
+                break;
+            ++q;
+        }
+        copy[n++] = *q++;
+    }
+    copy[n] = '\0';
+    *out = copy;
     return 1;
 }
 
-static void
-split_words(const char *text, st_names *out, unsigned limit)
+/*
+ *  The words of a name list, each whole: a name was cut at 255 characters
+ *  and a list at 256 names (four for the pools), the rest dropped in
+ *  silence, which is the same fault again one level down (Bugs08
+ *  COMP-12).  Answers 0 when memory ran out.
+ */
+static int
+split_words(const char *text, st_names *out)
 {
     const char *p = text;
 
-    while (*p && out->count < limit) {
-        char    word[256];
-        size_t  n = 0;
+    while (*p) {
+        const char *start;
+        char       *word;
+        size_t      n;
+        int         added;
 
         while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
             ++p;
         if (!*p)
             break;
-        while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r'
-            && n + 1 < sizeof word)
-            word[n++] = *p++;
+        start = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r')
+            ++p;
+        n = (size_t) (p - start);
+        word = (char *) malloc(n + 1);
+        if (!word)
+            return 0;
+        memcpy(word, start, n);
         word[n] = '\0';
-        if (n)
-            SRC_names_add(out, word);
+        added = SRC_names_add(out, word);
+        free(word);
+        if (!added)
+            return 0;
     }
+    return 1;
 }
 
-#define CHUNK_MAX_NAMES 256
+/*
+ *  A class header's string, or the reason it is refused, said with the
+ *  class's name and the file's line: the build stops there, as it does
+ *  for a superclass nothing defines.
+ */
+static int
+header_string(const char *text, const char *keyword, char **out,
+              const char *class_name, const char *path,
+              const st_chunk_reader *reader, char *error, size_t error_len)
+{
+    if (quoted_after(text, keyword, out))
+        return 1;
+    if (error && error_len)
+        snprintf(error, error_len, "%s: line %u: the string after %s in "
+                                   "%s's definition does not end, or there "
+                                   "was no memory to read it",
+                 path, CHUNK_line(reader), keyword, class_name);
+    return 0;
+}
+
+static int
+header_names(const char *text, const char *keyword, st_names *out,
+             const char *class_name, const char *path,
+             const st_chunk_reader *reader, char *error, size_t error_len)
+{
+    char   *words;
+    int     ok;
+
+    if (!header_string(text, keyword, &words, class_name, path, reader,
+                       error, error_len))
+        return 0;
+    ok = !words || split_words(words, out);
+    free(words);
+    if (!ok && error && error_len)
+        snprintf(error, error_len, "%s: line %u: no memory to read the "
+                                   "names after %s in %s's definition", path,
+                 CHUNK_line(reader), keyword, class_name);
+    return ok;
+}
 
 /*
  *  "Foo class instanceVariableNames: 'a b'" -- the metaclass side.  Tried
@@ -461,12 +546,13 @@ split_words(const char *text, st_names *out, unsigned limit)
  */
 static int
 chunk_class_side_definition(const char *text, const st_source_sink *sink,
-                            void *user, int *stopped)
+                            void *user, int *stopped, const char *path,
+                            const st_chunk_reader *reader,
+                            char *error, size_t error_len)
 {
     const char *at = strstr(text, " class");
     const char *p;
     char        name[256];
-    char        ivars[512];
     size_t      n = 0;
     st_names    list;
     int         ok;
@@ -488,8 +574,12 @@ chunk_class_side_definition(const char *text, const st_source_sink *sink,
         return 0;
 
     memset(&list, 0, sizeof list);
-    if (quoted_after(text, "instanceVariableNames:", ivars, sizeof ivars))
-        split_words(ivars, &list, CHUNK_MAX_NAMES);
+    if (!header_names(text, "instanceVariableNames:", &list, name, path,
+                      reader, error, error_len)) {
+        SRC_names_free(&list);
+        *stopped = 1;
+        return 1;
+    }
     ok = sink->class_side_def ? sink->class_side_def(name, &list, user) : 1;
     SRC_names_free(&list);
     if (!ok)
@@ -593,7 +683,9 @@ chunk_class_comment(const char *text, const st_source_sink *sink,
 
 static int
 chunk_class_definition(const char *text, const st_source_sink *sink,
-                       void *user, int *stopped)
+                       void *user, int *stopped, const char *path,
+                       const st_chunk_reader *reader,
+                       char *error, size_t error_len)
 {
     static const struct {
         const char *keyword;
@@ -611,10 +703,9 @@ chunk_class_definition(const char *text, const st_source_sink *sink,
     unsigned            form = 0;
     const char         *p;
     size_t              n;
-    char                buffer[512];
     char                name[256];
     char                superclass[256];
-    char                category[256] = "";
+    char               *category = NULL;
     st_names            ivars, cvars, pools;
     st_source_class_def def;
     int                 ok;
@@ -658,20 +749,25 @@ chunk_class_definition(const char *text, const st_source_sink *sink,
     memset(&ivars, 0, sizeof ivars);
     memset(&cvars, 0, sizeof cvars);
     memset(&pools, 0, sizeof pools);
-    if (quoted_after(text, "instanceVariableNames:", buffer, sizeof buffer))
-        split_words(buffer, &ivars, CHUNK_MAX_NAMES);
-    if (quoted_after(text, "classVariableNames:", buffer, sizeof buffer))
-        split_words(buffer, &cvars, CHUNK_MAX_NAMES);
-    if (quoted_after(text, "poolDictionaries:", buffer, sizeof buffer))
-        split_words(buffer, &pools, 4);
-    if (quoted_after(text, "category:", buffer, sizeof buffer))
-        /*  sizeof, not %.63s: the buffer is 256 and categories approach it.  */
-        snprintf(category, sizeof category, "%s", buffer);
+    if (!header_names(text, "instanceVariableNames:", &ivars, name, path,
+                      reader, error, error_len)
+     || !header_names(text, "classVariableNames:", &cvars, name, path,
+                      reader, error, error_len)
+     || !header_names(text, "poolDictionaries:", &pools, name, path,
+                      reader, error, error_len)
+     || !header_string(text, "category:", &category, name, path,
+                       reader, error, error_len)) {
+        SRC_names_free(&ivars);
+        SRC_names_free(&cvars);
+        SRC_names_free(&pools);
+        *stopped = 1;
+        return 1;
+    }
 
     memset(&def, 0, sizeof def);
     def.name        = name;
     def.superclass  = superclass;
-    def.category    = category;
+    def.category    = category ? category : "";
     def.ivars       = &ivars;
     def.cvars       = &cvars;
     def.pools       = &pools;
@@ -683,6 +779,7 @@ chunk_class_definition(const char *text, const st_source_sink *sink,
     SRC_names_free(&ivars);
     SRC_names_free(&cvars);
     SRC_names_free(&pools);
+    free(category);
     if (!ok)
         *stopped = 1;
     return 1;
@@ -690,23 +787,21 @@ chunk_class_definition(const char *text, const st_source_sink *sink,
 
 /*
  *  "!Foo methodsFor: 'accessing'!" or "!Foo class methodsFor: '...'!".
+ *  Answers 1 for one, 0 for a chunk that is not one, and -1 for one whose
+ *  protocol string does not end (*protocol is then NULL).
  */
 static int
 chunk_methods_for(const char *text, char *name, size_t name_len,
-                  int *class_side, char *protocol, size_t protocol_len)
+                  int *class_side, char **protocol)
 {
     const char *p = text;
     const char *at = strstr(text, "methodsFor:");
     size_t      n = 0;
 
     *class_side = 0;
-    if (protocol && protocol_len)
-        protocol[0] = '\0';
+    *protocol = NULL;
     if (!at)
         return 0;
-    /*  The protocol this run of methods belongs to, for the Browser.  */
-    if (protocol && protocol_len)
-        quoted_after(at, "methodsFor:", protocol, protocol_len);
     while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')
         ++p;
     while (*p && (isalnum((unsigned char) *p) || *p == '_')
@@ -719,6 +814,9 @@ chunk_methods_for(const char *text, char *name, size_t name_len,
         ++p;
     if (strncmp(p, "class", 5) == 0)
         *class_side = 1;
+    /*  The protocol this run of methods belongs to, for the Browser.  */
+    if (!quoted_after(at, "methodsFor:", protocol))
+        return -1;
     return 1;
 }
 
@@ -731,7 +829,7 @@ read_chunks(const char *path, const st_source_sink *sink, void *user,
     st_chunk_reader    *reader;
     st_chunk            chunk;
     char                class_name[256];
-    char                protocol[256] = "";
+    char               *protocol = NULL;
     int                 class_side = 0;
     int                 in_methods = 0;
     int                 have_class = 0;
@@ -753,8 +851,23 @@ read_chunks(const char *path, const st_source_sink *sink, void *user,
             continue;
         }
         if (chunk.is_reader) {
-            if (chunk_methods_for(chunk.text, class_name, sizeof class_name,
-                                  &class_side, protocol, sizeof protocol)) {
+            char   *read_protocol;
+            int     found = chunk_methods_for(chunk.text, class_name,
+                                              sizeof class_name, &class_side,
+                                              &read_protocol);
+
+            if (found < 0) {
+                if (error && error_len)
+                    snprintf(error, error_len, "%s: line %u: the protocol "
+                             "string of `%s methodsFor:' does not end, or "
+                             "there was no memory to read it",
+                             path, CHUNK_line(reader), class_name);
+                stopped = 1;
+                break;
+            }
+            if (found) {
+                free(protocol);
+                protocol   = read_protocol;
                 in_methods = 1;
                 have_class = 1;
                 continue;
@@ -777,15 +890,19 @@ read_chunks(const char *path, const st_source_sink *sink, void *user,
             lines.body      = 0;
             lines.body_line = 0;
             if (have_class && sink->method
-             && !sink->method(class_name, class_side, protocol, chunk.text,
+             && !sink->method(class_name, class_side,
+                              protocol ? protocol : "", chunk.text,
                               path, &lines, user))
                 stopped = 1;
             continue;
         }
         if (!chunk_class_comment(chunk.text, sink, user, &stopped)
-         && !chunk_class_side_definition(chunk.text, sink, user, &stopped))
-            chunk_class_definition(chunk.text, sink, user, &stopped);
+         && !chunk_class_side_definition(chunk.text, sink, user, &stopped,
+                                         path, reader, error, error_len))
+            chunk_class_definition(chunk.text, sink, user, &stopped,
+                                   path, reader, error, error_len);
     }
+    free(protocol);
     CHUNK_close(reader);
     return !stopped;
 }

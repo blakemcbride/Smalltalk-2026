@@ -15308,6 +15308,65 @@ test_bugs8l_3a(void)
                  "(5 3 )");
     test_dialect = ST_DIALECT_CLOSURES;
 
+    /*
+     *  COMP-12.  A chunk file's class header is read whole: fifty
+     *  instance variables, 1,349 characters of names, and a category and
+     *  a protocol with an apostrophe in them.  A header string that does
+     *  not end is refused by name.  Before: (19 'instanceVariableNumber18X'
+     *  Chk-It (it ) ), the names cut at byte 511 and the strings at the
+     *  apostrophe, and Big3 was built in category Chk.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char        command[4096];
+        char        path[512];
+        char        text[16384];
+        FILE       *f;
+        unsigned    i;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-12: no temporary directory\n");
+        } else {
+            snprintf(path, sizeof path, "%s/Big2.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Object subclass: #Big2\n\tinstanceVariableNames: '");
+                for (i = 0; i < 50; ++i)
+                    fprintf(f, "%sinstanceVariableNumber%02uXX", i ? " " : "", i);
+                fprintf(f, "'\n\tclassVariableNames: ''\n\tpoolDictionaries: ''\n"
+                           "\tcategory: 'Chk-It''s!!'!\n\n"
+                           "!Big2 methodsFor: 'it''s a cat!!'!\n"
+                           "foo\n\t^instanceVariableNumber49XX! !\n");
+                fclose(f);
+            }
+            snprintf(path, sizeof path, "%s/Big3.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Object subclass: #Big3\n\tinstanceVariableNames: 'a'\n"
+                           "\tclassVariableNames: ''\n\tpoolDictionaries: ''\n"
+                           "\tcategory: 'Chk!\n");
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile " PROFILE " '%s/Big2.st'"
+                     " -eval \"^{Big2 instVarNames size. Big2 instVarNames last."
+                     " Big2 category. Big2 organization categories. Big2 new foo}\";"
+                     " \"$ST2026\" -bootstrap -profile " PROFILE " '%s/Big3.st'"
+                     " -eval \"^Big3 category\"", dir, dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text,
+                          "(50 'instanceVariableNumber49XX' Chk-It's! (it's a cat! ) nil )",
+                          "COMP-12 a long chunk header, and apostrophes in it");
+            bugs7f_expect(text,
+                          "the string after category: in Big3's definition does not end",
+                          "COMP-12 a header string that does not end");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
