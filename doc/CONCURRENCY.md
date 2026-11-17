@@ -114,10 +114,12 @@ The base library adds:
 ## The thread map
 
 ```
-Thread 0        Dedicated SDL pump. Owns the window, renderer and texture.
-                Never executes Smalltalk bytecodes.
+Thread 0        Owns SDL: the only thread that reads events or presents
+                pixels.  Under -run it also runs the desktop's interpreter,
+                in slices, pumping SDL between them.
 
-Threads 1..N    Smalltalk workers, N ~ CPU count. Run bytecodes, allocate from
+Threads 1..N    Under -serve: Smalltalk workers, N = 4 x CPUs (at most 63,
+                -workers N to choose). Run bytecodes, allocate from
                 thread-local buffers, poll safepoints. Never call SDL video.
 
 Delay timer     One request outstanding, armed by primitive 100 or 136. Sleeps
@@ -126,9 +128,12 @@ Delay timer     One request outstanding, armed by primitive 100 or 136. Sleeps
                 object memory beyond one refcount on the semaphore it holds.
 ```
 
-Thread 0 is not a worker by design. If it were, it could be parked in a GC
-safepoint at the moment the window server needs a response, deadlocking the
-compositor. SDL3's own rules also force this: `SDL_PumpEvents`, `SDL_WaitEvent`,
+Thread 0 is never one of the `-serve` pool's workers, by design. A worker can
+be parked in a GC safepoint at the moment the window server needs a response,
+and on thread 0 that would deadlock the compositor. Under `-run` the desktop's
+interpreter is thread 0's own, run in slices with the pump between them, so a
+collection there pauses the desktop for as long as it takes. SDL3's own rules
+also force this: `SDL_PumpEvents`, `SDL_WaitEvent`,
 `SDL_CreateRenderer` and `SDL_LockTexture` are main-thread-only, and on macOS
 "main thread" means the thread that entered `main()` — that is not negotiable.
 
@@ -725,9 +730,9 @@ input process can only queue it, never transfer to it.
 
 ## Status
 
-The contract is settled; the implementation lands in Phase 7. Phases 0 through 6
-build a correct single-threaded system whose object memory, safepoint polling
-and allocator are already shaped for it.
+This build implements the contract: `-serve` runs Smalltalk processes on the
+worker pool, and the parallel suites `make unit-test` runs hold the system to
+it.
 
 ## Phase H4 was measured, and deferred
 
