@@ -14,22 +14,27 @@ PackageManifest as its superclass and no behaviour -- so it is the
 loader's business to skip it, not ours to edit the file.  Every package
 imported will carry one.
 
-WeakAnnouncerTest is excluded, and it is worth saying why rather than
-leaving five errors sitting in the count.
+WeakAnnouncerTest runs, and with it the weak half of the package: a
+subscription that does not keep its subscriber alive, made by `anAnnouncer
+weak when:send:to:', by `aSubscription makeWeak' or by `anAnnouncer weak
+when:do:for:', and taken out of the announcer once the subscriber has been
+collected.  All three are built from things that live in Pharo's Kernel
+rather than in Announcements -- WeakMessageSend, MessageSend>>
+asWeakMessageSend and Object>>finalizationRegistry -- and the library has
+them: lib/Kernel-Methods and lib/Kernel-Finalization, the registry made of
+ephemerons that the Finalizer process mourns.
 
-It fails on `self timeLimit: 60 seconds\', which wants Number>>seconds --
-Chronology protocol, from a package this profile has no business loading to
-test announcements.  That looks like a composition problem with two answers,
-require System-Time here or drop the test, and it is not: the deeper reason
-is that the class tests WEAK announcements, and weak references are Phase F
-work the object memory has not done.  Loading Chronology would move the
-failure one step later, from "no #seconds" to "the weak subscription was
-never collected", and the tests would still not pass.
+It also says `self timeLimit: 60 seconds', which wants Number>>seconds and
+so Chronology; System-Time is loaded here for that, superseding Date and
+Time exactly as pharo-time does, whose run proves the rest of the system
+on them.  And testNoWeakBlock is marked <expectedFailure> -- there is no
+such thing as a weak block, since a block holds its receiver -- which
+lib/SUnit counts as passed while it fails.
 
-So they are excluded until there is something for them to test, and the
-profile\'s number means what it says: 43 of 43 rather than 43 of 48 with a
-standing note about five.  pharo-weak carries the weak-reference work and
-reports 12 of 32 for the same underlying reason.
+The class was excluded until Bugs08 BB-1, on the ground that weak
+references were work the object memory had not done.  That stopped being
+true long before the exclusion did; what was missing was the three Kernel
+pieces above, and nothing said so.
 "
 Profile {
 	#name     : 'pharo-announcements',
@@ -37,7 +42,9 @@ Profile {
 	#dialect  : 'closures',
 	#exclude  : [ 'ManifestAnnouncementsCore',
 	              'ManifestAnnouncementsCoreTests',
-	              'WeakAnnouncerTest' ],
-	#packages : [ '../pharo/Announcements-Core',
+	              'ManifestSystemTime', 'VirtualMachine' ],
+	#supersede : [ 'Date', 'Time' ],
+	#packages : [ '../pharo/System-Time', '../lib/Chronology-Compat',
+	              '../pharo/Announcements-Core',
 	              '../pharo/Announcements-Core-Tests' ]
 }

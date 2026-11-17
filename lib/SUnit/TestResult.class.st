@@ -70,6 +70,15 @@ TestResult >> runCase: aTestCase [
 				outcome := #error.
 				text := e messageText ifNil: [e class name]].
 			e return].
+	"A test marked <expectedFailure> is meant to go wrong: going wrong
+	 is its pass, and passing is its failure, which says the mark can
+	 come off."
+	aTestCase shouldPass ifFalse: [
+		outcome == #passed
+			ifTrue: [
+				outcome := #failed.
+				text := 'passed, and is marked <expectedFailure>']
+			ifFalse: [outcome := #passed]].
 	runCount := runCount + 1.
 	outcome == #passed ifTrue: [passedCount := passedCount + 1].
 	outcome == #failed ifTrue: [failures add: aTestCase -> text].

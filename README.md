@@ -188,12 +188,12 @@ the profile beside it:
 | Profile | Pharo's own tests | Passing |
 |---|---|---|
 | `st2026` | — | all |
-| `pharo-announcements` | 31 | all |
+| `pharo-announcements` | 65 | all |
 | `pharo-time` | 621 | all |
 | `pharo-weak` | 2,660 | 2,496 |
 | `pharo-collections` | 1,738 | 1,623 |
 
-**5,050 are Pharo's own tests**, run unmodified against this system.  The
+**5,084 are Pharo's own tests**, run unmodified against this system.  The
 ones the last two rows do not pass are tests the collection classes inherit
 from their superclasses' suites, which ask for Pharo collection messages this
 system does not have yet.

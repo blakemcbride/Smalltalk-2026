@@ -119,6 +119,10 @@ error and the distinction would quietly stop working. That is a general lesson
 about \ct{on:do:} and not just about SUnit.
 \end{stnote}
 
+A test method marked \ct{<expectedFailure>} is one that states a limitation:
+it counts as passed when it fails or raises, and as a failure when it passes,
+which says the limitation has gone and the mark can come off.
+
 \section{Doctests}
 
 Pharo documents a method by putting examples in its comment, in a form meant
@@ -190,7 +194,7 @@ and holds the scores against \ct{tests/profiles.expected}:
 \begin{plain}
 # profile               run  passed
 st2026                  576  576
-pharo-announcements     607  607
+pharo-announcements     641  641
 pharo-time              1200 1200
 pharo-weak              3236 3072
 pharo-collections       2314 2199

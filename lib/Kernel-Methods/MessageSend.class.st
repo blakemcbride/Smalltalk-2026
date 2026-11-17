@@ -115,6 +115,20 @@ MessageSend >> valueWithArguments: anArray [
 { #category : 'testing' }
 MessageSend >> isMessageSend [ ^true ]
 
+{ #category : 'converting' }
+MessageSend >> asMessageSend [
+	^self
+]
+
+{ #category : 'converting' }
+MessageSend >> asWeakMessageSend [
+	"The same send, holding its receiver weakly: what
+	 AnnouncementSubscription>>makeWeak turns a subscription's action
+	 into, so that the subscriber can be collected (Bugs08 BB-1)."
+	^WeakMessageSend receiver: receiver selector: selector
+		arguments: (arguments isNil ifTrue: [#()] ifFalse: [arguments])
+]
+
 { #category : 'printing' }
 MessageSend >> printOn: aStream [
 	aStream nextPutAll: 'a MessageSend('.

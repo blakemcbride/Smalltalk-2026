@@ -145,6 +145,38 @@ TestCase >> run: aResult [
 	aResult runCase: self
 ]
 
+{ #category : 'testing' }
+TestCase >> shouldPass [
+	"Whether this test is meant to pass: no for a test method marked
+	 <expectedFailure>, which is how Pharo keeps a test that states a
+	 limitation without counting it against the suite.  TestResult counts
+	 such a test as passed when it fails or raises, and as failed when it
+	 passes, so the mark comes off once the limitation has gone.
+	 WeakAnnouncerTest>>testNoWeakBlock is one (Bugs08 BB-1)."
+	| holder |
+	holder := self class whichClassIncludesSelector: testSelector.
+	holder isNil ifTrue: [^true].
+	^((holder compiledMethodAt: testSelector) hasPragma: #expectedFailure) not
+]
+
+{ #category : 'running' }
+TestCase >> timeLimit: aDuration [
+	"Pharo's way for a slow test to raise its own time limit.  This runner
+	 has no time limit per test to raise -- what bounds a run is the
+	 wall-clock limit tests/run_profiles.sh puts on a whole profile -- so
+	 there is nothing to change, and a test that asks is not refused for
+	 asking (Bugs08 BB-1)."
+	^self
+]
+
+{ #category : 'running' }
+TestCase >> skipOnPharoCITestingEnvironment [
+	"Pharo skips the test that sends this when it runs on Pharo's own
+	 build servers, where its cost falls on every other check.  This is
+	 never one of those, so the test runs (Bugs08 BB-1)."
+	^self
+]
+
 { #category : 'asserting' }
 TestCase >> signalFailure: aString [
 	^TestFailure new signal: aString

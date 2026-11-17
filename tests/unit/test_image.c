@@ -208,8 +208,13 @@
  *  157 -> 158 with Bugs08 KERNB-16: MessageSpy, one MessageTally spy's
  *  process, rate, block and timer, which 1983 kept in four class
  *  variables every spy in the image shared.
+ *
+ *  158 -> 161 with Bugs08 BB-1: WeakMessageSend in lib/Kernel-Methods,
+ *  and FinalizationRegistry and its ephemeron FinalizationRegistryEntry
+ *  in lib/Kernel-Finalization, which a weak Announcements subscription
+ *  is made of.
  */
-#define LIB_CLASSES             158
+#define LIB_CLASSES             161
 /*
  *  This number is a ratchet and is meant to move: lib/ is where every
  *  divergence from the frozen 1983 sources lives, so it grows whenever a
@@ -877,8 +882,14 @@
  *  3545 -> 3547 with Bugs08 KERNB-3: TestCase class>>allTestSelectors and
  *  shouldInheritSelectors, so a suite runs its superclasses' tests when
  *  Pharo's rule says it should.
+ *
+ *  3547 -> 3581 with Bugs08 BB-1: WeakMessageSend's twelve, MessageSend's
+ *  asMessageSend and asWeakMessageSend, FinalizationRegistry's eleven,
+ *  FinalizationRegistryEntry's three and its synthesized new,
+ *  Object>>finalizationRegistry and finalize, and TestCase>>shouldPass,
+ *  timeLimit: and skipOnPharoCITestingEnvironment.
  */
-#define LIB_METHODS             3547
+#define LIB_METHODS             3581
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -1112,8 +1123,11 @@ build_once(void)
      *
      *  76 -> 77 with MessageSpy (Bugs08 KERNB-16), a subclass of Object
      *  that does not define one.
+     *
+     *  77 -> 78 with FinalizationRegistryEntry (Bugs08 BB-1), which does
+     *  not either; WeakMessageSend and FinalizationRegistry define theirs.
      */
-    CHECK_EQ_INT(res.news_synthesized, 77);
+    CHECK_EQ_INT(res.news_synthesized, 78);
     built = 1;
     return 1;
 }
@@ -3529,7 +3543,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3265642);
+    check_integer("(SourceFiles at: 1) contents size", 3277182);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14873,6 +14887,124 @@ test_bugs8c_comp(void)
                  "^r printString",
                  "((testOne testTwo ) (testThree ) (testOne testTwo ) "
                  "(testFour testOne testTwo ) (testOne ) )");
+
+    /*
+     *  BB-1.  A WeakMessageSend does not keep its receiver: once that has
+     *  been collected the send answers nil and is not made.  A
+     *  FinalizationRegistry tells each registration's finalizer once its
+     *  object has gone -- an object registered twice is told twice, one
+     *  taken back with remove: is not told -- and keeps a live one.  The
+     *  objects are made in methods that have returned, so that no stack
+     *  slot of this doIt still names them, and the finalization queue is
+     *  drained by hand for the reason the Bugs4 MEM-2 checks give.
+     *  Before: FinalizationRegistry and WeakMessageSend were nil and
+     *  asWeakMessageSend was not understood -- (0 () 0 nil nil nil false
+     *  0 nil 0 true false UndefinedObject ...).
+     */
+    check_string("| cls reg log keep send live r | "
+                 "Finalizer drainSignalling: nil. "
+                 "cls := Object subclass: #Bugs8cFin instanceVariableNames: 'log name' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8c'. "
+                 "cls compile: 'log: aLog name: aString log := aLog. name := aString' "
+                 "  classified: 'x' notifying: nil. "
+                 "cls compile: 'finalize log add: name' classified: 'x' notifying: nil. "
+                 "cls class compile: 'register: reg log: log | a b c d | "
+                 "  a := Object new. b := Object new. c := Object new. d := Object new. "
+                 "  reg add: a finalizer: (self new log: log name: ''a''). "
+                 "  reg add: b finalizer: (self new log: log name: ''b1''). "
+                 "  reg add: b finalizer: (self new log: log name: ''b2''). "
+                 "  reg add: c finalizer: (self new log: log name: ''c''). "
+                 "  reg add: d finalizer: (self new log: log name: ''d''). "
+                 "  reg remove: c. ^d' classified: 'x' notifying: nil. "
+                 "cls class compile: 'weakSend "
+                 "  ^(MessageSend receiver: Object new selector: #yourself) asWeakMessageSend' "
+                 "  classified: 'x' notifying: nil. "
+                 "reg := FinalizationRegistry new. log := OrderedCollection new. "
+                 "keep := cls register: reg log: log. send := cls weakSend. "
+                 "live := (MessageSend receiver: 3 selector: #+ argument: 4) asWeakMessageSend. "
+                 "r := OrderedCollection new. r add: reg size. "
+                 "Smalltalk garbageCollect. Finalizer drainSignalling: nil. "
+                 "r add: log asSortedCollection asArray; add: reg size; "
+                 "  add: send receiver; add: send value; add: live value; "
+                 "  add: (reg remove: keep) == keep; add: reg size; "
+                 "  add: (reg remove: keep ifAbsent: [#absent]); "
+                 "  add: log size; "
+                 "  add: Object new finalizationRegistry == FinalizationRegistry default; "
+                 "  add: FinalizationRegistry default notNil; "
+                 "  add: live asMessageSend class name; add: live printString. "
+                 "cls removeFromSystem. "
+                 "^r asArray printString",
+                 "(4 ('a' 'b1' 'b2' ) 1 nil nil 7 true 0 absent 3 true true "
+                 "MessageSend 'a WeakMessageSend(+)' )");
+
+    /*
+     *  And SUnit takes what Pharo's tests ask of it: a test marked
+     *  <expectedFailure> passes by failing or raising and fails by
+     *  passing, and timeLimit: and skipOnPharoCITestingEnvironment are
+     *  understood.  Before: (4 1 (testFails ) 2 ), every expected
+     *  failure counted against the suite and the limit a
+     *  doesNotUnderstand.
+     */
+    check_string("| cls r | "
+                 "cls := TestCase subclass: #Bugs8cExpectedTest instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8c-Tests'. "
+                 "cls compile: 'testFails <expectedFailure> self assert: false' "
+                 "  classified: 'x' notifying: nil. "
+                 "cls compile: 'testRaises <expectedFailure> ^1 / 0' "
+                 "  classified: 'x' notifying: nil. "
+                 "cls compile: 'testPasses <expectedFailure> self assert: true' "
+                 "  classified: 'x' notifying: nil. "
+                 "cls compile: 'testLimit self timeLimit: 60. "
+                 "  self skipOnPharoCITestingEnvironment. self assert: true' "
+                 "  classified: 'x' notifying: nil. "
+                 "r := cls suite run. "
+                 "r := {r runCount. r passedCount. "
+                 "  (r failures collect: [:each | each key testSelector]) asArray. "
+                 "  r errorCount}. "
+                 "cls removeFromSystem. "
+                 "^r printString",
+                 "(4 3 (testPasses ) 0 )");
+
+    /*
+     *  And under pharo-announcements, which now loads WeakAnnouncerTest:
+     *  every way of subscribing weakly subscribes, and a weak subscriber
+     *  nothing else holds is collected and its subscription taken out.
+     *  Before: `receiver:selector: (sent to a UndefinedObject)',
+     *  `asWeakMessageSend (sent to a MessageSend)' and
+     *  `finalizationRegistry (sent to a WeakAnnouncementSubscription)'.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8c-XXXXXX";
+        char    command[2048];
+        char    text[16384];
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL BB-1: no temporary directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile profiles/pharo-announcements.profile"
+                     " -eval \"| r | r := WeakAnnouncerTest suite run."
+                     " ^{[Announcer new weak when: Announcement send: #yourself"
+                     " to: Object new] on: Error do: [:e | e messageText]."
+                     " [(Announcer new when: Announcement send: #yourself"
+                     " to: Object new) makeWeak] on: Error do: [:e | e messageText]."
+                     " [Announcer new weak when: Announcement do: [:x | x]"
+                     " for: Object new] on: Error do: [:e | e messageText]."
+                     " r printString}\"");
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text,
+                          "a WeakAnnouncementSubscription (an Object subscribes to"
+                          " Announcement) a WeakAnnouncementSubscription (an Object"
+                          " subscribes to Announcement) a WeakAnnouncementSubscription"
+                          " (an Object subscribes to Announcement) '34 run, 34 passed,"
+                          " 0 failed, 0 errors' )",
+                          "BB-1 weak subscriptions under pharo-announcements");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

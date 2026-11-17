@@ -15,10 +15,10 @@
 # the same commit that earns it.
 #
 # Three of the five profiles are at 100%; pharo-weak and pharo-collections
-# record the tests KERNB-3 found failing, below.  Two of them reach their
-# score with something excluded and each says so in its own text:
-# pharo-announcements excludes WeakAnnouncerTest, and pharo-weak excludes a
-# handful of classes it has no provider for.  pharo-weak no longer excludes the
+# record the tests KERNB-3 found failing, below.  pharo-weak reaches its
+# score with something excluded and says so in its own text: a handful of
+# classes it has no provider for.  pharo-announcements excluded
+# WeakAnnouncerTest until Bugs08 BB-1; see the tail of this file.  pharo-weak no longer excludes the
 # four Dictionary tests -- see the tail of this file.
 #
 # pharo-weak was 12/32 until the profile was given the classes its subjects are
@@ -370,9 +370,20 @@
 # looks a string literal up by identity and expects the method's two 'test's
 # to be one object, as Pharo's compiler makes them and this one does not.
 #
+# pharo-announcements gains thirty-four with Bugs08 BB-1, which stopped
+# excluding WeakAnnouncerTest: its five, and the twenty-nine of
+# AnnouncerTest's it runs again on its own announcer.  It was excluded on
+# the ground that weak references were not done, which stopped being true
+# long before; what it really lacked was WeakMessageSend,
+# MessageSend>>asWeakMessageSend and Object>>finalizationRegistry, through
+# which every weak subscription is made and none of which existed, and
+# `60 seconds', which is Chronology's.  The library has the three now, and
+# the profile loads Pharo's System-Time as pharo-time does.  The other rows
+# do not move.
+#
 # profile               run  passed
 st2026                  576  576
-pharo-announcements     607  607
+pharo-announcements     641  641
 pharo-time              1200 1200
 pharo-weak              3236 3072
 pharo-collections       2314 2199
