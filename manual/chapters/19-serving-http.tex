@@ -478,7 +478,7 @@ has to wait for every other reader to finish. Two requests that each read a
 row and then write it back wait on each other until the driver's busy
 timeout, a hundred seconds unless the connection string says otherwise, and
 one of them is refused \emph{database is locked}. On SQLite, write in one
-statement---\ct{update phone set ... where rec\_id = ?}, and the row count
+statement---\ct{update phone set ... where rec_id = ?}, and the row count
 says whether the row was there---or write before you read, as the demo's
 \ct{Crud} and \ct{Users} do. A lone \ct{update} waits only for the other
 writer's commit, and \ct{Timeout=5000} in the connection string, as the
