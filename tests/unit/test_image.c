@@ -1104,8 +1104,12 @@
  *
  *  3689 -> 3691 with Bugs08 FILES-16: Change>>text, which reads the
  *  image's own source files verbatim, and Change>>readsSourceFile:.
+ *
+ *  3691 -> 3693 with Bugs08 GUI-13: Point>>dotProduct:, which keeps the
+ *  products' signs, and Point>>pointNearestLine:to:, which measures
+ *  from the line's start on both branches.
  */
-#define LIB_METHODS             3691
+#define LIB_METHODS             3693
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3783,8 +3787,11 @@ test_browsing(void)
      *
      *  3411695 -> 3413355 with Bugs08 FILES-16: Change>>text reads the
      *  image's own source files verbatim.
+     *
+     *  3413355 -> 3415267 with Bugs08 GUI-13: Point>>dotProduct: and
+     *  Point>>pointNearestLine:to: in lib/Graphics-Fixes.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3413355);
+    check_integer("(SourceFiles at: 1) contents size", 3415267);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17023,6 +17030,32 @@ test_bugs8l_2a(void)
 }
 
 /*
+ *  Bugs08, the low pass of group 6a: the graphics, the desktop's editors
+ *  and the fixes the fix rounds left.  Image-side, in-process doIts.
+ */
+static void
+test_bugs8l_6a(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  GUI-13.  Point>>dotProduct: summed the absolute products, so two
+     *  perpendicular vectors dotted to 24 and two opposed ones to +1; and
+     *  pointNearestLine:to: multiplied the receiver's absolute x by the
+     *  slope on a line more horizontal than not, so a point on the line
+     *  through 10@10 and 110@60 answered 5 pixels off it.  Point>>r is
+     *  built on dotProduct: and stays the length.  Before: (24 1 30@25
+     *  50@35 5.0 ).
+     */
+    check_string("^{(3@4) dotProduct: (4@-3). (1@0) dotProduct: (-1@0). "
+                 "(30@20) pointNearestLine: 10@10 to: 110@60. "
+                 "(50@0) pointNearestLine: 10@10 to: 110@60. (3@4) r} printString",
+                 "(0 -1 30@20 50@30 5.0 )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the LIB group.  Image-side, in-process doIts.  A check about
  *  time is a SHAPE under evaluate()'s twenty-million-bytecode budget, as
  *  test_bugs3_hashing explains: the old code cannot finish inside it and
@@ -22584,6 +22617,7 @@ main(void)
     test_bugs8l_1a();
     test_bugs8m_vm();
     test_bugs8l_2a();
+    test_bugs8l_6a();
     test_bugs8_lib();
     test_bugs8l_4b();
     test_bugs8l_3b();
