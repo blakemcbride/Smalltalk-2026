@@ -155,7 +155,8 @@ rather than make one---for a symbolic link whose target is gone, too. A stream's
 \ct{file} answers to \ct{rename:}, which raises an error rather than replace
 a file that already has the new name, and when the operating system refuses. A
 directory's \ct{fileNames} leaves out names that begin with a period, as
-\ct{ls} does, but \ct{includesKey:} asks the file system and finds them.
+\ct{ls} does, but \ct{includesKey:} asks the file system and finds them. A name
+that ends in a period is that name, and opens as it is listed.
 
 The File List window---\ct{file list} on the desktop menu---is a browser for
 the same thing, and Chapter~\ref{ch:tools} covers it.

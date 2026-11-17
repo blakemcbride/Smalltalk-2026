@@ -92,6 +92,31 @@ PosixFileDirectory >> filesMatching: pattern [
 ]
 
 { #category : '*Files-Fixes' }
+PosixFileDirectory >> checkName: aFileName fixErrors: aBoolean [
+	"Answer aFileName, which a POSIX file system takes as it stands; an
+	 empty name is an error, or false when aBoolean asks for a fixed name,
+	 since there is none to give.
+
+	 1983's rule is the Alto's: a name that ends in a period is an error,
+	 or with aBoolean true is answered without the period, because the
+	 Alto did not keep one.  On POSIX the period is part of the name.
+	 filesMatching: lists `notes.' as it is so that the name it hands out
+	 opens -- and then every way of opening or asking about a file went
+	 through find:ifAbsentDo:, which begins with this check, and refused
+	 it: oldFileNamed:, fileNamed:, includesKey: (which answers a Boolean
+	 everywhere else) and removeKey: all raised `file name ends in .', so
+	 a file any other program can make could be listed and not read,
+	 written, tested for or removed (Bugs08 FILES-13).  A fixed name with
+	 the period taken off is a different file's name, so the callers that
+	 ask for one -- asFileName, isLegalFileName:, a file-out's name -- get
+	 the name they gave."
+	aFileName isEmpty ifTrue:
+		[aBoolean ifTrue: [^false].
+		 ^self error: 'file name empty'].
+	^aFileName
+]
+
+{ #category : '*Files-Fixes' }
 PosixFileDirectory >> initFileName: aFileName [
 	"A file of mine is named the way it must be opened: from where the system
 	 was started, not from where I am."

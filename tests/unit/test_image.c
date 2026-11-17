@@ -1145,8 +1145,11 @@
  *
  *  3713 -> 3714 with Bugs08 FILES-9 (close): PosixFile>>close, which
  *  reports a close the system refuses.
+ *
+ *  3714 -> 3715 with Bugs08 FILES-13: PosixFileDirectory>>checkName:
+ *  fixErrors:, which keeps a name's trailing period.
  */
-#define LIB_METHODS             3714
+#define LIB_METHODS             3715
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3864,8 +3867,11 @@ test_browsing(void)
      *
      *  3433527 -> 3434306 with Bugs08 FILES-9 (close): a close the system
      *  refuses is reported.
+     *
+     *  3434306 -> 3435488 with Bugs08 FILES-13: a name that ends in a
+     *  period is that name.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3434306);
+    check_integer("(SourceFiles at: 1) contents size", 3435488);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -21104,6 +21110,36 @@ test_bugs8l_5b(void)
                  "('close:, Input/output error' true )");
     }
 #endif
+
+    /*
+     *  FILES-13.  A file whose name ends in a period is opened, tested
+     *  for, made and removed by that name, as filesMatching: already
+     *  lists it.  Before: every one raised `file name ends in .'.
+     */
+    snprintf(command, sizeof command, "%s/d13", dir);
+    if (mkdir(command, 0755) == 0) {
+        char    name[600];
+        FILE   *f;
+
+        snprintf(name, sizeof name, "%s/d13/notes.", dir);
+        f = fopen(name, "w");
+        if (f) {
+            fputs("data", f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "| t d r | d := '%s/d13/'. t := [:b | [b value] on: Error "
+                 "do: [:e | e return: e messageText]]. r := OrderedCollection "
+                 "new. r add: (t value: [Disk includesKey: d, 'notes.']); "
+                 "add: (t value: [(FileStream oldFileNamed: d, 'notes.') "
+                 "contentsOfEntireFile]); add: (t value: [(FileStream "
+                 "newFileNamed: d, 'made.') nextPutAll: 'x'; close. "
+                 "(FileStream oldFileNamed: d, 'made.') contentsOfEntireFile]); "
+                 "add: (t value: [Disk removeKey: d, 'notes.'. Disk "
+                 "includesKey: d, 'notes.']); add: (Disk isLegalFileName: "
+                 "'a.'); add: 'abc.' asFileName. ^r asArray printString", dir);
+        check_string(expression, "(true 'data' 'x' false true 'abc.' )");
+    }
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
