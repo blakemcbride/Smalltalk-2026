@@ -164,8 +164,8 @@ GFX_damage_all(void)
  *  the ring correct.
  *
  *  input_lock guards the ring, the held motion, the pointer's position,
- *  the button state and the wheel's count: all of the input state a
- *  producer writes and a consumer reads.  A spin lock, because it needs no
+ *  the button state, the wheel's count and the warp's echo: all of the
+ *  input state a producer writes and a consumer reads.  A spin lock, because it needs no
  *  initialisation, every section under it is a few stores, and the two
  *  ends never meet at the speed of a hand.  The semaphore is signalled
  *  after it is let go (signal_input), so no other lock is ever taken
@@ -510,6 +510,24 @@ warp_locally(int x, int y)
     queue_motion(x, y);
 }
 
+/*
+ *  Whether the image's last warp still has its echo to come, and whether a
+ *  scripted move has been made since (Bugs08 GUI-5).  Both under
+ *  input_lock: the interpreter sets the first, the pump clears both.
+ *
+ *  SDL reports a warp back as a motion event, and handle_mouse_motion
+ *  answers that echo with the point the image asked for (see the note on
+ *  warp_echo_x, below).  Motion from the window system arrives in order
+ *  behind it.  A move from -inject does not: the script runs between
+ *  slices, before the pump that delivers the echo, so a move made just
+ *  after a warp was followed by the warp's echo, which put the pointer
+ *  back where the warp had left it -- and the image read that place until
+ *  the script moved again.  A scripted move outranks an echo that is
+ *  still on its way, so the echo is dropped.
+ */
+static int  warp_echo_pending;
+static int  warp_echo_superseded;
+
 void
 GFX_inject_mouse(int x, int y)
 {
@@ -525,6 +543,10 @@ GFX_inject_mouse(int x, int y)
         if (y >= form.height)
             y = form.height - 1;
     }
+    input_enter();
+    if (warp_echo_pending)
+        warp_echo_superseded = 1;
+    input_leave();
     queue_motion(x, y);
 }
 
@@ -1552,9 +1574,10 @@ GFX_inject_expose(void)
  *  So a warp's own echo is answered with the position that was asked for.
  *  Only the first motion after a warp, and only when it lands within a
  *  pixel of the target: anything further away is the user's own hand and is
- *  reported as it arrived.
+ *  reported as it arrived.  An echo a scripted move has overtaken is not
+ *  answered at all (warp_echo_superseded, above).  Under input_lock, as
+ *  warp_echo_pending is.
  */
-static int  warp_echo_pending;
 static int  warp_echo_x;
 static int  warp_echo_y;
 
@@ -1571,8 +1594,12 @@ GFX_warp_pointer(int x, int y)
          *  Recorded from mouse_x rather than from x: warp_locally clamps to
          *  the display, and the echo will arrive clamped too.
          */
-        warp_echo_pending = 1;
-        GFX_mouse_point(&warp_echo_x, &warp_echo_y);
+        input_enter();
+        warp_echo_pending    = 1;
+        warp_echo_superseded = 0;
+        warp_echo_x          = mouse_x;
+        warp_echo_y          = mouse_y;
+        input_leave();
         SDL_WarpMouseInWindow(window, wx, wy);
     }
 }
@@ -2046,6 +2073,7 @@ handle_mouse_motion(float x, float y)
     gfx_form    form;
     int         nx = (int) x;
     int         ny = (int) y;
+    int         echo, superseded, ex, ey;
 
     if (!GFX_form_from_oop(display_form, &form))
         return;
@@ -2057,14 +2085,23 @@ handle_mouse_motion(float x, float y)
         nx = form.width - 1;
     if (ny >= form.height)
         ny = form.height - 1;
-    if (warp_echo_pending) {
-        int dx = nx - warp_echo_x;
-        int dy = ny - warp_echo_y;
+    input_enter();
+    echo       = warp_echo_pending;
+    superseded = warp_echo_superseded;
+    ex         = warp_echo_x;
+    ey         = warp_echo_y;
+    warp_echo_pending    = 0;
+    warp_echo_superseded = 0;
+    input_leave();
+    if (echo) {
+        int dx = nx - ex;
+        int dy = ny - ey;
 
-        warp_echo_pending = 0;
         if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) {
-            nx = warp_echo_x;
-            ny = warp_echo_y;
+            if (superseded)
+                return;         /*  the script has moved since (GUI-5)  */
+            nx = ex;
+            ny = ey;
         }
     }
     queue_motion(nx, ny);

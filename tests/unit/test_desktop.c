@@ -1266,6 +1266,93 @@ test_the_input_ring_takes_two_threads(void)
                strange, ST_load_acquire(&ring_produced));
 }
 
+/*
+ *  ----------  A scripted move made after a warp  ----------
+ *
+ *  Bugs08 GUI-5.  The image warps the pointer often -- a pop-up menu onto
+ *  its marker, a cursor with a different offset onto its hot spot -- and
+ *  SDL reports each warp back as a motion event at the next pump, which
+ *  handle_mouse_motion snaps to the point asked for and queues.  A move
+ *  from -inject goes in between slices, before that pump, so a move made
+ *  after a warp and before its echo was undone by the echo, and the image
+ *  saw the pointer back at the warp until the script's next move.  Here
+ *  the window is opened under SDL's dummy driver, the pointer warped and
+ *  then moved by injection, and the pump run: the move has to stand, both
+ *  in the position primitive 90 reads and in the last position queued.  A
+ *  warp with nothing after it still lands where it was asked to.  Last of
+ *  the desktop's tests, because the window it opens is closed again but
+ *  SDL is not shut down.
+ */
+static void
+last_queued_position(int *x, int *y)
+{
+    uint16_t    word;
+
+    *x = *y = -1;
+    while (GFX_next_event_word(&word)) {
+        unsigned    type = (unsigned) (word >> ST_EVENT_TYPE_SHIFT);
+
+        if (type == ST_EVENT_XLOCATION)
+            *x = (int) (word & ST_EVENT_VALUE_MASK);
+        else if (type == ST_EVENT_YLOCATION)
+            *y = (int) (word & ST_EVENT_VALUE_MASK);
+    }
+}
+
+static void
+test_a_scripted_move_outlasts_a_warp(void)
+{
+#ifdef ST_HAVE_SDL3
+    st_oop      semaphore = SCHED_input_semaphore();
+    gfx_form    form;
+    char        err[256];
+    int         x, y;
+
+    printf("---- a scripted move made after a warp stands ----\n");
+    if (!GFX_form_from_oop(GFX_display_form(), &form)) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL no display Form to open a window on\n");
+        return;
+    }
+    setenv("SDL_VIDEODRIVER", "dummy", 1);
+    if (GFX_open("test_desktop", form.width, form.height, err, sizeof err)
+            != 0) {
+        printf("  skipped: no dummy window (%s)\n", err);
+        return;
+    }
+    OM_increase_ref(semaphore);
+    SCHED_set_input_semaphore(ST_NIL);
+
+    GFX_inject_mouse(50, 50);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+
+    GFX_warp_pointer(300, 200);
+    GFX_inject_mouse(100, 120);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 100);
+    CHECK_EQ_INT(y, 120);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 100);
+    CHECK_EQ_INT(y, 120);
+
+    GFX_warp_pointer(200, 150);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 200);
+    CHECK_EQ_INT(y, 150);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 200);
+    CHECK_EQ_INT(y, 150);
+
+    GFX_close();
+    SCHED_set_input_semaphore(semaphore);
+    OM_decrease_ref(semaphore);
+#endif
+}
+
 int
 main(void)
 {
@@ -1297,6 +1384,7 @@ main(void)
     test_closing_a_window_restores_the_desktop();
     test_no_button_is_left_held();
     test_a_switch_at_the_end_of_a_slice_is_kept();
+    test_a_scripted_move_outlasts_a_warp();
 
     return ST_TEST_END();
 }
