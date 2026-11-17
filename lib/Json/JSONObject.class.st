@@ -505,16 +505,42 @@ JSONObject >> = anObject [
 
 { #category : 'comparing' }
 JSONObject >> hash [
-	"The names alone.
+	"The names, each with its value when the value is a String, a Number,
+	 true, false or nil.
 
-	 A hash over the values would have to walk the whole tree, and the tree
-	 is mutable -- an object used as a key and then added to would be lost
-	 in its own Set.  The names are enough to spread objects out and are
-	 cheap, and = does the rest."
+	 The names alone were the first version, on the ground that they are
+	 enough to spread objects out -- and for records they are not: every
+	 element of a JSON array of objects has the same names, so every one
+	 had the same hash, a Set, Bag or Dictionary of them was one probe
+	 chain, and each insertion compared with every element already there
+	 through = below, which snapshots both sides under their Mutexes.  A
+	 Set of 500 one-field records took 9 s to build, 1,000 over 25 s
+	 (Bugs08 KERNA-12).  The value beside each name is what tells two
+	 records apart.
+
+	 Only a scalar value is folded in, so the cost is one hash per member,
+	 as it was, and never a walk of the tree below: a nested object or
+	 array adds nothing, and two objects whose nested values differ only
+	 share a bucket, as every object did before.  Each name is paired with
+	 its own value before the pairs are combined, and they are combined
+	 with bitXor:, which ignores order -- = ignores the order the names
+	 were put in, and equal objects must hash alike.  For the same reason
+	 a value's own hash is the one used: an Integer and the Float = says
+	 it equals hash alike in this library.
+
+	 The worry that kept the values out -- an object put in a Set and then
+	 changed is lost in it -- holds for the names already, and for every
+	 mutable object with a structural =; do not change a key."
 
 	| hash |
 	hash := 0.
-	self keys do: [:key | hash := hash bitXor: key hash].
+	self associationsSnapshot do: [:each | | value pair |
+		value := each value.
+		pair := each key hash.
+		(value isNil or: [value isString or: [value isNumber
+				or: [value == true or: [value == false]]]])
+			ifTrue: [pair := (pair hashMultiply bitXor: value hash) bitAnd: 16r3FFFFFFF].
+		hash := hash bitXor: pair].
 	^hash
 ]
 

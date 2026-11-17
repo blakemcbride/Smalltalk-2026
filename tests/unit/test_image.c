@@ -3605,7 +3605,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3326632);
+    check_integer("(SourceFiles at: 1) contents size", 3328095);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16083,6 +16083,31 @@ test_bugs8l_3b(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  KERNA-12.  JSONObject>>hash was its names alone, so every record
+     *  of one shape hashed alike and a Set of them was one probe chain,
+     *  each insertion an = against every element before it: 200 records
+     *  had one hash, and a Set of 500 took 9 s.  The scalar value beside
+     *  each name is folded in now, order-blind as = is, and equal objects
+     *  -- 3 against 3.0, the names put in another order -- still hash
+     *  alike.  A thousand records go into a Set well inside the budget;
+     *  the old chain needed half a million comparisons.
+     */
+    check_string("| j a b | "
+                 "j := (1 to: 1000) collect: [:i | JSONObject new at: 'id' put: i; "
+                 "  at: 'kind' put: 'row'; yourself]. "
+                 "a := JSONObject fromString: '{\"a\":1,\"b\":\"x\",\"c\":[1],\"d\":null}'. "
+                 "b := JSONObject fromString: '{\"d\":null,\"c\":[1],\"b\":\"x\",\"a\":1.0}'. "
+                 "^{(j collect: [:x | x hash]) asSet size. j asSet size. "
+                 "  (j , j) asSet size. a = b. a hash = b hash. "
+                 "  (Set with: a) includes: b. "
+                 "  (JSONObject new at: 'n' put: 3; yourself) "
+                 "    = (JSONObject new at: 'n' put: 3.0; yourself). "
+                 "  (JSONObject new at: 'n' put: 3; yourself) hash "
+                 "    = (JSONObject new at: 'n' put: 3.0; yourself) hash} printString",
+                 "(1000 1000 1000 true true true true true )");
+
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
