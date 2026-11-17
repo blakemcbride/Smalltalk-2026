@@ -1108,8 +1108,11 @@
  *  3691 -> 3693 with Bugs08 GUI-13: Point>>dotProduct:, which keeps the
  *  products' signs, and Point>>pointNearestLine:to:, which measures
  *  from the line's start on both branches.
+ *
+ *  3693 -> 3694 with Bugs08 GUI-14: WordArray>>countBits, which counts
+ *  every on bit of a word.
  */
-#define LIB_METHODS             3693
+#define LIB_METHODS             3694
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3790,8 +3793,11 @@ test_browsing(void)
      *
      *  3413355 -> 3415267 with Bugs08 GUI-13: Point>>dotProduct: and
      *  Point>>pointNearestLine:to: in lib/Graphics-Fixes.
+     *
+     *  3415267 -> 3416326 with Bugs08 GUI-14: WordArray>>countBits in
+     *  lib/Graphics-Fixes.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3415267);
+    check_integer("(SourceFiles at: 1) contents size", 3416326);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17051,6 +17057,25 @@ test_bugs8l_6a(void)
                  "(30@20) pointNearestLine: 10@10 to: 110@60. "
                  "(50@0) pointNearestLine: 10@10 to: 110@60. (3@4) r} printString",
                  "(0 -1 30@20 50@30 5.0 )");
+
+    /*
+     *  GUI-14.  WordArray>>countBits never shifted its mask, so it counted
+     *  bit 0 of each word highBit times: 2, 16r80 and 16rAAAA counted 0.
+     *  Form>>isAllWhite trusts a count of 0, so a Form with one black
+     *  pixel off the sixteenth column was white, and shapeFill:
+     *  interiorPoint: -- which asks isAllWhite whether ten smears changed
+     *  anything -- left a 200x40 box three-quarters empty.  Before: ((0 0
+     *  0 15 16 0 ) true true 1938 ).
+     */
+    check_string("| w f filled | w := WordArray new: 1. "
+                 "f := Form extent: 220@50. "
+                 "f border: (10@5 extent: 200@40) width: 1 mask: Form black. "
+                 "f shapeFill: Form black interiorPoint: 12@7. filled := 0. "
+                 "11 to: 208 do: [:x | 6 to: 43 do: [:y | filled := filled + (f valueAt: x@y)]]. "
+                 "^{#(2 16r80 16rAAAA 16r5555 16rFFFF 0) collect: [:v | w at: 1 put: v. w countBits]. "
+                 "  (Form extent: 16@16) valueAt: 8@11 put: 1; isAllWhite. "
+                 "  (Form extent: 16@16) isAllWhite. filled} printString",
+                 "((1 1 8 8 16 0 ) false true 7524 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
