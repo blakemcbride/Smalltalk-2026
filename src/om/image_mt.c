@@ -688,16 +688,31 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
      *  to regain exactly its old shape -- including the gaps, which keep
      *  every stored pointer valid.
      *
-     *  Through OM_grow_table_to, which is the object memory's own growth and
-     *  grows the COUNTS beside the table.  This loop used to be written out
-     *  here and doubled st_om_table alone, leaving st_om_refcounts at the
-     *  size OM_init gave it -- so an image with more than four million
-     *  objects would have written past the end of the counts a few lines
-     *  below.  Nothing could build such an image while the table had a fixed
-     *  ceiling; now that it grows, the two limits are one variable and there
-     *  is one function that moves it.
+     *  Through the object memory's own growth, which grows the COUNTS
+     *  beside the table.  This loop used to be written out here and doubled
+     *  st_om_table alone, leaving st_om_refcounts at the size OM_init gave
+     *  it -- so an image with more than four million objects would have
+     *  written past the end of the counts a few lines below.  Nothing could
+     *  build such an image while the table had a fixed ceiling; now that it
+     *  grows, the two limits are one variable and there is one function
+     *  that moves it.
+     *
+     *  OM_load_table_to rather than OM_grow_table_to, which stops at the
+     *  ceiling: the limit is a high-water mark, a handled OutOfMemory
+     *  leaves it above the ceiling for good, and the snapshot of such an
+     *  image was refused by the VM that had just written it (Bugs08 OM-2).
+     *  Past even the reservation the image was written under a larger
+     *  ceiling, and the message names the setting that moves it.
      */
-    if (!OM_grow_table_to(limit)) {
+    if (limit > OM_table_reservation()) {
+        fail(errbuf, errlen,
+             "%s: the image's object table reaches %u entries, past this"
+             " run's ceiling of %u and its reserve; set ST_MAX_OBJECTS to"
+             " %u or more", path, limit, st_om_table_max, limit);
+        fclose(f);
+        return -1;
+    }
+    if (!OM_load_table_to(limit)) {
         fail(errbuf, errlen, "cannot grow the object table to %u", limit);
         fclose(f);
         return -1;

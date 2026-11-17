@@ -274,6 +274,17 @@ extern uint32_t         st_om_table_size;   /*  entries reserved  */
 int     OM_grow_table_to(uint32_t entries);
 
 /*
+ *  The image loader's growth: to an image's limit even past the ceiling,
+ *  as far as the reservation (the ceiling and every reserve lift above
+ *  it), which is as far as a running image's limit can ever be.  Leaves
+ *  st_om_table_max alone.  Answers zero past the reservation or without
+ *  the memory; OM_table_reservation says where the reservation ends.
+ *  Before any worker runs (Bugs08 OM-2; see om_mt.c).
+ */
+int         OM_load_table_to(uint32_t entries);
+uint32_t    OM_table_reservation(void);
+
+/*
  *  Lift the ceiling by an emergency reserve so the image can raise an error
  *  about having run out of room -- once per process that reaches it, the
  *  process being the one about to be told, and `context' the frame it is

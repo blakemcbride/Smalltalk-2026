@@ -166,6 +166,15 @@ it, so an image with more than four million objects would have written past the
 end of the counts. It was unreachable only because the fixed ceiling stopped
 such an image from being built.
 
+The loader grows the table to the limit the image was written with even when
+that is above the ceiling, as far as the reservation reaches (the ceiling and
+every reserve lift above it), and leaves the ceiling where it is. A handled
+`OutOfMemory` leaves whatever its handler kept above the ceiling, and the
+limit with it, for as long as that lives; a snapshot taken then is loaded into
+exactly the state it was written in, by the same VM with the same settings
+(Bugs08 OM-2). Only an image written under a larger ceiling than the
+reservation can hold is refused, and the message names `ST_MAX_OBJECTS`.
+
 A segmented table — a fixed directory of fixed-size chunks, so growth adds a
 chunk and never moves an existing one — would not move either, but it is a
 change to the hot path in `OM_table_get`; the reservation is not.

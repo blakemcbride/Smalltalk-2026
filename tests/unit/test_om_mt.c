@@ -1602,6 +1602,113 @@ test_bugs8_om4(void)
     (void) OM_collect();
 }
 
+/*
+ *  Bugs08, the object memory's lows (group 1a).
+ *
+ *  OM-2.  A handled OutOfMemory leaves what its handler kept above the
+ *  ceiling, and the limit with it, which is an ordinary resting state;
+ *  the snapshot wrote that limit and the loader grew the table only as
+ *  far as the ceiling, so the VM refused the image it had just written:
+ *  `cannot grow the object table to 1048667' under ST_MAX_OBJECTS=1048576.
+ *  Here the limit is pushed past 300,000 with one object kept at the top,
+ *  saved, and loaded under a ceiling of 262,144: it loads, the survivor
+ *  is there, and the ceiling is still 262,144.  A limit past even the
+ *  reservation (the ceiling and its sixteen lifts) is refused with a
+ *  message naming ST_MAX_OBJECTS.
+ */
+/*  Set, or with NULL remove, an environment variable OM_init reads.  */
+static void
+set_env(const char *name, const char *value)
+{
+#ifdef _WIN32
+    (void) _putenv_s(name, value ? value : "");
+#else
+    if (value)
+        (void) setenv(name, value, 1);
+    else
+        (void) unsetenv(name);
+#endif
+}
+
+static void
+test_bugs8l_om(void)
+{
+    const char     *path = st_test_path("test-bugs8l-om2.image");
+    const char     *bad  = st_test_path("test-bugs8l-om2-bad.image");
+    st_oop          big;
+    st_oop          top = ST_NIL;
+    st_oop          fresh;
+    unsigned char  *img;
+    size_t          len = 0;
+    char            err[256];
+    uint32_t        i;
+    int             r;
+
+    printf("  Bugs08 OM-2: an image whose limit is above the ceiling loads\n");
+    root_object = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+    OM_increase_ref(root_object);
+    OM_set_root_provider(provide_root);
+    big = OM_instantiate_pointers(ST_CLASS_ARRAY, 300000);
+    OM_store_pointer(0, root_object, big);
+    for (i = 0; i < 300000u; ++i) {
+        top = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+        OM_store_pointer(i, big, top);
+    }
+    OM_store_pointer(0, top, OM_int_oop(4242));
+    OM_store_pointer(0, root_object, top);      /*  the rest let go  */
+    (void) OM_collect();
+    CHECK(st_om_table_limit > 300000u);
+    err[0] = '\0';
+    CHECK_EQ_INT(OM_image_save(path, err, sizeof err), 0);
+
+    set_env("ST_MAX_OBJECTS", "262144");
+    err[0] = '\0';
+    r = OM_image_load(path, err, sizeof err);
+    if (r != 0)
+        printf("  FAIL OM-2: under a ceiling of 262144 the load said \"%s\"\n",
+               err);
+    CHECK_EQ_INT(r, 0);
+    if (r == 0) {
+        CHECK_EQ_INT(st_om_table_max, 262144u);
+        CHECK(st_om_table_limit > st_om_table_max);
+        CHECK(OM_is_object(top));
+        CHECK(OM_fetch_pointer(0, root_object) == top);
+        CHECK_EQ_INT(OM_fetch_pointer(0, top), OM_int_oop(4242));
+        /*  The free entries below the limit are handed out as ever.  */
+        fresh = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+        CHECK(OM_is_object(fresh));
+        if (OM_is_object(fresh))
+            OM_decrease_ref(fresh);
+    }
+
+    /*  Past the reservation: refused, and the message says what to set.  */
+    img = slurp(path, &len);
+    CHECK(img != NULL && len > 16);
+    if (img && len > 16) {
+        put_u32(img + 12, 2000000u);
+        err[0] = '\0';
+        r = load_copy(bad, img, len, err, sizeof err);
+        CHECK_EQ_INT(r, -1);
+        CHECK(strstr(err, "ST_MAX_OBJECTS") != NULL);
+        if (!strstr(err, "ST_MAX_OBJECTS"))
+            printf("  FAIL OM-2: a limit of 2000000 under 262144 said \"%s\"\n",
+                   err);
+        free(img);
+    }
+    remove(bad);
+
+    /*  Back to the default ceiling for what follows.  */
+    set_env("ST_MAX_OBJECTS", NULL);
+    err[0] = '\0';
+    CHECK_EQ_INT(OM_image_load(path, err, sizeof err), 0);
+    CHECK_EQ_INT(st_om_table_max, ST_OM_MAX_OBJECTS_CEILING);
+    remove(path);
+    OM_set_root_provider(NULL);
+    OM_store_pointer(0, root_object, ST_NIL);
+    OM_decrease_ref(root_object);
+    (void) OM_collect();
+}
+
 int
 main(void)
 {
@@ -1630,6 +1737,7 @@ main(void)
     test_bugs7f_om_timer();
     test_bugs8_om();
     test_bugs8_om4();
+    test_bugs8l_om();
     test_full_table_collects();
 
     printf("  table holds %u entries, %u free\n", st_om_table_limit,

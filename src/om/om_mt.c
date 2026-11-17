@@ -899,13 +899,13 @@ OM_is_object(st_oop p)
  *  without being cleared, and cost nothing until an entry is used.
  */
 static int
-grow_tables_to(uint32_t entries)
+grow_tables_within(uint32_t entries, uint32_t cap)
 {
     uint32_t        size = st_om_table_size;
 
     if (entries <= size)
         return 1;
-    if (entries > st_om_table_max || entries > table_reserved)
+    if (entries > cap || entries > table_reserved)
         return 0;
     while (size < entries) {
         if (size > UINT32_MAX / 2u) {
@@ -920,8 +920,8 @@ grow_tables_to(uint32_t entries)
      *  handing out entries past the limit it was asked to stop at, and
      *  OM_oops_left subtracting a larger number from a smaller one.
      */
-    if (size > st_om_table_max)
-        size = st_om_table_max;
+    if (size > cap)
+        size = cap;
     if (size > table_reserved)
         size = table_reserved;
     if (ST_vm_commit((void *) st_om_refcounts,
@@ -932,6 +932,48 @@ grow_tables_to(uint32_t entries)
         return 0;
     st_om_table_size = size;
     return 1;
+}
+
+static int
+grow_tables_to(uint32_t entries)
+{
+    return grow_tables_within(entries, st_om_table_max);
+}
+
+/*
+ *  The loader's growth: to the limit the image was written with, which may
+ *  be past the ceiling, and leaving the ceiling where it is.
+ *
+ *  A limit above the ceiling is an ordinary resting state of a running
+ *  image (Bugs07 OM-2): a process told OutOfMemory runs its handler in
+ *  the lifted region, what the handler keeps -- a log line, a session --
+ *  sits above the ceiling, and the reserve is re-armed by what is ALIVE
+ *  however high the last survivor is.  A snapshot writes that limit.
+ *  Grown through OM_grow_table_to, which stops at the ceiling, the image
+ *  the VM had just written was refused at the next start by the same VM
+ *  with the same settings -- `cannot grow the object table to 1048667'
+ *  under ST_MAX_OBJECTS=1048576 for an image of 38,700 objects (Bugs08
+ *  OM-2).  The writer's table could never reach past the reservation,
+ *  the ceiling and every lift above it, so up to there the loaded image
+ *  is in exactly the state the writer was in: the free entries below the
+ *  limit handed out as ever, a fresh one past the ceiling refused, and
+ *  the next process out of room lifted from the limit
+ *  (OM_release_table_reserve).  Past the reservation the file was written
+ *  under a larger ceiling, and the loader says so.  Before any worker.
+ */
+int
+OM_load_table_to(uint32_t entries)
+{
+    if (entries > table_reserved)
+        return 0;
+    return grow_tables_within(entries, entries > st_om_table_max
+                                         ? entries : st_om_table_max);
+}
+
+uint32_t
+OM_table_reservation(void)
+{
+    return table_reserved;
 }
 
 static uint32_t     grow_wanted;
