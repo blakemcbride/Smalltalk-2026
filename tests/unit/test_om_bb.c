@@ -780,6 +780,129 @@ test_allocation_churn(void)
 }
 
 /*
+ *  ----------  The collector, become: and allInstances (Bugs08 BB-6)  ----------
+ *
+ *  No suite reached any of the three: the trace gates stop at 1,979
+ *  bytecodes and the 1983 image first collects after about a million and
+ *  a half, and the allocation tests release by reference count.  So a
+ *  collector that stopped marking a CompiledMethod's literals -- the one
+ *  object whose pointer bit lies, and the special case om_bb.c says would
+ *  free literals out from under the running image -- passed every suite.
+ *
+ *  A collection straight after the load reclaims what nothing reaches,
+ *  which in the 1983 image is six objects Xerox left behind, and rebuilds
+ *  every count from the roots; a second one finds nothing and changes no
+ *  count.  A collector that missed the literals reclaims thousands.
+ */
+static uint32_t
+instances_of(st_oop class_oop)
+{
+    uint32_t    n = 0;
+    uint32_t    entry;
+
+    for (entry = 2; entry < st_om_ot_limit; entry += 2)
+        if (OM_is_object((st_oop) entry)
+         && OM_fetch_class((st_oop) entry) == class_oop)
+            ++n;
+    return n;
+}
+
+static void
+test_collector(void)
+{
+    om_census   first;
+    om_census   second;
+    uint32_t    methods = instances_of(ST_CLASS_COMPILED_METHOD);
+    uint32_t    reclaimed;
+    uint32_t    i;
+    int         same = 1;
+
+    reclaimed = OM_collect();
+    CHECK_EQ_INT(reclaimed, 6);
+    OM_census(&first);
+    CHECK_EQ_INT(first.objects, 18391 - 6);
+    CHECK_EQ_INT(instances_of(ST_CLASS_COMPILED_METHOD), methods);
+    CHECK_EQ_INT(OM_collect(), 0);
+    OM_census(&second);
+    CHECK_EQ_INT(second.objects, first.objects);
+    CHECK_EQ_INT(second.total_refcounts, first.total_refcounts);
+    for (i = 0; i < 256; ++i)
+        if (first.refcount_histogram[i] != second.refcount_histogram[i])
+            same = 0;
+    CHECK(same);
+    printf("  a collection after load reclaimed %u; %u methods kept\n",
+           reclaimed, methods);
+}
+
+/*
+ *  become: here exchanges two table entries' bodies and leaves each
+ *  entry's count where it was, because the count is how many references
+ *  name the ENTRY.  And nextInstance walks the table: every instance
+ *  once, in table order, each answered with a count the caller gives back.
+ */
+static void
+test_become_and_instances(void)
+{
+    st_oop      a = OM_instantiate_pointers(ST_CLASS_ARRAY, 3);
+    st_oop      b = OM_instantiate_bytes(ST_CLASS_STRING, 4);
+    st_oop      p;
+    st_oop      last = ST_OOP_INVALID;
+    uint32_t    n = 0;
+    uint32_t    i;
+    int         ordered = 1;
+    uint32_t    points;
+
+    CHECK(OM_is_object(a) && OM_is_object(b));
+    if (!OM_is_object(a) || !OM_is_object(b))
+        return;
+    OM_increase_ref(a);
+    OM_increase_ref(a);
+    OM_increase_ref(b);
+    OM_store_pointer(0, a, OM_int_oop(7));
+    for (i = 0; i < 4; ++i)
+        OM_store_byte(i, b, (uint8_t) "abcd"[i]);
+
+    CHECK(!OM_swap_identities(ST_NIL, a));
+    CHECK(OM_swap_identities(a, b));
+    CHECK_EQ_INT(OM_fetch_class(a), ST_CLASS_STRING);
+    CHECK_EQ_INT(OM_fetch_byte_length(a), 4);
+    CHECK_EQ_INT(OM_fetch_byte(3, a), 'd');
+    CHECK_EQ_INT(OM_fetch_class(b), ST_CLASS_ARRAY);
+    CHECK_EQ_INT(OM_fetch_word_length(b), 3);
+    CHECK_EQ_INT(OM_fetch_pointer(0, b), OM_int_oop(7));
+    CHECK_EQ_INT(OM_count_bits(a), 2);
+    CHECK_EQ_INT(OM_count_bits(b), 1);
+
+    /*  Every Point once, in table order, each counted and given back.  */
+    points = instances_of(ST_CLASS_POINT);
+    p = OM_instantiate_pointers(ST_CLASS_POINT, 2);
+    OM_increase_ref(p);
+    for (last = OM_next_instance_after(ST_OOP_INVALID, ST_CLASS_POINT);
+         last != ST_OOP_INVALID;
+         last = OM_next_instance_after(last, ST_CLASS_POINT)) {
+        unsigned    count = OM_count_bits(last);
+
+        if (OM_fetch_class(last) != ST_CLASS_POINT)
+            ordered = 0;
+        OM_decrease_ref(last);
+        if (OM_count_bits(last) + 1 != count && count < ST_HUGE_SIZE)
+            ordered = 0;
+        ++n;
+    }
+    CHECK(ordered);
+    CHECK(points > 0);
+    CHECK_EQ_INT(n, points + 1);
+    OM_decrease_ref(p);
+    CHECK(!OM_is_object(p));
+
+    OM_decrease_ref(a);
+    OM_decrease_ref(a);
+    OM_decrease_ref(b);
+    CHECK(!OM_is_object(a));
+    CHECK(!OM_is_object(b));
+}
+
+/*
  *  Bugs07 X-1: the delay timer changes no count in this memory.
  *
  *  A count here is the high byte of an object-table word that the
@@ -980,6 +1103,8 @@ main(void)
     test_method_oops();
     test_allocation();
     test_allocation_churn();
+    test_collector();
+    test_become_and_instances();
     test_bugs7f_om();
     test_crossing_object_release();
     test_compaction();

@@ -811,16 +811,24 @@ OM_next_instance_after(st_oop after, st_oop class_oop)
      *  Object pointers are word offsets into the object table, two words to
      *  an entry, so the step is two and the first candidate is two past the
      *  one given.
+     *
+     *  Counted in 32 bits, as OM_next_object counts.  An oop is sixteen, and
+     *  the table is the whole of them: stepped as an oop, the walk past the
+     *  last entry, 65534, wrapped to 0 and went on from the bottom, so the
+     *  instance after the last was the first again, and every
+     *  allInstancesDo: -- someInstance, then nextInstance until nil --
+     *  went round the class's instances for ever (found by the walk Bugs08
+     *  BB-6's test makes).
      */
-    st_oop  p = (after == ST_OOP_INVALID) ? 2 : after + 2;
+    uint32_t    p = (after == ST_OOP_INVALID) ? 2 : (uint32_t) after + 2;
 
     for (; p < st_om_ot_limit; p += 2) {
-        if (!OM_is_object(p))
+        if (!OM_is_object((st_oop) p))
             continue;
-        if (OM_fetch_class(p) == class_oop) {
+        if (OM_fetch_class((st_oop) p) == class_oop) {
             /*  Answered counted, as the threaded memory's is (OM-10).  */
-            OM_increase_ref(p);
-            return p;
+            OM_increase_ref((st_oop) p);
+            return (st_oop) p;
         }
     }
     return ST_OOP_INVALID;
