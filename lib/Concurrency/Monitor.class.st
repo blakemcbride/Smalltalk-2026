@@ -242,20 +242,26 @@ Monitor >> abandonWait: mine of: aWaiter [
 
 { #category : 'private' }
 Monitor >> dropWaiter: mine [
+	"Under the mutex, but not always by the process holding it -- see
+	 abandonWait:of: -- so the wakeup is passed on by wakeOne, which does
+	 not ask who is sending, rather than by signal, which does."
 	(waiters includes: mine)
 		ifTrue: [waiters remove: mine]
-		ifFalse: [self signal]
+		ifFalse: [self wakeOne]
 ]
 
 { #category : 'waiting' }
 Monitor >> signalAll [
-	"Wake everything waiting.  Send from inside critical:.
+	"Wake everything waiting.  Send from inside critical: -- refused from
+	 outside it, as signal is.
 
 	 Every waiter rather than one, because a Monitor cannot know whose
 	 condition a given change satisfies; waking one risks waking the wrong
 	 one and stalling with work available.  The others re-test and go back
 	 to sleep, which is cheap and cannot deadlock."
 	| woken |
+	self isHeldByActiveProcess ifFalse: [
+		^Error new signal: 'signalAll must be sent from inside critical:'].
 	woken := waiters.
 	waiters := OrderedCollection new.
 	woken do: [:each | each signal]
@@ -264,7 +270,28 @@ Monitor >> signalAll [
 { #category : 'waiting' }
 Monitor >> signal [
 	"Wake one waiter, if any.  Correct only where every waiter is waiting
-	 for the same thing; when in doubt send signalAll."
+	 for the same thing; when in doubt send signalAll.  Send from inside
+	 critical:.
+
+	 Refused from outside it, as waitForChange is (Bugs4 PROC-4), and for
+	 the same reason: the misuse is silent and lands far from the line
+	 that did it.  The waiters list is the mutex's to guard, and a waiter
+	 adds itself to it holding the mutex; `m critical: [q add: x].  m
+	 signal' -- a producer that wakes others after letting go -- took
+	 the list apart under that add on another worker: a removeFirst that
+	 answered the nil an addLast: had not yet replaced, or found the list
+	 empty after isEmpty had said otherwise, and signalAll swapped in a
+	 new list while a waiter was adding itself to the old one, a wakeup
+	 lost for good (Bugs08 KERNB-18).  Pharo's Monitor refuses the same
+	 sends (checkOwnerProcess)."
+	self isHeldByActiveProcess ifFalse: [
+		^Error new signal: 'signal must be sent from inside critical:'].
+	self wakeOne
+]
+
+{ #category : 'private' }
+Monitor >> wakeOne [
+	"Wake the first waiter, if any.  The caller holds the mutex."
 	waiters isEmpty ifTrue: [^self].
 	waiters removeFirst signal
 ]

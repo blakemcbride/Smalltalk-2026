@@ -1075,8 +1075,11 @@
  *  instanceVariableNames:classVariableNames:poolDictionaries:category:,
  *  a class with no superclass, and nil's addSubclass: and
  *  removeSubclass:, which ignore it.
+ *
+ *  3681 -> 3682 with Bugs08 KERNB-18: Monitor>>wakeOne, signal's body,
+ *  which abandonWait:of: passes a wakeup on with.
  */
-#define LIB_METHODS             3681
+#define LIB_METHODS             3682
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3740,7 +3743,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3397575);
+    check_integer("(SourceFiles at: 1) contents size", 3398874);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20522,6 +20525,27 @@ test_bugs8l_5a(void)
                  "'' poolDictionaries: '' category: 'Bugs8l5a') isWeak. ^r "
                  "asArray printString",
                  "(true true true false nil nil true )");
+
+    /*
+     *  KERNB-18.  Monitor>>signal and signalAll are refused outside
+     *  critical:, as waitForChange is, and a waiter is left waiting by
+     *  the refused one and woken by one from inside.  Before: (sent sent
+     *  inside sent false woken false ) -- the signal from outside took
+     *  the waiter off a list another worker could be adding to.
+     */
+    check_string("| m r w got | m := Monitor new. r := OrderedCollection new. "
+                 "r add: ([m signal. #sent] on: Error do: [:e | e "
+                 "messageText]). r add: ([m signalAll. #sent] on: Error do: "
+                 "[:e | e messageText]). r add: (m critical: [m signal. m "
+                 "signalAll. #inside]). got := Semaphore new. w := [m "
+                 "critical: [m waitForChange. r add: #woken]. got signal] "
+                 "fork. [m hasWaiters] whileFalse: [Processor yield]. r add: "
+                 "([m signal. #sent] on: Error do: [:e | #refused]). r add: m "
+                 "hasWaiters. m critical: [m signal]. got wait. r add: m "
+                 "hasWaiters. ^r asArray printString",
+                 "('signal must be sent from inside critical:' "
+                 "'signalAll must be sent from inside critical:' inside refused "
+                 "true woken false )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
