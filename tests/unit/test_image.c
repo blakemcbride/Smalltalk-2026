@@ -15797,6 +15797,31 @@ test_bugs8l_2a(void)
         }
     }
 
+    /*
+     *  INTERP-10.  `thisContext resume: 3' and `thisContext restartAndJump'
+     *  nilled the sender and pc of the frame they were asked to continue
+     *  -- the frame being left, which here is the same frame -- so it was
+     *  abandoned as a CorruptMethod and returned off the bottom of the
+     *  world: the run ended, and under -serve the pool.  resume: answers
+     *  its value to the frame that sent it now, and the restart runs the
+     *  method again from the top.  Before: no answer, the evaluation
+     *  stopped (`a context whose instruction pointer is outside its
+     *  method's bytecodes').
+     */
+    check_string("| cls r | "
+                 "cls := Object subclass: #Bugs8lJumpSelf instanceVariableNames: 'n' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'resumeSelf ^(thisContext resume: 3) + 1' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'count n := (n ifNil: [0]) + 1. "
+                 "  n < 3 ifTrue: [thisContext restartAndJump]. ^n' "
+                 "  classified: 'probe' notifying: nil. "
+                 "r := OrderedCollection new. "
+                 "r add: cls new resumeSelf; add: cls new count; "
+                 "  add: [[thisContext resume: 5] value] value. "
+                 "^r asArray printString",
+                 "(4 3 5 )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

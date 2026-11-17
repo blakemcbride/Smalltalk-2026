@@ -2842,6 +2842,35 @@ ST_return_to(st_oop value, st_oop ctx)
 }
 
 /*
+ *  Make `ctx' the running context for a jump to it: the context being
+ *  LEFT has its sender and pc nilled, the Blue Book's nilContextFields,
+ *  and the registers are fetched from `ctx'.
+ *
+ *  Unless `ctx' is the active context itself (Bugs08 INTERP-10).
+ *  `thisContext resume: 3' and `thisContext restartAndJump' -- a retry
+ *  helper handed the frame it runs in, the ported `thisContext restart'
+ *  -- jump to the frame they run in, and the nilling landed on the very
+ *  frame they were asked to continue: its pc nil, so it was abandoned as
+ *  a CorruptMethod, and its sender nil, so that abandoning it returned
+ *  off the bottom of the world.  Every frame below was lost with no
+ *  handler or ensure: block run, and under -serve the worker's run
+ *  ended and the pool with it.  There is nothing to leave when the jump
+ *  stays where it is: resume: answers its value to the frame that sent
+ *  it, from the registers it is running with, and a restart fetches
+ *  them again from the pc and stack pointer it has just stored -- which
+ *  the nil used to overwrite.
+ */
+static void
+leave_for(st_oop ctx)
+{
+    if (ctx == st_vm.active_context)
+        return;
+    OM_store_pointer(ST_CTX_SENDER, st_vm.active_context, ST_NIL);
+    OM_store_pointer(ST_CTX_IP, st_vm.active_context, ST_NIL);
+    set_active_context(ctx);
+}
+
+/*
  *  Begin an activation again from its first bytecode.
  *
  *  This is what retry needs.  Re-sending on:do: from inside the handler
@@ -2889,9 +2918,10 @@ ST_restart_at(st_oop ctx)
         for (i = method_argument_count(method); i < temps; ++i)
             OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx, ST_NIL);
     }
-    OM_store_pointer(ST_CTX_SENDER, st_vm.active_context, ST_NIL);
-    OM_store_pointer(ST_CTX_IP, st_vm.active_context, ST_NIL);
-    set_active_context(ctx);
+    if (ctx == st_vm.active_context)
+        fetch_context_registers();      /*  see leave_for  */
+    else
+        leave_for(ctx);
     /*
      *  And the depth counter, exactly as the two jumps either side of this
      *  one do.  A retry discards everything between the handler block and
@@ -2920,9 +2950,7 @@ ST_resume_at(st_oop value, st_oop ctx)
 {
     if (!OM_is_object(ctx))
         return;
-    OM_store_pointer(ST_CTX_SENDER, st_vm.active_context, ST_NIL);
-    OM_store_pointer(ST_CTX_IP, st_vm.active_context, ST_NIL);
-    set_active_context(ctx);
+    leave_for(ctx);
     ST_push(value);
     st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
     st_vm.depth_signalled = 0;
