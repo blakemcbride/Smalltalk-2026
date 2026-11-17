@@ -1111,8 +1111,11 @@
  *
  *  3693 -> 3694 with Bugs08 GUI-14: WordArray>>countBits, which counts
  *  every on bit of a word.
+ *
+ *  3694 -> 3695 with Bugs08 GUI-11: String>>oldRunEncoded, whose runs
+ *  stop at 255 and which encodes an empty String as empty.
  */
-#define LIB_METHODS             3694
+#define LIB_METHODS             3695
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3796,8 +3799,11 @@ test_browsing(void)
      *
      *  3415267 -> 3416326 with Bugs08 GUI-14: WordArray>>countBits in
      *  lib/Graphics-Fixes.
+     *
+     *  3416326 -> 3418182 with Bugs08 GUI-11: String>>oldRunEncoded in
+     *  lib/Graphics-Fixes.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3416326);
+    check_integer("(SourceFiles at: 1) contents size", 3418182);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17076,6 +17082,30 @@ test_bugs8l_6a(void)
                  "  (Form extent: 16@16) valueAt: 8@11 put: 1; isAllWhite. "
                  "  (Form extent: 16@16) isAllWhite. filled} printString",
                  "((1 1 8 8 16 0 ) false true 7524 )");
+
+    /*
+     *  GUI-11.  String>>oldRunEncoded, which Form>>storeOn: writes each
+     *  scan line with, let a run reach 256 and wrote `Character value:
+     *  256', so every Form 2,033 pixels wide or wider with a plain row
+     *  -- Display, on a wide desktop -- could not be stored; and it read
+     *  its first byte before asking whether there was one, so a Form 0
+     *  pixels wide could not either.  Each width is stored and read back
+     *  with a white, a grey and a black row.  Before: 2032 and 1 read
+     *  back, 0 failed `subscript is out of bounds: 1', 2033, 4096 and
+     *  the two runs of 600 and 256 bytes `... 257'.
+     */
+    check_string("| r | r := #(2032 0 1 2033 4096) collect: [:w | | s f | "
+                 "  s := WriteStream on: String new. f := Form extent: w @ 3. "
+                 "  f fill: (0@1 extent: w@1) mask: Form gray. "
+                 "  f fill: (0@2 extent: w@1) mask: Form black. "
+                 "  [f storeOn: s. (Compiler evaluate: s contents) bits = f bits] "
+                 "    on: Error do: [:e | e messageText]]. "
+                 "^{r. [((String new: 600 withAll: $a) oldRunEncoded "
+                 "      oldRunDecodeOn: (WriteStream on: String new)) size] "
+                 "    on: Error do: [:e | e messageText]. "
+                 "  [(String new: 256) oldRunEncoded size] on: Error do: [:e | e messageText]} "
+                 "printString",
+                 "((true true true true true ) 600 5 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
