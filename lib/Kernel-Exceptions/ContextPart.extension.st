@@ -210,7 +210,21 @@ ContextPart >> runUnwindBlock [
 	 same frame on the way out -- an exception unwinding to a handler and
 	 then a non-local return through what is left -- and an ensure: block
 	 that ran twice would close the file twice.  Nilling the temporary is
-	 what the isNil guard above was always for."
+	 what the isNil guard above was always for.
+
+	 An ifCurtailed: frame whose receiver has already returned is
+	 disarmed and its block not run: the receiver was not curtailed.
+	 ensure: disarms its own frame on the way out normally, but the block
+	 an ifCurtailed: frame holds must not run there at all, so its frame
+	 stays armed for the store and the return after `self value' -- and a
+	 process terminated on one of those two bytecodes, or unwound there by
+	 a handler's return, ran the curtail block for a receiver that had
+	 finished: `[self commit] ifCurtailed: [self rollBack]' rolled back
+	 what had committed, once in eight terminates of a tight loop on four
+	 workers (Bugs08 KERNB-1).  Pharo's ifCurtailed: keeps a flag the
+	 unwinder reads; the frame's own pc is that flag here (see
+	 hasReturnedFromCurtailedReceiver), so there is no window between
+	 the return and the setting of it."
 	| block |
 	block := self tempAt: 1.
 	block isNil ifTrue: [^nil].
@@ -219,7 +233,37 @@ ContextPart >> runUnwindBlock [
 	 read the block and both run it (Bugs6 KERNB-13).  The first
 	 temporary is slot 7 -- after a MethodContext's six named fields."
 	(self compareAndSwapSlot: 7 from: block to: nil) ifFalse: [^nil].
+	self hasReturnedFromCurtailedReceiver ifTrue: [^nil].
 	^block value
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> hasReturnedFromCurtailedReceiver [
+	"Whether I am an activation of BlockClosure>>ifCurtailed: whose
+	 receiver has returned to me normally.
+
+	 Read from where I stand in the method, which is `self value' and
+	 then the store and the return.  The value send is the first send:
+	 before my pc reaches the end of it the receiver has not begun; with
+	 my pc at the end of it the receiver is running -- a frame above me,
+	 and my stack holding my temporaries alone -- until its answer is
+	 pushed onto my stack, and from then on, as from any pc after it, it
+	 has returned.  The send is found in the method rather than counted,
+	 so a recompiled ifCurtailed: is read as it is; an activation of any
+	 other method, or of an ifCurtailed: since replaced, answers false,
+	 and its block runs as before."
+	| m stream byte end |
+	m := self method.
+	m == (BlockClosure compiledMethodAt: #ifCurtailed:) ifFalse: [^false].
+	(pc isNil or: [stackp isNil]) ifTrue: [^false].
+	stream := InstructionStream on: m.
+	(stream scanFor: [:b | b >= 176 or: [b between: 131 and: 134]])
+		ifFalse: [^false].
+	byte := m at: stream pc.
+	end := stream pc + (byte >= 176
+		ifTrue: [1]
+		ifFalse: [byte = 132 ifTrue: [3] ifFalse: [2]]).
+	^pc > end or: [pc = end and: [stackp > m numTemps]]
 ]
 
 { #category : '*Kernel-Exceptions' }

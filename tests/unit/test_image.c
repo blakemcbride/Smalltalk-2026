@@ -1082,8 +1082,11 @@
  *  3682 -> 3683 with Bugs08 KERNB-23: ClassDescription>>
  *  redefinitionIsRefusedUnder:instanceVariableNames:, which TonelReader
  *  asks before a reshaping reload removes a method.
+ *
+ *  3683 -> 3684 with Bugs08 KERNB-1: ContextPart>>
+ *  hasReturnedFromCurtailedReceiver, which runUnwindBlock asks.
  */
-#define LIB_METHODS             3683
+#define LIB_METHODS             3684
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3747,7 +3750,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3401186);
+    check_integer("(SourceFiles at: 1) contents size", 3403350);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20588,6 +20591,31 @@ test_bugs8l_5a(void)
                  "('a' ) (bar foo ) 'Bugs8l5aTq inherits from Bugs8l5aTp, so it cannot "
                  "be Bugs8l5aTp''s superclass' Object (bar foo ) loaded ('a' 'c' ) "
                  "(baz foo ) true false )");
+
+    /*
+     *  KERNB-1.  An ifCurtailed: frame unwound after its receiver has
+     *  returned -- the answer pushed (pc 27, depth 3), stored (28) or
+     *  pushed again for the return (29) -- is disarmed without running
+     *  its block; one whose receiver has not begun (25, 26) or is still
+     *  running (27, depth 2) runs it, and a ZeroDivide unwound through it
+     *  still does.  Hand-built frames of BlockClosure>>ifCurtailed:
+     *  (112 201 105 17 124 from pc 25).  Before: (1 nil ) six times --
+     *  the block ran for a receiver that had finished.
+     */
+    check_string("| m mk run log | m := BlockClosure compiledMethodAt: "
+                 "#ifCurtailed:. mk := [:pcValue :depth | | c lg | lg := "
+                 "OrderedCollection new. c := MethodContext sender: nil "
+                 "receiver: [7] method: m arguments: (Array with: [lg add: "
+                 "#curtailed]). c instVarAt: 2 put: pcValue. c instVarAt: 3 "
+                 "put: depth. c runUnwindBlock. {lg size. c tempAt: 1}]. run "
+                 ":= OrderedCollection new. run add: (mk value: 25 value: 2); "
+                 "add: (mk value: 26 value: 3); add: (mk value: 27 value: 2); "
+                 "add: (mk value: 27 value: 3); add: (mk value: 28 value: 2); "
+                 "add: (mk value: 29 value: 3). log := OrderedCollection new. "
+                 "[[1/0] ifCurtailed: [log add: #zd]] on: ZeroDivide do: [:e | "
+                 "e return: 0]. [[#done] ifCurtailed: [log add: #done]] value. "
+                 "run add: log asArray. ^run asArray printString",
+                 "((1 nil ) (1 nil ) (1 nil ) (0 nil ) (0 nil ) (0 nil ) (zd ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
