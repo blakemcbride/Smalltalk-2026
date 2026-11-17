@@ -1101,8 +1101,11 @@
  *  3687 -> 3689 with Bugs08 FILES-8: ExternalStream>>nextNumber:put:,
  *  which writes any Integer that fits, and nextSignedInteger, nil at the
  *  end.
+ *
+ *  3689 -> 3691 with Bugs08 FILES-16: Change>>text, which reads the
+ *  image's own source files verbatim, and Change>>readsSourceFile:.
  */
-#define LIB_METHODS             3689
+#define LIB_METHODS             3691
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3777,8 +3780,11 @@ test_browsing(void)
      *
      *  3410287 -> 3411695 with Bugs08 FILES-8: nextNumber:put: and
      *  nextSignedInteger in Files-Fixes.
+     *
+     *  3411695 -> 3413355 with Bugs08 FILES-16: Change>>text reads the
+     *  image's own source files verbatim.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3411695);
+    check_integer("(SourceFiles at: 1) contents size", 3413355);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20419,6 +20425,38 @@ test_bugs8l_5b(void)
     check_string(expression, "('ok' 'ok' 'ok' 'ok' 'ok' 'ok' 'ok' 'ok' 64 "
                              "'number too big' 'number is negative' 64 true "
                              "-1 nil )");
+
+    /*
+     *  FILES-16.  A method whose literal holds CR LF and LF, recovered
+     *  from the changes file through the change list and filed back in,
+     *  answers the bytes it answered when it was accepted.  Before:
+     *  ((97 13 10 98 10 99 ) (97 13 98 13 99 ) ).
+     */
+    snprintf(expression, sizeof expression,
+        "(cp %s/base.im %s/r16.im && : >%s/r16.im.changes && "
+        ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s/r16.im -workers 1"
+        " \"| a cl ch before after | a := Object subclass: #CzR"
+        " instanceVariableNames: '' classVariableNames: ''"
+        " poolDictionaries: '' category: 'Probe'. a compile: 'lineEnd ^''a',"
+        " (String with: Character cr with: (Character value: 10)), 'b',"
+        " (String with: (Character value: 10)), 'c''' classified: 'x'."
+        " before := a new lineEnd asArray collect: [:x | x asInteger]."
+        " cl := ChangeList new. cl recoverFile: ((FileStream oldFileNamed:"
+        " (SourceFiles at: 2) name) readOnly; yourself). ch := (cl"
+        " instVarAt: (ChangeList allInstVarNames indexOf: 'changes'))"
+        " detect: [:c | c isKindOf: MethodDefinitionChange]. ch fileIn."
+        " after := a new lineEnd asArray collect: [:x | x asInteger]."
+        " (Array with: before with: after) printString displayNl\")",
+        dir, dir, dir, dir);
+    if (!(bugs8l_5b_image()
+          && bugs5_sys_output_has(dir, expression,
+                 "((97 13 10 98 10 99 ) (97 13 10 98 10 99 ) )"))) {
+        ++st_test_failures;
+        keep = 1;
+        printf("  FAIL FILES-16: a recovered method should keep its line"
+               " ends (output in %s/out.txt)\n", dir);
+    }
+    ++st_test_checks;
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
