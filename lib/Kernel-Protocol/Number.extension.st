@@ -232,7 +232,9 @@ Number class >> readFrom: aStream [
 	answer isFinite ifFalse: [
 		"Not printed: hundreds of digits say less than the sentence."
 		^self error: 'this number is too large for a Float'].
-	"Times -1, not negated: `0.0 negated' is 0.0, and '-0.0' is -0.0."
+	"Times -1, which keeps a zero's sign, so '-0.0' is -0.0.  (Written
+	 when `0.0 negated' was 0.0; Float>>negated flips the sign bit too
+	 now, Bugs08 KERNA-13.)"
 	negative ifTrue: [answer := answer * -1].
 	^answer
 ]

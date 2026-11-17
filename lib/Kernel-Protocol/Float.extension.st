@@ -459,6 +459,21 @@ Float >> rounded [
 ]
 
 { #category : '*Kernel-Protocol' }
+Float >> negated [
+	"Me with the other sign, the sign bit flipped: -0.0 for 0.0, and 0.0
+	 for -0.0, as IEEE 754, C's unary minus and Pharo have it.
+
+	 Number>>negated is `0 - self', and 0 - 0.0 is +0.0 under every
+	 rounding mode but one, so `0.0 negated' answered 0.0 and a negated
+	 zero was indistinguishable from the one it came from -- its reciprocal
+	 the same infinity, its printString without the minus (Bugs08
+	 KERNA-13).  Multiplying by -1.0 flips the sign bit of every Float, a
+	 NaN stays a NaN and an infinity changes sign.  abs below still
+	 answers 0.0 for either zero."
+	^self * -1.0
+]
+
+{ #category : '*Kernel-Protocol' }
 Float >> abs [
 	"My magnitude, with the sign bit off.
 
@@ -720,6 +735,33 @@ Float >> >= aNumber [
 ]
 
 { #category : '*Kernel-Protocol' }
+Float >> exactRemainderOf: aSelector by: aNumber ifNot: aBlock [
+	"rem: or \\ (aSelector) of me by aNumber, a number that is not a
+	 Float and that no Float can stand for: worked out exactly, from my
+	 exact value, and only the answer made a Float.  aBlock's value for
+	 every other argument, which is all the ordinary ones.
+
+	 rem: and \\ make a non-Float argument a Float first, as the rest of
+	 Float's arithmetic does, and an Integer past the largest double
+	 becomes an infinity: `5.0 \\ (10 raisedTo: 400)' and `5.0 rem: (10
+	 raisedTo: 400)' were NaN, where the remainder is 5.0 exactly and `5
+	 \\ (10 raisedTo: 400)' is 5 (Bugs08 KERNA-13).  A Fraction below the
+	 smallest double became 0.0 and the same remainders were a ZeroDivide,
+	 for a divisor that is not zero.  Both are decided in exact arithmetic
+	 here instead; a double is a Fraction with a power-of-two denominator
+	 (asExactFraction), so nothing is rounded until the answer, and the
+	 answer rounds as any Float does -- `-5.0 \\ (10 raisedTo: 400)' is
+	 10^400 - 5, which is an infinity as a double, as the divisor itself
+	 is.  An infinite or NaN receiver keeps the 1983 arithmetic."
+	| float |
+	(self isFinite and: [aNumber isNumber and: [aNumber ~= 0]])
+		ifFalse: [^aBlock value].
+	float := aNumber asFloat.
+	(float isFinite and: [float ~= 0.0]) ifTrue: [^aBlock value].
+	^(self asExactFraction perform: aSelector with: aNumber) asFloat
+]
+
+{ #category : '*Kernel-Protocol' }
 Float >> rem: aNumber [
 	"The remainder of dividing me by aNumber with the quotient truncated
 	 towards zero, carrying my sign -- EXACTLY, as C's fmod computes it.
@@ -751,11 +793,14 @@ Float >> rem: aNumber [
 
 	 A divisor larger than me in magnitude leaves me.  An argument that is
 	 not a Float is made one, as every other Float arithmetic does
-	 (Number>>retry:coercing:).  A zero, an infinity or a NaN on either
-	 side keeps the 1983 arithmetic, its answers and its errors.  An exact
+	 (Number>>retry:coercing:) -- unless it cannot be: see
+	 exactRemainderOf:by:ifNot:.  A zero, an infinity or a NaN on either side
+	 keeps the 1983 arithmetic, its answers and its errors.  An exact
 	 multiple leaves 0.0 whatever my sign, as that arithmetic answered."
 	| ex ey my r k |
-	aNumber isFloat ifFalse: [^self retry: #rem: coercing: aNumber].
+	aNumber isFloat ifFalse: [
+		^self exactRemainderOf: #rem: by: aNumber ifNot: [
+			self retry: #rem: coercing: aNumber]].
 	(self isFinite and: [aNumber isFinite and: [self ~= 0.0 and: [aNumber ~= 0.0]]])
 		ifFalse: [^super rem: aNumber].
 	ex := self exponent.
@@ -785,7 +830,9 @@ Float >> \\ aNumber [
 	 all answer for it.  Everything else about it is rem:'s, so see there
 	 for why this is not Number>>\\ (Bugs07 KERNA-8)."
 	| r |
-	aNumber isFloat ifFalse: [^self retry: #\\ coercing: aNumber].
+	aNumber isFloat ifFalse: [
+		^self exactRemainderOf: #\\ by: aNumber ifNot: [
+			self retry: #\\ coercing: aNumber]].
 	(self isFinite and: [aNumber isFinite and: [aNumber ~= 0.0]])
 		ifFalse: [^super \\ aNumber].
 	r := self rem: aNumber.

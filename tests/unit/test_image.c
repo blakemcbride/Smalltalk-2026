@@ -968,8 +968,12 @@
  *  reverseDo:, findFirst: and findLast:, each one walk of the chain where
  *  SequenceableCollection's loop over at: walked it from the head per
  *  element; and Interval>>asArray, collect:'s walk.
+ *
+ *  3637 -> 3639 with Bugs08 KERNA-13: Float>>exactRemainderOf:by:ifNot:,
+ *  rem: and \\ by a number no Float can stand for, and Float>>negated,
+ *  which flips the sign bit.
  */
-#define LIB_METHODS             3637
+#define LIB_METHODS             3639
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3623,7 +3627,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3341263);
+    check_integer("(SourceFiles at: 1) contents size", 3343524);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16565,6 +16569,24 @@ test_bugs8l_3b(void)
                  "  (1 to: 10 by: 3) asArray. (10 to: 1 by: -4) asArray. (1 to: 0) asArray. "
                  "  (0 to: 1 by: 1/3) asArray} printString",
                  "(true 4001 true true 6 (1 4 7 10 ) (10 6 2 ) () (0 (1/3) (2/3) 1 ) )");
+
+    /*
+     *  KERNA-13, Float.  rem: and \\ made an argument past the largest
+     *  double an infinity and answered NaN, and one below the smallest a
+     *  zero and raised ZeroDivide; they are decided exactly now.  And
+     *  `0.0 negated' was `0 - 0.0', +0.0; it flips the sign bit now.
+     *  Before: nan nan nan nan, a ZeroDivide, and '0.0'.
+     */
+    check_string("| big tiny | big := 10 raisedTo: 400. tiny := 1 / big. "
+                 "^{5.0 \\\\ big. 5.0 rem: big. -5.0 rem: big. -5.0 \\\\ big. "
+                 "  5.0 \\\\ tiny. 5.0 rem: tiny. 1.0e300 \\\\ (2 raisedTo: 1100). "
+                 "  7.5 \\\\ 2. 7.5 rem: -2. -7.5 \\\\ 2. 1.0 \\\\ 0.1. 1.0e20 rem: 3. "
+                 "  [5.0 \\\\ 0] on: ZeroDivide do: [:e | #zero]. "
+                 "  0.0 negated printString. -0.0 negated printString. 3.5 negated. "
+                 "  Float infinity negated. 0.0 negated abs printString. "
+                 "  0.0 negated = 0.0} printString",
+                 "(5.0 5.0 -5.0 inf 0.0 0.0 1.0e300 1.5 1.5 0.5 0.09999999999999995 1.0 "
+                 "zero '-0.0' '0.0' -3.5 -inf '0.0' true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
