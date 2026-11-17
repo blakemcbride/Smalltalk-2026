@@ -3707,9 +3707,10 @@ collect_at_safepoint(void *unused)
     pending_top = 0;
 
     for (index = 1; index < (uint32_t) ST_load_relaxed(&st_om_table_limit); ++index) {
-        if (OM_table_get(index))
+        if (OM_table_get(index)) {
             ST_store_relaxed(&st_om_refcounts[index], 0);
             ST_store_relaxed(&st_om_rises[index], 0);
+        }
     }
 
     if (report)
