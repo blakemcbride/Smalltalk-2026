@@ -100,13 +100,16 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 		ifTrue: [^badBlock value].
 	invalid
 		ifTrue:
-			["the superclass change, now that nothing refuses it"
-			oldSuperMeta := oldSuper class.
+			["the superclass change, now that nothing refuses it.  A class
+			 with no superclass has Class above its metaclass, as Object
+			 has (Bugs08 KERNB-25); nil ignores the subclass lists"
+			oldSuperMeta := oldSuper isNil ifTrue: [Class] ifFalse: [oldSuper class].
 			oldSuper removeSubclass: self.
 			superclass addSubclass: self.
 			self class superclass == oldSuperMeta
 				ifTrue: ["Only false when self is a metaclass"
-						self class superclass: newSuper class]].
+						self class superclass:
+							(newSuper isNil ifTrue: [Class] ifFalse: [newSuper class])]].
 	instanceVariables := newInstVarArray size = 0
 		ifTrue: [nil]
 		ifFalse: [newInstVarArray].

@@ -1070,8 +1070,13 @@
  *
  *  3677 -> 3678 with Bugs08 KERNB-26: Behavior>>whichSelectorsReferTo:
  *  special:byte:, which asks only CompiledMethods.
+ *
+ *  3678 -> 3681 with Bugs08 KERNB-25: UndefinedObject>>subclass:
+ *  instanceVariableNames:classVariableNames:poolDictionaries:category:,
+ *  a class with no superclass, and nil's addSubclass: and
+ *  removeSubclass:, which ignore it.
  */
-#define LIB_METHODS             3678
+#define LIB_METHODS             3681
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3735,7 +3740,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3394655);
+    check_integer("(SourceFiles at: 1) contents size", 3396788);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20462,6 +20467,36 @@ test_bugs8l_5a(void)
                  "value: [Smalltalk allCallsOn: #bugs8l5aLit and: "
                  "#bugs8l5aLit]} printString",
                  "(('Bugs8l5aNm quux' ) () (plus ) ('Bugs8l5aNm quux' ) )");
+
+    /*
+     *  KERNB-25.  nil subclass: makes a class with no superclass and its
+     *  metaclass under Class, in no class's subclasses; a proxy of it
+     *  forwards, is reshaped with its instance, and is moved under
+     *  Object, metaclass and all.  Before: subclass:... not understood
+     *  by nil.
+     */
+    check_string("| c p r | c := nil subclass: #Bugs8l5aRoot "
+                 "instanceVariableNames: 'target' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. c compile: "
+                 "'doesNotUnderstand: aMessage ^target perform: aMessage "
+                 "selector withArguments: aMessage arguments' classified: "
+                 "'forwarding'. c compile: 'setTarget: x target := x' "
+                 "classified: 'forwarding'. p := c basicNew. p setTarget: 41. "
+                 "r := OrderedCollection new. r add: c superclass; add: c "
+                 "class superclass; add: c class class == Metaclass; add: (p + "
+                 "1); add: c category; add: ((Smalltalk at: #Bugs8l5aRoot) == "
+                 "c); add: (Object subclasses includes: c). c := nil subclass: "
+                 "#Bugs8l5aRoot instanceVariableNames: 'target extra' "
+                 "classVariableNames: '' poolDictionaries: '' category: "
+                 "'Bugs8l5a'. r add: c instSize; add: (p + 2); add: c "
+                 "superclass. c := Object subclass: #Bugs8l5aRoot "
+                 "instanceVariableNames: 'target' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. r add: c "
+                 "superclass; add: c class superclass; add: (Object subclasses "
+                 "includes: c); add: (p perform: #instVarAt: with: 1). ^r "
+                 "asArray printString",
+                 "(nil Class true 42 Bugs8l5a true false 2 43 nil Object "
+                 "Object class true 41 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
