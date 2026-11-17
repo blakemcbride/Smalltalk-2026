@@ -72,6 +72,14 @@ Two helper scripts exist because the same mistakes kept recurring:
   be one the reader can type and the compiler accepts.** The Blue Book set
   `^` as an up-arrow because the Xerox keyboard had that glyph. This one does
   not, so this book sets a caret.
+
+  It also holds the book to its doctests: a listing line whose comment
+  answers with a literal value -- `'' size  "0"` -- must have a doctest in
+  `examples/ManualExamples.class.st` with that answer whose expression holds
+  the line's own. `make verify` runs the doctests; this keeps them the ones
+  the reader sees. The few that need a server or a model are listed in the
+  script with the reason.
+
 - **`fix.py`** — the repair. Rewrites `\ct{...}` to `\ct|...|` and drops the
   escapes. Writing the escapes is the habit of anyone who has written LaTeX
   before, so this fixes them rather than asking the author not to have the

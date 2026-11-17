@@ -255,6 +255,12 @@ as \ct{manual/examples/ManualExamples.class.st}:
 cd manual && make verify
 \end{sh}
 
+\noindent and \ct{manual/check.py} keeps the two together: a listing line
+whose comment answers with a value---a number, a string, a Symbol, a Point,
+\ct{true}---has to have a doctest with that answer whose expression holds the
+line's own, or the check fails and names the line. A few answers need a
+server or a model to produce, and the check names those and why.
+
 If the book and the system ever disagree, that command is the referee. It is
 the same mechanism the imported packages are held to, pointed at prose instead
 of at source.

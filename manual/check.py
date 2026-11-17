@@ -105,6 +105,62 @@ for f in sorted(glob.glob('chapters/*.tex')):
         if width > LISTING_WIDTH:
             bad.append((f, n, f'listing line of {width} columns folds in the PDF (limit {LISTING_WIDTH})', line.strip()[:60]))
 
+#  An answer the book prints is a doctest.  A listing line that ends in a
+#  comment whose answer -- the text before any ` -- ' gloss -- is a literal
+#  (a number, a String, a Symbol, a Character, true, false, nil, a Point, an
+#  Association) has to have a doctest in examples/ManualExamples.class.st
+#  with that answer whose expression holds the line's own, spaces aside.
+#  `make verify' runs the doctests; this is what keeps them the book's.  A
+#  doctest of the same claim in other words is not enough, because nothing
+#  then says the words the reader sees are right.  The few that cannot run
+#  without a server or a model are named here, with why.
+NOT_A_DOCTEST = {
+    ('chapters/19-serving-http.tex', 'Client receiveUpTo: 100.'):
+        'a reply from the server the listing started',
+    ('chapters/20-language-models.tex',
+     "(Embedder embed: 'Cats sleep sixteen hours a day.') size"):
+        'needs an embedding model',
+    ('chapters/27-parallel-smalltalk.tex', '^Cache'):
+        'a fragment of a method, showing a fault',
+}
+LITERAL = re.compile(r"""^(?:
+    -?\d+r[0-9A-Za-z]+ | -?\d+(?:\.\d+)?(?:e-?\d+)? | \(?-?\d+/\d+\)? |
+    '(?:[^']|'')*' | \#[A-Za-z_][\w:]* | \#'[^']*' | true | false | nil |
+    \$\S | -?\d+@-?\d+ | \#\w+->\S+ )$""", re.X)
+
+def bare(text):
+    text = re.sub(r'\s+', '', text).rstrip('.')
+    while text.startswith('(') and text.endswith(')') and text.count('(') == 1:
+        text = text[1:-1]
+    return text
+
+examples = open('examples/ManualExamples.class.st', encoding='utf-8').read()
+doctests = [(re.sub(r'\s+', '', m.group(1)).replace('""', '"'), bare(m.group(2)))
+            for m in re.finditer(r'"([^"]*(?:""[^"]*)*?)>>>\s*((?:[^"]|"")*)"',
+                                 examples)]
+for f in sorted(glob.glob('chapters/*.tex')):
+    env = None
+    for n, line in enumerate(open(f, encoding='utf-8'), 1):
+        m = re.match(r'\\(begin|end)\{st\}', line)
+        if m:
+            env = m.group(1) == 'begin'
+            continue
+        if not env:
+            continue
+        m = re.match(r'^(.*?\S)\s+"([^"]*)"\s*$', line.rstrip('\n'))
+        if not m:
+            continue
+        answer = re.split(r'\s+--\s|\s{2,}|,\s+(?=[a-z])', m.group(2).strip())[0]
+        if not LITERAL.match(answer.strip()):
+            continue
+        if (f, m.group(1).strip()) in NOT_A_DOCTEST:
+            continue
+        expression = re.sub(r'\s+', '', m.group(1)).rstrip('.')
+        if not any(want == bare(answer) and expression in got
+                   for got, want in doctests):
+            bad.append((f, n, 'an answer the book prints with no doctest in '
+                        'examples/ManualExamples.class.st', line.strip()[:60]))
+
 for f, line, why, arg in bad:
     print(f'{f}:{line}: {why}  {arg}')
 sys.exit(1 if bad else 0)

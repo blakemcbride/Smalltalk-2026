@@ -56,6 +56,8 @@ ManualExamples >> literals [
 	 not fit the doctest runner's reduced bytecode budget, so a smaller
 	 factorial stands in for it here"
 	"50 factorial numberOfDigits >>> 65"
+	"16rff >>> 255"
+	"'' size >>> 0"
 	^self
 ]
 
@@ -92,6 +94,8 @@ ManualExamples >> objectsAndMessages [
 	"([nil foo] on: MessageNotUnderstood do: [:e | e message selector]) >>> #foo"
 	"(nil ifNil: [7]) >>> 7"
 	"(Smalltalk at: #Object) >>> Object"
+	"(3 == 3) >>> true"
+	"3 isNumber >>> true"
 	^self
 ]
 
@@ -121,6 +125,7 @@ ManualExamples >> blocks [
 	"([:x | | doubled | doubled := x * 2. doubled + 1] value: 3) >>> 7"
 	"[ | t | t := 10. t squared ] value >>> 100"
 	"([3] ensure: [4]) >>> 3"
+	"([:operations | operations at: #double put: [:x | x * 2]. operations at: #square put: [:x | x * x]. (operations at: #square) value: 7] value: Dictionary new) >>> 49"
 	^self
 ]
 
@@ -146,6 +151,15 @@ ManualExamples >> controlFlow [
 	"valueWithExit answers what the exit was given, or the block's value"
 	"([:exit | #(1 2 3) do: [:each | each > 2 ifTrue: [exit value: each]]. #allGood] valueWithExit) >>> 3"
 	"([:exit | #(1 2) do: [:each | each > 2 ifTrue: [exit value: each]]. #allGood] valueWithExit) >>> #allGood"
+	^self
+]
+
+{ #category : 'ch09 class side' }
+ManualExamples >> classSide [
+	"3 class >>> SmallInteger"
+	"SmallInteger class class >>> Metaclass"
+	"the regress stops here"
+	"Metaclass class class >>> Metaclass"
 	^self
 ]
 
@@ -205,6 +219,7 @@ ManualExamples >> integers [
 	"5 negated >>> -5"
 	"(3 max: 9) >>> 9"
 	"5 printStringPadded: 3 >>> '005'"
+	"(2 raisedTo: 100) >>> 1267650600228229401496703205376"
 	^self
 ]
 
@@ -219,6 +234,10 @@ ManualExamples >> division [
 	"(-7 quo: 2) >>> -3"
 	"(-7 rem: 2) >>> -1"
 	"(7 / 2) >>> (7/2)"
+	"A Float quotient is rounded before it is floored, so it and the remainder disagree"
+	"(1.0 // 0.1) >>> 10"
+	"(1.0 \\ 0.1) >>> 0.09999999999999995"
+	"(1.0 asExactFraction // 0.1 asExactFraction) >>> 9"
 	^self
 ]
 
@@ -245,6 +264,7 @@ ManualExamples >> fractionsAndFloats [
 	"(1 + 2.5) >>> 3.5"
 	"((1/2) + 0.5) >>> 1.0"
 	"(1 + (1/2)) >>> (3/2)"
+	"(1/3) asFloat >>> 0.3333333333333333"
 	^self
 ]
 
@@ -259,6 +279,7 @@ ManualExamples >> intervalsAndPoints [
 	"((3 @ 4) + (1 @ 1)) >>> (4 @ 5)"
 	"((3 @ 4) * 2) >>> (6 @ 8)"
 	"(2 * (3 @ 4)) >>> (6 @ 8)"
+	"(3 @ 4) >>> (3@4)"
 	^self
 ]
 
@@ -298,6 +319,7 @@ ManualExamples >> collectionProtocol [
 	"#(1 2 3) last >>> 3"
 	"(#(1 2 3) indexOf: 2) >>> 2"
 	"(#(1 2 3) copyFrom: 2 to: 3) >>> #(2 3)"
+	"((1 to: 10) inject: 0 into: [:sum :each | sum + each]) >>> 55"
 	^self
 ]
 
@@ -332,6 +354,12 @@ ManualExamples >> dictionaries [
 	"([:n | ((Dictionary new) at: #a put: 1; at: #b put: 2; yourself) valuesDo: [:v | n := n + v]. n] value: 0) >>> 3"
 	"(#a -> 1) key >>> #a"
 	"(#a -> 1) value >>> 1"
+	"the book's d, one claim at a time"
+	"([:d | d at: #one put: 1. d at: #two put: 2. d at: #one] value: Dictionary new) >>> 1"
+	"([:d | d at: #three ifAbsent: [0]] value: Dictionary new) >>> 0"
+	"([:d | d at: #three ifAbsentPut: [3]] value: Dictionary new) >>> 3"
+	"([:d | d at: #one put: 1. d removeKey: #one] value: Dictionary new) >>> (#one -> 1)"
+	"([:d | d at: #two put: 2. d includesKey: #two] value: Dictionary new) >>> true"
 	^self
 ]
 
@@ -347,6 +375,8 @@ ManualExamples >> readStreams [
 	"collect: on a stream is eager: a ReadStream on an Array of the results"
 	"(((ReadStream on: #(1 2 3)) collect: [:x | x * 2]) upToEnd) >>> #(2 4 6)"
 	"(ReadStream on: #(1 2 3)) size >>> 0"
+	"([:s | s next] value: (ReadStream on: #(1 2 3 4))) >>> 1"
+	"([:s | s next. s peek. s skip: 1. s next. s atEnd] value: (ReadStream on: #(1 2 3 4))) >>> false"
 	^self
 ]
 
@@ -361,6 +391,7 @@ ManualExamples >> writeStreams [
 	"((ReadWriteStream on: (String new: 0)) nextPutAll: 'hi'; reset; upToEnd) >>> 'hi'"
 	"the loop the book shows for building a string"
 	"([:s | 1 to: 5 do: [:i | s print: i; nextPut: $ ]. s contents] value: (WriteStream on: (String new: 0))) >>> '1 2 3 4 5 '"
+	"([:s | #('a' 'b' 'c') do: [:each | s nextPutAll: each]. s contents] value: (WriteStream on: (String new: 0))) >>> 'abc'"
 	^self
 ]
 
@@ -382,6 +413,9 @@ ManualExamples >> strings [
 	"('hello world' findString: 'world' startingAt: 1) >>> 7"
 	"('hello' includesSubstring: 'ell') >>> true"
 	"('hello' startsWith: 'he') >>> true"
+	"(#hello == #hello) >>> true"
+	"('hello' == 'hello' copy) >>> false"
+	"('hello' = 'hello') >>> true"
 	^self
 ]
 
@@ -441,6 +475,13 @@ ManualExamples >> parallel [
 	"map-parallel answers the results in order"
 	"(Processor parallelCollect: #(1 2 3) do: [:x | x * x]) >>> #(1 4 9)"
 	"(Processor parallelCollect: (1 to: 4) do: [:x | x]) asArray >>> #(1 2 3 4)"
+	^self
+]
+
+{ #category : 'ch16 graphics' }
+ManualExamples >> graphics [
+	"((3 @ 4) + (10 @ 10)) >>> (13@14)"
+	"(3 @ 4) x >>> 3"
 	^self
 ]
 
@@ -546,6 +587,21 @@ ManualExamples >> json [
 	"([:a | [a at: 9. 'accepted'] on: JSONError do: [:e | 'refused']] value: '[1]' asJson) >>> 'refused'"
 	"a stream can be read one document at a time"
 	"([:p | p nextValue. p nextValue] value: (JSONParser on: (ReadStream on: '[1] [2]'))) asArray >>> #(2)"
+	"the book's person and document, one claim at a time"
+	"([:person | person at: 'name'] value: '{""name"": ""Ada"", ""born"": 1815}' asJson) >>> 'Ada'"
+	"([:person | person stringAt: 'name'] value: '{""name"": ""Ada"", ""born"": 1815}' asJson) >>> 'Ada'"
+	"([:person | person integerAt: 'born'] value: '{""name"": ""Ada"", ""born"": 1815}' asJson) >>> 1815"
+	"([:document | document includesKey: 'middleName'] value: '{""middleName"": null}' asJson) >>> true"
+	"([:document | document isNullAt: 'middleName'] value: '{""middleName"": null}' asJson) >>> true"
+	"([:document | document includesKey: 'nickname'] value: '{""middleName"": null}' asJson) >>> false"
+	"([:document | document isNullAt: 'nickname'] value: '{""middleName"": null}' asJson) >>> false"
+	"'0.1' asJson >>> (1/10)"
+	"a number goes back out in a form the parser reads again"
+	"'1e300' asJson asJsonString >>> '1e300'"
+	"'5e-324' asJson asJsonString >>> '5e-324'"
+	"'1e20' asJson asJsonString >>> '100000000000000000000'"
+	"([:numbers | (numbers select: [:each | each odd]) asJsonString] value: '[1,2,3,4]' asJson) >>> '[1,3]'"
+	"([:numbers | numbers inject: 0 into: [:a :b | a + b]] value: '[1,2,3,4]' asJson) >>> 10"
 	^self
 ]
 

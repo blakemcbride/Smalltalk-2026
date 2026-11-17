@@ -32,7 +32,7 @@ typed, something read from a file, something you built.
 
 \begin{st}
 #hello == #hello             "true  -- one object"
-'hello' == 'hello'           "false -- two objects"
+'hello' == 'hello' copy      "false -- two objects"
 'hello' = 'hello'            "true"
 'hello' asSymbol             "#hello"
 #hello asString              "'hello'"
