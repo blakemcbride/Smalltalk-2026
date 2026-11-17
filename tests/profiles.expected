@@ -389,6 +389,9 @@
 # stands rather than hashing.  Every profile loads Crypto-Tests, so every row
 # moved by two.
 #
+# database-live is not a row, and the entries since the one that put it at
+# 585 moved it with the rest without saying so: it is 618 at Bugs08 DOCS-7.
+#
 # profile               run  passed
 st2026                  578  578
 pharo-announcements     643  643

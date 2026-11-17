@@ -250,18 +250,33 @@ Every bootstrap prints a report. It is worth understanding rather than
 scrolling past.
 
 \begin{plain}
-st2026: 76 classes were given "new ^super new initialize": ...
-st2026: 381 classes, 7850 methods, 5713 symbols
+st2026: 79 classes were given "new ^super new initialize": ...
+st2026: superseded protocol whose name another class answers (so the senders
+      below probably mean that one):
+  SharedQueue>>init:          sent by SystemTracer>>doitWithout:, ...
+st2026: superseded protocol that nothing sends at all (the old
+      implementation's own scaffolding):
+  SharedQueue>>makeRoomAtEnd
+st2026: 2 selectors lost to supersession across 1 file
+st2026: 388 classes, 8224 methods, 6002 symbols
 st2026: 81 undeclared globals: Sensor Disk TextConstants ... and 69 more
 st2026: 1 reference bound again once the pools were filled: Transcript
-st2026: 53 class initializers, 50 ran, 3 skipped, 0 unfinished;
-      5691 of 5691 symbols in the library table
+st2026: 56 class initializers, 53 ran, 3 skipped, 0 unfinished;
+      6112 of 6112 symbols in the library table
 \end{plain}
 
 \begin{description}
 \item[given \ct{new}] classes with an \ct{initialize} and no class-side
   \ct{new}, and no inherited one that already sends \ct{initialize}, for
   which the loader wrote the 1983 idiom. Auditable by design.
+\item[superseded protocol] what \ct|#supersede| dropped (see above): each
+  method the replaced class had and its replacement does not, with who
+  still sends it, in up to three lists. Protocol that is gone, still sent,
+  and answered by nothing else is the real hole, and comes first; then the
+  collisions, whose name another class answers, so that their senders most
+  likely mean that one; then the old implementation's own scaffolding,
+  which nothing sends. The count after them is how many selectors went, and
+  from how many files.
 \item[undeclared globals] names referenced but never defined. Most are
   expected: \ct{Sensor}, \ct{Display} and \ct{Transcript} are made when the
   image is built, long after the code that names them is compiled. A

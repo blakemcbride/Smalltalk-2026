@@ -334,8 +334,8 @@ manager in the operating system.
 
 The suites are split by what they need, and the split is the point.
 
-**`lib/Database-Tests`** — 43 tests, in the `st2026` profile, run by `make test`
-on every machine. The join-path search, the SQL the builder generates, and the
+**`lib/Database-Tests`** — in the `st2026` profile, run by `make test` on every
+machine. The join-path search, the SQL the builder generates, and the
 exact decimals. None of them needs a database, and none of them should: the
 generator's job is to write one particular string and put the parameters in one
 particular order, and a test that ran the query would need a database to say
@@ -364,9 +364,8 @@ checked by deleting the parking and re-running:
 The first phase stays green either way — worth knowing, because it is the phase
 that *looks* like the test.
 
-**`lib/Database-Live-Tests`** — 25 tests of its own, in
-`profiles/database-live.profile` (234 with everything the profile inherits),
-run deliberately:
+**`lib/Database-Live-Tests`** — in `profiles/database-live.profile`, which
+runs them with every suite the profile inherits, run deliberately:
 
 ```
 ./st2026 -bootstrap -profile profiles/database-live.profile -tests

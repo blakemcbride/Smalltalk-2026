@@ -14,7 +14,7 @@ reply asJsonString                          "the document, unchanged"
 
 Five classes in `lib/Json` — `JSONObject`, `JSONArray`, `JSONParser`,
 `JSONWriter` and `JSONError` — and one extension file that teaches every
-existing class how to become a JSON value. 156 methods, and 101 tests in
+existing class how to become a JSON value. Their tests are in
 `lib/Json-Tests`.
 
 ## Why not a port
@@ -406,8 +406,8 @@ copies between hashed collections (`select:`, `keys`, `values`, `asSet`,
 
 ## Testing
 
-101 tests in `lib/Json-Tests`, in the `st2026` profile and therefore in every
-profile that requires it. They need nothing this machine may not have, because
+The tests in `lib/Json-Tests` are in the `st2026` profile and therefore in
+every profile that requires it. They need nothing this machine may not have, because
 a JSON document is a String — unlike `lib/Database`, half of whose tests need a
 driver and live in a profile of their own.
 

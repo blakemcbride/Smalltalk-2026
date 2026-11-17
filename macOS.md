@@ -182,8 +182,9 @@ you build one:
 ./st2026 -run st2026.image
 ```
 
-That is 264 classes and 5,123 methods — the 1983 class library plus closures,
-exceptions, concurrency and SUnit. Or evaluate something without a window:
+That is close to 400 classes and over 8,000 methods — the 1983 class library
+plus closures, exceptions, concurrency, SUnit and the rest of `lib/`. Or
+evaluate something without a window:
 
 ```sh
 $ ./st2026 -bootstrap -profile profiles/st2026.profile -eval '(1 to: 10) inject: 0 into: [:a :b | a + b]'
