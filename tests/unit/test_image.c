@@ -1131,8 +1131,12 @@
  *
  *  3703 -> 3704 with Bugs08 FILES-21: ClassDescription>>moveChangesTo:,
  *  which condenses a class without a line on the Transcript.
+ *
+ *  3704 -> 3707 with Bugs08 FILES-24: FileStream>>contents, the whole
+ *  file, FileStream>>pageContents, the page, and FilePage>>
+ *  fromFileStream:, which copies the page back from the latter.
  */
-#define LIB_METHODS             3704
+#define LIB_METHODS             3707
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3838,8 +3842,11 @@ test_browsing(void)
      *
      *  3426250 -> 3427092 with Bugs08 FILES-20: condenseChanges condenses
      *  changes kept in memory.
+     *
+     *  3427092 -> 3428797 with Bugs08 FILES-24: FileStream>>contents is
+     *  the whole file.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3427092);
+    check_integer("(SourceFiles at: 1) contents size", 3428797);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20776,6 +20783,26 @@ test_bugs8l_5b(void)
         check_string(expression, ", Permission denied");
         chmod(command, 0755);
     }
+
+    /*
+     *  FILES-24.  contents of a FileStream is the whole file, read from
+     *  wherever the stream is, which stays where it was; it counts what a
+     *  writer has not flushed, and a binary stream answers a ByteArray.
+     *  Before: the page in the buffer -- 1092 bytes answered 512 or less.
+     */
+    snprintf(expression, sizeof expression,
+             "| f w r | f := '%s/big.txt'. w := FileStream fileNamed: f. "
+             "1 to: 300 do: [:i | w nextPutAll: i printString; cr]. w close. "
+             "r := OrderedCollection new. w := FileStream oldFileNamed: f. "
+             "w next: 700. r add: w contents size; add: w position; add: w "
+             "next. w close. w := FileStream fileNamed: '%s/new.txt'. "
+             "w nextPutAll: (String new: 1000 withAll: $x); nextPutAll: 'yz'. "
+             "r add: w contents size; add: (w contents copyFrom: 999 to: "
+             "1002); add: w position. w close. w := FileStream oldFileNamed: "
+             "f. w binary. r add: w contents class name; add: w contents "
+             "size. w close. ^r asArray printString", dir, dir);
+    check_string(expression,
+                 "(1092 700 $2 1002 'xxyz' 1002 ByteArray 1092 )");
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);

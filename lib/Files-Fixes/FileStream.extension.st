@@ -26,6 +26,9 @@ lines, and close cut the file at its own position.  setToEnd below asks the
 file system for the end and re-reads the last page, and the VM's page write
 puts new bytes at the end the kernel has (src/interp/prim.c, fd_believed),
 so appends from any number of streams land one after another.
+
+And contents answers the whole file, not the page in the buffer (Bugs08
+FILES-24).
 "
 Extension { #name : 'FileStream' }
 
@@ -41,6 +44,38 @@ FileStream class >> nativeLineEnd [
 
 	<primitive: 254>
 	^String with: (Character value: 10)
+]
+
+{ #category : '*Files-Fixes' }
+FileStream >> contents [
+	"Answer everything in my file, from its first byte to its last, and
+	 leave my position where it was.
+
+	 1983's FileStream inherits contents from ReadWriteStream, which
+	 answers the collection it streams over -- here the page in the
+	 buffer, 512 bytes -- so `(FileStream oldFileNamed: ''big.txt'')
+	 contents size' answered 512 for a file of several kilobytes (Bugs08
+	 FILES-24).  1983 has contentsOfEntireFile for the whole file, and
+	 that one also closes the stream; contents is what Pharo and ANSI code
+	 asks a file stream for, and expects the stream to go on.  So it reads
+	 as contentsOfEntireFile does -- from the first page, as many bytes as
+	 size says, which counts what I have written and not yet flushed --
+	 and puts the position back."
+	| saved answer |
+	saved := self position.
+	self reset.
+	answer := self next: self size.
+	self position: saved.
+	^answer
+]
+
+{ #category : '*Files-Fixes' }
+FileStream >> pageContents [
+	"Answer what the page in my buffer holds, up to its end -- what
+	 contents answered before it answered the whole file (Bugs08
+	 FILES-24), and what FilePage>>fromFileStream: copies back into the
+	 page when I write it."
+	^super contents
 ]
 
 { #category : '*Files-Fixes' }
