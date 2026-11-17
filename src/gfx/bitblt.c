@@ -164,8 +164,15 @@ is_bitmap_class(st_oop bits)
         || strcmp(name, "Bitmap") == 0;
 }
 
-int
-GFX_form_from_oop(st_oop form, gfx_form *out)
+/*
+ *  A Form's shape, read and checked; see GFX_form_from_oop, which is this
+ *  with empty_ok 0.  empty_ok 1 also takes a Form with no pixels -- width
+ *  or height exactly 0 and the rest of it well formed -- which only a
+ *  blit's source and destination may be (Bugs08 GUI-12, at
+ *  GFX_blit_from_oop).
+ */
+static int
+form_from_oop(st_oop form, gfx_form *out, int empty_ok)
 {
     st_oop  bits;
     st_oop  width;
@@ -241,7 +248,9 @@ GFX_form_from_oop(st_oop form, gfx_form *out)
         st_int      h = OM_int_value(height);
         int64_t     raster;
 
-        if (w <= 0 || h <= 0 || w > INT_MAX || h > INT_MAX)
+        if (w < 0 || h < 0 || w > INT_MAX || h > INT_MAX)
+            return 0;
+        if ((w == 0 || h == 0) && !empty_ok)
             return 0;
         /*  Scan lines are word aligned, so a 17-pixel form is two words
          *  wide.  */
@@ -258,6 +267,12 @@ GFX_form_from_oop(st_oop form, gfx_form *out)
     out->bits   = OM_word_base(bits);
     out->words  = bitmap_word_length(bits);
     return 1;
+}
+
+int
+GFX_form_from_oop(st_oop form, gfx_form *out)
+{
+    return form_from_oop(form, out, 0);
 }
 
 /*
@@ -645,11 +660,30 @@ GFX_blit_from_oop(st_oop bitblt, gfx_blit *b)
         return 0;
     b->rule = (unsigned) OM_int_value(rule);
 
-    if (!GFX_form_from_oop(dest, &b->dest))
+    /*
+     *  The destination and the source may be EMPTY Forms -- 0 pixels wide
+     *  or high, otherwise well formed -- and the blit then succeeds having
+     *  drawn nothing, which clip_range sees to: an empty destination clips
+     *  the clipping rectangle to nothing, and an empty source clips the
+     *  width or height to nothing, as the Blue Book's clipRange clips them
+     *  to the source's own extent.  Both were refused with every malformed
+     *  Form, and the refusal failed the primitive into copyBitsAgain,
+     *  which raises whenever the rectangle asked for meets the clipping
+     *  rectangle: harmless for an empty destination, whose clip is empty,
+     *  but for an empty SOURCE the clip is the destination's, so
+     *  `(Form extent: 0@5) rotateBy: 1', which copies its receiver into a
+     *  work Form, and `copy:from:in:rule:' from a 0@3 Form raised `a
+     *  primitive has failed' -- where a non-empty source placed wholly
+     *  outside the rectangle drew nothing and answered (Bugs08 GUI-12).
+     *  A negative extent is still refused, and so is an empty halftone,
+     *  which has no sixteen words to give; GFX_form_from_oop's other
+     *  callers, the display's, still refuse an empty Form.
+     */
+    if (!form_from_oop(dest, &b->dest, 1))
         return 0;
     /*  A nil source means "store the halftone", which is how areas fill.  */
     if (source != ST_NIL) {
-        if (!GFX_form_from_oop(source, &b->source))
+        if (!form_from_oop(source, &b->source, 1))
             return 0;
         b->has_source = 1;
     }

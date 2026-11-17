@@ -17107,6 +17107,28 @@ test_bugs8l_6a(void)
                  "printString",
                  "((true true true true true ) 600 5 )");
 
+    /*
+     *  GUI-12.  Primitive 96 refused an empty Form -- 0 pixels wide or
+     *  high -- with the malformed ones, and for an empty SOURCE the
+     *  fallback then raised, because the rectangle asked for meets the
+     *  destination's clip: rotateBy: 1 or 3 of any 0@n or n@0 Form and
+     *  a copy from a 0@3 Form raised `a primitive has failed'.  An empty
+     *  source or destination is a blit that draws nothing now: the black
+     *  Form copied over from an empty one stays black, and a copy into an
+     *  empty one answers as it did.  Before: ('a primitive has failed'
+     *  'a primitive has failed' 'a primitive has failed' 0@3 0@5 ).
+     */
+    check_string("| d e | d := Form extent: 4@4. d black. "
+                 "e := [:blk | blk on: Error do: [:x | x messageText]]. "
+                 "^{e value: [((Form extent: 0@5) rotateBy: 1) extent]. "
+                 "  e value: [((Form extent: 7@0) rotateBy: 3) extent]. "
+                 "  e value: [d copy: (0@0 extent: 4@4) from: 0@0 in: (Form extent: 0@3) "
+                 "    rule: Form over. d valueAt: 2@2]. "
+                 "  e value: [((Form extent: 0@3) copy: (0@0 extent: 4@4) from: 0@0 "
+                 "    in: (Form extent: 4@4) rule: Form over) extent]. "
+                 "  e value: [((Form extent: 0@5) rotateBy: 2) extent]} printString",
+                 "(5@0 0@7 1 0@3 0@5 )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
