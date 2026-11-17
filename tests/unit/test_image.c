@@ -15867,6 +15867,35 @@ test_bugs8l_2a(void)
         OM_set_mourn_semaphore(registered);
     }
 
+    /*
+     *  INTERP-11.  restartAndJump on a closure's frame -- a MethodContext,
+     *  so the primitive took it -- restarted it as its METHOD's frame: pc
+     *  at the method's first bytecode, in the block's frame, so the whole
+     *  method ran again and made a fresh closure.  It begins at the
+     *  block's first bytecode now, with its argument where it was and its
+     *  own temporary nil again, from a helper and from the block itself.
+     *  Before: (40 (methodStart 3 ) ) for the first.
+     */
+    check_string("| cls | "
+                 "cls := Object subclass: #Bugs8lBlockRestart "
+                 "  instanceVariableNames: 'n log' classVariableNames: '' "
+                 "  poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'viaHelper | r | log := OrderedCollection new. "
+                 "  log add: #methodStart. "
+                 "  r := [:x | n := (n ifNil: [0]) + 1. log add: n. "
+                 "    n < 3 ifTrue: [self restartCtx: thisContext]. x * 10] value: 4. "
+                 "  ^{r. log asArray}' classified: 'probe' notifying: nil. "
+                 "cls compile: 'restartCtx: c c restartAndJump' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'viaSelf | r | log := OrderedCollection new. "
+                 "  log add: #methodStart. "
+                 "  r := [:x | | t | t := (t ifNil: [0]) + 1. n := (n ifNil: [0]) + 1. "
+                 "    log add: n -> t. n < 3 ifTrue: [thisContext restartAndJump]. "
+                 "    x * 10] value: 5. "
+                 "  ^{r. log asArray}' classified: 'probe' notifying: nil. "
+                 "^{cls new viaHelper. cls new viaSelf} printString",
+                 "((40 (methodStart 1 2 3 ) ) (50 (methodStart 1->1 2->1 3->1 ) ) )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

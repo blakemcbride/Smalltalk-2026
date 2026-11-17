@@ -2888,16 +2888,81 @@ leave_for(st_oop ctx)
  *  slots below its stack.  Whether that was ever right for Xerox's own
  *  encoding is a question for the Debugger and not for this.
  */
-void
+/*
+ *  The same for a closure's frame, which is a MethodContext with the
+ *  closure in its fifth field: it begins again at the BLOCK's first
+ *  bytecode, with the block's arguments where they are, its copied values
+ *  put back from the closure, and its stack pointer just above them, as
+ *  activate_closure first made it -- and as MethodContext>>restart has
+ *  reset such a frame since Bugs07 GUI-6.
+ *
+ *  ST_restart_at used to treat it as its method's frame (Bugs08
+ *  INTERP-11): pc at the method's first bytecode, stack pointer at the
+ *  method's temporary count, the method's temporaries past its arguments
+ *  nilled -- in the block's frame, over the block's arguments, copied
+ *  values and temporary vector -- so the block's frame ran the whole
+ *  method again from the top, making a fresh closure and evaluating it,
+ *  and a ^ in the method's text ran in the block's frame.  A block that
+ *  restarted itself twice answered (40 (methodStart 3)) where 1983's
+ *  restart answers (40 (methodStart 1 2 3)).  The primitive's refusal of a
+ *  "block frame" refused only a BlockContext, which no closure makes.
+ *
+ *  Answers 0, with nothing changed, for a closure whose count or start is
+ *  not a SmallInteger or whose arguments and copied values the frame
+ *  cannot hold -- a frame or closure put together by hand.
+ */
+static int
+restart_closure_frame(st_oop ctx, st_oop closure)
+{
+    st_oop      nargs  = OM_fetch_pointer(ST_CLOSURE_NUM_ARGS, closure);
+    st_oop      start  = OM_fetch_pointer(ST_CLOSURE_STARTPC, closure);
+    uint32_t    length = OM_fetch_word_length(closure);
+    st_int      argc;
+    uint32_t    copied;
+    uint32_t    i;
+
+    if (!OM_is_int(nargs) || !OM_is_int(start)
+     || length < ST_CLOSURE_FIRST_COPIED)
+        return 0;
+    copied = length - ST_CLOSURE_FIRST_COPIED;
+    argc   = OM_int_value(nargs);
+    if (argc < 0
+     || argc + (st_int) copied + ST_CTX_TEMP_FRAME_START
+        > (st_int) OM_fetch_word_length(ctx))
+        return 0;
+    for (i = 0; i < copied; ++i)
+        OM_store_pointer(ST_CTX_TEMP_FRAME_START + (uint32_t) argc + i, ctx,
+                         OM_fetch_pointer(ST_CLOSURE_FIRST_COPIED + i,
+                                          closure));
+    OM_store_pointer(ST_CTX_IP, ctx, start);
+    OM_store_pointer(ST_CTX_SP, ctx, OM_int_oop(argc + (st_int) copied));
+    return 1;
+}
+
+int
 ST_restart_at(st_oop ctx)
 {
     st_oop  method;
+    st_oop  closure;
 
     if (!OM_is_object(ctx))
-        return;
+        return 0;
     method = OM_fetch_pointer(ST_CTX_METHOD, ctx);
     if (!OM_is_object(method))
-        return;
+        return 0;
+    closure = OM_fetch_pointer(ST_CTX_CLOSURE, ctx);
+    if (ST_is_block_closure(closure)) {
+        if (!restart_closure_frame(ctx, closure))
+            return 0;
+        goto restarted;
+    }
+    /*
+     *  A frame too small for its method's temporaries is one made by hand;
+     *  the nilling below would write past it.
+     */
+    if (method_temporary_count(method) + ST_CTX_TEMP_FRAME_START
+        > OM_fetch_word_length(ctx))
+        return 0;
     OM_store_pointer(ST_CTX_IP, ctx,
                      OM_int_oop((st_int) method_initial_ip(method) + 1));
     OM_store_pointer(ST_CTX_SP, ctx,
@@ -2918,6 +2983,7 @@ ST_restart_at(st_oop ctx)
         for (i = method_argument_count(method); i < temps; ++i)
             OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx, ST_NIL);
     }
+  restarted:
     if (ctx == st_vm.active_context)
         fetch_context_registers();      /*  see leave_for  */
     else
@@ -2943,6 +3009,7 @@ ST_restart_at(st_oop ctx)
      */
     st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
     st_vm.depth_signalled = 0;
+    return 1;
 }
 
 void

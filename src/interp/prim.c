@@ -1636,6 +1636,11 @@ primitive_find_next_unwind_up_to(void)
  *  Not spelled "restart": MethodContext>>restart is a 1983 method that
  *  resets a frame without continuing it, and taking that name would shadow
  *  a Debugger operation with something that does more.
+ *
+ *  A closure's frame is a MethodContext and restarts at its block's first
+ *  bytecode (Bugs08 INTERP-11; see ST_restart_at).  The refusal of a
+ *  "block frame" below is of a BlockContext, the Blue Book's block, which
+ *  no closure makes.
  */
 static int
 primitive_context_restart(void)
@@ -1649,7 +1654,10 @@ primitive_context_restart(void)
     if (!context_is_live(ctx))
         return 0;
     ST_pop_n(1);
-    ST_restart_at(ctx);
+    if (!ST_restart_at(ctx)) {
+        ST_push(ctx);               /*  the stack as it was: it fails  */
+        return 0;
+    }
     return 1;
 }
 

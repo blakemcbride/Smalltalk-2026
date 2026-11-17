@@ -764,8 +764,12 @@ st_oop  ST_closure_as_context(st_oop closure);
 void        ST_return_to(st_oop value, st_oop ctx);
 /*  Make `ctx` current again, `value` being what it was waiting for.  247.  */
 void        ST_resume_at(st_oop value, st_oop ctx);
-/*  Begin `ctx` again from its first bytecode.  Primitive 249.  */
-void        ST_restart_at(st_oop ctx);
+/*
+ *  Begin `ctx` again from its first bytecode -- a closure's frame from its
+ *  block's.  Primitive 251.  Answers 0, with nothing changed, for a frame
+ *  that cannot hold what its method or block puts in it.
+ */
+int         ST_restart_at(st_oop ctx);
 /*  Is this a BlockClosure?  False in a build with no BlockClosure at all.  */
 int         ST_is_block_closure(st_oop p);
 void        ST_report_backtrace(void);
