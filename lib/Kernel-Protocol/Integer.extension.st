@@ -230,11 +230,21 @@ Integer >> raisedTo: anInteger modulo: aModulus [
 	 odd modulus above 2^30 by Montgomery multiplication, because there a
 	 product no longer fits a SmallInteger and reducing it by \\ is
 	 1983's LargeInteger division, a byte at a time; any other modulus
-	 by \\ after each product."
+	 by \\ after each product.
+
+	 The primitive also fails for more work than it does in about fifty
+	 milliseconds, because nothing can stop a primitive: a terminate or a
+	 watchdog lands at a bytecode, and on one thread nothing else runs
+	 until it answers (Bugs08 FIXES-1).  That comes here too, and is done
+	 in steps of the primitive, between which I can be stopped (see
+	 modularPowerInSteps:modulo:)."
 	| base exponent result ctx k |
 	<primitive: 211>
 	(anInteger isInteger and: [anInteger >= 0]) ifFalse: [
 		^self error: 'the exponent of a modular power must be an Integer of at least 0'].
+	(aModulus isInteger and: [aModulus > 0 and: [anInteger highBit > 2]]) ifTrue: [
+		result := self modularPowerInSteps: anInteger modulo: aModulus.
+		result isNil ifFalse: [^result]].
 	(aModulus isInteger and: [aModulus odd and: [aModulus > 16r3FFFFFFF]]) ifTrue: [
 		ctx := aModulus montgomeryContext.
 		k := (ctx at: 1) size.
@@ -255,6 +265,55 @@ Integer >> raisedTo: anInteger modulo: aModulus [
 		exponent := exponent bitShift: -1.
 		exponent > 0 ifTrue: [base := base * base \\ aModulus]].
 	^result
+]
+
+{ #category : '*Kernel-Protocol' }
+Integer >> modularPowerInSteps: anInteger modulo: aModulus [
+	"(self raisedTo: anInteger) \\ aModulus, for raisedTo:modulo: when it
+	 is more work than primitive 211 does in one call (Bugs08 FIXES-1).
+
+	 The exponent is taken k bits at a time from the top, each step one
+	 call of the primitive's three-argument form, which goes on from the
+	 power so far: it answers that power raised to 2^k times me raised
+	 to the k bits, which is the primitive's own loop run for k more bits
+	 and costs what they would have cost it.  The process runs bytecodes
+	 between the steps.  The k bits go under a leading 1 that marks how
+	 many there are, so that bits beginning with zeros are squared for.
+
+	 k comes from the same arithmetic as the primitive's own test -- the
+	 work of a call is the exponent's bits times the square of the
+	 modulus's 32-bit limbs, four times over, at most 2^27 -- so a step is
+	 never refused for its size; and it is at least one bit, an exponent
+	 of two bits with its mark, which the primitive never refuses.
+	 Answers nil if a step is refused all the same, and the caller goes on
+	 without it."
+	| limbs k base result i n |
+	limbs := aModulus highBit + 31 // 32.
+	k := (1 bitShift: 27) // (4 * limbs * limbs) - 1 max: 1.
+	base := self \\ aModulus.
+	result := 1 \\ aModulus.
+	i := anInteger highBit.
+	[i > 0] whileTrue: [
+		n := i min: k.
+		result := base
+			primPowerStep: (1 bitShift: n)
+				+ ((anInteger bitShift: n - i) bitAnd: (1 bitShift: n) - 1)
+			modulo: aModulus
+			after: result.
+		result isNil ifTrue: [^nil].
+		i := i - n].
+	^result
+]
+
+{ #category : '*Kernel-Protocol' }
+Integer >> primPowerStep: anExponent modulo: aModulus after: aPower [
+	"Primitive 211's three-argument form, for modularPowerInSteps:modulo::
+	 with anExponent 2^k plus bits below 2^k, (aPower raisedTo: 2^k) times
+	 (self raisedTo: bits), \\ aModulus.  nil when the primitive declines
+	 -- a receiver, modulus or power it was not written for, or too much
+	 work."
+	<primitive: 211>
+	^nil
 ]
 
 { #category : '*Kernel-Protocol' }
@@ -1110,9 +1169,60 @@ Integer class >> magnitudeOfDigits: aString radix: b [
 
 	 The primitive fails for what it was not written for -- digits that are
 	 not a String, a character that is not a digit of b, a radix outside 2
-	 to 36, no memory -- and then the Smalltalk loop answers, as it did."
+	 to 36, no memory -- and then the Smalltalk loop answers, as it did.
+
+	 It also fails for more work than it does in about fifty milliseconds,
+	 a hundred thousand decimal digits, because nothing can stop a
+	 primitive: a terminate or a watchdog lands at a bytecode, and on one
+	 thread nothing else runs until it answers (Bugs08 FIXES-1).  Then the
+	 digits are converted in pieces (magnitudeOfDigitsInPieces:radix:),
+	 between which the process can be stopped."
 	<primitive: 238>
-	^self limbMagnitudeOfDigits: aString radix: b
+	^(self magnitudeOfDigitsInPieces: aString radix: b)
+		ifNil: [self limbMagnitudeOfDigits: aString radix: b]
+]
+
+{ #category : '*Kernel-Protocol' }
+Integer class >> magnitudeOfDigitsInPieces: aString radix: b [
+	"The non-negative Integer the digits of aString spell in base b, for
+	 magnitudeOfDigits:radix: when they are more work than primitive 238
+	 does in one call (Bugs08 FIXES-1): a piece at a time, each piece
+	 folded by the primitive's three-argument form into what the pieces
+	 before it made, and the process running bytecodes between the calls.
+
+	 A piece is sized by the primitive's own test: its digits times the
+	 limbs the answer can need -- the limbs so far, two more, and a limb
+	 for each 32 bits the piece's digits can add -- at most 2^31.  The
+	 digits still to come stand in for the piece's in the last term,
+	 which can only make the piece smaller.  Answers nil if the primitive
+	 refuses a piece all the same -- a character that is not a digit of b
+	 -- and the caller converts the whole as it would have."
+	| bits acc i take |
+	(aString isString and: [b isInteger and: [b >= 2 and: [b <= 36]]])
+		ifFalse: [^nil].
+	bits := (b - 1) highBit.
+	acc := 0.
+	i := 1.
+	[i <= aString size] whileTrue: [
+		take := (1 bitShift: 31)
+			// ((acc highBit + 31 // 32) + 2 + (aString size - i + 1 * bits // 32))
+			max: 1.
+		acc := self
+			primMagnitudeOfDigits: (aString copyFrom: i to: (i + take - 1 min: aString size))
+			radix: b
+			after: acc.
+		acc isNil ifTrue: [^nil].
+		i := i + take].
+	^acc
+]
+
+{ #category : '*Kernel-Protocol' }
+Integer class >> primMagnitudeOfDigits: aString radix: b after: anInteger [
+	"anInteger * (b raisedTo: aString size) plus what the digits of
+	 aString spell in base b, by primitive 238's three-argument form, for
+	 magnitudeOfDigitsInPieces:radix:; nil when the primitive declines."
+	<primitive: 238>
+	^nil
 ]
 
 { #category : '*Kernel-Protocol' }

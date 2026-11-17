@@ -402,28 +402,32 @@ test_bugs7f_vm(void)
 
 /*
  *  Bugs07 X-21: primitive 238, Integer class>>magnitudeOfDigits:radix:,
- *  is answered, and held to its two arguments.
+ *  is answered.  It takes two arguments, or three to go on from a piece
+ *  before (Bugs08 FIXES-1), and reads its count itself: any other count
+ *  it refuses.
  */
 static void
 test_bugs7f_kern(void)
 {
     CHECK_EQ_INT(ST_primitive_status_of(238, NULL), ST_PRIM_PRESENT);
-    CHECK_EQ_INT(ST_primitive_arity(238), 2);
+    CHECK_EQ_INT(ST_primitive_arity(238), ST_PRIM_ARITY_VARIES);
     CHECK(ST_primitive_fits(238, 2));
-    CHECK(!ST_primitive_fits(238, 1));
+    CHECK(ST_primitive_fits(238, 3));
 }
 
 /*
  *  Bugs07 KERNA-11, Blake's call of 2026-11-11: primitive 211,
- *  Integer>>raisedTo:modulo:, is answered, and held to its two arguments.
+ *  Integer>>raisedTo:modulo:, is answered.  It takes two arguments, or
+ *  three to go on from a power made so far (Bugs08 FIXES-1), and reads
+ *  its count itself: any other count it refuses.
  */
 static void
 test_bugs7g_kern(void)
 {
     CHECK_EQ_INT(ST_primitive_status_of(211, NULL), ST_PRIM_PRESENT);
-    CHECK_EQ_INT(ST_primitive_arity(211), 2);
+    CHECK_EQ_INT(ST_primitive_arity(211), ST_PRIM_ARITY_VARIES);
     CHECK(ST_primitive_fits(211, 2));
-    CHECK(!ST_primitive_fits(211, 1));
+    CHECK(ST_primitive_fits(211, 3));
 }
 
 #ifdef ST_OM_MT

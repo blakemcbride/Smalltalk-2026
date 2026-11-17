@@ -6392,7 +6392,25 @@ primitive_index_of_substring(void)
  *  are not a String or a Symbol, a character that is not a digit of the
  *  radix (as Character>>digitValue reads them, either case of letter), a
  *  radix outside 2 to 36, or no memory for the limbs.
+ *
+ *  And for more work than DIGITS_BUDGET (Bugs08 FIXES-1).  Nothing can
+ *  stop a primitive: a terminate, a signalException: and a watchdog all
+ *  land at a bytecode, and on one thread no other process runs at all,
+ *  a higher-priority one included, until it answers.  A million digits
+ *  were two and a half seconds of that.  The work is the digits times
+ *  the limbs the answer can need, and the budget is about fifty
+ *  milliseconds of it -- a hundred thousand decimal digits.  Past it the
+ *  method converts in pieces, each piece one call of the THREE-argument
+ *  form, which folds its digits into an Integer it is handed: (acc times
+ *  radix to the piece's length) plus the piece.  Between the calls the
+ *  process runs bytecodes and can be stopped.  The method sizes each piece
+ *  by the same arithmetic as the test below, so a piece is never refused
+ *  for its size.
  */
+#define DIGITS_BUDGET       ((uint64_t) 1 << 31)
+
+static uint32_t    *magnitude_limbs_of(st_oop p, size_t *count, int *negative);
+
 static int
 digit_value_of(unsigned c)
 {
@@ -6445,16 +6463,20 @@ answer_magnitude_limbs(const uint32_t *limbs, size_t used, uint32_t pop)
 static int
 primitive_magnitude_of_digits(void)
 {
-    st_oop          digits = ST_stack_value(1);
-    st_oop          base   = ST_stack_value(0);
+    uint32_t        argc = st_vm.argument_count;
+    st_oop          digits, base;
     st_int          radix;
     uint32_t        n, i, bits, chunk_digits;
     uint64_t        chunk;
     unsigned char  *text;
-    uint32_t       *limbs;
-    size_t          capacity, used = 0;
-    int             bad = 0;
+    uint32_t       *limbs, *start = NULL;
+    size_t          capacity, used = 0, nstart = 0;
+    int             bad = 0, negative_start = 0;
 
+    if (argc != 2 && argc != 3)
+        return 0;
+    digits = ST_stack_value(argc - 1);
+    base   = ST_stack_value(argc - 2);
     if (!(is_a_string(digits) || is_a_symbol(digits)) || !OM_is_int(base))
         return 0;
     radix = OM_int_value(base);
@@ -6473,17 +6495,36 @@ primitive_magnitude_of_digits(void)
     /*  bits is at least log2(radix), so the limbs cannot run short.  */
     for (bits = 0; (1u << bits) < (uint32_t) radix; ++bits)
         ;
-    capacity = ((size_t) n * bits) / 32 + 2;
+    /*  The Integer the digits are folded into: a SmallInteger of at least
+     *  0 or a LargePositiveInteger.  */
+    if (argc == 3) {
+        start = magnitude_limbs_of(ST_stack_value(0), &nstart,
+                                   &negative_start);
+        if (start == NULL || negative_start) {
+            free(start);
+            return 0;
+        }
+    }
+    capacity = nstart + ((size_t) n * bits) / 32 + 2;
+    if ((uint64_t) n * (uint64_t) capacity > DIGITS_BUDGET) {
+        free(start);
+        return 0;
+    }
 
     text  = (unsigned char *) malloc(n ? n : 1);
     limbs = (uint32_t *) malloc(capacity * sizeof *limbs);
     if (text == NULL || limbs == NULL) {
         free(text);
         free(limbs);
+        free(start);
         return 0;
     }
     for (i = 0; i < n; ++i)
         text[i] = OM_fetch_byte(i, digits);
+    if (nstart > 0)
+        memcpy(limbs, start, nstart * sizeof *limbs);
+    used = nstart;
+    free(start);
 
     WORKER_enter_native();
     for (i = 0; i < n && !bad; ) {
@@ -6523,7 +6564,7 @@ primitive_magnitude_of_digits(void)
     }
 
     {
-        int     ok = answer_magnitude_limbs(limbs, used, 3);
+        int     ok = answer_magnitude_limbs(limbs, used, argc + 1);
 
         free(limbs);
         return ok;
@@ -6557,7 +6598,30 @@ primitive_magnitude_of_digits(void)
  *  that is not one of those and at least 0, a modulus that is not one of
  *  those and above 0 (the method answers in a negative modulus's sign,
  *  and refuses a negative exponent), or no memory for the limbs.
+ *
+ *  And for more work than POWER_BUDGET (Bugs08 FIXES-1).  Nothing can
+ *  stop a primitive: a terminate, a signalException: and a watchdog all
+ *  land at a bytecode, and on one thread no other process runs at all, a
+ *  higher-priority one included, until it answers.  An 8,000-digit
+ *  modulus was thirty seconds of that, and the process sending terminate
+ *  waited the thirty seconds with it.  The work is the exponent's bits
+ *  times the square of the modulus's limbs, four times over for the
+ *  square, the product and their two reductions; the budget is about
+ *  fifty milliseconds of it, a thousand-digit modulus with an exponent as
+ *  long.  Past it the method takes the exponent k bits at a time from
+ *  the top, each step one call of the THREE-argument form, which goes on
+ *  from a power made so far: its third argument is where the loop below
+ *  starts instead of 1, and its exponent is the next k bits under a
+ *  leading 1 that only marks how many there are -- so that bits that
+ *  begin with zeros are still squared for.  The step answers (so far
+ *  raised to 2^k) times (receiver raised to the k bits), modulo, which
+ *  is the loop below run for k more bits, at no more cost.  Between the
+ *  calls the process runs bytecodes and can be stopped.  The method
+ *  picks k by the same arithmetic as the test below, so a step is never
+ *  refused for its size, and an exponent of two bits or fewer -- one
+ *  squaring -- is never refused at all.
  */
+#define POWER_BUDGET        ((uint64_t) 1 << 27)
 
 /*  The magnitude of a SmallInteger or a LargePositiveInteger as 32-bit
  *  limbs, least significant first, with no zero limb on top: a malloc'd
@@ -6723,23 +6787,36 @@ limbs_multiply(const uint32_t *a, const uint32_t *b, size_t n, uint32_t *p)
 static int
 primitive_raised_to_modulo(void)
 {
-    uint32_t   *b, *e, *m, *work;
+    uint32_t    argc = st_vm.argument_count;
+    uint32_t   *b, *e, *m, *t = NULL, *work;
     uint32_t   *x, *r, *product, *un, *vn;
-    size_t      nb = 0, ne = 0, nm = 0, nun, i;
-    int         negative_b, negative_e, negative_m, started, ok;
+    size_t      nb = 0, ne = 0, nm = 0, nt = 0, nun, i, ebits;
+    int         negative_b, negative_e, negative_m, negative_t = 0;
+    int         started, ok, fits;
     unsigned    bit;
 
-    b = magnitude_limbs_of(ST_stack_value(2), &nb, &negative_b);
-    e = magnitude_limbs_of(ST_stack_value(1), &ne, &negative_e);
-    m = magnitude_limbs_of(ST_stack_value(0), &nm, &negative_m);
-    nun = (nb > 2 * nm ? nb : 2 * nm) + 1;
-    work = b && e && m && nm > 0 && !negative_e && !negative_m
+    if (argc != 2 && argc != 3)
+        return 0;
+    b = magnitude_limbs_of(ST_stack_value(argc), &nb, &negative_b);
+    e = magnitude_limbs_of(ST_stack_value(argc - 1), &ne, &negative_e);
+    m = magnitude_limbs_of(ST_stack_value(argc - 2), &nm, &negative_m);
+    if (argc == 3)
+        t = magnitude_limbs_of(ST_stack_value(0), &nt, &negative_t);
+    ebits = ne == 0 ? 0 : (ne - 1) * 32 + (32 - leading_zeros_32(e[ne - 1]));
+    fits = ebits <= 2
+        || (double) ebits * (double) nm * (double) nm * 4.0
+               <= (double) POWER_BUDGET;
+    nun = (nb > 2 * nm ? nb : 2 * nm);
+    nun = (nt > nun ? nt : nun) + 1;
+    work = b && e && m && nm > 0 && !negative_e && !negative_m && fits
+        && (argc == 2 || (t && !negative_t && ne > 0))
          ? (uint32_t *) malloc((nm * 5 + nun) * sizeof *work)
          : NULL;
     if (work == NULL) {
         free(b);
         free(e);
         free(m);
+        free(t);
         free(work);
         return 0;
     }
@@ -6777,11 +6854,27 @@ primitive_raised_to_modulo(void)
     /*  r := 1 \\ m, which is 0 for a modulus of 1.  */
     memset(r, 0, nm * sizeof *r);
     r[0] = nm == 1 && m[0] == 1 ? 0 : 1;
-    /*  Left to right over the exponent's bits: square, and multiply by
-     *  the base for a 1.  The first 1 is the base itself.  */
+    /*  Or the power so far, \\ m, for the three-argument form; then the
+     *  loop has started, and the exponent's leading 1 only marks how many
+     *  bits follow it.  */
     started = 0;
+    if (argc == 3) {
+        if (nt >= nm)
+            limbs_mod(t, nt, m, nm, r, un, vn);
+        else if (nt > 0)
+            memcpy(r, t, nt * sizeof *r);
+        else
+            r[0] = 0;
+    }
+    /*  Left to right over the exponent's bits: square, and multiply by
+     *  the base for a 1.  The first 1 is the base itself -- or, going on
+     *  from a power so far, the mark, which is passed over.  */
     for (i = ne; i-- > 0; )
         for (bit = 32; bit-- > 0; ) {
+            if (argc == 3 && !started) {
+                started = (e[i] >> bit) & 1;
+                continue;
+            }
             if (started) {
                 limbs_multiply(r, r, nm, product);
                 limbs_mod(product, 2 * nm, m, nm, r, un, vn);
@@ -6798,10 +6891,11 @@ primitive_raised_to_modulo(void)
         }
     WORKER_leave_native();
 
-    ok = answer_magnitude_limbs(r, nm, 3);
+    ok = answer_magnitude_limbs(r, nm, argc + 1);
     free(b);
     free(e);
     free(m);
+    free(t);
     free(work);
     return ok;
 }
@@ -9516,11 +9610,12 @@ ST_primitive_dispatch(unsigned index)
  *  test_primitives checks that every number the status table below claims
  *  is, and that every number listed here has a row there (Bugs07 X-13); a
  *  number listed twice is an -Woverride-init warning (-Wextra).
- *  PRIMITIVE_ARGS_VARY marks the four that read the count themselves: 81
+ *  PRIMITIVE_ARGS_VARY marks the six that read the count themselves: 81
  *  (BlockContext value, value:, ...), 83 (perform:, perform:with:, ...),
- *  132 (lastError or instVarsInclude:, told apart by it) and 228 (a
+ *  132 (lastError or instVarsInclude:, told apart by it), 228 (a
  *  compile in the closures dialect, or with a sixth argument in the one
- *  it names).
+ *  it names), and 211 and 238 (a modular power and a numeral's digits,
+ *  each with a third argument to go on from a step before).
  *
  *  The special-selector bytecodes do not come this way: they run 1-18,
  *  110 and 111 on a stack the bytecode itself laid out, which has the
@@ -9571,7 +9666,7 @@ static const unsigned char primitive_takes[256] = {
     [ 61] = TAKES(2), [ 64] = TAKES(2), [ 69] = TAKES(2), [ 74] = TAKES(2),
     [ 79] = TAKES(2), [ 84] = TAKES(2), [100] = TAKES(2), [136] = TAKES(2),
     [174] = TAKES(2), [188] = TAKES(2), [203] = TAKES(2), [210] = TAKES(2),
-    [211] = TAKES(2), [220] = TAKES(2), [238] = TAKES(2),
+    [220] = TAKES(2),
 
     /*  Three, four and five.  */
     [116] = TAKES(3), [130] = TAKES(3), [131] = TAKES(3), [204] = TAKES(3),
@@ -9581,7 +9676,8 @@ static const unsigned char primitive_takes[256] = {
 
     /*  Told apart at run time.  */
     [ 81] = PRIMITIVE_ARGS_VARY, [ 83] = PRIMITIVE_ARGS_VARY,
-    [132] = PRIMITIVE_ARGS_VARY, [228] = PRIMITIVE_ARGS_VARY
+    [132] = PRIMITIVE_ARGS_VARY, [228] = PRIMITIVE_ARGS_VARY,
+    [211] = PRIMITIVE_ARGS_VARY, [238] = PRIMITIVE_ARGS_VARY
 };
 
 int

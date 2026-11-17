@@ -161,7 +161,10 @@ cost grows with the cube of the number's length: milliseconds up to
 \ct{SmallInteger maxVal}, a few hundredths of a second at a hundred digits,
 two seconds at a thousand.
 \ct{a raisedTo: n modulo: m} is \ct|(a raisedTo: n) \\ m| without the power:
-every product is reduced as it is made.
+every product is reduced as it is made. A long one is worked in steps of
+about a twentieth of a second, as is the conversion of a numeral of more
+than a hundred thousand digits, and between the steps the process doing it
+can be terminated, or set aside for a process of higher priority.
 
 \begin{stnote}[Printing in a base]
 \ct{255 printString: 16} is \ct{'FF'} and \ct{255 radix: 16} is

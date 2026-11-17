@@ -1165,8 +1165,14 @@
  *
  *  3726 -> 3728 with Bugs08 KERNA-27: Behavior>>inheritsFrom:, a loop up the
  *  chain, and Interval>>floatAt:.
+ *
+ *  3728 -> 3732 with Bugs08 FIXES-1: Integer>>modularPowerInSteps:
+ *  modulo: and primPowerStep:modulo:after:, and Integer class>>
+ *  magnitudeOfDigitsInPieces:radix: and primMagnitudeOfDigits:radix:
+ *  after:, which do in steps a power or a numeral too long for one call
+ *  of primitive 211 or 238.
  */
-#define LIB_METHODS             3728
+#define LIB_METHODS             3732
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3965,8 +3971,11 @@ test_browsing(void)
      *  3445167 -> 3445373 with Bugs08 DOCS-10: WeakArray's class comment
      *  says which classes are ephemerons and that the Finalizer mourns
      *  them.
+     *
+     *  3445373 -> 3449956 with Bugs08 FIXES-1: the stepped modular power
+     *  and numeral in Kernel-Protocol.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3445373);
+    check_integer("(SourceFiles at: 1) contents size", 3449956);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17397,6 +17406,63 @@ test_bugs8l_6a(void)
                  "(('value: nextValue value: each' "
                  "'do: [:each | nextValue _ binaryBlock value: nextValue value: each]' ) "
                  "(true true true ) )");
+
+    /*
+     *  FIXES-1.  Primitives 211 (raisedTo:modulo:, and so isPrime) and 238
+     *  (a numeral's digits) did all their work in one call, and nothing
+     *  stops a primitive: an 8,000-digit modular power was thirty seconds
+     *  that terminate waited out, and on one thread a higher-priority
+     *  process's 200 ms Delay came back after the power.  Past about fifty
+     *  milliseconds of work each now fails, and the method goes on in
+     *  steps of the primitive's three-argument form, between which the
+     *  process can be stopped.  On one thread: a 6,000-digit power and a
+     *  million-digit numeral, each forked below a 200 ms Delay, which has
+     *  to come back within a second, and the terminate after it within
+     *  two; then the steps' arithmetic: Fermat's 3^(m-1) for the prime
+     *  2^4253 - 1, which goes in steps, is 1, and for m + 2, which three
+     *  divides, is a multiple of three; and the million digits' bytes
+     *  against the one call's (hashed; the primitive's answer before this
+     *  change).  Before: (false false true true true true ), the Delay
+     *  back after the power, ten seconds, and after the numeral, two.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8-fixes1-XXXXXX";
+        char    command[4096];
+        char    text[16384];
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL FIXES-1: no temporary directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE " -eval \"| late m p s t0"
+                " woke stopped wokeD stoppedD h v q |"
+                " late := [:block | | t | t0 := Time millisecondClockValue."
+                " p := block forkAt: Processor activePriority - 1."
+                " (Delay forMilliseconds: 200) wait."
+                " t := Time millisecondClockValue - t0. p terminate."
+                " {t. Time millisecondClockValue - t0}]."
+                " m := (10 raisedTo: 6000) + 7."
+                " woke := late value: [3 raisedTo: m - 1 modulo: m]."
+                " s := String new: 1000000 withAll: \\$7. s at: 1 put: \\$9."
+                " wokeD := late value: [Integer magnitudeOfDigits: s radix: 10]."
+                " q := (1 bitShift: 4253) - 1."
+                " h := [:x | (1 to: x digitLength by: 97) inject: x digitLength"
+                " into: [:a :k | a * 31 + (x digitAt: k) \\\\\\\\ 1000000007]]."
+                " v := Integer magnitudeOfDigits: s radix: 10."
+                " ^{(woke at: 1) < 1000 and: [(woke at: 2) < 2000]."
+                " (wokeD at: 1) < 1000 and: [(wokeD at: 2) < 2000]."
+                " (3 raisedTo: q - 1 modulo: q) = 1."
+                " (3 raisedTo: q + 1 modulo: q + 2) \\\\\\\\ 3 = 0."
+                " (h value: v) = 848836373. v digitLength = 415242}\"");
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "(true true true true true true )",
+                          "FIXES-1 a long modular power or numeral can be stopped");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
 
 #ifdef ST_HAVE_SDL3
     /*
