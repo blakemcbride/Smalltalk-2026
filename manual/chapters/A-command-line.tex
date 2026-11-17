@@ -145,6 +145,10 @@ For \ct{-inject}, semicolon-separated:
 \ctp{ST\_MAX\_CALL\_DEPTH} & how many frames deep a stack may get before
   \ctp{RecursionDepthExceeded} is signalled. 200{,}000 by default, and
   \ctp{0} turns the check off---see \S\ref{sec:runaway}\\
+\ctp{ST\_STOP\_GRACE\_SECONDS} & how long \ctp{-serve} waits, after a
+  \ct{SIGINT} or \ct{SIGTERM} the image asked to hear about, for the image to
+  quit before it stops the workers itself: 0 to 3600 seconds, thirty by
+  default---Chapter~\ref{ch:serving}\\
 \bottomrule
 \end{tabular}
 \end{center}

@@ -141,7 +141,7 @@ pharo/            Imported Pharo packages.  Tonel.  MIT, attributed per package.
   <Package>/PROVENANCE.md    upstream repo, commit SHA, license, every local edit
 profiles/         which packages compose an image
 bench/parallel/   the scaling benchmark
-doc/ParallelAudit.md         the audit ledger
+doc/CONCURRENCY.md           the audit ledger: "The audit, and what it found"
 ```
 
 **`sources/` is never edited. Every divergence is a new file in `lib/` or `pharo/`.**
@@ -1452,8 +1452,8 @@ exactly — a store to a global or class variable is bytecode 129/130 with a
 `storeLiteralVariable` descriptor. That converts "grep and hope" into a complete list;
 `survey.c` and `-disasm` already establish the pattern. Record each decision as a pragma
 (`<shared: #serialize>`) so it lives next to the code, and keep the ledger in
-`doc/ParallelAudit.md`. TSAN is necessary and **not sufficient** — it reports only races
-that actually executed.
+`doc/CONCURRENCY.md`, the section "The audit, and what it found". TSAN is
+necessary and **not sufficient** — it reports only races that actually executed.
 
 The named hazards and their decisions:
 
@@ -1566,4 +1566,4 @@ stranding.
 | `src/sched/st_sched.c` | Statics (24-29) become per-worker; stripe-locked semaphores (375-409) |
 | `src/sched/worker.c`, `worker.h` | Per-worker ready queues, stealing, idle parking, pinning |
 | `src/main.c` | `do_run` (267-350) becomes the thread-0 pump; `-audit` |
-| `doc/` | `CONCURRENCY.md` (primitive table, lock rules), `MultiThreading.md` (status), `ParallelAudit.md` (**new**), `LICENSING.md` (Pharo MIT + Apache parts) |
+| `doc/` | `CONCURRENCY.md` (primitive table, lock rules, and the audit ledger: its section "The audit, and what it found"), `MultiThreading.md` (status), `LICENSING.md` (Pharo MIT + Apache parts) |

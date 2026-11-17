@@ -160,9 +160,30 @@ usage(const char *argv0)
            "                          that file's method comments\n");
     printf("        both of the above also take -profile <p.profile>\n");
     printf("  -help                 this message\n");
+    /*
+     *  Every variable Appendix A's table lists, in three groups: the
+     *  limits an operator sets, the switches that make the system narrate,
+     *  and the display's.  The first group was missing, and two of the
+     *  switches, so the one place a person at a terminal looks did not
+     *  name the grace a -serve gives a stopping image or the two ceilings
+     *  that stop a runaway (Bugs08 DOCS-3).
+     */
     printf("\n");
-    printf("  ST_EVAL_TRACE=1       trace the bytecodes an -eval runs\n");
+    printf("  ST_MAX_CALL_DEPTH     frames a stack may reach before\n"
+           "                        RecursionDepthExceeded: 200000; 0 is no "
+           "limit\n");
+    printf("  ST_MAX_OBJECTS        the object table's ceiling: 67108864\n");
+    printf("  ST_STOP_GRACE_SECONDS how long -serve waits, once a signal has "
+           "asked the\n"
+           "                        image to stop, for it to quit: 0 to 3600, "
+           "30 by default\n");
+    printf("\n");
+    printf("  ST_EVAL_TRACE=1       trace the bytecodes an -eval runs; =s its "
+           "sends\n");
+    printf("  ST_NET_TRACE=1        narrate the network thread\n");
     printf("  ST_BOTTOM_LOG=1       report a return off the bottom of a stack\n");
+    printf("  ST_ERROR_BACKTRACE=1  print the sender chain under every error "
+           "reported\n");
     printf("\n");
     printf("  ST_DISPLAY_THEME      paper (default), classic, dark\n");
     printf("  ST_DISPLAY_SCALE      screen pixels per display pixel\n");

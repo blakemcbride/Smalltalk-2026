@@ -1179,8 +1179,12 @@
  *
  *  3738 -> 3739 with Bugs08 DOCS-6:
  *  JSONWriterTest>>testTheWriterRefusesWhatTheParserWouldRefuse.
+ *
+ *  3739 -> 3741 with Bugs08 DOCS-3:
+ *  HttpResponseTest>>testEveryStatusTheServerAnswersHasItsReason and
+ *  statusesIn:into:.
  */
-#define LIB_METHODS             3739
+#define LIB_METHODS             3741
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3452,8 +3456,12 @@ test_sunit(void)
      *
      *  578 -> 579 with Bugs08 DOCS-6's one in JSONWriterTest: 511 levels
      *  around an empty container written and read back, 512 refused.
+     *
+     *  579 -> 580 with Bugs08 DOCS-3's one in HttpResponseTest: every
+     *  status JSON-RPC-Server and Rest-Server answer with, read from their
+     *  source, has its reason phrase.
      */
-    check_integer("TestCase allTests tests size", 579);
+    check_integer("TestCase allTests tests size", 580);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -3994,8 +4002,11 @@ test_browsing(void)
      *
      *  3454218 -> 3455967 with Bugs08 DOCS-6: JSONWriter enters an empty
      *  container too, and its test.
+     *
+     *  3455967 -> 3458172 with Bugs08 DOCS-3: that test, and two class
+     *  comments that name the audit ledger's section of doc/CONCURRENCY.md.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3455967);
+    check_integer("(SourceFiles at: 1) contents size", 3458172);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -12884,6 +12895,13 @@ test_bugs7b_lib(void)
                      "an OrderedCollection(accepted accepted accepted accepted accepted refused "
                      "(one acmeTwo ) (two three runtime ) (acmeOne zedOne ) "
                      "(myOne myTwo myThree ) )");
+        /*
+         *  And the tree goes with the test.  It stayed, one per run, in
+         *  the build's test directory, where the Makefile says the suites
+         *  leave nothing of a run that finished (Bugs08 DOCS-3).
+         */
+        snprintf(sub, sizeof sub, "rm -rf %s", dir);
+        (void) system(sub);
     }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;

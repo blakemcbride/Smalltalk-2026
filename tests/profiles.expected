@@ -397,9 +397,14 @@
 # writes 511, which it reads.  Every profile loads Json-Tests, so every row
 # moved by one.
 #
+# lib/JSON-RPC-Server-Tests adds one with Bugs08 DOCS-3: every status
+# JSON-RPC-Server and Rest-Server answer a request with, read out of their own
+# source, has the reason phrase RFC 9110 gives it.  Every profile loads
+# JSON-RPC-Server-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  579  579
-pharo-announcements     644  644
-pharo-time              1203 1203
-pharo-weak              3239 3239
-pharo-collections       2317 2317
+st2026                  580  580
+pharo-announcements     645  645
+pharo-time              1204 1204
+pharo-weak              3240 3240
+pharo-collections       2318 2318

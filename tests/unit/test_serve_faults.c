@@ -735,6 +735,13 @@ bugs5_low_files(void)
                "FILES-9 a second server is refused after a condense");
         expect_absent(out, "3 + 4 ==> 7",
                       "FILES-9 the second server did not run");
+        /*
+         *  The first server's log, which fixtures_remove does not know
+         *  by name: it stayed, one per run (Bugs08 DOCS-3).
+         */
+        snprintf(command, sizeof command, "%s.first",
+                 fixture("bugs5-files-condense.im"));
+        unlink(command);
     } else {
         ++st_test_checks;
         ++st_test_failures;
@@ -2521,6 +2528,18 @@ bugs6_low_vm(void)
                status);
     }
     expect(out, " 0 failed", "COMP-16 the profile's dialect for a chunk file");
+
+    /*
+     *  The six source trees go here, with the checks that read them.
+     *  fixtures_remove at the end of the run takes files away and not
+     *  directories, so each run left all six in the build's test
+     *  directory, where the Makefile says the suites leave nothing of a
+     *  run that finished (Bugs08 DOCS-3).  The profiles beside them are
+     *  files, and fixtures_remove has them.
+     */
+    snprintf(command, sizeof command, "rm -rf %s %s %s %s %s %s",
+             dir_a, dir_b, dir_c, dir_lp, dir_ck, dir_lit);
+    (void) system(command);
 }
 
 /*

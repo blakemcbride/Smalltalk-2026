@@ -53,6 +53,51 @@ HttpResponseTest >> testAStatusWithNoKnownReason [
 	self assert: ((HttpResponse status: 299) reason: 'Whatever'; reason) equals: 'Whatever'
 ]
 
+{ #category : 'tests' }
+HttpResponseTest >> testEveryStatusTheServerAnswersHasItsReason [
+	"Every status this package and Rest-Server answer a request with has
+	 the phrase RFC 9110 gives it.  417, which the request parser answers
+	 an expectation it cannot meet with, went out as `HTTP/1.1 417
+	 Unknown' from the day the parser learned to raise it to the day the
+	 table learned its name (Bugs08 DOCS-3, NET-12).  So the statuses are
+	 not listed here, where the next one would be forgotten the same way:
+	 they are read out of the two packages' own source, every number
+	 after `status:' or `error:' and in a status line written whole.  The
+	 list below is only the ones known today, to say the reading found
+	 them."
+
+	| statuses missed unknown |
+	statuses := Set new.
+	Smalltalk allClassesDo: [:class |
+		(#('JSON-RPC-Server' 'Rest-Server') includes: class category) ifTrue: [
+			(Array with: class with: class class) do: [:behavior |
+				behavior selectors do: [:selector |
+					self statusesIn: (behavior sourceCodeAt: selector) into: statuses]]]].
+	missed := #(400 403 404 405 411 413 414 417 431 500 503 505)
+		reject: [:each | statuses includes: each].
+	self assert: missed equals: #().
+	unknown := (statuses select: [:each | (HttpCodec reasonFor: each) = 'Unknown'])
+		asSortedCollection asArray.
+	self assert: unknown equals: #()
+]
+
+{ #category : 'private' }
+HttpResponseTest >> statusesIn: aString into: aSet [
+	"Each number from 100 to 599 that follows one of the words a status is
+	 given with."
+
+	#('status: ' 'error: ' 'HTTP/1.1 ') do: [:word | | i |
+		i := aString indexOfSubCollection: word startingAt: 1.
+		[i > 0] whileTrue: [| j n |
+			j := i + word size.
+			n := 0.
+			[j <= aString size and: [(aString at: j) isDigit]] whileTrue: [
+				n := n * 10 + (aString at: j) digitValue.
+				j := j + 1].
+			(n between: 100 and: 599) ifTrue: [aSet add: n].
+			i := aString indexOfSubCollection: word startingAt: j]]
+]
+
 { #category : 'tests - header injection' }
 HttpResponseTest >> testAHeaderValueWithALineEndingIsRefused [
 	"Bugs3 B54.  Nothing filtered CR or LF out of a header value, so a

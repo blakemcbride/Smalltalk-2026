@@ -13,7 +13,10 @@ Initialized eagerly in a class initializer, never lazily on first use.
 `^Foo ifNil: [Foo := ...]' is check-then-act: on eight cores two workers
 each build one and one of them is thrown away, which for a Mutex means two
 workers holding two different locks and believing they hold the same one.
-That pattern is forbidden here and doc/ParallelAudit.md says so.
+That pattern is forbidden here.  `The audit, and what it found' in
+doc/CONCURRENCY.md, the ledger of the shared state the parallel audit
+found, has the case: MeasureTable class>>default, check-then-act, made two
+defaults on eight workers.
 "
 Class {
 	#name : 'ConcurrencyFixture',

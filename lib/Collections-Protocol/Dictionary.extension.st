@@ -5,8 +5,11 @@ Dictionary >> at: key ifAbsentPut: aBlock [
 	"Answer the value, adding the block's answer first if there is none.
 
 	 Under threads this is check-then-act and two workers can each build
-	 one; see doc/ParallelAudit.md when that day comes.  Single-threaded
-	 it is the idiom every cache is written with."
+	 one: a Dictionary is a base collection and guarding it is the
+	 caller's, as doc/CONCURRENCY.md says.  `The audit, and what it found'
+	 there is the ledger of the shared dictionaries the library guards
+	 itself, and Smalltalk's is one of them.  Single-threaded it is the
+	 idiom every cache is written with."
 	^self at: key ifAbsent: [self at: key put: aBlock value]
 ]
 

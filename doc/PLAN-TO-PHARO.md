@@ -124,7 +124,7 @@ P1 true. It has to be mechanical or it will not be done.
   `storeLiteralVariable` descriptor.
 - Record each decision as a pragma (`<shared: #serialize>`) so it lives beside the code.
 - The named hazards in `PLAN-PHARO.md`'s Phase L table get their rows in
-  `doc/ParallelAudit.md`.
+  doc/CONCURRENCY.md's audit ledger, the section "The audit, and what it found".
 
 **Gate:** the audit runs over every loaded package and its output is empty or explained.
 Any new package fails the build until its rows exist.
