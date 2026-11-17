@@ -6784,6 +6784,59 @@ bugs8_sched10(void)
 }
 
 /*
+ *  Bugs08 SCHED-14.  The same shape as SCHED-10's, by the other route: a
+ *  process already READY at priority 2, behind a priority-3 loop on one
+ *  worker and a priority-4 loop on the other, is given priority 5 by the
+ *  priority-4 loop, which spins on.  It must run at once, on the worker
+ *  the priority-3 loop gives up -- not when the loops end, 1.3 s later.
+ *  Before: 'late 1300', two runs in two.
+ */
+static void
+bugs8_sched14(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs8-sched14.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| fin go stop t0 t1 woke q |\n"
+        "fin := Semaphore new. go := false. stop := false.\n"
+        "[q := [woke := Time millisecondClockValue] forkAt: 2.\n"
+        " [[stop] whileFalse: []] forkAt: 3.\n"
+        " [[go] whileFalse: [].\n"
+        "  t1 := Time millisecondClockValue.\n"
+        "  [Time millisecondClockValue - t1 < 200] whileTrue: [].\n"
+        "  t0 := Time millisecondClockValue. q priority: 5.\n"
+        "  [stop] whileFalse: []] forkAt: 4.\n"
+        " (Delay forMilliseconds: 100) wait.\n"
+        " go := true.\n"
+        " (Delay forMilliseconds: 1500) wait.\n"
+        " stop := true.\n"
+        " (Delay forMilliseconds: 50) wait.\n"
+        " fin signal] forkAt: 7.\n"
+        "fin wait.\n"
+        "^(woke notNil and: [woke - t0 < 500]) ifTrue: ['prompt'] "
+        "ifFalse: ['late ', (woke ifNotNil: [:w | w - t0]) printString]\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL SCHED-14: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL SCHED-14: could not run the server\n");
+    } else
+        expect(out, "==> 'prompt'",
+               "SCHED-14 a ready process raised above a busy worker runs");
+}
+
+/*
  *  Bugs08 OM-1: one server run of a probe on a small table, its answer and
  *  the pool's looked for, and the log handed back for counting.
  */
@@ -7625,6 +7678,7 @@ main(void)
     bugs8_net1();
     bugs8_sched_snapshots();
     bugs8_sched10();
+    bugs8_sched14();
     bugs8_om1();
 
     unlink(IMAGE);

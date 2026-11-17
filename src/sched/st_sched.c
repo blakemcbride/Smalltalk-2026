@@ -3235,6 +3235,7 @@ SCHED_primitive_set_priority(void)
     st_oop  process  = ST_stack_value(1);
     st_oop  list;
     st_oop  target;
+    int     requeued = 0;
 
     if (!OM_is_object(process) || !OM_pointer_bit(process)
      || OM_fetch_word_length(process) <= ST_PROCESS_MY_LIST)
@@ -3255,6 +3256,7 @@ SCHED_primitive_set_priority(void)
         if (remove_link_from_list(process, list)) {
             OM_store_pointer(ST_PROCESS_PRIORITY, process, priority);
             SCHED_add_last_link(process, target);
+            requeued = OM_fetch_pointer(ST_PROCESS_MY_LIST, process) == target;
         }
         if (h)
             publish(&h->taken, ST_OOP_INVALID);
@@ -3274,6 +3276,19 @@ SCHED_primitive_set_priority(void)
         if (h && (st_oop) ST_load_relaxed(&h->held) == process)
             publish_priority(h, process);
     }
+    /*
+     *  And a READY process moved to a list that outranks what some busy
+     *  worker runs asks that worker to make way, as a wake does (Bugs08
+     *  SCHED-14).  SCHED-10 taught SCHED_resume to ask and left this path:
+     *  `q priority: 5' on a process waiting at priority 2, while one
+     *  worker ran a priority-3 loop and this one a priority-4 loop, left q
+     *  on its new list until a loop ended, 1.3 s later in the test, where
+     *  a wake at priority 5 ran at once.  Not this worker: like
+     *  SCHED_resume's ask, it is the others that are asked, and the one
+     *  that changed the priority goes on as 1983's priority: did.
+     */
+    if (requeued)
+        ask_a_lower_worker_to_look((int) OM_int_value(priority));
     ST_pop_n(1);                /*  answers the receiver  */
     return 1;
 }
