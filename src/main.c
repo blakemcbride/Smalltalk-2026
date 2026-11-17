@@ -289,6 +289,20 @@ load(const char *path)
 #define ST_COPY_COMMAND "cp"
 #endif
 
+/*
+ *  The changes file hold_the_changes_file made because there was none, until
+ *  the image it was made for has loaded.  Taking the lock creates the file,
+ *  and the lock is taken before the image is read, so a mistyped image
+ *  name -- or a file that is not an image -- left an empty `<name>.changes'
+ *  behind on every try, and a later image saved under that name found a
+ *  changes file already there that was not its own (Bugs08 COMP-4).  A run
+ *  that never started takes away what it made: see
+ *  unmake_the_changes_file.
+ */
+#ifndef ST_WINDOWS
+static char changes_made_here[1024];
+#endif
+
 static int
 hold_the_changes_file(const char *image_path)
 {
@@ -305,7 +319,13 @@ hold_the_changes_file(const char *image_path)
             return 1;       /*  ours, or a file we cannot open: see above  */
     }
 #else
-    ST_changes_lock_fd = open(path, O_RDWR | O_CREAT, 0666);
+    changes_made_here[0] = '\0';
+    ST_changes_lock_fd = open(path, O_RDWR);
+    if (ST_changes_lock_fd < 0 && errno == ENOENT) {
+        ST_changes_lock_fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0666);
+        if (ST_changes_lock_fd >= 0)
+            snprintf(changes_made_here, sizeof changes_made_here, "%s", path);
+    }
     if (ST_changes_lock_fd < 0)
         return 1;
     if (flock(ST_changes_lock_fd, LOCK_EX | LOCK_NB) == 0)
@@ -319,6 +339,36 @@ hold_the_changes_file(const char *image_path)
             "st2026: the image (" ST_COPY_COMMAND " %s other.im) and serve the copy.\n",
             path, image_path);
     return 0;
+}
+
+/*
+ *  The image did not load: the changes file this run made for it goes
+ *  again, lock and all.  Nothing has written to it -- it was made empty a
+ *  moment ago, and only a loaded image writes there.  On Windows the lock
+ *  is a file of its own and the changes file is not made here.
+ */
+static void
+unmake_the_changes_file(void)
+{
+#ifndef ST_WINDOWS
+    if (!changes_made_here[0])
+        return;
+    if (ST_changes_lock_fd >= 0) {
+        close(ST_changes_lock_fd);
+        ST_changes_lock_fd = -1;
+    }
+    (void) remove(changes_made_here);
+    changes_made_here[0] = '\0';
+#endif
+}
+
+/*  It loaded: the file made for it is its changes file from now on.  */
+static void
+keep_the_changes_file(void)
+{
+#ifndef ST_WINDOWS
+    changes_made_here[0] = '\0';
+#endif
 }
 
 static int
@@ -1404,8 +1454,11 @@ do_run(const char *path, uint64_t max_cycles)
 
     if (!hold_the_changes_file(path))
         return 1;
-    if (load(path) != 0)
+    if (load(path) != 0) {
+        unmake_the_changes_file();
         return 1;
+    }
+    keep_the_changes_file();
     put_back_the_changes_file(path);
     keep_changes_in_memory_if_unwritable(path);
     GFX_set_screen_hook(screen_follows_display);
@@ -1913,8 +1966,11 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
     }
     if (!hold_the_changes_file(path))
         return 1;
-    if (load(path) != 0)
+    if (load(path) != 0) {
+        unmake_the_changes_file();
         return 1;
+    }
+    keep_the_changes_file();
     put_back_the_changes_file(path);
     keep_changes_in_memory_if_unwritable(path);
     SCHED_reset();
@@ -2623,6 +2679,20 @@ print_answer(st_oop value)
     return ok;
 }
 
+/*
+ *  The changes file a bootstrap made for the image it was asked to write,
+ *  until the image is written; see do_bootstrap.
+ */
+static char bootstrap_changes_made[1024];
+
+static void
+unmake_unused_bootstrap_changes(void)
+{
+    if (bootstrap_changes_made[0])
+        (void) ST_remove(bootstrap_changes_made);
+    bootstrap_changes_made[0] = '\0';
+}
+
 static int
 do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
              const char *out_path, const char *expression, const char *startup,
@@ -2709,6 +2779,20 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
             char    changes[1024];
 
             snprintf(changes, sizeof changes, "%s.changes", out_path);
+            /*
+             *  The image's FileStream makes the changes file here, long
+             *  before the image is written, and a build that then stops
+             *  -- a startup that does not compile, a failed -tests or
+             *  -doctests, an initializer that cannot run -- wrote no image
+             *  and left `x.im.changes' (Bugs08 COMP-4).  One this run makes
+             *  is taken away at exit unless the image was written; one that
+             *  was there already is left as it was found.
+             */
+            if (!file_is_there(changes)) {
+                snprintf(bootstrap_changes_made, sizeof bootstrap_changes_made,
+                         "%s", changes);
+                atexit(unmake_unused_bootstrap_changes);
+            }
             BOOT_set_changes_file(changes);
         }
         /*
@@ -3084,6 +3168,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
             fprintf(stderr, "st2026: %s\n", err);
             return 1;
         }
+        bootstrap_changes_made[0] = '\0';     /*  the image's now  */
         fprintf(stderr, "st2026: wrote %s\n", out_path);
 #else
         /*

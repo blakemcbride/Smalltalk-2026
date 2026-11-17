@@ -15397,6 +15397,41 @@ test_bugs8l_3a(void)
                  "^r asArray printString",
                  "(1 true 3 true 3 true ifTrue:foo: and:or: 3 )");
 
+    /*
+     *  COMP-4.  A run that never starts leaves no changes file behind,
+     *  and one that was there before is kept.  Before: -run and -serve of
+     *  an image that is not there, -run of a file that is not an image,
+     *  and a -bootstrap -o whose startup did not compile each left an
+     *  empty x.im.changes: `left: nosuch1.im.changes nosuch2.im.changes
+     *  notimg.im.changes pre.im.changes s1.im.changes'.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char    command[4096];
+        char    text[16384];
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-4: no temporary directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -run '%s/nosuch1.im';"
+                     " \"$ST2026\" -serve '%s/nosuch2.im';"
+                     " echo junk >'%s/notimg.im'; \"$ST2026\" -run '%s/notimg.im';"
+                     " : >'%s/pre.im.changes'; \"$ST2026\" -run '%s/pre.im';"
+                     " \"$ST2026\" -bootstrap -profile " PROFILE
+                     " -startup '3 +' -o '%s/s1.im';"
+                     " echo left: $(cd '%s' && ls *.changes)",
+                     dir, dir, dir, dir, dir, dir, dir, dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "left: pre.im.changes\nrc=0",
+                          "COMP-4 no changes file from a run that did not start");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
