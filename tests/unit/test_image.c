@@ -3633,7 +3633,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3346864);
+    check_integer("(SourceFiles at: 1) contents size", 3347475);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15911,6 +15911,18 @@ test_bugs8l_2a(void)
                  "[p primPriority: 3. p priority] on: Error do: [:e | e messageText]} "
                  "printString",
                  "(refused refused refused true 3 )");
+
+    /*
+     *  INTERP-5.  A selector that is not a Symbol reaches
+     *  doesNotUnderstand: like any unknown one, and tryCopyingCodeFor:
+     *  then sent it isCompound: the exception was the String's, about
+     *  isCompound.  It is the send that failed now, as for a Symbol.
+     *  Before: ('zork:' isCompound () ).
+     */
+    check_string("^([3 perform: 'zork:' with: 4] on: MessageNotUnderstood "
+                 "do: [:e | e return: {e receiver. e message selector. "
+                 "e message arguments}]) printString",
+                 "(3 'zork:' (4 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

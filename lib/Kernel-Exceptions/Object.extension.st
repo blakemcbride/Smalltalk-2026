@@ -32,10 +32,21 @@ Object >> error: aString [
 
 { #category : '*Kernel-Exceptions' }
 Object >> doesNotUnderstand: aMessage [
+	"Try to copy the code down, and failing that signal a
+	 MessageNotUnderstood for the send that failed.
+
+	 Only for a Symbol.  A selector that is anything else -- `3 perform:
+	 'zork:' with: 4', the String read from a file or a request without
+	 asSymbol -- is no compound selector to copy code for, and
+	 tryCopyingCodeFor: asked it isCompound, a Symbol's message: the
+	 String did not understand that, and the exception the program saw
+	 was about the wrong send -- receiver 'zork:', selector #isCompound,
+	 no arguments -- hiding the 3 and the 4 (Bugs08 INTERP-5)."
 	| status |
-	status := self class tryCopyingCodeFor: aMessage selector.
-	status == #OK ifTrue: [
-		^self perform: aMessage selector withArguments: aMessage arguments].
+	aMessage selector isSymbol ifTrue: [
+		status := self class tryCopyingCodeFor: aMessage selector.
+		status == #OK ifTrue: [
+			^self perform: aMessage selector withArguments: aMessage arguments]].
 	^MessageNotUnderstood new
 		message: aMessage;
 		receiver: self;
