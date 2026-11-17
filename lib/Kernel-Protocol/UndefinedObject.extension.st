@@ -2,6 +2,12 @@
 Extension { #name : 'UndefinedObject' }
 
 { #category : '*Kernel-Protocol' }
+UndefinedObject >> isEmptyOrNil [
+	"Yes: nil is the other half of the question."
+	^true
+]
+
+{ #category : '*Kernel-Protocol' }
 UndefinedObject >> ifNil: aBlock [
 	^aBlock value
 ]

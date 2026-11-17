@@ -93,6 +93,13 @@ arrays of characters.
 '' size             "0"
 \end{st}
 
+A literal is made once, when its method is compiled, and the same literal
+written twice in one method is one object: \ct{'a' == 'a'} is true, and so
+is \ct|#(1 2) == #(1 2)|. ``The same'' means of one class with equal
+contents, so \ct{3} and \ct{3.0} stay two, as do \ct{'a'} and \ct|#a|.
+Change a literal and every use of it in the method sees the change; copy it
+first.
+
 \subsection{Symbols}
 
 A hash and an identifier, a keyword sequence, or a binary selector. Symbols

@@ -63,17 +63,18 @@ Collections-Unordered-Tests, so the profile proves both that the st2026
 suites pass against Pharo's collections and that Pharo's collections pass
 their own.  The recorded score is in tests/profiles.expected.
 
-Not every one of their own passes.  A suite runs its superclasses' tests
-where Pharo's runs them -- below an abstract superclass, or when a class
-asks to, as IdentitySetTest, SmallDictionaryTest and their kin ask so as to
-run the whole of SetTest or DictionaryTest on another class -- and 115 of
-those fail, each on a Pharo message the substituted collections do not have
-yet: detect:ifFound: and detect:ifFound:ifNone:, isEmptyOrNil, copyWithAll:,
-copyWithoutFirst:, copyWithoutFirstOccurrenceOf:, asMultilineString,
-Dictionary class protocolNames, `,' between two dictionaries, a
-SmallDictionary's union:, and SortedCollection>>addNoSort:.  They are
-recorded failing rather than excluded, so the passing number rises as each
-message arrives and nothing has to be put back.
+A suite runs its superclasses' tests where Pharo's runs them -- below an
+abstract superclass, or when a class asks to, as IdentitySetTest,
+SmallDictionaryTest and their kin ask so as to run the whole of SetTest or
+DictionaryTest on another class -- and those pass too.  115 of them did not
+when they were first run, and each asked for collection protocol every
+collection is expected to have: detect:ifFound: and detect:ifFound:ifNone:,
+isEmptyOrNil, copyWithAll:, copyWithoutFirst:,
+copyWithoutFirstOccurrenceOf:, asMultilineString, a class's protocolNames,
+SortedCollection>>addNoSort:, and a `,' and a union: that a SmallDictionary
+-- keyed, and not a Dictionary -- could take.  They are in
+lib/Collections-Protocol and lib/Kernel-Protocol, the general library,
+because they are ordinary collection protocol and not Pharo's alone.
 "
 Profile {
 	#name     : 'pharo-collections',

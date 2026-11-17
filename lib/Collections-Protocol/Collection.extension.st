@@ -468,11 +468,73 @@ Collection >> , aCollection [
 
 	 For an unordered receiver `followed by' has no meaning beyond union
 	 with repetition, which is what adding them one after another gives --
-	 and is what a Bag's tests expect."
-	| joined |
-	joined := self copy.
-	aCollection do: [:each | joined add: each].
-	^joined
+	 and is what a Bag's tests expect.
+
+	 Through addAll:, Pharo's way, and not by adding what do: yields one
+	 at a time.  A keyed collection that is not a Dictionary -- Pharo's
+	 SmallDictionary -- inherits this, and its do: yields values: adding
+	 them sent #key to a SmallInteger.  Its own addAll: takes a keyed
+	 collection key by key (Bugs08 KERNB-3)."
+	^self copy addAll: aCollection; yourself
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> copyWithAll: aCollection [
+	"A copy of me with every element of that collection added, as
+	 addAll: adds them.  ArrayedCollection answers the two joined."
+	^self copy addAll: aCollection; yourself
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> copyWithoutFirstOccurrenceOf: anObject [
+	"A copy of me without the first element equal to that one, and with
+	 every other.  `First' is my order: for an unordered collection, one
+	 of them."
+	| done |
+	done := false.
+	^self reject: [:each |
+		(done not and: [each = anObject]) and: [done := true]]
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> copyWithoutFirst: anObject [
+	"Pharo's older name for copyWithoutFirstOccurrenceOf:.  Not `without
+	 my first element' -- that is allButFirst."
+	^self copyWithoutFirstOccurrenceOf: anObject
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> detect: aBlock ifFound: foundBlock ifNone: noneBlock [
+	"Evaluate foundBlock with the first element for which aBlock is true
+	 -- or with nothing, if it takes no argument -- and answer what it
+	 answers; or noneBlock's value if there is none."
+	self do: [:each | (aBlock value: each) ifTrue: [^foundBlock cull: each]].
+	^noneBlock value
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> detect: aBlock ifFound: foundBlock [
+	"As detect:ifFound:ifNone:, answering nil when there is none."
+	^self detect: aBlock ifFound: foundBlock ifNone: [nil]
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> isEmptyOrNil [
+	"Whether I am empty.  Object answers false and nil true, so the
+	 question can be asked of something that may not be there yet."
+	^self isEmpty
+]
+
+{ #category : '*Collections-Protocol' }
+Collection >> asMultilineString [
+	"My elements as Strings, one to a line: #(a b c) and 'abc' both give
+	 a, b and c on lines of their own.  The line end is a carriage return,
+	 which is what this system's text and a literal string written across
+	 lines both use."
+	^String new: self size * 2 streamContents: [:stream |
+		self
+			do: [:each | stream nextPutAll: each asString]
+			separatedBy: [stream cr]]
 ]
 
 { #category : '*Collections-Protocol' }
@@ -491,12 +553,24 @@ Collection >> union: aCollection [
 	"Everything in either of us, without repetition.
 
 	 The Set is sized for both of us before either goes in (Bugs08
-	 KERNA-11; see Set>>makeRoomFor:)."
+	 KERNA-11; see Set>>makeRoomFor:).
+
+	 Handed to withAll: as an Array, as Pharo hands it, unless my species
+	 is a Set.  A keyed species that is not a Dictionary -- Pharo's
+	 SmallDictionary -- builds itself with addAll:, which walks its
+	 argument with keysAndValuesDo:; an Array answers that, index and
+	 element, and a Set does not, so the union of two SmallDictionaries
+	 was a doesNotUnderstand (Bugs08 KERNB-3).  A Set keeps the Set,
+	 because Set>>addAll: makes room first for another Set and not for
+	 an Array, and an Array of a Set's elements is in the order of its
+	 table -- the order that, into a table still growing, is quadratic."
 	| result |
 	result := Set new: (self size + aCollection size) * 4 // 3 + 2.
 	self do: [:each | result add: each].
 	aCollection do: [:each | result add: each].
-	^self species withAll: result
+	^self species withAll: ((self species includesBehavior: Set)
+		ifTrue: [result]
+		ifFalse: [result asArray])
 ]
 
 { #category : '*Collections-Protocol' }

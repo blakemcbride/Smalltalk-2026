@@ -587,3 +587,11 @@ Object >> perform: selector withArguments: anArray [
 	^self error: 'perform:withArguments: cannot spread ' , anArray size printString
 		, ' arguments for a primitive: the calling method''s frame has no room for them'
 ]
+
+{ #category : '*Kernel-Protocol' }
+Object >> isEmptyOrNil [
+	"No: I am neither.  Collection answers whether it is empty and nil
+	 answers yes, so the question can be asked of a value that may be a
+	 collection, or may not be there yet (Bugs08 KERNB-3)."
+	^false
+]

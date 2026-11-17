@@ -104,6 +104,16 @@ SortedCollection >> storeOn: aStream [
 ]
 
 { #category : '*Collections-Protocol' }
+SortedCollection >> addNoSort: anObject [
+	"Put anObject at the end, out of order, and answer it.  For filling
+	 a collection fast and sorting it once with reSort, which is what
+	 Pharo's SmallDictionary>>keysSortedSafely does (Bugs08 KERNB-3).
+	 Until reSort the collection is not in order, and add: and
+	 indexOf: are wrong in it."
+	^super addLast: anObject
+]
+
+{ #category : '*Collections-Protocol' }
 SortedCollection >> reSort [
 	"Put my elements back in order, by a sort that leaves elements the
 	 block calls equal in the order they were in.

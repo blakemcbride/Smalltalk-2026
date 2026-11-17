@@ -86,15 +86,14 @@ once they are mourned.
 
 The tests the weak dictionary classes inherit run here too, because those
 classes ask for them: WeakKeyDictionaryTest and its kin exist to run the
-whole of DictionaryTest on a weak dictionary.  164 of the inherited tests
-fail, every one but one on a Pharo message the substituted collections do
-not have yet -- the list is in tests/profiles.expected, and it is
-pharo-collections' list, since the tests are the same ones.  The one is
-WeakIdentityValueDictionaryTest>>testReturnedAssociationsAreRight, which
-looks a string literal up by identity and expects a method's two 'test's to
-be one object, as Pharo's compiler makes them and this one does not.  They
-are recorded failing rather than excluded; tests/profiles.expected has the
-count.
+whole of DictionaryTest on a weak dictionary, and they pass.  164 of them
+did not when they were first run; all but one asked for the collection
+protocol pharo-collections' text lists, which the library has now.  The
+one was WeakIdentityValueDictionaryTest>>testReturnedAssociationsAreRight,
+which looks a string literal up by identity and expects a method's two
+'test's to be one object.  They are: the compiler makes a method's equal
+literals of one class one literal, as the 1983 Encoder and Pharo's compiler
+both do.  tests/profiles.expected has the count.
 "
 Profile {
 	#name     : 'pharo-weak',

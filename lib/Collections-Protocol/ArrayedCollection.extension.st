@@ -1,6 +1,14 @@
 Extension { #name : 'ArrayedCollection' }
 
 { #category : '*Collections-Protocol' }
+ArrayedCollection >> copyWithAll: aCollection [
+	"Me followed by that collection's elements, in a new collection of my
+	 kind: 'Hello' copyWithAll: 'World' is 'HelloWorld'.  Not
+	 Collection's copy-and-addAll:, since an Array cannot grow."
+	^self , aCollection
+]
+
+{ #category : '*Collections-Protocol' }
 ArrayedCollection class >> withAll: aCollection [
 	"One of the few pieces of class-side collection protocol that ported
 	 code assumes.  Array withAll: aSet is how a Set becomes an Array

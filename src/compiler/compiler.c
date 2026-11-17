@@ -545,10 +545,88 @@ literal_index(st_compiler *c, st_oop value)
     return c->out->literal_count++;
 }
 
+/*
+ *  Whether two literal constants are one literal: the same object, or of
+ *  one class with the same contents -- a String's or a LargeInteger's
+ *  bytes, a Float's words, an Array's elements compared by this same
+ *  rule.  Any other kind of pointer object is one literal only with
+ *  itself.
+ *
+ *  The 1983 Encoder keeps a method's literals in a LiteralDictionary,
+ *  whose rule is `the same class and =', and Pharo's compiler merges
+ *  equal literals too, so in both of them the two 'test's of
+ *  `d at: 'test' put: nil. d associationAt: 'test'' are one String and
+ *  an identity dictionary finds the key it was given.  This compiler
+ *  merged only identical objects, and every literal it reads is a new
+ *  one, so they were two, and Pharo's
+ *  WeakIdentityValueDictionaryTest>>testReturnedAssociationsAreRight
+ *  failed with `object not found' (Bugs08 KERNB-3).
+ *
+ *  The class has to match and not only the contents, which is the reason
+ *  1983 has a LiteralDictionary at all: 3 and 3.0 are =, and a method
+ *  that pushes both must push both.  An Array's elements are held to the
+ *  same rule, which is stricter than 1983's Array = (#(1) = #(1.0) there)
+ *  and is what Pharo's literalEqual: asks.
+ */
+static int
+same_literal(st_oop a, st_oop b, unsigned depth)
+{
+    uint32_t    n;
+    uint32_t    i;
+
+    if (a == b)
+        return 1;
+    if (depth > 16 || OM_is_int(a) || OM_is_int(b)
+        || !OM_is_object(a) || !OM_is_object(b)
+        || OM_fetch_class(a) != OM_fetch_class(b))
+        return 0;
+    if (OM_pointer_bit(a)) {
+        if (OM_fetch_class(a) != ST_CLASS_ARRAY)
+            return 0;
+        n = OM_fetch_word_length(a);
+        if (n != OM_fetch_word_length(b))
+            return 0;
+        for (i = 0; i < n; ++i) {
+            if (!same_literal(OM_fetch_pointer(i, a), OM_fetch_pointer(i, b),
+                              depth + 1))
+                return 0;
+        }
+        return 1;
+    }
+    if (OM_words_bit(a)) {
+        n = OM_fetch_word_length(a);
+        if (n != OM_fetch_word_length(b))
+            return 0;
+        for (i = 0; i < n; ++i) {
+            if (OM_fetch_word(i, a) != OM_fetch_word(i, b))
+                return 0;
+        }
+        return 1;
+    }
+    n = OM_fetch_byte_length(a);
+    if (n != OM_fetch_byte_length(b))
+        return 0;
+    for (i = 0; i < n; ++i) {
+        if (OM_fetch_byte(i, a) != OM_fetch_byte(i, b))
+            return 0;
+    }
+    return 1;
+}
+
 static void
 emit_push_literal_constant(st_compiler *c, st_oop value)
 {
-    unsigned    index = literal_index(c, value);
+    unsigned    index;
+    unsigned    i;
+
+    /*  An equal literal already in the frame is this one; see same_literal.  */
+    for (i = 0; i < c->out->literal_count; ++i) {
+        if (same_literal(c->out->literals[i], value, 0)) {
+            value = c->out->literals[i];
+            break;
+        }
+    }
+    index = literal_index(c, value);
 
     if (index < 32) {
         emit(c, (uint8_t) (32 + index));

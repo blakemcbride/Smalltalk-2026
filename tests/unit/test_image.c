@@ -888,8 +888,17 @@
  *  FinalizationRegistryEntry's three and its synthesized new,
  *  Object>>finalizationRegistry and finalize, and TestCase>>shouldPass,
  *  timeLimit: and skipOnPharoCITestingEnvironment.
+ *
+ *  3581 -> 3594 with Bugs08 KERNB-3's follow-up: the collection protocol
+ *  Pharo's inherited tests ask for -- Collection's detect:ifFound: and
+ *  detect:ifFound:ifNone:, isEmptyOrNil, copyWithAll:,
+ *  copyWithoutFirst: and copyWithoutFirstOccurrenceOf: and
+ *  asMultilineString, ArrayedCollection>>copyWithAll:,
+ *  SortedCollection>>addNoSort:, Object's and UndefinedObject's
+ *  isEmptyOrNil, and ClassDescription's protocolNames and
+ *  selectorsInProtocol:.
  */
-#define LIB_METHODS             3581
+#define LIB_METHODS             3594
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3543,7 +3552,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3277182);
+    check_integer("(SourceFiles at: 1) contents size", 3281368);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15001,6 +15010,98 @@ test_bugs8c_comp(void)
                           " (an Object subscribes to Announcement) '34 run, 34 passed,"
                           " 0 failed, 0 errors' )",
                           "BB-1 weak subscriptions under pharo-announcements");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
+    /*
+     *  KERNB-3, the follow-up.  The collection protocol Pharo's inherited
+     *  tests ask of every collection: detect:ifFound:[ifNone:],
+     *  isEmptyOrNil (and nil's and Object's), copyWithAll:,
+     *  copyWithoutFirst[OccurrenceOf]:, asMultilineString with a carriage
+     *  return between lines, SortedCollection>>addNoSort: then reSort, a
+     *  Bag's `,' and a Set's union:, and a class's protocolNames and
+     *  selectorsInProtocol:.  Before: none of them was understood, and
+     *  the answer was nil for each but union:, `,' and reSort.
+     */
+    check_string("^{#(1 2 3) detect: [:e | e > 1] ifFound: [:e | e * 10] ifNone: [0]. "
+                 "#(1 2 3) detect: [:e | e > 5] ifFound: [:e | e] ifNone: [#none]. "
+                 "#(1 2 3) detect: [:e | e > 5] ifFound: [:e | e]. "
+                 "#(1 2 3) detect: [:e | e = 2] ifFound: [#found]. "
+                 "#() isEmptyOrNil. #(1) isEmptyOrNil. nil isEmptyOrNil. 3 isEmptyOrNil. "
+                 "'Hello' copyWithAll: 'World'. #(a b) copyWithAll: #(c d). "
+                 "((OrderedCollection with: 1) copyWithAll: #(2 3)) asArray. "
+                 "((Set with: #a) copyWithAll: #(b a)) size. "
+                 "'HelloWorld' copyWithoutFirst: $o. "
+                 "#(a b a c) copyWithoutFirstOccurrenceOf: #a. "
+                 "#(a b c) asMultilineString asArray collect: [:c | c asciiValue]. "
+                 "'abc' asMultilineString = #(a b c) asMultilineString. "
+                 "(SortedCollection new addNoSort: 3; addNoSort: 1; addNoSort: 2; "
+                 "  reSort; yourself) asArray. "
+                 "((Bag withAll: #(1 2)) , #(2 3)) size. "
+                 "((Set withAll: #(1 2)) union: #(2 3)) asSortedCollection asArray. "
+                 "(Dictionary protocolNames includes: #accessing). "
+                 "((Dictionary selectorsInProtocol: 'accessing') includes: #at:put:). "
+                 "(Dictionary selectorsInProtocol: #noSuchProtocol) isEmpty} printString",
+                 "(20 none nil found true false true false 'HelloWorld' (a b c d ) "
+                 "(1 2 3 ) 2 'HellWorld' (b a c ) (97 13 98 13 99 ) true (1 2 3 ) "
+                 "4 (1 2 3 ) true true true )");
+
+    /*
+     *  And a method's equal literals are one literal, as the 1983 Encoder's
+     *  LiteralDictionary and Pharo's compiler make them -- of one class
+     *  only: 3 and 3.0 stay two, and so do 'a' and #a and #(1) and #(1.0).
+     *  Before: ((false false false false false false ) 12 ).
+     */
+    check_string("| m | Object compile: 'bugs8cLiterals ^{''a'' == ''a''. "
+                 "  #(1 $a ''x'') == #(1 $a ''x''). 1.5 == 1.5. 3 == 3.0. "
+                 "  ''a'' == #a. #(1) == #(1.0)}' classified: 'x' notifying: nil. "
+                 "m := Object compiledMethodAt: #bugs8cLiterals. "
+                 "^[{Object new bugs8cLiterals. m numLiterals} printString] "
+                 "  ensure: [Object removeSelector: #bugs8cLiterals]",
+                 "((true true true false false false ) 8 )");
+
+    /*
+     *  And under pharo-collections, the keyed collection that is not a
+     *  Dictionary: two SmallDictionaries joined with `,' and with union:,
+     *  its keys sorted through addNoSort:, and every message in
+     *  Dictionary's public protocols understood by a SmallDictionary and
+     *  by its class.  Before: `key (sent to a SmallInteger)',
+     *  `keysAndValuesDo: (sent to a Set)', `addNoSort: (sent to a
+     *  SortedCollection)' and `protocolNames (sent to a Dictionary class)'.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8c-XXXXXX";
+        char    command[4096];
+        char    text[16384];
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL KERNB-3: no temporary directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile profiles/pharo-collections.profile"
+                     " -eval \"| a b missing |"
+                     " a := SmallDictionary new. a at: 1 put: #one; at: 2 put: #two."
+                     " b := SmallDictionary new. b at: 2 put: #deux; at: 3 put: #three."
+                     " missing := OrderedCollection new."
+                     " {Dictionary. Dictionary class} with: {a. a class} do: [:proto :it |"
+                     "   proto protocolNames do: [:p | (#('private' 'print' 'undeclared'"
+                     "     'copy' 'compar' '*') anySatisfy: [:x | p asString beginsWith: x])"
+                     "       ifFalse: [(proto selectorsInProtocol: p) do: [:s |"
+                     "         (it respondsTo: s) ifFalse: [missing add: s]]]]]."
+                     " ^{(a , b) associations asSortedCollection asArray."
+                     " ((a union: b) includes: #three)."
+                     " (SmallDictionary new at: #b put: 1; at: #a put: 2; yourself)"
+                     "   keysSortedSafely asArray."
+                     " missing asArray}\"");
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text,
+                          "((1->one 2->deux 3->three ) true (a b ) () )",
+                          "KERNB-3 a SmallDictionary's , union: keysSortedSafely"
+                          " and Dictionary's protocols");
             snprintf(command, sizeof command, "rm -rf '%s'", dir);
             (void) system(command);
         }

@@ -196,8 +196,8 @@ and holds the scores against \ct{tests/profiles.expected}:
 st2026                  576  576
 pharo-announcements     641  641
 pharo-time              1200 1200
-pharo-weak              3236 3072
-pharo-collections       2314 2199
+pharo-weak              3236 3236
+pharo-collections       2314 2314
 \end{plain}
 
 The numbers are whatever the last recorded run scored, and the file is the
@@ -211,9 +211,7 @@ Two numbers per row, because they need not be equal. A test that cannot pass
 here is recorded failing rather than removed or excluded, with the reason
 written in the profile it belongs to, and recording it keeps the ratchet
 working in both directions: a second failure makes the passing number fall.
-In the table above the last two rows run tests Pharo's collection classes
-inherit from their superclasses' suites, some of which ask for Pharo
-messages this system does not have yet.
+In the table above every row passes all it runs.
 
 Both directions fail:
 

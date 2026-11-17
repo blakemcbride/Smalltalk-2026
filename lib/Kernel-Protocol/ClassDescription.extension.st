@@ -184,3 +184,22 @@ ClassDescription >> reshapeIsRefusedFor: oldClass [
 					^true]].
 	^false
 ]
+
+{ #category : '*Kernel-Protocol' }
+ClassDescription >> protocolNames [
+	"The names of my method categories -- Pharo calls them protocols --
+	 in my organization's order.
+
+	 Copied under the classes' lock.  The organization answers its own
+	 array, which a rename on another worker writes in place, so a copy
+	 taken outside the lock could hold half of one (Bugs08 KERNB-3).
+	 The lock is a Monitor, which categories takes again inside it."
+	^LibraryLocks holdingClasses: [self organization categories copy]
+]
+
+{ #category : '*Kernel-Protocol' }
+ClassDescription >> selectorsInProtocol: aName [
+	"The selectors of my methods in that category, or none if there is no
+	 such category."
+	^self organization listAtCategoryNamed: aName asSymbol
+]
