@@ -1557,6 +1557,51 @@ test_bugs8_om(void)
     }
 }
 
+/*
+ *  Bugs08 OM-4.  The next collection was set at twice the table's limit,
+ *  a high-water mark that comes down only past trailing free entries, and
+ *  not at twice what survived.  A program that keeps only the newest of
+ *  the cycles it makes has that one object at the top of the table at
+ *  every collection, so the limit stayed where the garbage had pushed it
+ *  and the bound doubled each time: collections at 128K, 256K, 512K and
+ *  1M entries, four in two million allocations, and the table's limit a
+ *  million entries up to hold one live object.  From what survived, the
+ *  bound stays at the floor and the free entries below the limit are used
+ *  before any fresh one: a collection each time they run out, 15 of them,
+ *  and the limit at the floor.
+ */
+static void
+test_bugs8_om4(void)
+{
+    uint32_t    before;
+    uint32_t    collections;
+    uint32_t    i;
+
+    printf("  Bugs08 OM-4: one survivor at the top does not double the bound\n");
+    root_object = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+    OM_increase_ref(root_object);
+    OM_set_root_provider(provide_root);
+    (void) OM_collect();                /*  from a known start  */
+    before = st_om_collections;
+    for (i = 0; i < 2000000u; ++i) {
+        st_oop  p = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+
+        if (!OM_is_object(p))
+            break;
+        OM_store_pointer(0, p, p);      /*  a cycle: only a collection  */
+        OM_store_pointer(0, root_object, p);    /*  the newest is kept  */
+    }
+    collections = st_om_collections - before;
+    printf("    2,000,000 cycles, the newest kept: %u collections, the table's"
+           " limit %u\n", collections, (unsigned) st_om_table_limit);
+    CHECK_EQ_INT(i, 2000000u);
+    CHECK(collections >= 10);
+    CHECK(st_om_table_limit < 3u * 131072u);
+    OM_set_root_provider(NULL);
+    OM_decrease_ref(root_object);
+    (void) OM_collect();
+}
+
 int
 main(void)
 {
@@ -1584,6 +1629,7 @@ main(void)
     test_bugs7f_om8();
     test_bugs7f_om_timer();
     test_bugs8_om();
+    test_bugs8_om4();
     test_full_table_collects();
 
     printf("  table holds %u entries, %u free\n", st_om_table_limit,

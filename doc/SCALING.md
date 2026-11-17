@@ -206,7 +206,13 @@ Two faults were hiding behind each other:
   its four-million ceiling before the collector ran once — which is where the three
   million came from. It now collects when the table must *grow* past twice what survived
   the previous collection. Reusing a free entry never triggers one, so a program in a
-  steady state still never collects.
+  steady state still never collects. *What survived* is the count of live objects, not
+  the limit: one object kept near the top holds the limit up, and a bound of twice the
+  limit doubled at every collection that object survived — 1M, 2M and 4M entries with
+  38,000 alive, 528 MB resident and pauses up to 152 ms for a loop that keeps one Array
+  (Bugs08 OM-4). With the bound under the limit, the free entries below it are used
+  first and the collection comes when they run out: 89 MB and pauses of 15 ms at most,
+  in the same total stopped time.
 
 | | before | after |
 |---|---|---|

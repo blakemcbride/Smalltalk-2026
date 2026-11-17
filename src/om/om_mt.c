@@ -124,11 +124,14 @@ static void         rebuild_free_chain(uint32_t limit);
  *  bound gates only fresh indices, so a program in a steady state, however
  *  much it allocates and drops, never collects at all.
  *
- *  The bound is raised at the end of every collection to twice what
+ *  The bound is set at the end of every collection to twice what
  *  survived, which is what keeps this from thrashing -- if the live set
  *  genuinely is large, the threshold moves up to meet it and the retry in
  *  instantiate() always succeeds.  Total collection work stays proportional
- *  to allocation, and each individual pause to the live set.
+ *  to allocation, and each individual pause to the live set.  What
+ *  survived is a count of objects alive, not the table's limit, which is
+ *  only where the highest of them sits (Bugs08 OM-4; see
+ *  collect_at_safepoint).
  */
 /*
  *  The floor was measured, not guessed, on the benchmark's worst case at
@@ -1629,10 +1632,10 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
             ST_mutex_lock(&table_lock);
             /*
              *  The threshold is what a fresh collection would now compute:
-             *  the live limit is about the old size, which is half the new
-             *  one, so limit * GC_THRESHOLD_GROWTH is the new size.  Without
-             *  this the allocator would refuse on the threshold it was
-             *  already refusing on and the growth would buy nothing.
+             *  what is alive is about the old size, which is half the new
+             *  one, so twice it is the new size.  Without this the
+             *  allocator would refuse on the threshold it was already
+             *  refusing on and the growth would buy nothing.
              */
             if (gc_threshold < st_om_table_size)
                 gc_threshold = st_om_table_size;
@@ -3412,9 +3415,29 @@ collect_at_safepoint(void *unused)
             rebuild_free_chain(limit);
         }
 
-        gc_threshold = (limit > st_om_table_size / GC_THRESHOLD_GROWTH)
+        /*
+         *  From what survived, not from where the last survivor sits
+         *  (Bugs08 OM-4).  The limit comes down only past trailing free
+         *  entries, so one object alive near the top -- the newest one a
+         *  loop keeps, any running process's context -- held it where the
+         *  garbage had pushed it, and twice the limit doubled the bound at
+         *  every collection that object survived: 1M, 2M and 4M entries
+         *  with 38,700 objects alive, and a loop making cycles of 1 KB was
+         *  killed at 2 GB before its third collection.  The bound gates
+         *  only fresh indices, so with it below the limit the free entries
+         *  under the limit are used first and the collection comes when
+         *  they run out: the table does not grow past what the garbage
+         *  already took.  That is what a pinned limit costs and all it
+         *  costs -- each collection walks the table to the limit and frees
+         *  what lay under it, so the walk is paid for by the allocations it
+         *  makes room for.  A live set that really is large still moves the
+         *  bound up to meet it -- a collection that finds the table full of
+         *  survivors has twice what survived at twice the limit, as before
+         *  -- so the retry in instantiate goes on succeeding.
+         */
+        gc_threshold = (live_objects > st_om_table_size / GC_THRESHOLD_GROWTH)
                         ? st_om_table_size
-                        : limit * GC_THRESHOLD_GROWTH;
+                        : live_objects * GC_THRESHOLD_GROWTH;
         if (gc_threshold < GC_THRESHOLD_FLOOR)
             gc_threshold = GC_THRESHOLD_FLOOR;
         bytes_bound_from_survivors();

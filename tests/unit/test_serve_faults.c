@@ -3312,6 +3312,14 @@ bugs7_sched(void)
      *  terminates in some 44% of rounds and lost the Mutex in 28%.  (On
      *  two workers this probe proves nothing: the main loop spins on one
      *  and the victim never lets the terminators onto the other.)
+     *
+     *  The victim has 200 ms to be gone, not the 5 ms the round spins
+     *  for: a collection in those 5 ms holds the terminators up past
+     *  them, and with the bound set from what survived (Bugs08 OM-4) a
+     *  freshly bootstrapped image collects five times in this probe where
+     *  it collected twice -- `victim alive: 1' to 3 in three runs of four,
+     *  every one of them gone 200 ms later.  A terminate that leaves its
+     *  victim running still fails it.
      */
     bugs7_probe("bugs7-sched2-twoterm.st",
         "| p m t1 t2 go fin spin rounds failed alive lost msg1 msg2 |\n"
@@ -3319,7 +3327,7 @@ bugs7_sched(void)
         "lost := 0.\n"
         "spin := [:ms | | end | end := Time millisecondClockValue + ms. "
         "[Time millisecondClockValue < end] whileTrue: []].\n"
-        "[1 to: 1000 do: [:i | | ok |\n"
+        "[1 to: 1000 do: [:i | | ok end |\n"
         "\tm := Mutex new.\n"
         "\tp := [[true] whileTrue: [m critical: "
         "[1 to: 200 do: [:k | k * k]]]] forkAt: 4.\n"
@@ -3333,6 +3341,9 @@ bugs7_sched(void)
         "\tgo := true.\n"
         "\tspin value: 5.\n"
         "\t(msg1 notNil or: [msg2 notNil]) ifTrue: [failed := failed + 1].\n"
+        "\tend := Time millisecondClockValue + 200.\n"
+        "\t[p suspendedContext notNil and: "
+        "[Time millisecondClockValue < end]] whileTrue: [].\n"
         "\tp suspendedContext notNil ifTrue: [alive := alive + 1].\n"
         "\tok := false. [m critical: [ok := true]] forkAt: 4. "
         "spin value: 5.\n"
