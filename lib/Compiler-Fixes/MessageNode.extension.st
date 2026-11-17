@@ -46,3 +46,32 @@ MessageNode >> receiver: rcvr selector: selNode arguments: args precedence: p [
 		ifFalse: [0].
 	selector := selNode
 ]
+
+{ #category : '*Compiler-Fixes' }
+MessageNode >> printIfOn: aStream indent: level [
+	"1983's, with one case before its own: an or: whose argument is the
+	 literal false.  An inlined conditional is a node of two arms, true
+	 first, and 1983 picks the shortest form that prints those arms; for
+	 [true] and [false] that is and: [true], which is `x or: [false]'
+	 read the wrong way round.  The Decompiler builds such a node with
+	 the selector or: when the jump says it was one (Bugs08 COMP-32)."
+	(special = (MacroSelectors indexOf: #or:)
+		and: [(arguments first isJust: NodeTrue)
+		and: [arguments last isJust: NodeFalse]]) ifTrue:
+		[^self printKeywords: #or: arguments: (Array with: arguments last)
+					on: aStream indent: level].
+	(arguments last isJust: NodeNil) ifTrue:
+		[^self printKeywords: #ifTrue: arguments: (Array with: arguments first)
+					on: aStream indent: level].
+	(arguments last isJust: NodeFalse) ifTrue:
+		[^self printKeywords: #and: arguments: (Array with: arguments first)
+					on: aStream indent: level].
+	(arguments first isJust: NodeNil) ifTrue:
+		[^self printKeywords: #ifFalse: arguments: (Array with: arguments last)
+					on: aStream indent: level].
+	(arguments first isJust: NodeTrue) ifTrue:
+		[^self printKeywords: #or: arguments: (Array with: arguments last)
+					on: aStream indent: level].
+	self printKeywords: #ifTrue:ifFalse: arguments: arguments
+					on: aStream indent: level
+]

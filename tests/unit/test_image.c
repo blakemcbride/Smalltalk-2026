@@ -1151,8 +1151,12 @@
  *
  *  3715 -> 3719 with Bugs08 FILES-18: Odbc class>>lastState and
  *  signalSaying:, DbError>>sqlState and sqlState:.
+ *
+ *  3719 -> 3720 with Bugs08 COMP-32: MessageNode>>printIfOn:indent:, which
+ *  prints an or: whose argument is [false] as the or: the Decompiler now
+ *  builds for it.
  */
-#define LIB_METHODS             3719
+#define LIB_METHODS             3720
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3936,8 +3940,11 @@ test_browsing(void)
      *
      *  3437109 -> 3437759 with Bugs08 FILES-19: transact: says a ^ out of
      *  its block rolls back.
+     *
+     *  3437759 -> 3439620 with Bugs08 COMP-32: MessageNode>>printIfOn:indent:
+     *  and the Decompiler's jump sense.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3437759);
+    check_integer("(SourceFiles at: 1) contents size", 3439620);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -19366,6 +19373,20 @@ test_bugs8l_7(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  COMP-32.  `x or: [false]' and `x and: [true]' compile to the same
+     *  two arms, [true] and [false], and differ only in the jump; the
+     *  Decompiler printed both as and:.  Before: `^t1 odd and: [true]'
+     *  for the first.
+     */
+    check_string("Object compile: 'zz32Or: n ^n odd or: [false]'. "
+                 "^(Object decompile: #zz32Or:) decompileString",
+                 "zz32Or: t1 \r\t^t1 odd or: [false]");
+    check_string("Object compile: 'zz32And: n ^n odd and: [true]'. "
+                 "^(Object decompile: #zz32And:) decompileString",
+                 "zz32And: t1 \r\t^t1 odd and: [true]");
+    evaluate("Object removeSelector: #zz32Or:; removeSelector: #zz32And:. ^nil");
 
     /*
      *  TESTS-5.  A doIt that runs out of this harness's budget inside a

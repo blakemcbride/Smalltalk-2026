@@ -506,9 +506,20 @@ Decompiler >> jump: dist if: condition [
 	condition
 		ifTrue: [trueBlock := elseBlock. falseBlock := thenBlock]
 		ifFalse: [trueBlock := thenBlock. falseBlock := elseBlock].
+	"`x or: [false]' and `x and: [true]' both come out as ifTrue: [true]
+	 ifFalse: [false], and MessageNode>>printIfOn:indent: prints that as
+	 and:.  The jump tells them apart: or: is compiled as a jump on true
+	 over its argument, and: as a jump on false.  The node is an or: for
+	 the one the printer would get wrong (Bugs08 COMP-32)."
 	stack addLast: (constructor
 		codeMessage: cond
-		selector: (constructor codeSelector: #ifTrue:ifFalse: code: #macro)
+		selector: (constructor
+			codeSelector: ((condition
+					and: [(trueBlock isJust: (constTable at: 2))
+					and: [falseBlock isJust: (constTable at: 3)]])
+				ifTrue: [#or:]
+				ifFalse: [#ifTrue:ifFalse:])
+			code: #macro)
 		arguments: (Array with: trueBlock with: falseBlock)).
 	pc := elseStart + skipDist
 ]
