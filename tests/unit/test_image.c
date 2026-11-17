@@ -15822,6 +15822,51 @@ test_bugs8l_2a(void)
                  "^r asArray printString",
                  "(4 3 5 )");
 
+    /*
+     *  SCHED-12.  The finalization process's wake, posted the moment a
+     *  collection ends, found the asynchronous queue full -- it fills in
+     *  a collection's pause, while the I/O thread goes on posting -- and
+     *  was dropped with its debt already cleared, so nothing woke the
+     *  process until a later collection mourned something new.  Here the
+     *  queue is filled by hand, a collection mourns an ephemeron, and the
+     *  doIt that runs next drains the queue: the wake is owed again, posted
+     *  by that drain, and the registered Semaphore has its signal.  The
+     *  Semaphore is one nobody waits on, so no process wakes in the middle
+     *  of the harness's bare doIt (see test_bugs4_om); the image's own
+     *  registration is put back after.  Its third field is excessSignals,
+     *  which has no accessor.  Before: '0'.
+     */
+    {
+        st_oop  registered = OM_mourn_semaphore();
+        st_oop  fill;
+        int     i;
+
+        check_boolean("Finalizer drainSignalling: nil. "
+                      "Smalltalk at: #Bugs8lMourn put: Semaphore new. "
+                      "Smalltalk at: #Bugs8lFill put: Semaphore new. "
+                      "Object ephemeronSubclass: #Bugs8lEph "
+                      "  instanceVariableNames: 'key' classVariableNames: '' "
+                      "  poolDictionaries: '' category: 'Bugs8l'. "
+                      "(Smalltalk at: #Bugs8lEph) compile: 'fill key := Object new' "
+                      "  classified: 'probe' notifying: nil. "
+                      "(Smalltalk at: #Bugs8lEph) compile: 'mourn' "
+                      "  classified: 'probe' notifying: nil. "
+                      "Smalltalk at: #Bugs8lKeeper put: (Smalltalk at: #Bugs8lEph) new. "
+                      "(Smalltalk at: #Bugs8lKeeper) fill. ^true", 1);
+        OM_set_mourn_semaphore(evaluate("Smalltalk at: #Bugs8lMourn"));
+        fill = evaluate("Smalltalk at: #Bugs8lFill");
+        for (i = 0; i < 4096 && SCHED_asynchronous_signal(fill); ++i)
+            ;
+        CHECK_EQ_INT(SCHED_asynchronous_signal(fill), 0);
+        (void) OM_collect();            /*  mourns the keeper's key  */
+        check_string("| s | s := Smalltalk at: #Bugs8lMourn. "
+                     "1 to: 50 do: [:i | i]. ^(s instVarAt: 3) printString", "1");
+        check_string("Finalizer drainSignalling: nil. "
+                     "#(#Bugs8lMourn #Bugs8lFill #Bugs8lKeeper) do: [:k | "
+                     "  Smalltalk removeKey: k]. ^'gone'", "gone");
+        OM_set_mourn_semaphore(registered);
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

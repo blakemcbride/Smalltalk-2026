@@ -293,7 +293,22 @@ OM_mourn_wake(void)
      *  other there is the shape of a deadlock nobody would reproduce.
      */
     if (OM_is_present(semaphore)) {
-        SCHED_asynchronous_signal(semaphore);
+        /*
+         *  A full queue refuses the post, and the debt cleared above is
+         *  owed again: the queue fills during a collection's pause, which
+         *  is exactly when this is called, and a wake dropped here left
+         *  the finalization process asleep with the queue full of what it
+         *  should be finalizing until some later collection mourned
+         *  something new (Bugs08 SCHED-12).  Owed first, then the
+         *  scheduler told: the drain that empties the queue calls this
+         *  again, and must find the debt when it does.
+         */
+        if (!SCHED_asynchronous_signal(semaphore)) {
+            ST_mutex_lock(&mourn_lock);
+            signal_owed = 1;
+            ST_mutex_unlock(&mourn_lock);
+            SCHED_mourn_wake_later();
+        }
         OM_decrease_ref(semaphore);
     }
 }

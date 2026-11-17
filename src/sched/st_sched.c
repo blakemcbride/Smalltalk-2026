@@ -6,6 +6,7 @@
  */
 
 #include "st_sched.h"
+#include "finalize.h"
 #include "interp.h"
 #include "prim.h"
 #include "st_port.h"
@@ -91,6 +92,14 @@ static st_oop   async_queue[ASYNC_QUEUE_MAX];
  *  stale zero costs one more pass round the caller's loop and nothing else.
  */
 static st_atomic_int    async_count;
+/*
+ *  Set when the finalization process's wake found the queue full: the next
+ *  drain, which is what makes room, calls OM_mourn_wake again (Bugs08
+ *  SCHED-12; see SCHED_mourn_wake_later).  Read on the same path as
+ *  async_count and almost never written, so the read is one more relaxed
+ *  load of a line every worker already holds.
+ */
+static st_atomic_int    mourn_wake_owed;
 static st_mutex async_lock;
 static st_atomic_int    async_lock_ready;   /*  see once_begin  */
 
@@ -1417,6 +1426,7 @@ SCHED_reset(void)
             OM_decrease_ref(async_queue[i]);
     }
     async_count            = 0;
+    ST_store_relaxed(&mourn_wake_owed, 0);
     input_semaphore        = ST_NIL;
     new_process_waiting    = 0;
     new_process            = ST_NIL;
@@ -2661,6 +2671,30 @@ SCHED_signal_token(uintptr_t token)
 }
 
 /*
+ *  The finalization process's wake, refused because the queue was full.
+ *
+ *  The queue fills only while no worker reaches a bytecode boundary to
+ *  drain it -- a collection's stop-the-world, during which the network
+ *  I/O thread goes on posting a signal for every socket that becomes
+ *  ready -- and the wake is posted the instant that collection's
+ *  safepoint ends.  The network and the timer keep what they could not
+ *  post and try again; the finalizer's wake was cleared before it was
+ *  posted and its refusal ignored, so the finalization process slept on
+ *  with entries in the mourn queue until some LATER collection mourned
+ *  something new, and on a quiet heap that could be never, with the
+ *  file handles, sockets and ODBC handles those entries finalize held
+ *  until then (Bugs08 SCHED-12).  OM_mourn_wake keeps the debt now and
+ *  calls this, and the next drain -- which is what empties the queue --
+ *  pays it.  After the queue is emptied rather than before, and outside
+ *  the queue's lock, which OM_mourn_wake's post takes.
+ */
+void
+SCHED_mourn_wake_later(void)
+{
+    ST_store_release(&mourn_wake_owed, 1);
+}
+
+/*
  *  The queued semaphores, as roots.
  *
  *  Between a producer's enqueue and a worker's drain the queue holds a bare
@@ -2710,6 +2744,7 @@ SCHED_visit_async_roots(om_visit_fn visit)
 static void
 drain_async_signals(void)
 {
+  again:
     if (ST_load_acquire(&async_count) > 0) {
         st_oop      pending[ASYNC_QUEUE_MAX];
         int         count;
@@ -2731,6 +2766,17 @@ drain_async_signals(void)
              */
             OM_decrease_ref(pending[i]);
         }
+    }
+    /*
+     *  A finalization wake a full queue refused, posted again now that the
+     *  queue is empty, and delivered by this same drain rather than left
+     *  for the next one -- the idle wait's last look drains once and then
+     *  decides whether anything can run (see SCHED_mourn_wake_later).
+     */
+    if (ST_load_relaxed(&mourn_wake_owed)
+     && ST_exchange_acq_rel(&mourn_wake_owed, 0)) {
+        OM_mourn_wake();
+        goto again;
     }
 }
 

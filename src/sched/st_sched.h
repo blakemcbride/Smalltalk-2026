@@ -108,6 +108,13 @@ int         SCHED_asynchronous_signal(st_oop semaphore);
 int         SCHED_signal_token(uintptr_t token);
 
 /*
+ *  Have the next drain of the asynchronous queue call OM_mourn_wake again:
+ *  the finalization process's wake was refused by a full queue, and the
+ *  debt it left must not wait for the next collection (Bugs08 SCHED-12).
+ */
+void        SCHED_mourn_wake_later(void);
+
+/*
  *  Make the async queue's lock before starting a thread that will post
  *  to it, on the thread that starts it.
  */
