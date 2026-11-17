@@ -1195,10 +1195,28 @@ BOOT_global(const char *name)
     return OM_fetch_pointer(ST_ASSOCIATION_VALUE, association);
 }
 
+/*  Defined with the pool bindings, below.  */
+#define NO_POOL_BINDING ((unsigned) -1)
+static unsigned     unadopted_pool_binding(const char *name);
+static st_oop       enter_pool_binding(unsigned j, st_oop value);
+
 /*
  *  Globals live in an Association each, because that is what a compiled
  *  method's literal frame holds: the method points at the binding, not the
  *  value, so reassigning a global is visible to code already compiled.
+ *
+ *  A name a pooled class's method met first is bound already, but not as a
+ *  global (Bugs08 COMP-17: see pool_bindings).  When the global is then
+ *  defined -- the pool itself by install_pools, DefaultTextStyle by
+ *  install_text_style, or by a method outside every pool naming it as the
+ *  compiler goes -- that binding becomes the global, because the methods
+ *  compiled against it must see the value.  A fresh Association beside it
+ *  left them reading nil: Text class>>initialize says `TextConstants at:
+ *  #Space put:' in a class that shares TextConstants, and with the global
+ *  TextConstants made separately by a method elsewhere it sent at:put: to
+ *  nil and nine initializers after it failed.  So a name both sides use is
+ *  one binding, in the pool and in Smalltalk, as it always was; a name only
+ *  a pool's classes use is the pool's alone.
  */
 static st_oop
 define_global(const char *name, st_oop value)
@@ -1206,6 +1224,7 @@ define_global(const char *name, st_oop value)
     st_oop      association = global_association(name);
     st_oop      key;
     st_held     held;
+    unsigned    pending = unadopted_pool_binding(name);
 
     if (association != ST_OOP_INVALID) {
         OM_store_pointer(ST_ASSOCIATION_VALUE, association, value);
@@ -1253,6 +1272,10 @@ define_global(const char *name, st_oop value)
             OM_store_pointer(0, smalltalk, grown);
         OM_decrease_ref(globals_values);
         globals_values = grown;
+    }
+    if (pending != NO_POOL_BINDING) {
+        ST_hold_leave(&held);
+        return enter_pool_binding(pending, value);
     }
     key         = BOOT_intern_symbol(name, NULL);
     /*
@@ -1303,10 +1326,82 @@ static unsigned     undeclared_lowercase;
  *  for ever, and nothing says so.
  */
 static struct {
-    st_oop  association;
-    char    pool[64];
+    st_oop          association;
+    char            pool[64];
+    char            name[64];
+    unsigned char   adopted;        /*  a global too: see define_global  */
+    unsigned char   claimed;        /*  its pool's initializer set it  */
+    unsigned char   referenced;     /*  a method still holds it  */
 } pool_bindings[512];
 static unsigned     pool_binding_count;
+
+/*
+ *  NOT GLOBALS (Bugs08 COMP-17).
+ *
+ *  Such a binding used to be made with define_global, so every name a
+ *  pooled class met first -- Space, Tab, CR, Bold, Cut, Paste, Read, Write
+ *  and seventy-odd more -- was a Smalltalk global as well as a pool
+ *  variable, the two sharing one Association.  `Smalltalk includesKey:
+ *  #Space' was true, a class called Space could not be defined at run time
+ *  (`Space already exists!  Proceed will store over it', and proceeding
+ *  stored over the pool variable for the whole system), and a package that
+ *  defined one at bootstrap made it what every TextConstants method's
+ *  `Space' meant: paragraph composition raised and no file could be
+ *  written.  In 1983 and in Pharo a pool variable lives in its pool only.
+ *
+ *  So the binding is made here and kept out of the globals.  It becomes a
+ *  global only when something defines that global -- install_pools making
+ *  the pool itself, install_text_style the default style, a method outside
+ *  every pool naming it -- or when, the initializers done, no pool has
+ *  claimed it and a method still holds it.  See define_global and
+ *  settle_pool_bindings.
+ */
+static int          system_dictionary_installed;
+
+static st_oop       lookup_in_chain(st_oop class_oop, const char *selector);
+static int          run_method_with(st_oop method, st_oop receiver,
+                                    st_oop *args, unsigned argc,
+                                    uint64_t budget);
+
+/*
+ *  The first binding of that name neither the globals nor a pool has, or
+ *  NO_POOL_BINDING.
+ */
+static unsigned
+unadopted_pool_binding(const char *name)
+{
+    unsigned    j;
+
+    for (j = 0; j < pool_binding_count; ++j)
+        if (!pool_bindings[j].adopted && !pool_bindings[j].claimed
+         && strcmp(pool_bindings[j].name, name) == 0)
+            return j;
+    return NO_POOL_BINDING;
+}
+
+/*
+ *  Make pool binding j a global with the value given, in the slot
+ *  define_global has made room for.  Once Smalltalk is a real
+ *  SystemDictionary that array is only the bootstrap's view of it, so the
+ *  image is told as well: its add: files the very Association given it.
+ */
+static st_oop
+enter_pool_binding(unsigned j, st_oop value)
+{
+    st_oop      association = pool_bindings[j].association;
+
+    pool_bindings[j].adopted = 1;
+    OM_store_pointer(ST_ASSOCIATION_VALUE, association, value);
+    OM_store_pointer(global_count, globals_values, association);
+    ++global_count;
+    if (system_dictionary_installed) {
+        st_oop  add_to = lookup_in_chain(OM_fetch_class(ST_SMALLTALK), "add:");
+
+        if (OM_is_present(add_to))
+            run_method_with(add_to, ST_SMALLTALK, &association, 1, 2000000);
+    }
+    return association;
+}
 
 /*
  *  Which protocol each method belongs to.
@@ -1453,19 +1548,170 @@ class_variable_association(boot_class *c, const char *name, unsigned depth)
                                       depth + 1);
 }
 
+/*
+ *  The pools c and its superclasses share, nearest first, each given to
+ *  visit with the boot_class that is a Pharo pool (a SharedPool subclass
+ *  whose class variables are the pool) or NULL for a 1983 Dictionary pool.
+ *  Stops at the first visit that answers a binding, and answers it.
+ */
+typedef st_oop (*pool_visitor)(const char *pool, boot_class *pool_class,
+                               const char *name, void *data);
+
+static st_oop
+visit_pools(boot_class *c, const char *name, pool_visitor visit, void *data)
+{
+    unsigned    depth = 0;
+
+    while (c && depth++ < 64) {
+        unsigned    p;
+
+        for (p = 0; p < c->pools.count; ++p) {
+            st_oop  found = visit(c->pools.items[p],
+                                  find_class(c->pools.items[p]), name, data);
+
+            if (found != ST_OOP_INVALID)
+                return found;
+        }
+        if (!c->superclass[0] || strcmp(c->superclass, "nil") == 0)
+            break;
+        c = find_class(c->superclass);
+    }
+    return ST_OOP_INVALID;
+}
+
+/*  A Pharo pool's class variable of that name.  */
+static st_oop
+pool_class_variable(const char *pool, boot_class *pool_class,
+                    const char *name, void *data)
+{
+    (void) pool;
+    (void) data;
+    if (!pool_class)
+        return ST_OOP_INVALID;
+    return class_variable_association(pool_class, name, 0);
+}
+
+/*  A binding already made for that name and that Dictionary pool.  */
+static st_oop
+pending_pool_binding(const char *pool, boot_class *pool_class,
+                     const char *name, void *data)
+{
+    unsigned    j;
+
+    (void) data;
+    if (pool_class)
+        return ST_OOP_INVALID;
+    for (j = 0; j < pool_binding_count; ++j)
+        if (strcmp(pool_bindings[j].pool, pool) == 0
+         && strcmp(pool_bindings[j].name, name) == 0)
+            return pool_bindings[j].association;
+    return ST_OOP_INVALID;
+}
+
+/*
+ *  What a pool holds for name while methods are being compiled: a Pharo
+ *  pool's class variable, or for a 1983 Dictionary pool, which is empty
+ *  until its initializer runs, the binding made for an earlier method.
+ */
+static st_oop
+pool_binding_now(const char *pool, boot_class *pool_class,
+                 const char *name, void *data)
+{
+    if (pool_class)
+        return pool_class_variable(pool, pool_class, name, data);
+    return pending_pool_binding(pool, pool_class, name, data);
+}
+
+/*
+ *  Whether c or a superclass shares a pool.  Most classes do not, and
+ *  every global a method names asks, so the last answer is kept: the
+ *  compiler asks about one class many times running.
+ */
+static int
+class_shares_pools(boot_class *c)
+{
+    static boot_class  *asked;
+    static int          answer;
+    boot_class         *k = c;
+    unsigned            depth = 0;
+
+    if (c == asked)
+        return answer;
+    answer = 0;
+    while (k && depth++ < 64) {
+        if (k->pools.count > 0) {
+            answer = 1;
+            break;
+        }
+        if (!k->superclass[0] || strcmp(k->superclass, "nil") == 0)
+            break;
+        k = find_class(k->superclass);
+    }
+    asked = c;
+    return answer;
+}
+
+/*
+ *  The nearest 1983 Dictionary pool c shares, as an Association whose key
+ *  is never read -- only whether there is one, and its name, matter.
+ */
+static st_oop
+first_dictionary_pool(const char *pool, boot_class *pool_class,
+                      const char *name, void *data)
+{
+    (void) name;
+    if (pool_class)
+        return ST_OOP_INVALID;
+    *(const char **) data = pool;
+    return ST_NIL;
+}
+
 st_oop
 BOOT_lookup_global(const char *name, void *user)
 {
     st_oop      association;
+    boot_class *c = (boot_class *) user;
 
     /*
      *  user is the class whose method is being compiled, when there is one.
      *  Class variables are in scope there and nowhere else, which is why the
      *  compiler asks through this one hook rather than being told up front.
      */
-    association = class_variable_association((boot_class *) user, name, 0);
+    association = class_variable_association(c, name, 0);
     if (association != ST_OOP_INVALID)
         return association;
+
+    /*
+     *  Then the class's pools, and only then Smalltalk -- the order of the
+     *  image's own compiler (image_compile.c) and of 1983's Encoder.  It
+     *  was the other way round, and with a binding for every pool name in
+     *  Smalltalk too, the two orders agreed; now that a pool variable is
+     *  not a global (Bugs08 COMP-17), a name already bound for a pool has
+     *  to be found before a global of the same name.
+     *
+     *  A Pharo pool is a CLASS, not a Dictionary.
+     *
+     *  1983 pools are Dictionary globals -- TextConstants is one -- and the
+     *  machinery below was built for those.  Pharo declares
+     *  `#pools : ['ChronologyConstants']' where ChronologyConstants is a
+     *  SharedPool subclass whose CLASS VARIABLES are the pool, so its names
+     *  have to resolve to that class's class variables and not to fresh
+     *  globals.
+     *
+     *  Resolving them as globals left every one of them nil: Epoch,
+     *  SecondsInDay and the rest.  The pool class's own initializer then
+     *  assigned to its class variables, which nothing was reading, and
+     *  `DateAndTime now' arrived at `nil * 1000' -- reported as
+     *  "Message not understood: generality", two layers from the cause.
+     *
+     *  A Dictionary pool is empty until its initializer runs, so all there
+     *  is to find in one now is a binding made for an earlier method.
+     */
+    if (c && class_shares_pools(c)) {
+        association = visit_pools(c, name, pool_binding_now, NULL);
+        if (association != ST_OOP_INVALID)
+            return association;
+    }
 
     association = global_association(name);
     if (association != ST_OOP_INVALID)
@@ -1494,57 +1740,41 @@ BOOT_lookup_global(const char *name, void *user)
             ++undeclared_lowercase;
     }
     /*
-     *  A Pharo pool is a CLASS, not a Dictionary.
-     *
-     *  1983 pools are Dictionary globals -- TextConstants is one -- and the
-     *  machinery below was built for those.  Pharo declares
-     *  `#pools : ['ChronologyConstants']' where ChronologyConstants is a
-     *  SharedPool subclass whose CLASS VARIABLES are the pool, so its names
-     *  have to resolve to that class's class variables and not to fresh
-     *  globals.
-     *
-     *  Resolving them as globals left every one of them nil: Epoch,
-     *  SecondsInDay and the rest.  The pool class's own initializer then
-     *  assigned to its class variables, which nothing was reading, and
-     *  `DateAndTime now' arrived at `nil * 1000' -- reported as
-     *  "Message not understood: generality", two layers from the cause.
+     *  A capitalised name first seen while compiling a class that shares a
+     *  Dictionary pool is probably one of that pool's.  Bind it, remember
+     *  the binding so install_pools can put it where the pool's own
+     *  initializer will find it, and keep it out of Smalltalk (Bugs08
+     *  COMP-17): settle_pool_bindings makes it a global afterwards if no
+     *  pool turns out to hold it.
      */
     {
-        boot_class *pooled = (boot_class *) user;
-        unsigned    p;
+        const char *pool = NULL;
 
-        if (pooled) {
-            for (p = 0; p < pooled->pools.count; ++p) {
-                boot_class *pool = find_class(pooled->pools.items[p]);
-                st_oop      assoc;
+        if (c && (name[0] >= 'A' && name[0] <= 'Z')
+         && pool_binding_count < 512 && class_shares_pools(c)
+         && visit_pools(c, name, first_dictionary_pool, &pool)
+                != ST_OOP_INVALID) {
+            st_oop  key = BOOT_intern_symbol(name, NULL);
+            st_oop  assoc = OM_instantiate_pointers(BOOT_global("Association"),
+                                                    2);
 
-                if (!pool)
-                    continue;
-                assoc = class_variable_association(pool, name, 0);
-                if (assoc != ST_OOP_INVALID)
-                    return assoc;
-            }
-        }
-    }
-    {
-        st_oop      assoc = define_global(name, ST_NIL);
-        boot_class *c = (boot_class *) user;
-
-        /*
-         *  A capitalised name first seen while compiling a class that shares
-         *  a pool is almost certainly one of that pool's.  Remember it so the
-         *  binding can be put where the pool's own initializer will find it.
-         */
-        if (c && c->pools.count > 0 && assoc != ST_OOP_INVALID
-         && pool_binding_count < 512
-         && (name[0] >= 'A' && name[0] <= 'Z')) {
+            if (!OM_is_object(assoc))
+                return ST_OOP_INVALID;
+            OM_increase_ref(assoc);
+            OM_store_pointer(ST_ASSOCIATION_KEY, assoc, key);
+            OM_store_pointer(ST_ASSOCIATION_VALUE, assoc, ST_NIL);
+            memset(&pool_bindings[pool_binding_count], 0,
+                   sizeof pool_bindings[0]);
             pool_bindings[pool_binding_count].association = assoc;
             snprintf(pool_bindings[pool_binding_count].pool, 64, "%.63s",
-                     c->pools.items[0]);
+                     pool);
+            snprintf(pool_bindings[pool_binding_count].name, 64, "%.63s",
+                     name);
             ++pool_binding_count;
+            return assoc;
         }
-        return assoc;
     }
+    return define_global(name, ST_NIL);
 }
 
 /*  ----------  Class construction  ----------  */
@@ -4970,6 +5200,7 @@ install_system_dictionary(void)
     OM_swap_identities_at_boot(ST_SMALLTALK, dict);
     ST_hold_leave(&held);
     smalltalk = ST_SMALLTALK;
+    system_dictionary_installed = 1;
     define_global("Smalltalk", ST_SMALLTALK);
     if (getenv("ST_BOOT_LOG")) {
         char name[64];
@@ -6753,9 +6984,13 @@ install_text_style(void)
  *  doesNotUnderstand, and two hundred million bytecodes later there was
  *  still no answer.  The File List could list files and never open one.
  *
- *  So after the initializers have run, look each undeclared name up in every
- *  pool and give the global its value.  This is the reconciliation a growing
- *  image never needs and a bootstrap always does.
+ *  install_pools puts the binding the compiler made into the pool before
+ *  the initializers run, so the initializer's at:put: fills it in place;
+ *  and after they have run, settle_pool_bindings points every compiled
+ *  reference at the binding its pool settled on.  This is the
+ *  reconciliation a growing image never needs and a bootstrap always does.
+ *  It used to copy a pool's value into the stray global instead, and a
+ *  pool variable was a global as well (Bugs08 COMP-17).
  *
  *  A pool is a Dictionary, and a profile may have superseded Dictionary.
  *  1983's keeps its Associations in its own indexed part; Pharo's keeps them
@@ -6764,91 +6999,272 @@ install_text_style(void)
  *  part, so under pharo-weak and pharo-collections it resolved nothing and
  *  said nothing, and Read, Write and Shorten stayed nil: those profiles
  *  could not open a file, and no test of theirs opened one until the Tonel
- *  loader's did.  So an Array found in a slot is searched too.
+ *  loader's did.  So the pool is searched with BOOT_image_association, which
+ *  looks in an Array found in a slot too.
+ */
+/*
+ *  The binding a method of c meant by name, as the image's compiler would
+ *  choose it now that the pools are full: c's class variables and pools,
+ *  then each superclass's, then Smalltalk -- image_compile.c's order.
+ *  `unclaimed' says the method holds a pool binding no pool kept, which is
+ *  the one case Smalltalk is asked; otherwise a global the method holds is
+ *  already the global of that name.
  */
 static st_oop
-association_value(st_oop entry, const char *name)
+dictionary_pool_variable(const char *pool, boot_class *pool_class,
+                         const char *name, void *data)
 {
-    st_oop  key;
-    char    text[64];
+    st_oop  dict;
 
-    if (OM_is_int(entry) || !OM_is_present(entry) || entry == ST_NIL
-     || !OM_pointer_bit(entry) || OM_fetch_word_length(entry) < 2)
+    (void) data;
+    if (pool_class)
         return ST_OOP_INVALID;
-    key = OM_fetch_pointer(0, entry);
-    if (OM_is_int(key) || !OM_is_present(key) || key == ST_NIL
-     || OM_pointer_bit(key))
-        return ST_OOP_INVALID;          /*  a key that is not a Symbol  */
-    OM_string_of(key, text, sizeof text);
-    if (strcmp(text, name) != 0)
+    dict = BOOT_global(pool);
+    if (!OM_is_present(dict) || dict == ST_NIL)
         return ST_OOP_INVALID;
-    return OM_fetch_pointer(1, entry);
+    return BOOT_image_association(dict, name);
 }
 
 static st_oop
-pool_lookup(st_oop pool, const char *name)
+binding_meant(boot_class *c, const char *name, int unclaimed)
 {
-    st_oop      array_class = BOOT_global("Array");
-    uint32_t    n;
-    uint32_t    i;
+    unsigned    depth = 0;
+    boot_class *k = c;
+    st_oop      found;
 
-    if (OM_is_int(pool) || !OM_is_present(pool) || !OM_pointer_bit(pool))
+    while (k && depth++ < 64) {
+        unsigned    i;
+        unsigned    p;
+
+        for (i = 0; i < k->cvars.count; ++i)
+            if (strcmp(k->cvars.items[i], name) == 0)
+                return class_variable_association(k, name, 0);
+        for (p = 0; p < k->pools.count; ++p) {
+            boot_class *pool_class = find_class(k->pools.items[p]);
+
+            found = pool_class
+                ? pool_class_variable(k->pools.items[p], pool_class, name,
+                                      NULL)
+                : dictionary_pool_variable(k->pools.items[p], NULL, name,
+                                           NULL);
+            if (found != ST_OOP_INVALID)
+                return found;
+        }
+        if (!k->superclass[0] || strcmp(k->superclass, "nil") == 0)
+            break;
+        k = find_class(k->superclass);
+    }
+    if (!unclaimed)
         return ST_OOP_INVALID;
-    n = OM_fetch_word_length(pool);
-    for (i = 0; i < n; ++i) {
-        st_oop  entry = OM_fetch_pointer(i, pool);
-        st_oop  value = association_value(entry, name);
+    found = global_association(name);
+    if (found == ST_OOP_INVALID && system_dictionary_installed)
+        found = BOOT_image_association(ST_SMALLTALK, name);
+    return found;
+}
 
-        if (value != ST_OOP_INVALID)
-            return value;
-        if (OM_is_int(entry) || !OM_is_present(entry) || entry == ST_NIL
-         || OM_fetch_class(entry) != array_class)
-            continue;
-        {
-            uint32_t    m = OM_fetch_word_length(entry);
-            uint32_t    k;
+/*  Whether `names', words separated by single spaces, holds name.  */
+static int
+name_listed(const char *names, const char *name)
+{
+    size_t      n = strlen(name);
+    const char *at = names;
 
-            for (k = 0; k < m; ++k) {
-                value = association_value(OM_fetch_pointer(k, entry), name);
-                if (value != ST_OOP_INVALID)
-                    return value;
+    while ((at = strstr(at, name)) != NULL) {
+        if ((at == names || at[-1] == ' ') && (at[n] == ' ' || at[n] == '\0'))
+            return 1;
+        at += n;
+    }
+    return 0;
+}
+
+static unsigned
+pool_binding_index(st_oop association)
+{
+    unsigned    j;
+
+    for (j = 0; j < pool_binding_count; ++j)
+        if (pool_bindings[j].association == association)
+            return j;
+    return pool_binding_count;
+}
+
+/*
+ *  Point every compiled reference in a pooled class at the binding the
+ *  image's compiler would choose for it now (Bugs08 COMP-17).
+ *
+ *  Run after the initializer of each class that shares a Dictionary pool,
+ *  since one of those is what fills a pool, and once more when all of them
+ *  are done, with `settled' set: only then is a binding no pool kept known
+ *  to be no pool's, and sent to the global of its name.
+ *
+ *  What it moves.  References a pool's initializer made its OWN Association
+ *  for, because the name was first met in a class whose nearest pool is not
+ *  the one that defines it -- the pass that used to run after the
+ *  initializers copied the pool's value into the global such a reference
+ *  held, which made the two agree until anything assigned either.  And
+ *  references that bound a global a pool shadows: a class called Space in a
+ *  package was bound by every TextConstants method that says Space, because
+ *  when they were compiled the pool was empty and the class was there.  The
+ *  image's compiler looks in the pools first, so this does too, and the
+ *  class stays a class; moving them as soon as Text class>>initialize has
+ *  filled TextConstants means the initializers after it, and the second
+ *  pass of all of them, read the pool's Space as well.
+ *
+ *  Only a method's own literal frame is looked at: a block in the closure
+ *  dialect reads its method's literals.
+ */
+static unsigned     rebound_references;
+static char         rebound_list[256];
+
+static void
+repoint_to_pools(int settled)
+{
+    st_oop      association_class = BOOT_global("Association");
+    st_oop      symbol_class = BOOT_global("Symbol");
+    unsigned    ci;
+
+    for (ci = 0; ci < class_count; ++ci) {
+        boot_class *c = &classes[ci];
+        int         pooled = class_shares_pools(c);
+        int         side;
+
+        for (side = 0; side < 2; ++side) {
+            st_oop      target = side ? c->metaclass_oop : c->class_oop;
+            st_oop      dict;
+            uint32_t    capacity;
+            uint32_t    slot;
+
+            if (!OM_is_present(target))
+                continue;
+            dict = OM_fetch_pointer(CLASS_METHOD_DICT, target);
+            if (!OM_is_present(dict) || dict == ST_NIL)
+                continue;
+            capacity = OM_method_dict_capacity(dict);
+            for (slot = 0; slot < capacity; ++slot) {
+                st_oop      method = OM_method_dict_value(dict, slot);
+                unsigned    count;
+                unsigned    i;
+
+                if (!OM_is_object(method))
+                    continue;
+                count = ST_header_literal_count(OM_fetch_pointer(0, method));
+                for (i = 1; i <= count; ++i) {
+                    st_oop      literal = OM_fetch_pointer(i, method);
+                    st_oop      key;
+                    st_oop      meant;
+                    unsigned    pending;
+                    char        text[64];
+
+                    if (!OM_is_object(literal)
+                     || OM_fetch_class(literal) != association_class)
+                        continue;
+                    pending = pool_binding_index(literal);
+                    if (!pooled && pending == pool_binding_count)
+                        continue;
+                    key = OM_fetch_pointer(ST_ASSOCIATION_KEY, literal);
+                    if (!OM_is_object(key)
+                     || OM_fetch_class(key) != symbol_class)
+                        continue;
+                    OM_string_of(key, text, sizeof text);
+                    meant = binding_meant(c, text,
+                                          settled
+                                          && pending < pool_binding_count
+                                          && !pool_bindings[pending].adopted
+                                          && !pool_bindings[pending].claimed);
+                    if (meant != ST_OOP_INVALID && meant != literal) {
+                        OM_store_pointer(i, method, meant);
+                        ++rebound_references;
+                        if (!name_listed(rebound_list, text)
+                         && strlen(rebound_list) + strlen(text) + 2
+                                < sizeof rebound_list) {
+                            if (rebound_list[0])
+                                strcat(rebound_list, " ");
+                            strcat(rebound_list, text);
+                        }
+                        literal = meant;
+                        pending = pool_binding_index(literal);
+                    }
+                    if (settled && pending < pool_binding_count)
+                        pool_bindings[pending].referenced = 1;
+                }
             }
         }
     }
-    return ST_OOP_INVALID;
 }
 
-static void
-resolve_undeclared_from_pools(void)
+/*  Whether c or a superclass shares a 1983 Dictionary pool.  */
+static int
+class_shares_dictionary_pool(boot_class *c)
 {
-    unsigned    i;
-    unsigned    fixed = 0;
+    const char *pool = NULL;
 
-    for (i = 0; i < undeclared_count; ++i) {
-        const char *name = undeclared_names[i];
-        unsigned    j;
+    return class_shares_pools(c)
+        && visit_pools(c, "", first_dictionary_pool, &pool)
+               != ST_OOP_INVALID;
+}
 
-        for (j = 0; j < pool_binding_count; ++j) {
-            st_oop  pool = BOOT_global(pool_bindings[j].pool);
-            st_oop  value = pool_lookup(pool, name);
-            st_oop  binding;
+/*
+ *  After the initializers: take the bindings no pool kept back out of the
+ *  pools, point every compiled reference at its binding for the last time,
+ *  and make globals of the bindings no pool kept that a method still holds
+ *  (Bugs08 COMP-17).
+ *
+ *  Which of the bindings a pooled class's methods made are the pool's is
+ *  only known now: its initializer gave them a value, in place, because
+ *  install_pools put them there first.  The rest were never the pool's --
+ *  a name the pool's classes use and nothing defines until later, or that
+ *  1983 misspells -- and FilePool held Transcript before this.
+ */
+static void
+settle_pool_bindings(void)
+{
+    unsigned    j;
 
-            if (value == ST_OOP_INVALID)
-                continue;
-            /*  The global the compiler bound the name to, still nil.  */
-            binding = global_association(name);
-            if (binding == ST_OOP_INVALID)
-                break;
-            if (OM_fetch_pointer(ST_ASSOCIATION_VALUE, binding) != ST_NIL)
-                break;                  /*  something already gave it one  */
-            OM_store_pointer(ST_ASSOCIATION_VALUE, binding, value);
-            ++fixed;
-            break;
+    for (j = 0; j < pool_binding_count; ++j) {
+        st_oop  assoc = pool_bindings[j].association;
+        st_oop  pool;
+        st_oop  remove;
+
+        if (pool_bindings[j].adopted)
+            continue;
+        pool = BOOT_global(pool_bindings[j].pool);
+        if (!OM_is_present(pool) || pool == ST_NIL
+         || BOOT_image_association(pool, pool_bindings[j].name) != assoc)
+            continue;
+        if (OM_fetch_pointer(ST_ASSOCIATION_VALUE, assoc) != ST_NIL) {
+            pool_bindings[j].claimed = 1;
+            continue;
+        }
+        remove = lookup_in_chain(OM_fetch_class(pool), "removeKey:");
+        if (OM_is_present(remove)) {
+            st_oop  key = OM_fetch_pointer(ST_ASSOCIATION_KEY, assoc);
+
+            run_method_with(remove, pool, &key, 1, 2000000);
         }
     }
-    if (fixed)
-        boot_note("%u undeclared name%s resolved from a pool dictionary",
-                  fixed, fixed == 1 ? "" : "s");
+
+    repoint_to_pools(1);
+
+    /*
+     *  A binding no pool kept and a method still holds is the global it
+     *  would always have been; something may give it a value later, as
+     *  install_user_interface gives Transcript one.
+     */
+    for (j = 0; j < pool_binding_count; ++j) {
+        if (pool_bindings[j].adopted || pool_bindings[j].claimed
+         || !pool_bindings[j].referenced)
+            continue;
+        if (global_association(pool_bindings[j].name) != ST_OOP_INVALID)
+            continue;
+        /*  Through define_global, which makes room for it first.  */
+        define_global(pool_bindings[j].name,
+                      OM_fetch_pointer(ST_ASSOCIATION_VALUE,
+                                       pool_bindings[j].association));
+    }
+    if (rebound_references)
+        boot_note("%u reference%s bound again once the pools were filled: %s",
+                  rebound_references, rebound_references == 1 ? "" : "s",
+                  rebound_list);
 }
 
 static int
@@ -6886,6 +7302,14 @@ install_pools(void)
                 continue;
             define_global(name, pool);
         }
+        /*
+         *  A binding the globals have adopted is not the pool's: the pool's
+         *  own name, met in one of its classes, is the usual one.  It used
+         *  to go in anyway, so TextConstants held TextConstants and FilePool
+         *  FilePool (Bugs08 COMP-17).
+         */
+        if (pool_bindings[i].adopted)
+            continue;
         arg = pool_bindings[i].association;
         if (run_method_with(add_to, pool, &arg, 1, 2000000))
             ++k;
@@ -7002,6 +7426,14 @@ run_class_initializers(st_boot_init_report *out)
         }
         if (run_method_on(method, c->class_oop, 20000000)) {
             ++out->ran;
+            /*
+             *  An initializer of a class that shares a 1983 pool may have
+             *  just filled it; the methods that name its variables are
+             *  pointed at what it holds before the next initializer reads
+             *  them (Bugs08 COMP-17).
+             */
+            if (class_shares_dictionary_pool(c))
+                repoint_to_pools(0);
         }  else  {
             if (!out->first_unfinished[0])
                 snprintf(out->first_unfinished,
@@ -7147,7 +7579,7 @@ BOOT_run_initializers(st_boot_init_report *out)
     install_text_style();
     ST_set_error_reporting(1);
     run_class_initializers(out);
-    resolve_undeclared_from_pools();
+    settle_pool_bindings();
 
     install_user_interface();
     install_trait_compositions();

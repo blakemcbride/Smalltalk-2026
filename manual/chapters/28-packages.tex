@@ -247,7 +247,7 @@ scrolling past.
 st2026: 76 classes were given "new ^super new initialize": ...
 st2026: 381 classes, 7850 methods, 5713 symbols
 st2026: 81 undeclared globals: Sensor Disk TextConstants ... and 69 more
-st2026: 6 undeclared names resolved from a pool dictionary
+st2026: 1 reference bound again once the pools were filled: Transcript
 st2026: 53 class initializers, 50 ran, 3 skipped, 0 unfinished;
       5691 of 5691 symbols in the library table
 \end{plain}
@@ -261,6 +261,12 @@ st2026: 53 class initializers, 50 ran, 3 skipped, 0 unfinished;
   image is built, long after the code that names them is compiled. A
   \emph{lower-case} one is a block argument used outside its block, and gets
   a line of its own naming the methods that still read it.
+\item[bound again] references that methods of a class sharing a pool
+  dictionary made before the pool's initializer filled it, pointed now at
+  what the image's own compiler would choose: the pool's variable, or the
+  global of that name when the pool has none. A package class named like a
+  pool variable---\ct{Space}, \ct{Write}---shows up here; it stays a class,
+  and the pool's methods go on reading the pool.
 \item[class initializers] class-side \ct{initialize} methods. "Unfinished"
   is the one to worry about: an initialiser that started and did not return
   usually means something deadlocked.

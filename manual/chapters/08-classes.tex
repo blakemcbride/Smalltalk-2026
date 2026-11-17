@@ -34,7 +34,11 @@ same thing. There is nothing else going on.
   instance and subclass. Capitalised by convention because they are, from
   inside a method, name-scoped like globals.
 \item[poolDictionaries] a shared namespace, mostly of historical interest.
-  Leave it empty.
+  Leave it empty. A pool's variables are seen by the methods of the classes
+  that name it, and their subclasses', and by nothing else: they are not
+  globals, so a class elsewhere may be called \ct{Space} or \ct{Write}
+  although \ct{TextConstants} and \ct{FilePool} have variables of those
+  names.
 \item[category] which pane of the Browser it appears in. Purely
   organisational.
 \end{description}

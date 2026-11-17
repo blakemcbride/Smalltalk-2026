@@ -14735,6 +14735,104 @@ test_bugs8c_comp(void)
                  "^r asArray printString",
                  "(true true true true true true 'class variable' )");
 
+    /*
+     *  COMP-17.  A 1983 pool variable is its pool's and not a global:
+     *  Smalltalk has no Space, Tab, Read or Write, FilePool holds its three
+     *  and nothing a FilePool class merely named, TextConstants does not
+     *  hold itself, and FileStream>>writing reads FilePool's own Write.
+     *  So a class may be called Space, at run time, and text still
+     *  composes.  Before: (true true true true (FilePool Read Shorten
+     *  Transcript Write ) true false true ) and `Space already exists!
+     *  Proceed will store over it'.
+     */
+    check_string("^{Smalltalk includesKey: #Space. Smalltalk includesKey: #Tab. "
+                 "Smalltalk includesKey: #Read. Smalltalk includesKey: #Write. "
+                 "FilePool keys asSortedCollection asArray. "
+                 "TextConstants includesKey: #TextConstants. "
+                 "(FileStream compiledMethodAt: #writing) "
+                 "  refersToLiteral: (FilePool associationAt: #Write). "
+                 "Smalltalk includesKey: #Transcript} printString",
+                 "(false false false false (Read Shorten Write ) false true true )");
+    check_string("| r c | r := OrderedCollection new. "
+                 "c := [Object subclass: #Space instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8c'] "
+                 "  on: Error do: [:e | e return: e messageText]. "
+                 "r add: c printString. "
+                 "[r add: ([('hello world' asParagraph compositionRectangle) printString] "
+                 "  on: Error do: [:e | e return: e messageText])] "
+                 "  ensure: [(c isKindOf: Behavior) ifTrue: [c removeFromSystem]]. "
+                 "^r asArray printString",
+                 "('Space' '0@0 corner: 93@26' )");
+
+    /*
+     *  And a package that defines Space and Write at bootstrap leaves the
+     *  pooled classes' methods reading the pools: a file is written and
+     *  read back, and a paragraph composes.  Before: `bitAnd: (sent to a
+     *  Write class)' three times, an empty file, and `asciiValue (sent to
+     *  a Space class)'.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8c-XXXXXX";
+        char    path[600];
+        char    cwd[400];
+        char    command[2048];
+        char    text[16384];
+        FILE   *f;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-17: no temporary directory\n");
+        } else {
+            snprintf(path, sizeof path, "%s/pkg", dir);
+            (void) mkdir(path, 0755);
+            snprintf(path, sizeof path, "%s/pkg/package.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Package { #name : 'Bugs8cSp' }\n");
+                fclose(f);
+            }
+            snprintf(path, sizeof path, "%s/pkg/Space.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Class { #name : 'Space', #superclass : 'Object',"
+                           " #category : 'Bugs8cSp' }\n");
+                fclose(f);
+            }
+            snprintf(path, sizeof path, "%s/pkg/Write.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Class { #name : 'Write', #superclass : 'Object',"
+                           " #category : 'Bugs8cSp' }\n");
+                fclose(f);
+            }
+            if (!getcwd(cwd, sizeof cwd))
+                cwd[0] = '\0';
+            snprintf(path, sizeof path, "%s/sp.profile", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Profile { #name : 'bugs8csp',"
+                           " #requires : [ '%s/profiles/st2026' ],"
+                           " #dialect : 'closures', #packages : [ '%s/pkg' ] }\n",
+                        cwd, dir);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile %s/sp.profile -eval"
+                     " \"| f | f := FileStream fileNamed: '%s/written.txt'."
+                     " f nextPutAll: 'abc'. f close."
+                     " ^{(FileStream oldFileNamed: '%s/written.txt') contentsOfEntireFile."
+                     " [('hello world' asParagraph compositionRectangle) printString]"
+                     " on: Error do: [:e | e messageText]. Space name. Write name}\"",
+                     dir, dir, dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "('abc' '0@0 corner: 93@26' Space Write )",
+                          "COMP-17 a package's Space and Write leave the pools alone");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
