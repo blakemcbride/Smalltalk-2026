@@ -3191,11 +3191,27 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
 static int
 do_inspect(const char *path, const char *oop_text)
 {
-    unsigned    raw;
-    st_oop      p;
-    char        name[256];
+    unsigned long long  raw = 0;
+    char               *end = NULL;
+    st_oop              p;
+    char                name[256];
 
-    if (sscanf(oop_text, "%x", &raw) != 1) {
+    /*
+     *  The whole token, in hex, and no wider than an object pointer -- or
+     *  it is refused, as every other number on the command line is
+     *  (count_argument).  sscanf("%x") into an unsigned took a sign and
+     *  negated it, wrapped a number too wide for the int, and stopped at
+     *  the first character that was not a hex digit: `-1' and
+     *  `ffffffffffffffffffff' both described 16rFFFFFFFF, `10zz' described
+     *  16r10, and nothing said that the object shown was not the one
+     *  asked for (Bugs08 COMP-16).  And the 64-bit memory's pointers are
+     *  64 bits, which the unsigned could not hold.
+     */
+    errno = 0;
+    if (isxdigit((unsigned char) oop_text[0]))
+        raw = strtoull(oop_text, &end, 16);
+    if (!isxdigit((unsigned char) oop_text[0]) || errno != 0 || !end
+     || *end != '\0' || (unsigned long long) (st_oop) raw != raw) {
         fprintf(stderr, "st2026: '%s' is not a hex object pointer\n", oop_text);
         return 1;
     }
@@ -3203,7 +3219,7 @@ do_inspect(const char *path, const char *oop_text)
         return 1;
     p = (st_oop) raw;
 
-    printf("oop            : 16r%X (8r%o, %u)\n", raw, raw, raw);
+    printf("oop            : 16r%llX (8r%llo, %llu)\n", raw, raw, raw);
     if (OM_is_int(p)) {
         printf("kind           : SmallInteger %lld\n",
                (long long) OM_int_value(p));

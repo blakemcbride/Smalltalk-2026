@@ -15568,6 +15568,39 @@ test_bugs8l_3a(void)
                  "  r includesSubstring: '^{3 + 4. {1}. #a -> 2}'} printString",
                  "(61 true false true )");
 
+    /*
+     *  COMP-16.  -inspect takes the object pointer as the whole token in
+     *  hex, no wider than a pointer, or refuses it.  Before: `-1' and
+     *  `ffffffffffffffffffff' were read as 16rFFFFFFFF and `10zz' as
+     *  16r10, each then described as if asked for.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char    command[4096];
+        char    text[16384];
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-16: no temporary directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                     "for p in -1 ffffffffffffffffffff 10zz ' 10'; do"
+                     " \"$ST2026\" -inspect '%s/none.im' \"$p\"; echo \"[$?]\"; done;"
+                     " \"$ST2026\" -inspect '%s/none.im' 10", dir, dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text,
+                          "'-1' is not a hex object pointer\n[1]\n"
+                          "st2026: 'ffffffffffffffffffff' is not a hex object pointer\n[1]\n"
+                          "st2026: '10zz' is not a hex object pointer\n[1]\n"
+                          "st2026: ' 10' is not a hex object pointer\n[1]\n",
+                          "COMP-16 -inspect of an object pointer that is not one");
+            bugs7f_expect(text, "cannot open", "COMP-16 -inspect of a good one");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
