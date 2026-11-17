@@ -72,6 +72,46 @@ Compiler class >> primCompile: source class: aBehavior instVarNames: names class
 ]
 
 { #category : '*Compiler-Fixes' }
+Compiler class >> primCompile: source class: aBehavior instVarNames: names classAssociation: anAssociation noPattern: aBoolean blueBook: blueBook [
+	"primCompile:class:instVarNames:classAssociation:noPattern:, compiling
+	 in the Blue Book dialect when blueBook is true -- blocks as Chapter
+	 27's blockCopy: and BlockContext, which is how every profile compiles
+	 sources/ -- and in the closures dialect when it is false.  Nothing
+	 installs what this makes: it is how a debugger has the map of a 1983
+	 method from the compiler that laid out its bytes (CompiledMethod>>
+	 recompiledFrom:in:, Bugs08 GUI-9).
+
+	 THE SYMBOL LOCK MUST BE HELD, as for the five-argument form."
+
+	<primitive: 228>
+	^self primitiveFailed
+]
+
+{ #category : '*Compiler-Fixes' }
+Compiler class >> compileBlueBookSource: code for: aBehavior [
+	"The C compiler's answer for a method's source compiled in the Blue Book
+	 dialect, the Array of eight primCompile: describes, with the Symbol lock
+	 held.  An undeclared name is refused rather than declared: this is a
+	 question about a method that exists, and declaring would change the
+	 image to answer it."
+
+	| source |
+	source := self sourceTextOf: code.
+	^LibraryLocks holdingSymbols: [
+		self
+			primCompile: source
+			class: aBehavior
+			instVarNames: (aBehavior isNil
+				ifTrue: [Array new: 0]
+				ifFalse: [aBehavior allInstVarNames asArray])
+			classAssociation: (aBehavior isNil
+				ifTrue: [nil]
+				ifFalse: [self associationFor: aBehavior])
+			noPattern: false
+			blueBook: true]
+]
+
+{ #category : '*Compiler-Fixes' }
 Compiler class >> compileSource: code for: aBehavior noPattern: aBoolean [
 	"With nobody to ask about an undeclared name, so one is declared."
 	^self

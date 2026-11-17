@@ -1123,8 +1123,13 @@
  *  3699 -> 3700 with Bugs08 GUI-15: BitEditor
  *  class>>locateMagnifiedView:scale:, which waits for the placing click
  *  to end.
+ *
+ *  3700 -> 3703 with Bugs08 GUI-9: Compiler class>>primCompile:class:in
+ *  stVarNames:classAssociation:noPattern:blueBook: and
+ *  compileBlueBookSource:for:, and CompiledMethod>>agreesWith:, so
+ *  recompiledFrom:in: asks the C compiler in both dialects.
  */
-#define LIB_METHODS             3700
+#define LIB_METHODS             3703
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3821,8 +3826,11 @@ test_browsing(void)
      *
      *  3421662 -> 3423205 with Bugs08 GUI-15: BitEditor
      *  class>>locateMagnifiedView:scale: in lib/Graphics-Fixes.
+     *
+     *  3423205 -> 3425007 with Bugs08 GUI-9: the Blue Book compile in
+     *  Compiler-Fixes and the second dialect in recompiledFrom:in:.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3423205);
+    check_integer("(SourceFiles at: 1) contents size", 3425007);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17218,6 +17226,38 @@ test_bugs8l_6a(void)
     evaluate("(Smalltalk at: #Bugs8lBitEdProcess ifAbsent: [nil]) ifNotNil: [:p | p terminate]. "
              "Smalltalk removeKey: #Bugs8lBitEd ifAbsent: [nil]; "
              "  removeKey: #Bugs8lBitEdProcess ifAbsent: [nil]. ^1");
+
+    /*
+     *  GUI-9.  The Debugger selects the message a frame is at from the C
+     *  compiler's map of the method, believed only for a source that
+     *  compiles to the method's own bytes -- and it compiled in the
+     *  closures dialect alone, while sources/ is compiled in the Blue
+     *  Book one, so no 1983 method with a block ever agreed and nothing
+     *  was selected in any frame of one.  Primitive 228 takes the dialect
+     *  as a sixth argument now and recompiledFrom:in: asks in both.  A
+     *  process suspended inside an inject:into: block: the block's frame
+     *  is at `value: nextValue value: each', the method's at its do:.
+     *  And three such methods recompile to their own bytes.  Before:
+     *  (('nothing' 'nothing' ) (false false false ) ).
+     */
+    check_string("| p sel r | "
+                 "sel := [:c | | d rg | d := Debugger new process: p context: c interrupted: false. "
+                 "  d openInspectors. d context: c. rg := d pcRange. "
+                 "  rg isEmpty ifTrue: ['nothing'] "
+                 "    ifFalse: [d text string copyFrom: rg first to: rg last]]. "
+                 "p := [#(1 2 3) inject: 0 into: [:a :b | "
+                 "  Processor activeProcess suspend. a + b]] newProcess. "
+                 "p resume. Processor yield. "
+                 "r := {sel value: p suspendedContext sender. "
+                 "  sel value: p suspendedContext sender sender sender}. "
+                 "p terminate. "
+                 "^{r. {Collection -> #inject:into:. Collection -> #detect:ifNone:. "
+                 "  View -> #subViewContaining:} collect: [:a | ((a key compiledMethodAt: a value) "
+                 "    recompiledFrom: (a key sourceCodeAt: a value) in: a key) notNil]} "
+                 "printString",
+                 "(('value: nextValue value: each' "
+                 "'do: [:each | nextValue _ binaryBlock value: nextValue value: each]' ) "
+                 "(true true true ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

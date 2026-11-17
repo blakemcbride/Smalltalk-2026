@@ -5777,6 +5777,23 @@ primitive_float_raised_to(void)
  *    noPattern    true for a doIt: no pattern line, and the last
  *                 statement's value is the answer
  *
+ *  and a sixth when the caller says so:
+ *
+ *    blueBook     true to compile in the Blue Book dialect -- blocks as
+ *                 Chapter 27's blockCopy: and BlockContext -- rather than
+ *                 the closures dialect every compile in a running image
+ *                 is otherwise made in.  Nothing installs a method made
+ *                 this way.  It is for the debugger, which asks this
+ *                 compiler where each send of a method came from and
+ *                 believes the answer only for a source that compiles to
+ *                 the method's own bytes: every profile compiles sources/
+ *                 in the Blue Book dialect, so for the 1983 methods that
+ *                 hold a block only a Blue Book compile can agree, and with
+ *                 five arguments none did -- the Debugger selected nothing
+ *                 in any frame of them (Bugs08 GUI-9).  The count tells the
+ *                 two forms apart, as it does for 132, so a five-argument
+ *                 caller is answered exactly as before.
+ *
  *  Answers an Array of six, always, because a compile that fails is an
  *  ordinary outcome and not a primitive failure:
  *
@@ -5800,15 +5817,40 @@ primitive_float_raised_to(void)
 static int
 primitive_compile_method(void)
 {
-    st_oop              source     = ST_stack_value(4);
-    st_oop              class_oop  = ST_stack_value(3);
-    st_oop              ivar_names = ST_stack_value(2);
-    st_oop              assoc      = ST_stack_value(1);
-    st_oop              no_pattern = ST_stack_value(0);
+    uint32_t            argc = st_vm.argument_count;
+    uint32_t            extra;
+    st_oop              source;
+    st_oop              class_oop;
+    st_oop              ivar_names;
+    st_oop              assoc;
+    st_oop              no_pattern;
+    int                 dialect = ST_DIALECT_CLOSURES;
     st_compile_result   res;
     st_oop              answer;
     st_oop              text;
     int                 status;
+
+    /*
+     *  Five arguments, or six with the dialect last; anything else is not
+     *  this primitive's call, and the count is checked before the stack is
+     *  read because the table lets every count through to here.
+     */
+    if (argc != 5 && argc != 6)
+        return 0;
+    extra = argc - 5;
+    source     = ST_stack_value(4 + extra);
+    class_oop  = ST_stack_value(3 + extra);
+    ivar_names = ST_stack_value(2 + extra);
+    assoc      = ST_stack_value(1 + extra);
+    no_pattern = ST_stack_value(0 + extra);
+    if (extra) {
+        st_oop  blue_book = ST_stack_value(0);
+
+        if (blue_book != ST_TRUE && blue_book != ST_FALSE)
+            return 0;
+        if (blue_book == ST_TRUE)
+            dialect = ST_DIALECT_BLUE_BOOK;
+    }
 
     if (!OM_is_object(source) || OM_pointer_bit(source))
         return 0;
@@ -5830,7 +5872,7 @@ primitive_compile_method(void)
     ST_push(answer);
 
     status = IMGC_compile(source, class_oop, ivar_names, assoc,
-                          no_pattern == ST_TRUE, ST_DIALECT_CLOSURES, &res);
+                          no_pattern == ST_TRUE, dialect, &res);
     if (status == 0) {
         OM_store_pointer(0, answer, res.method);
         text = BOOT_intern_symbol(res.selector, NULL);
@@ -5864,7 +5906,7 @@ primitive_compile_method(void)
         }
     }
     /*
-     *  The rooting push comes off, then the receiver and its five
+     *  The rooting push comes off, then the receiver and its five or six
      *  arguments, and the answer goes where the receiver was -- which is
      *  what every primitive leaves behind.  Popping the arguments and not
      *  the receiver left TWO values where the send expected one, and the
@@ -5874,7 +5916,7 @@ primitive_compile_method(void)
      *  answer needs no root across it.
      */
     ST_pop_n(1);                    /*  the answer  */
-    ST_pop_n(6);                    /*  the arguments and the receiver  */
+    ST_pop_n(argc + 1);             /*  the arguments and the receiver  */
     ST_push(answer);
     return 1;
 }
@@ -9314,9 +9356,11 @@ ST_primitive_dispatch(unsigned index)
  *  test_primitives checks that every number the status table below claims
  *  is, and that every number listed here has a row there (Bugs07 X-13); a
  *  number listed twice is an -Woverride-init warning (-Wextra).
- *  PRIMITIVE_ARGS_VARY marks the three that read the count themselves: 81
- *  (BlockContext value, value:, ...), 83 (perform:, perform:with:, ...)
- *  and 132 (lastError or instVarsInclude:, told apart by it).
+ *  PRIMITIVE_ARGS_VARY marks the four that read the count themselves: 81
+ *  (BlockContext value, value:, ...), 83 (perform:, perform:with:, ...),
+ *  132 (lastError or instVarsInclude:, told apart by it) and 228 (a
+ *  compile in the closures dialect, or with a sixth argument in the one
+ *  it names).
  *
  *  The special-selector bytecodes do not come this way: they run 1-18,
  *  110 and 111 on a stack the bytecode itself laid out, which has the
@@ -9374,11 +9418,10 @@ static const unsigned char primitive_takes[256] = {
     [245] = TAKES(3),
     [105] = TAKES(4), [129] = TAKES(4), [205] = TAKES(4), [208] = TAKES(4),
     [209] = TAKES(4), [234] = TAKES(4),
-    [228] = TAKES(5),
 
     /*  Told apart at run time.  */
     [ 81] = PRIMITIVE_ARGS_VARY, [ 83] = PRIMITIVE_ARGS_VARY,
-    [132] = PRIMITIVE_ARGS_VARY
+    [132] = PRIMITIVE_ARGS_VARY, [228] = PRIMITIVE_ARGS_VARY
 };
 
 int

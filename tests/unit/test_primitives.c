@@ -339,12 +339,18 @@ test_bugs7e_vm(void)
     CHECK_EQ_INT(ST_primitive_arity(94), 1);
     CHECK_EQ_INT(ST_primitive_arity(131), 3);
     CHECK_EQ_INT(ST_primitive_arity(135), 0);
-    CHECK_EQ_INT(ST_primitive_arity(228), 5);
     CHECK_EQ_INT(ST_primitive_arity(242), 0);
     CHECK_EQ_INT(ST_primitive_arity(ST_PRIMITIVE_STRING_HASH), 0);
     CHECK_EQ_INT(ST_primitive_arity(81), ST_PRIM_ARITY_VARIES);
     CHECK_EQ_INT(ST_primitive_arity(83), ST_PRIM_ARITY_VARIES);
     CHECK_EQ_INT(ST_primitive_arity(132), ST_PRIM_ARITY_VARIES);
+    /*
+     *  228 is a compile in the closures dialect with five arguments and in
+     *  the one a sixth names (Bugs08 GUI-9), and reads its count itself.
+     */
+    CHECK_EQ_INT(ST_primitive_arity(228), ST_PRIM_ARITY_VARIES);
+    CHECK(ST_primitive_fits(228, 5));
+    CHECK(ST_primitive_fits(228, 6));
 
     CHECK(ST_primitive_fits(1, 1));
     CHECK(!ST_primitive_fits(1, 0));

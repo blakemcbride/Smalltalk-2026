@@ -45,7 +45,10 @@ on inject:into:, showed `suspend'.  computeSourceMap now asks the compiler
 that made the bytes, through primitive 228, for the end of each send and
 each ^ and the characters it came from, and believes the answer only for
 a source that compiles to the method's own bytes; otherwise nothing is
-selected.  pcRange reads it by its own convention: a frame waiting on a
+selected.  It asks in both of that compiler's dialects, because sources/
+is compiled in the Blue Book one: asked in the closures dialect alone,
+no 1983 method with a block ever agreed, and nothing was selected in any
+frame of one (Bugs08 GUI-9).  pcRange reads it by its own convention: a frame waiting on a
 send is at the send that ends at its pc, and an interrupted top frame,
 which has not yet run the instruction at its pc, is at the first send
 that ends after it.  1983's also looked its answer up with an index from
