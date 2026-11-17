@@ -1020,22 +1020,25 @@
  *  3660 -> 3662 with Bugs08 KERNA-17: Fraction>>< and >, which
  *  cross-multiply where 1983 built the difference to learn its sign.
  *
- *  3656 -> 3658 with Bugs08 KERNA-18: Dictionary>>intersection: and
+ *  3662 -> 3664 with Bugs08 KERNA-18: Dictionary>>intersection: and
  *  union:, over bindings where Collection's gathered values.
  *
- *  3658 -> 3660 with Bugs08 KERNA-19: Semaphore>>storeOn:, which writes
+ *  3664 -> 3666 with Bugs08 KERNA-19: Semaphore>>storeOn:, which writes
  *  the excess signals, and Mutex>>storeOn:, a free Mutex.
  *
- *  3660 -> 3661 with Bugs08 KERNA-20: Interval>>at:, which refuses an
+ *  3666 -> 3667 with Bugs08 KERNA-20: Interval>>at:, which refuses an
  *  index that is not an Integer.
  *
- *  3661 -> 3662 with Bugs08 KERNA-21: LinkedList>>do:, which stops at
+ *  3667 -> 3668 with Bugs08 KERNA-21: LinkedList>>do:, which stops at
  *  the link that was last when it began.
  *
- *  3662 -> 3663 with Bugs08 KERNA-22: SystemDictionary>>storeOn:, which
+ *  3668 -> 3669 with Bugs08 KERNA-22: SystemDictionary>>storeOn:, which
  *  writes `Smalltalk' for Smalltalk.
+ *
+ *  3669 -> 3673 with Bugs08 KERNA-23: String>><, <=, > and >=, which
+ *  refuse an argument that is not a String, a Symbol or a Text.
  */
-#define LIB_METHODS             3669
+#define LIB_METHODS             3673
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3696,7 +3699,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3375271);
+    check_integer("(SourceFiles at: 1) contents size", 3377131);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17203,6 +17206,33 @@ test_bugs8l_4b(void)
                  "('Smalltalk' true '(#k->Smalltalk)' "
                  "'((Array new: 2) at: 1 put: Smalltalk; at: 2 put: 2; yourself)' "
                  "SystemDictionary 3 )");
+
+    /*
+     *  KERNA-23.  String's < <= > >= asked their argument only for size
+     *  and at:, and Object>>size is 0, so nil, a number or any plain
+     *  object compared as the empty string -- `'abc' > 3' and `'abc' >
+     *  nil' were true -- while `3 < 'abc'' and `nil < 'abc'' raised.
+     *  Refused by name now, in the Number refusal's words; a String, a
+     *  Symbol and a Text still collate.  Before: `(false true true true
+     *  true true 'Message not understood: asUppercase ...' ...'.
+     */
+    check_string("| t | t := [:blk | [blk value] on: Error do: [:e | e messageText]]. "
+                 "^{t value: ['abc' < 3]. t value: ['abc' > 3]. t value: ['abc' > nil]. "
+                 "  t value: ['' <= nil]. t value: ['abc' >= Object new]. "
+                 "  t value: [#abc > 42]. t value: ['abc' < #(1 2)]. "
+                 "  'abc' < 'abd'. 'abd' > 'ABC'. 'abc' <= #abc. #abc >= 'ABC'. "
+                 "  'abc' < 'abd' asText. 'b' > 'a' asText. 'b' < 'a'. "
+                 "  #(b a C) asSortedCollection asArray. "
+                 "  t value: [#('a' nil) asSortedCollection asArray]} printString",
+                 "('a SmallInteger is not a String, so ''abc'' < it has no answer' "
+                 "'a SmallInteger is not a String, so ''abc'' > it has no answer' "
+                 "'a UndefinedObject is not a String, so ''abc'' > it has no answer' "
+                 "'a UndefinedObject is not a String, so '''' <= it has no answer' "
+                 "'a Object is not a String, so ''abc'' >= it has no answer' "
+                 "'a SmallInteger is not a String, so abc > it has no answer' "
+                 "'a Array is not a String, so ''abc'' < it has no answer' "
+                 "true true true true true true false (a b C ) "
+                 "'a UndefinedObject is not a String, so ''a'' <= it has no answer' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

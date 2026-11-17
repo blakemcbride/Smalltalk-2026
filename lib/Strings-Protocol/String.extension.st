@@ -534,3 +534,52 @@ String >> = aCollection [
 	(aCollection isMemberOf: Text) ifTrue: [^self = aCollection string].
 	^super = aCollection
 ]
+
+{ #category : '*Strings-Protocol' }
+String >> < aString [
+	"Whether I collate before aString: 1983's, ASCII with case ignored,
+	 for a String, a Symbol or a Text, and refused by name for anything
+	 else.
+
+	 1983's compare: asks its argument only for size and at:, and
+	 Object>>size answers 0 for anything without indexed fields, so nil, a
+	 number, a Boolean or a plain object compared as the empty string:
+	 `'abc' > 3' and `'abc' > nil' were true, `'' <= nil' was true, and
+	 an Array got as far as asUppercase sent to its first element (Bugs08
+	 KERNA-23).  The other way round refuses -- `3 < 'abc'' is the Number
+	 refusal lib/Kernel-Protocol gives, `nil < 'abc'' a doesNotUnderstand
+	 -- so a sort block over a field that was sometimes nil misordered or
+	 failed depending on which side the nil landed.  The refusal is the
+	 Number one's, in its words.  <=, > and >= are the same."
+	(aString isString or: [aString isKindOf: Text]) ifFalse: [
+		^self error: 'a ' , aString class name , ' is not a String, so '
+			, self printString , ' < it has no answer'].
+	^(self compare: aString) = 1
+]
+
+{ #category : '*Strings-Protocol' }
+String >> <= aString [
+	"Whether I collate before aString or with it.  See <."
+	(aString isString or: [aString isKindOf: Text]) ifFalse: [
+		^self error: 'a ' , aString class name , ' is not a String, so '
+			, self printString , ' <= it has no answer'].
+	^(self compare: aString) <= 2
+]
+
+{ #category : '*Strings-Protocol' }
+String >> > aString [
+	"Whether I collate after aString.  See <."
+	(aString isString or: [aString isKindOf: Text]) ifFalse: [
+		^self error: 'a ' , aString class name , ' is not a String, so '
+			, self printString , ' > it has no answer'].
+	^(self compare: aString) = 3
+]
+
+{ #category : '*Strings-Protocol' }
+String >> >= aString [
+	"Whether I collate after aString or with it.  See <."
+	(aString isString or: [aString isKindOf: Text]) ifFalse: [
+		^self error: 'a ' , aString class name , ' is not a String, so '
+			, self printString , ' >= it has no answer'].
+	^(self compare: aString) >= 2
+]
