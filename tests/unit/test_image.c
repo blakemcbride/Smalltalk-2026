@@ -1156,14 +1156,14 @@
  *  prints an or: whose argument is [false] as the or: the Decompiler now
  *  builds for it.
  *
- *  3704 -> 3705 with Bugs08 KERNA-24: Float>>//, exact by a number no Float
+ *  3720 -> 3721 with Bugs08 KERNA-24: Float>>//, exact by a number no Float
  *  can stand for.
  *
- *  3705 -> 3710 with Bugs08 KERNA-25: LinkedList>>copyWith:, with:collect:
+ *  3721 -> 3726 with Bugs08 KERNA-25: LinkedList>>copyWith:, with:collect:
  *  and sequenceForIndexing, Collection>>sequenceForIndexing, and
  *  SequenceableCollection>>with:do:, which reads its argument through it.
  *
- *  3710 -> 3712 with Bugs08 KERNA-27: Behavior>>inheritsFrom:, a loop up the
+ *  3726 -> 3728 with Bugs08 KERNA-27: Behavior>>inheritsFrom:, a loop up the
  *  chain, and Interval>>floatAt:.
  */
 #define LIB_METHODS             3728
@@ -3954,12 +3954,12 @@ test_browsing(void)
      *  3437759 -> 3439620 with Bugs08 COMP-32: MessageNode>>printIfOn:indent:
      *  and the Decompiler's jump sense.
      *
-     *  3426868 -> 3427890 with Bugs08 KERNA-24: Float>>//.
+     *  3439620 -> 3440642 with Bugs08 KERNA-24: Float>>//.
      *
-     *  3427890 -> 3429805 with Bugs08 KERNA-25: the LinkedList methods and
+     *  3440642 -> 3442557 with Bugs08 KERNA-25: the LinkedList methods and
      *  sequenceForIndexing.
      *
-     *  3429805 -> 3432415 with Bugs08 KERNA-27: Behavior>>inheritsFrom: and the
+     *  3442557 -> 3445167 with Bugs08 KERNA-27: Behavior>>inheritsFrom: and the
      *  Interval walk in Floats.
      *
      *  3445167 -> 3445373 with Bugs08 DOCS-10: WeakArray's class comment
