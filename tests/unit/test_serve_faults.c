@@ -2511,7 +2511,11 @@ bugs6_low_chron(void)
     /*
      *  KERNA-26, 27, 28 and 30.  A weekday for a negative Julian day,
      *  working days Monday to Friday, a Time equal to no Duration, and
-     *  the deprecated methods doing their work.
+     *  the deprecated methods doing their work.  15 June 5001 BC
+     *  (astronomical year -5000) is a Sunday in the proleptic Gregorian
+     *  calendar, Julian day number -104987; it read Friday while the
+     *  constructor, and asDate after it, rounded a negative quotient
+     *  toward zero and each lost a day (Bugs08 KERNA-6).
      */
     snprintf(command, sizeof command,
              "TZ=America/Chicago %s -bootstrap -profile profiles/pharo-time.profile -eval "
@@ -2527,7 +2531,7 @@ bugs6_low_chron(void)
              "['2026-10-09T00:00:00Z' asDateAndTime year] on: Error do: [:e | e messageText]} "
              "printString\" 2>&1", st2026);
     run(command, out, sizeof out);
-    expect(out, "(3 Friday Friday (Monday Tuesday Wednesday Thursday Friday ) false false "
+    expect(out, "(3 Sunday Friday (Monday Tuesday Wednesday Thursday Friday ) false false "
                 "true DateAndTime '0:01:00:00' 2026 )",
            "KERNA-26, 27, 28 and 30");
 
