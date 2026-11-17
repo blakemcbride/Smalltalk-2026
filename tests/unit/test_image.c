@@ -1053,8 +1053,12 @@
  *  3671 -> 3672 with Bugs08 COMP-29: TonelSource>>removeOthersNotIn:,
  *  which takes from the other classes a reloaded file held methods of
  *  the ones it no longer holds.
+ *
+ *  3672 -> 3674 with Bugs08 KERNB-19: Class>>copy, whose class pool holds
+ *  the class's own Associations, and Class>>removeClassVarName:, which
+ *  asks the installed class's subclasses when the receiver is its copy.
  */
-#define LIB_METHODS             3672
+#define LIB_METHODS             3674
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3718,7 +3722,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3381477);
+    check_integer("(SourceFiles at: 1) contents size", 3385220);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20109,6 +20113,43 @@ test_bugs8l_5a(void)
                  "(qs select: [:x | x class isBytes]) size. back. bw class isBytes. "
                  "(1 to: bw basicSize) collect: [:i | bw basicAt: i]} printString",
                  "(refused 10 0 (1 2 3 200 ) true (1 2 3 200 ) )");
+
+    /*
+     *  KERNB-19.  A redefinition that changes the shape and drops a class
+     *  variable a method still names is refused, as the same drop with the
+     *  shape unchanged always was: by a method of the class's own, and by
+     *  one of a subclass's only.  The value stays.  A variable nothing
+     *  names is dropped with the shape change as before.  Before:
+     *  (dropped nil dropped nil 0 2 ) -- the copy the reshape works on had
+     *  fresh Associations, which no method held, and no subclasses.
+     */
+    check_string("| n ms p r r2 | n := Object subclass: #Bugs8l5aN "
+                 "instanceVariableNames: 'a' classVariableNames: 'Cv' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. n class compile: "
+                 "'cv: x Cv := x' classified: 'x'. n compile: 'cv ^Cv' "
+                 "classified: 'x'. n cv: 42. r := [Object subclass: #Bugs8l5aN "
+                 "instanceVariableNames: 'a b' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. #dropped] on: "
+                 "Error do: [:e | e return: e messageText]. Object subclass: "
+                 "#Bugs8l5aM instanceVariableNames: 'a' classVariableNames: "
+                 "'Ev' poolDictionaries: '' category: 'Bugs8l5a'. ms := "
+                 "(Smalltalk at: #Bugs8l5aM) subclass: #Bugs8l5aMs "
+                 "instanceVariableNames: '' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. ms compile: 'ev "
+                 "^Ev' classified: 'x'. ms class compile: 'ev: x Ev := x' "
+                 "classified: 'x'. ms ev: 7. r2 := [Object subclass: "
+                 "#Bugs8l5aM instanceVariableNames: 'a b' classVariableNames: "
+                 "'' poolDictionaries: '' category: 'Bugs8l5a'. #dropped] on: "
+                 "Error do: [:e | e return: e messageText]. Object subclass: "
+                 "#Bugs8l5aP instanceVariableNames: 'a' classVariableNames: "
+                 "'Unused' poolDictionaries: '' category: 'Bugs8l5a'. p := "
+                 "Object subclass: #Bugs8l5aP instanceVariableNames: 'a b' "
+                 "classVariableNames: '' poolDictionaries: '' category: "
+                 "'Bugs8l5a'. ^{r. (Smalltalk at: #Bugs8l5aN) new cv. r2. "
+                 "(Smalltalk at: #Bugs8l5aMs) new ev. p classVarNames size. p "
+                 "instVarNames size} printString",
+                 "('Cv is still used in code of class Bugs8l5aN' 42 "
+                 "'Ev is still used in code of class Bugs8l5aMs' 7 0 2 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

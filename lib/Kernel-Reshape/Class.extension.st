@@ -35,3 +35,89 @@ Class >> copyForValidation [
 		[:index | newClass instVarAt: index put: (self instVarAt: index)].
 	^newClass
 ]
+
+{ #category : '*Kernel-Reshape' }
+Class >> copy [
+	"A copy of me that a redefinition can change and then install or
+	 throw away: 1983's, with the class pool copied the way 1983 copied
+	 it -- a new Dictionary holding the SAME Associations.
+
+	 A definition that changes the shape works on a copy, and applies
+	 the class-variable list to the copy's pool; a variable the new
+	 definition leaves out goes through removeClassVarName:, which
+	 refuses one that a method still names, by asking whether any method
+	 holds the pool's Association.  In 1983 a Dictionary copy shared its
+	 Associations, so that was the Association the methods hold.  Since
+	 Bugs3 B42 a Dictionary copy makes fresh ones (rightly: a copied
+	 dictionary written through at:put: wrote the original), and so the
+	 copy's binding was an object no method had ever held: the question
+	 answered no for every method, the variable was dropped, and the
+	 recompile that followed bound the methods to a nil in Undeclared,
+	 the value gone.  The same drop with the shape unchanged works on the
+	 class itself and was refused, `Cv is still used in code of class
+	 KbN' (Bugs08 KERNB-19).
+
+	 The pool is the one place a class copy must share and not copy: a
+	 binding is the variable, which the old methods still running and
+	 the recompiled ones must both read and write.  So the copy's pool is
+	 a new Dictionary -- adding or removing a variable on the copy leaves
+	 mine alone -- filled with my own Associations by add:, which keeps
+	 the Association it is given."
+
+	| newClass pool |
+	classPool isNil ifFalse: [
+		pool := classPool species new: classPool size.
+		classPool associationsDo: [:each | pool add: each]].
+	newClass := self class copy new
+		superclass: superclass
+		methodDict: methodDict copy
+		format: format
+		name: name
+		organization: organization copy
+		instVarNames: instanceVariables copy
+		classPool: pool
+		sharedPools: sharedPools.
+	Class instSize to: self class instSize do:
+		[:offset | newClass instVarAt: offset put: (self instVarAt: offset)].
+	^newClass
+]
+
+{ #category : '*Kernel-Reshape' }
+Class >> removeClassVarName: aString [
+	"Remove the class variable whose name is the argument, aString, from
+	 the names defined in the receiver, a class -- refused while a method
+	 of mine or of a subclass, either side, still names it.
+
+	 1983's, with one more set of classes asked.  A definition that
+	 changes the shape applies its class-variable list to a copy of the
+	 class (see copy), and a copy has no subclasses: 1983 asked
+	 `self withAllSubclasses', which for the copy is the copy alone, so a
+	 variable used only by a subclass's methods was dropped and those
+	 methods recompiled against a nil in Undeclared, where the same drop
+	 with the shape unchanged -- made on the class itself, subclasses and
+	 all -- was refused (Bugs08 KERNB-19).  When the class installed
+	 under my name is not me and holds this very Association, I am its
+	 copy and the variable is its variable, so its subclasses are asked
+	 too."
+
+	| aSymbol anAssoc installed classes |
+	aSymbol := aString asSymbol.
+	(classPool notNil and: [classPool includesKey: aSymbol])
+		ifFalse: [^self error: aString, ' is not a class variable'].
+	anAssoc := classPool associationAt: aSymbol.
+	classes := self withAllSubclasses asOrderedCollection.
+	installed := Smalltalk at: name ifAbsent: [nil].
+	(installed ~~ self
+		and: [(installed isKindOf: Class)
+		and: [(installed classPool associationAt: aSymbol ifAbsent: [nil]) == anAssoc]])
+			ifTrue: [classes addAll: installed allSubclasses].
+	classes do:
+		[:subclass |
+		(Array with: subclass with: subclass class) do:
+			[:classOrMeta |
+			(classOrMeta whichSelectorsReferTo: anAssoc) isEmpty
+				ifFalse: [^self error: aString
+							, ' is still used in code of class '
+							, classOrMeta name]]].
+	classPool removeKey: aSymbol
+]
