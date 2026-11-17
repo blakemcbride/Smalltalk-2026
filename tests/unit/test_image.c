@@ -1139,8 +1139,11 @@
  *  3707 -> 3712 with Bugs08 FILES-12: File and PosixFile>>
  *  asOldFileStream, PosixFile>>open, FileStream class>>oldFileNamed: and
  *  FileDirectory>>oldFile:, which open an old file without making it.
+ *
+ *  3712 -> 3713 with Bugs08 FILES-9 (Crypto): Crypto class>>bytes:,
+ *  which refuses what is not a String or a ByteArray.
  */
-#define LIB_METHODS             3712
+#define LIB_METHODS             3713
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3852,8 +3855,11 @@ test_browsing(void)
      *
      *  3428797 -> 3431743 with Bugs08 FILES-12: an old file is opened
      *  without being made.
+     *
+     *  3431743 -> 3433527 with Bugs08 FILES-9 (Crypto): what is hashed is
+     *  a String or a ByteArray.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3431743);
+    check_integer("(SourceFiles at: 1) contents size", 3433527);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20918,6 +20924,19 @@ test_bugs8l_5b(void)
                    " written should exit 1 (output in %s/out.txt)\n", dir);
         }
     }
+
+    /*
+     *  FILES-9, the Crypto item.  A number whose body is bytes -- a Float,
+     *  a LargePositiveInteger -- is refused by sha256:, hmacSha256:message:
+     *  and pbkdf2:salt:iterations: (and so PasswordHash hash:), as 42 was;
+     *  CryptoTest>>testWrongArgumentsRaise says so.  Before: the hash of
+     *  the number's internal bytes, and the test failed.
+     */
+    check_string("[Crypto sha256: (2 raisedTo: 100)] on: CryptoError do: "
+                 "[:e | e return: e messageText]",
+                 "not a String or a ByteArray: LargePositiveInteger");
+    check_string("(CryptoTest selector: #testWrongArgumentsRaise) run "
+                 "printString", "1 run, 1 passed, 0 failed, 0 errors");
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);

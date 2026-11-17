@@ -109,7 +109,15 @@ CryptoTest >> testWrongArgumentsRaise [
 	self should: [Crypto sha256: 42] raise: CryptoError.
 	self should: [Crypto sha256: nil] raise: CryptoError.
 	self should: [Crypto hmacSha256: 'k' message: #(1 2 3)] raise: CryptoError.
-	self should: [Crypto randomBytes: 'sixteen'] raise: CryptoError
+	self should: [Crypto randomBytes: 'sixteen'] raise: CryptoError.
+	"And a number whose body is bytes is not bytes anyone meant (Bugs08
+	 FILES-9): refused, as 42 is, and not hashed by its representation."
+	self should: [Crypto sha256: 3.5] raise: CryptoError.
+	self should: [Crypto sha256: (2 raisedTo: 100)] raise: CryptoError.
+	self should: [Crypto hmacSha256: (2 raisedTo: 100) message: 'm'] raise: CryptoError.
+	self should: [PasswordHash hash: (2 raisedTo: 100) iterations: 1000] raise: CryptoError.
+	self assert: (Crypto sha256: #abc) equals: (Crypto sha256: 'abc').
+	self assert: (Crypto sha256: (ByteArray with: 97 with: 98 with: 99)) equals: (Crypto sha256: 'abc')
 ]
 
 { #category : 'tests - entropy' }

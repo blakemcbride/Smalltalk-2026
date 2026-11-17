@@ -28,7 +28,9 @@ not stop the world', is the reason.
 
 Bytes are Strings, as they are everywhere else on this system -- the
 socket layer, the file layer, the database's bytesAt: -- and a String
-whose bytes are a digest is not for printing.  hex: is for that.
+whose bytes are a digest is not for printing.  hex: is for that.  What
+is hashed must be a String, a Symbol or a ByteArray, and anything else
+is refused with a CryptoError (see bytes:).
 
 An iteration count above maxIterations is refused.  A stored hash names
 its own count, and a stored hash from somewhere untrusted naming ten
@@ -58,18 +60,40 @@ Crypto class >> primCommand: commandInteger with: a with: b with: c [
 		commandInteger printString
 ]
 
+{ #category : 'private' }
+Crypto class >> bytes: anObject [
+	"anObject, when it is bytes a caller can have meant: a String, a
+	 Symbol or a ByteArray.  Anything else raises a CryptoError.
+
+	 The primitive takes any object whose body is bytes, and a Float and
+	 a LargePositiveInteger are such objects: `Crypto sha256: 3.5' and
+	 `Crypto sha256: (2 raisedTo: 100)' answered the hash of the number's
+	 internal bytes -- the second the SHA-256 of its thirteen
+	 little-endian digits -- where a SmallInteger, nil and an Array were
+	 refused.  A password that arrived from JSON as a large number was
+	 hashed by PasswordHash into a stored string that verify:against:,
+	 which takes only Strings, could never match (Bugs08 FILES-9, the
+	 Crypto item).  Nobody means a number's representation as its bytes;
+	 the caller who does can say so with a ByteArray."
+	((anObject isKindOf: String) or: [anObject isKindOf: ByteArray])
+		ifTrue: [^anObject].
+	^CryptoError new signal: 'not a String or a ByteArray: ',
+		anObject class name
+]
+
 { #category : 'hashing' }
 Crypto class >> sha256: aByteString [
 	"The SHA-256 digest of the bytes, as a 32-byte String."
 
-	^self primCommand: 1 with: aByteString with: nil with: nil
+	^self primCommand: 1 with: (self bytes: aByteString) with: nil with: nil
 ]
 
 { #category : 'hashing' }
 Crypto class >> hmacSha256: aKey message: aByteString [
 	"The HMAC-SHA256 of the message under the key (RFC 2104), 32 bytes."
 
-	^self primCommand: 2 with: aKey with: aByteString with: nil
+	^self primCommand: 2 with: (self bytes: aKey)
+		with: (self bytes: aByteString) with: nil
 ]
 
 { #category : 'hashing' }
@@ -83,7 +107,8 @@ Crypto class >> pbkdf2: aPassword salt: aSalt iterations: anInteger [
 		ifFalse: [^CryptoError new signal: 'iterations must be an Integer'].
 	(anInteger < 1 or: [anInteger > self maxIterations])
 		ifTrue: [^CryptoError new signal: 'iterations out of range: ', anInteger printString].
-	key := self primCommand: 3 with: aPassword with: aSalt with: anInteger.
+	key := self primCommand: 3 with: (self bytes: aPassword)
+		with: (self bytes: aSalt) with: anInteger.
 	key isNil ifTrue: [^CryptoError new signal: 'could not derive a key'].
 	^key
 ]
