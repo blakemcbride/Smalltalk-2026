@@ -1067,8 +1067,11 @@
  *
  *  3676 -> 3677 with Bugs08 KERNB-20: Class>>addClassVarName:, which
  *  takes the binding a method already holds from Undeclared.
+ *
+ *  3677 -> 3678 with Bugs08 KERNB-26: Behavior>>whichSelectorsReferTo:
+ *  special:byte:, which asks only CompiledMethods.
  */
-#define LIB_METHODS             3677
+#define LIB_METHODS             3678
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3732,7 +3735,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3392989);
+    check_integer("(SourceFiles at: 1) contents size", 3394655);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20439,6 +20442,26 @@ test_bugs8l_5a(void)
                  "| e messageText]} printString",
                  "(1 false (getA setA: ) "
                  "'Bugs8l5aZa is already used as a variable name in Bugs8l5aCv' )");
+
+    /*
+     *  KERNB-26.  An object in a method dictionary that is not a
+     *  CompiledMethod refers to nothing: allCallsOn:, allCallsOn:and: and
+     *  whichSelectorsReferTo: pass it by, a special selector included.
+     *  Before: (MessageNotUnderstood MessageNotUnderstood ...) --
+     *  refersToLiteral: sent to the ByteArray.
+     */
+    check_string("| c t | c := Object subclass: #Bugs8l5aNm "
+                 "instanceVariableNames: '' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. c addSelector: "
+                 "#zork withMethod: #[1 160 0 0 0 0 0 0]. c compile: 'quux "
+                 "^#bugs8l5aLit' classified: 'x'. c compile: 'plus ^3 + 4' "
+                 "classified: 'x'. t := [:b | [b value asArray] on: Error do: "
+                 "[:e | e class name]]. ^{t value: [Smalltalk allCallsOn: "
+                 "#bugs8l5aLit]. t value: [c whichSelectorsReferTo: "
+                 "#printString]. t value: [c whichSelectorsReferTo: #+]. t "
+                 "value: [Smalltalk allCallsOn: #bugs8l5aLit and: "
+                 "#bugs8l5aLit]} printString",
+                 "(('Bugs8l5aNm quux' ) () (plus ) ('Bugs8l5aNm quux' ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

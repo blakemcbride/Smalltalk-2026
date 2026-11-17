@@ -71,3 +71,41 @@ Behavior >> whichSelectorsReferTo: literal [
 	special := Smalltalk hasSpecialSelector: literal ifTrueSetByte: [:b | byte := b].
 	^self whichSelectorsReferTo: literal special: special byte: byte
 ]
+
+{ #category : '*Scope-Fixes' }
+Behavior >> whichSelectorsReferTo: literal special: specialFlag byte: specialByte [
+	"Answer a collection of selectors whose methods access the argument as
+	 a literal.
+
+	 1983's, asking only CompiledMethods.  Anything can be put in a method
+	 dictionary -- addSelector:withMethod: does not ask, and the VM runs
+	 or refuses whatever it finds there (Bugs5) -- and an object that is
+	 not a CompiledMethod has no literals and refers to nothing.  1983
+	 asked it anyway, so `Smalltalk allCallsOn:' either listed it for
+	 every literal or stopped at it with a doesNotUnderstand, depending
+	 on what the object was: in test_image every answer named the
+	 ByteArray test_bugs5 installs as Bugs5NotMethod>>bugs5Zork (Bugs08
+	 KERNB-26).
+
+	 And the selectors and the methods are taken together, under the lock
+	 their writers hold.  1983 read the methods array once and the
+	 selectors one at a time afterwards, and a method dictionary that
+	 grows or loses a key is replaced by become: -- so a compile into the
+	 class meanwhile could pair a method with another method's selector.
+	 The scan itself runs outside the lock."
+
+	| who selectors methods |
+	LibraryLocks holdingMethods: [ | dictionary |
+		dictionary := methodDict.
+		selectors := (1 to: dictionary basicSize)
+			collect: [:index | dictionary basicAt: index].
+		methods := dictionary methodArray copy].
+	who := OrderedCollection new.
+	1 to: (selectors size min: methods size) do: [:index | | method |
+		method := methods at: index.
+		((method isKindOf: CompiledMethod)
+		  and: [(method refersToLiteral: literal)
+		  or: [specialFlag and: [method scanFor: specialByte]]])
+			ifTrue: [who add: (selectors at: index)]].
+	^who
+]
