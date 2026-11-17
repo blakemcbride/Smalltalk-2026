@@ -1315,11 +1315,13 @@ primitive_full_collect(void)
      *  was SystemDictionary because this answered the receiver, and the
      *  number OM_collect already computes was thrown away.
      */
-    uint32_t    reclaimed = OM_collect();
-
-    ST_pop_n(1);
-    ST_push(OM_int_oop((st_int) reclaimed));
-    return 1;
+    /*
+     *  Through answer_positive, which makes a LargePositiveInteger of a
+     *  count a SmallInteger cannot hold: the Blue Book memory's hold 15
+     *  bits, and its collector can reclaim more than 16,383 objects in one
+     *  pass, which the plain push wrapped (Bugs08 BB-9).
+     */
+    return answer_positive(OM_collect(), 1);
 }
 
 /*
@@ -3389,9 +3391,12 @@ primitive_file_command(void)
             break;
         }
         posix_note_size(fd, size);      /*  the stream now knows the end  */
-        ST_pop_n(4);
-        ST_push(OM_int_oop((st_int) size));
-        return 1;
+        /*
+         *  A file of 16 KB is past the Blue Book memory's SmallIntegers,
+         *  and the plain push wrapped its size (Bugs08 BB-9); in the
+         *  threaded memory this is the push it was.
+         */
+        return answer_positive((uint64_t) size, 4);
     }
     case 6: {                                   /*  modification time  */
         int64_t when = fd < 0 ? -1 : st_file_mtime(fd);

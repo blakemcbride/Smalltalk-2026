@@ -627,6 +627,145 @@ test_bugs8_vm(void)
 }
 #endif
 
+#ifdef ST_OM_BB
+/*
+ *  ----------  Counts past a 15-bit SmallInteger (Bugs08 BB-9)  ----------
+ *
+ *  The Blue Book memory's SmallIntegers end at 16,383.  Primitive 250's
+ *  count of reclaimed objects and the file primitive's size of a file
+ *  were pushed as SmallIntegers unchecked, so a collection that reclaimed
+ *  more and a file longer than 16 KB came back wrapped; each answers a
+ *  LargePositiveInteger now, as primitive 95 and coreLeft do.
+ *
+ *  The 1983 image cannot reclaim that many -- its table holds 32,767
+ *  objects and more than 18,000 are live -- so this world is built by
+ *  hand: the guaranteed pointers as empty objects at the bottom of
+ *  segment 0, every other entry free, the lists swept from that, as the
+ *  loader sweeps them.
+ */
+static uint32_t bb9_base;
+
+static void
+bb9_world(void)
+{
+    uint32_t    entry;
+    uint16_t    location = 2;
+    st_oop      context;
+
+    st_om_ot_limit = ST_OT_WORDS;
+    for (entry = 0; entry + 1 < ST_OT_WORDS; entry += 2)
+        OM_set_free_bit((st_oop) entry, 1);
+    for (entry = 2; entry <= ST_SELECTOR_CANNOT_INTERPRET; entry += 2) {
+        OM_set_free_bit((st_oop) entry, 0);
+        OM_set_segment_bits((st_oop) entry, 0);
+        OM_set_location((st_oop) entry, location);
+        OM_set_count_bits((st_oop) entry, ST_HUGE_SIZE);
+        st_om_words[location]     = ST_HEADER_SIZE;
+        st_om_words[location + 1] = ST_NIL;
+        location += ST_HEADER_SIZE;
+    }
+    CHECK_EQ_INT(OM_rebuild_free_lists(), 0);
+    ST_interp_register();
+    ST_interp_install_roots(NULL);
+    context = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT,
+                                      ST_LARGE_CONTEXT_SLOTS);
+    OM_increase_ref(context);
+    st_vm.active_context = ST_NIL;
+    ST_set_active_context(context);
+    st_vm.corrupt_reason = NULL;        /*  it has no method; it is a frame  */
+    bb9_base = ST_CTX_TEMP_FRAME_START;
+}
+
+/*  Primitive `number' on a receiver and arguments; its answer, or 0.  */
+static st_oop
+bb9_call(unsigned number, st_oop receiver, unsigned argc, const st_oop *args)
+{
+    unsigned    i;
+    st_oop      answer = ST_OOP_INVALID;
+
+    st_vm.stack_pointer = bb9_base;
+    ST_push(receiver);
+    for (i = 0; i < argc; ++i)
+        ST_push(args[i]);
+    st_vm.argument_count = argc;
+    st_vm.success = 1;
+    if (ST_primitive_dispatch(number))
+        answer = ST_stack_top();
+    st_vm.stack_pointer = bb9_base;
+    return answer;
+}
+
+/*  A LargePositiveInteger's value, or -1 for anything else.  */
+static long
+bb9_large(st_oop p)
+{
+    long        v = 0;
+    uint32_t    n;
+
+    if (!OM_is_object(p) || OM_fetch_class(p) != ST_CLASS_LARGE_POSITIVE_INTEGER)
+        return -1;
+    for (n = OM_fetch_byte_length(p); n > 0; --n)
+        v = v * 256 + OM_fetch_byte(n - 1, p);
+    return v;
+}
+
+static void
+test_bugs8l_bb9(void)
+{
+    char        path[] = "/tmp/st2026-bb9-XXXXXX";
+    char        block[1000];
+    st_oop      args[3];
+    st_oop      answer;
+    st_oop      file;
+    st_oop      name;
+    uint32_t    i;
+    int         fd;
+    FILE       *f;
+
+    printf("  Bugs08 BB-9: counts past 16,383 answer LargePositiveIntegers\n");
+    if (OM_init() != 0) {
+        CHECK(0);
+        return;
+    }
+    bb9_world();
+
+    /*  20,000 objects nothing refers to, and one collection.  */
+    for (i = 0; i < 20000; ++i)
+        if (!OM_is_object(OM_instantiate_pointers(ST_CLASS_ARRAY, 0)))
+            break;
+    CHECK_EQ_INT(i, 20000);
+    answer = bb9_call(250, ST_SMALLTALK, 0, NULL);
+    CHECK_EQ_INT(bb9_large(answer), 20000);
+
+    /*  A file of 20,000 bytes, asked its size (command 3), then closed.  */
+    memset(block, 'x', sizeof block);
+    fd = mkstemp(path);
+    f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    for (i = 0; i < 20; ++i)
+        fwrite(block, 1, sizeof block, f);
+    fclose(f);
+    name = OM_instantiate_bytes(ST_CLASS_STRING, (uint32_t) strlen(path));
+    OM_increase_ref(name);
+    for (i = 0; i < strlen(path); ++i)
+        OM_store_byte(i, name, (uint8_t) path[i]);
+    file = OM_instantiate_pointers(ST_CLASS_ARRAY, 9);
+    OM_increase_ref(file);
+    OM_store_pointer(1, file, name);
+    args[0] = OM_int_oop(3);
+    args[1] = name;
+    args[2] = ST_NIL;
+    answer = bb9_call(130, file, 3, args);
+    CHECK_EQ_INT(bb9_large(answer), 20000);
+    args[0] = OM_int_oop(5);
+    (void) bb9_call(130, file, 3, args);
+    remove(path);
+    OM_shutdown();
+}
+#endif
+
 int
 main(void)
 {
@@ -639,6 +778,9 @@ main(void)
     test_bugs7g_kern();
 #ifdef ST_OM_MT
     test_bugs8_vm();
+#endif
+#ifdef ST_OM_BB
+    test_bugs8l_bb9();
 #endif
     test_the_report_counts_what_source_asks_for();
     test_a_named_primitive_is_not_just_117();
