@@ -959,8 +959,11 @@
  *  3626 -> 3627 with Bugs08 SCHED-1: Process>>signal:thenAnswer:, the body
  *  of a frame spliced under an unwind block or a stop in progress, which
  *  hands on what that frame returns.
+ *
+ *  3627 -> 3628 with Bugs08 SCHED-5: Delay class>>holdingAccessProtect:,
+ *  the queue's lock held at the timing priority.
  */
-#define LIB_METHODS             3627
+#define LIB_METHODS             3628
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3614,7 +3617,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3335779);
+    check_integer("(SourceFiles at: 1) contents size", 3337905);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15713,6 +15716,33 @@ test_bugs8l_2a(void)
                  "^{[stop isPending: e] on: Error do: [:x | x messageText]. "
                  "  stop isPending: e. stop isPending: Warning new} printString",
                  "(true false false )");
+
+    /*
+     *  SCHED-5.  A process inside Delay's AccessProtect section, preempted
+     *  there by the tick that wakes the timing process, went to the back
+     *  of its ready list holding the lock, and with every worker busy at
+     *  its priority no Delay in the image fired until that work ended.
+     *  wait and retire hold the lock at the timing priority now, and give
+     *  the priority back after.  A Delay subclass notes the priority it
+     *  is queued at (setResumption, three waits) and taken out of the
+     *  queue at (leaveQueue, a waiter behind the head terminated).
+     *  Before: (4 4 4 4 4 4 ).
+     */
+    check_string("| cls log q r | log := OrderedCollection new. "
+                 "cls := Delay subclass: #Bugs8lDelay instanceVariableNames: 'log' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'log: aLog log := aLog' classified: 'probe' notifying: nil. "
+                 "cls compile: 'setResumption log add: Processor activeProcess priority. "
+                 "  ^super setResumption' classified: 'probe' notifying: nil. "
+                 "cls compile: 'leaveQueue log add: Processor activeProcess priority. "
+                 "  ^super leaveQueue' classified: 'probe' notifying: nil. "
+                 "(cls forMilliseconds: 1) log: log; wait. "
+                 "q := [(cls forSeconds: 20) log: log; wait] fork. "
+                 "r := [(cls forSeconds: 30) log: log; wait] fork. "
+                 "Processor yield. r terminate. q terminate. "
+                 "log add: Processor activePriority; add: r priority. "
+                 "^log asArray printString",
+                 "(8 8 8 8 4 4 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -44,7 +44,13 @@ critical: waits inside the protected block and marks that it was had, so
 Process>>terminate can tell a process stopped just after the wait from one
 stopped just before it (Bugs5 OM-5).  The timing process also catches an
 Error per tick and reports it, so one bad Delay cannot stop every other
-(Bugs6 SCHED-7).  And what is given to delay: is checked there, when the Delay
+(Bugs6 SCHED-7).  And wait and retire hold the lock at the timing
+priority, the timing process's own (holdingAccessProtect:): a process
+holding it at its own priority could be preempted there by the very tick
+that wakes the timing process, and went to the back of its ready list,
+where with every worker busy at its priority nothing ran it again until
+that work ended -- the timing process blocked on the lock meanwhile, and
+every Delay in the image with it (Bugs08 SCHED-5).  And what is given to delay: is checked there, when the Delay
 is made, rather than discovered at armTimer with the lock held and the
 class variables half changed: a Float, a negative, or a duration wider
 than the timer counts is rounded, floored at zero, or refused with an
@@ -159,6 +165,43 @@ Delay class >> runTimingLoopOn: semaphore [
 		Processor signal: semaphore atTime: Time millisecondClockValue + retry \\ 1073741824.
 		retry < 1000 ifTrue: [retry := retry * 2].
 		pass on: Error do: failed]
+]
+
+{ #category : '*Concurrency' }
+Delay class >> holdingAccessProtect: aBlock [
+	"Evaluate aBlock with AccessProtect held, at the timing priority, and
+	 answer what it answers.  How wait and retire take the lock.
+
+	 Bugs08 SCHED-5.  There is no time slice and no priority inheritance,
+	 and a tick is drained by whichever worker reaches a bytecode boundary
+	 first: resuming the timing process there preempts what that worker
+	 runs, and preempted, a process goes to the BACK of its ready list.
+	 When that process was inside schedule or retire it went there
+	 holding AccessProtect, the timing process then blocked on the lock,
+	 and the holder ran again only when a worker took it from its list --
+	 behind every other process ready at its priority, which with every
+	 worker busy at that priority is when that work ends.  Until then no
+	 Delay in the image fired, of any priority: a priority-6 process that
+	 asked for 100 ms woke after 2,950, when the priority-4 computations
+	 beside it were done.  At the timing priority the holder is not
+	 preempted by the tick -- equal priorities do not preempt -- and the
+	 timing process waits for a section a few sends long, on the holder's
+	 own worker or another.  Raised before the lock is taken and lowered
+	 after it is given back, so the lock is never held below it; a
+	 process already at the timing priority or above, the timing process
+	 itself, is left as it is.  Lowered only if nothing has changed it
+	 meanwhile.  An exception put off to the end of the section by
+	 signalException: (a DeferredStop) is raised inside this, so its
+	 handler runs at the timing priority until it returns or resumes;
+	 that is the price of never holding the lock below it."
+	| active old timing |
+	active := Processor activeProcess.
+	old := active priority.
+	timing := Processor timingPriority.
+	old >= timing ifTrue: [^AccessProtect critical: aBlock].
+	active priority: timing.
+	^[AccessProtect critical: aBlock] ensure: [
+		active priority = timing ifTrue: [active priority: old]]
 ]
 
 { #category : '*Concurrency' }
@@ -386,8 +429,9 @@ Delay >> schedule [
 	 ends at a signal or at the time, whichever comes first (Bugs6
 	 FILES-8).  Such a waiter sends retire when it is done, which is
 	 nothing if my time has come already.  The class variables are
-	 changed as wait's comment says."
-	AccessProtect critical: [
+	 changed as wait's comment says.  The lock is held at the timing
+	 priority (holdingAccessProtect:)."
+	self class holdingAccessProtect: [
 	 self setResumption.
 	 ActiveDelay == self ifTrue: [
 		"Still the head although no longer waiting: resumed by a pass
@@ -604,8 +648,9 @@ Delay >> retire [
 	 AccessProtect held, so no arm for a newer head can be undone by it,
 	 and a signal the timer had already sent before the cancel finds
 	 ActiveDelay nil, or a head not yet due that it re-arms for, and is a
-	 wasted trip round the loop."
-	AccessProtect critical: [
+	 wasted trip round the loop.  The lock is held at the timing
+	 priority (holdingAccessProtect:)."
+	self class holdingAccessProtect: [
 		delayInProgress ifTrue: [
 			delayInProgress := false.
 			ActiveDelay == self
