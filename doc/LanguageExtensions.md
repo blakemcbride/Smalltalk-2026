@@ -64,8 +64,10 @@ $ ./st2026 -bootstrap -manifest sources/MANIFEST -eval '^3factorial'
 A unary selector needs no space before it, so `3factorial` is `3 factorial`,
 and `1.23s2` is `1.23 s2` by exactly the same rule. There is no `s` suffix in
 the Blue Book number grammar, so `s2` is an ordinary unary selector and Float
-does not implement it. Answering `nil` after a doesNotUnderstand is what this
-system does with every unimplemented unary send.
+does not implement it: `1.23s2` compiles, and running it raises
+`MessageNotUnderstood` for `s2`, as any unimplemented send does -- a handler
+can catch it, and under `-eval` with none the error is printed
+(`Message not understood: s2 (sent to a Float)`) and the exit status is 1.
 
 So the compiler is right and the note was wrong. What it costs is that adding
 scaled decimals is not a free extension the way `{`, `#[` and `<foo:>` were:
