@@ -24,6 +24,7 @@
 #include "profile.h"
 #include "doctest.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1003,6 +1004,172 @@ test_bugs8l_4a(void)
     }
 }
 
+/*
+ *  Bugs08 COMP-28: no file under lib/ defines one method twice.
+ *
+ *  Both readers take the later of two definitions of a method in one file
+ *  without a word, so the earlier is dead text -- the one a reader finds
+ *  first, and edits.  Five such pairs had collected in two files, three
+ *  of them different code (printElementsOn: kept its comment in the dead
+ *  copy, and flatCollect: answered a different class), and TonelWriter
+ *  drops the dead one on the next write-back, so even the text changed
+ *  without anyone choosing it.  The loaders still take the later one --
+ *  a file that loads today keeps loading -- and this is what stops the
+ *  tree collecting another.
+ */
+typedef struct {
+    char      **keys;               /*  "Class side selector" per method  */
+    unsigned    count;
+    unsigned    capacity;
+    const char *path;
+    unsigned    duplicates;
+} method_census;
+
+/*  The selector of a method pattern: its keywords run together, or its
+ *  first word.  The pattern is the source's first `lines' lines, since a
+ *  long one wraps.  */
+static void
+pattern_selector(const char *source, unsigned lines, char *out,
+                 size_t out_len)
+{
+    const char *p = source;
+    size_t      n = 0;
+    int         keyword = 0;
+    const char *end = source;
+
+    while (lines-- > 0) {
+        end += strcspn(end, "\r");
+        if (lines > 0 && *end)
+            ++end;
+    }
+
+    out[0] = '\0';
+    while (p < end) {
+        const char *word = p;
+
+        while (p < end && (isalnum((unsigned char) *p) || *p == '_'))
+            ++p;
+        if (p > word && p < end && *p == ':') {
+            ++p;
+            if (n + (size_t) (p - word) < out_len) {
+                memcpy(out + n, word, (size_t) (p - word));
+                n += (size_t) (p - word);
+                out[n] = '\0';
+            }
+            keyword = 1;
+        }  else if (!keyword && !out[0]) {
+            if (p == word)              /*  a binary selector  */
+                while (p < end && !isspace((unsigned char) *p))
+                    ++p;
+            snprintf(out, out_len, "%.*s", (int) (p - word), word);
+        }  else if (p == word)  {
+            ++p;
+        }
+        while (p < end && isspace((unsigned char) *p))
+            ++p;
+    }
+}
+
+static int
+census_method(const char *class_name, int class_side, const char *category,
+              const char *source, const char *file,
+              const st_source_lines *lines, void *user)
+{
+    method_census  *m = (method_census *) user;
+    char            selector[512];
+    char            key[768];
+    unsigned        i;
+
+    (void) category;
+    (void) file;
+    pattern_selector(source, lines->body > 1 ? lines->body - 1 : 1,
+                     selector, sizeof selector);
+    snprintf(key, sizeof key, "%s%s >> %s", class_name,
+             class_side ? " class" : "", selector);
+    for (i = 0; i < m->count; ++i) {
+        if (strcmp(m->keys[i], key) == 0) {
+            printf("  COMP-28 %s defines %s twice (the second at line %u)\n",
+                   m->path, key, lines->line);
+            ++m->duplicates;
+            return 1;
+        }
+    }
+    if (m->count == m->capacity) {
+        unsigned    want = m->capacity ? m->capacity * 2 : 64;
+        char      **grown = (char **) realloc(m->keys, want * sizeof *grown);
+
+        if (!grown)
+            return 0;
+        m->keys     = grown;
+        m->capacity = want;
+    }
+    m->keys[m->count] = (char *) malloc(strlen(key) + 1);
+    if (!m->keys[m->count])
+        return 0;
+    strcpy(m->keys[m->count++], key);
+    return 1;
+}
+
+static void
+test_no_method_twice(void)
+{
+    static const st_source_sink census_sink = {
+        NULL, NULL, NULL, census_method, NULL
+    };
+    st_names    files;
+    char        error[512];
+    unsigned    i;
+    unsigned    duplicates = 0;
+    unsigned    read = 0;
+
+    memset(&files, 0, sizeof files);
+    if (!PROFILE_expand_tree("lib", &files, error, sizeof error)) {
+        printf("  skipped the lib/ census: %s\n", error);
+        return;
+    }
+    for (i = 0; i < files.count; ++i) {
+        method_census   m;
+        unsigned        k;
+
+        memset(&m, 0, sizeof m);
+        m.path = files.items[i];
+        if (SRC_read(files.items[i], &census_sink, &m, error, sizeof error))
+            ++read;
+        duplicates += m.duplicates;
+        for (k = 0; k < m.count; ++k)
+            free(m.keys[k]);
+        free(m.keys);
+    }
+    CHECK(read > 300);
+    CHECK_EQ_INT(duplicates, 0);
+    SRC_names_free(&files);
+
+    /*  And the census sees one: the check is not vacuous.  */
+    {
+        method_census   m;
+        char            path[512];
+        unsigned        k;
+
+        if (write_text("Twice.class.st",
+                       "Class { #name : 'Twice', #superclass : 'Object' }\n\n"
+                       "Twice >> a: x b: y [ ^x ]\n\n"
+                       "Twice >> + other [ ^other ]\n\n"
+                       "Twice class >> a: x b: y [ ^y ]\n\n"
+                       "Twice >> a: p\n\tb: q [ ^q ]\n\n"
+                       "Twice >> + x [ ^x ]\n", path, sizeof path)) {
+            memset(&m, 0, sizeof m);
+            m.path = path;
+            CHECK(SRC_read(path, &census_sink, &m, error, sizeof error));
+            CHECK_EQ_INT(m.count, 3);
+            CHECK_EQ_INT(m.duplicates, 2);
+            for (k = 0; k < m.count; ++k)
+                free(m.keys[k]);
+            free(m.keys);
+            remove(path);
+        }
+    }
+}
+
 int
 main(void)
 {
@@ -1020,6 +1187,7 @@ main(void)
     test_profiles();
     test_bugs7f_comp();
     test_bugs8l_4a();
+    test_no_method_twice();
 
     return ST_TEST_END();
 }

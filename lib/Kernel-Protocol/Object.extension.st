@@ -178,11 +178,6 @@ Object >> isFraction [
 ]
 
 { #category : '*Kernel-Protocol' }
-Object >> isCollection [
-	^false
-]
-
-{ #category : '*Kernel-Protocol' }
 Object >> isArray [
 	^false
 ]

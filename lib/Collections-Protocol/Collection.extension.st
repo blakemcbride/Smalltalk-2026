@@ -57,15 +57,6 @@ Collection >> sorted: aBlock [
 ]
 
 { #category : '*Collections-Protocol' }
-Collection >> flatCollect: aBlock [
-	"Collect, then concatenate what each answer contains, one level deep."
-	| out |
-	out := OrderedCollection new.
-	self do: [:each | out addAll: (aBlock value: each)].
-	^out asArray
-]
-
-{ #category : '*Collections-Protocol' }
 Collection >> count: aBlock [
 	| n |
 	n := 0.
@@ -180,16 +171,6 @@ Collection >> min [
 		(first or: [each < best]) ifTrue: [best := each. first := false]].
 	first ifTrue: [^self emptyCheck].
 	^best
-]
-
-{ #category : '*Collections-Protocol' }
-Collection >> copyWithout: anObject [
-	^self reject: [:each | each = anObject]
-]
-
-{ #category : '*Collections-Protocol' }
-Collection >> isCollection [
-	^true
 ]
 
 { #category : '*Collections-Protocol' }
@@ -621,19 +602,6 @@ Collection >> isCollection [
 ]
 
 { #category : '*Collections-Protocol' }
-Collection >> printElementsOn: aStream [
-	"My elements between parentheses, separated by spaces.
-
-	 Factored out of printOn: in Pharo so that a subclass can keep the
-	 element listing and change what surrounds it -- which is why the tests
-	 send it directly rather than reading printString."
-	aStream nextPut: $(.
-	self do: [:element | aStream print: element]
-		separatedBy: [aStream space].
-	aStream nextPut: $)
-]
-
-{ #category : '*Collections-Protocol' }
 Collection >> addIfNotPresent: anObject [
 	"Add it unless I already have it, and answer it either way.
 
@@ -766,6 +734,10 @@ Collection >> printOn: aStream [
 { #category : '*Collections-Protocol' }
 Collection >> printElementsOn: aStream [
 	"My elements, parenthesised and space separated.
+
+	 Factored out of printOn: in Pharo so that a subclass can keep the
+	 element listing and change what surrounds it -- which is why the tests
+	 send it directly rather than reading printString.
 
 	 The maxPrint ceiling is 1983's and is kept: printing an unbounded
 	 collection into a debugger transcript is how a slow inspector becomes a

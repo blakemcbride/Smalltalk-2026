@@ -1040,8 +1040,13 @@
  *
  *  3673 -> 3675 with Bugs08 TESTS-1's two CryptoTest methods: HMAC keys
  *  of a block's length either side, and a password of a block's length.
+ *
+ *  3675 -> 3670 with Bugs08 COMP-28: the first of each method lib/
+ *  defined twice in one file is deleted -- Collection>>flatCollect:,
+ *  copyWithout:, isCollection and printElementsOn:, and
+ *  Object>>isCollection.
  */
-#define LIB_METHODS             3675
+#define LIB_METHODS             3670
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3705,7 +3710,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3378135);
+    check_integer("(SourceFiles at: 1) contents size", 3377618);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
