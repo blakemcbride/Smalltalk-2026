@@ -3552,7 +3552,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3282043);
+    check_integer("(SourceFiles at: 1) contents size", 3283314);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16717,6 +16717,51 @@ test_bugs8n_lib(void)
 }
 
 /*
+ *  Bugs08, group 1b's low-medium and low findings: the network, the HTTP
+ *  client and server, the REST server and the LLM client.  Image-side,
+ *  in-process doIts; every socket is on 127.0.0.1 at a port the system
+ *  picks, and no outside host is asked anything.
+ */
+static void
+test_bugs8l_1b(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  NET-2.  A process ended while it waited in Socket class>>connectTo:
+     *  port:timeout: left the socket being connected open for the life of
+     *  the image, and HttpClient connected outside its ensure:.  A
+     *  listener with a backlog of one that never accepts is filled until a
+     *  connect times out, so the next connects wait for an answer that
+     *  never comes; two HttpClient gets (the default connect timeout, and
+     *  none) and two plain connects are forked into that and terminated.
+     *  The count of open sockets must not move, none of the four may have
+     *  finished, and an ordinary connect still answers an open socket.
+     *  Before: (4 0 true ).
+     */
+    check_string("| l port fill t before url done r ok | "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 1. "
+                 "port := l localPort. fill := OrderedCollection new. done := 0. "
+                 "t := [[Socket connectTo: '127.0.0.1' port: port timeout: 300] "
+                 "  on: TimedOut do: [:e | e return: nil]]. "
+                 "[fill size < 20 and: [(fill add: t value) notNil]] whileTrue. "
+                 "before := Socket openCount. url := 'http://127.0.0.1:', port printString, '/'. "
+                 "{[HttpClient new get: url]. [HttpClient new connectTimeout: nil; get: url]. "
+                 " [(Socket connectTo: '127.0.0.1' port: port timeout: 5000) close]. "
+                 " [(Socket connectTo: '127.0.0.1' port: port) close]} do: [:b | | p | "
+                 "  p := [b value. done := done + 1] fork. "
+                 "  (Delay forMilliseconds: 50) wait. p terminate]. "
+                 "r := {Socket openCount - before. done}. "
+                 "fill do: [:s | s isNil ifFalse: [s close]]. l close. "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 4. "
+                 "ok := Socket connectTo: '127.0.0.1' port: l localPort timeout: 1000. "
+                 "r := r, {ok isOpen}. ok close. l close. ^r printString",
+                 "(0 0 true )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, group B's mediums: the scheduler and the concurrency classes.
  *  Image-side, in-process doIts, one worker.
  */
@@ -18314,6 +18359,7 @@ main(void)
     test_bugs8_lib();
     test_bugs8m_lib();
     test_bugs8n_lib();
+    test_bugs8l_1b();
     test_bugs8s_sched();
     test_bugs7f_net();
     test_bugs7f_gui();

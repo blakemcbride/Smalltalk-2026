@@ -290,17 +290,21 @@ HttpClient >> request: aMethod url: aUrlString body: aStringOrNil contentType: a
 		^NetError new signal: 'this build has no TLS, so it cannot fetch ', aUrlString,
 			' -- build with OpenSSL, or put a reverse proxy in front'].
 	self checkRequestLine: aMethod target: url path.
-	socket := connectTimeout isNil
+	total := self totalTimeout.
+	"The connect is INSIDE the protected block (Bugs08 NET-2).  Outside
+	 it, a process stopped between the connect answering and the ensure:
+	 beginning held a socket nothing would close; the connect itself
+	 closes what it was making when it is cut short."
+	^[socket := connectTimeout isNil
 		ifTrue: [Socket connectTo: url connectHost port: url port]
 		ifFalse: [Socket connectTo: url connectHost port: url port timeout: connectTimeout].
-	total := self totalTimeout.
-	^[url isSecure ifTrue: [socket startTls: url host timeout: readTimeout].
+	  url isSecure ifTrue: [socket startTls: url host timeout: readTimeout].
 	  stream := SocketStream on: socket.
 	  stream readTimeout: readTimeout.
 	  total isNil ifFalse: [stream deadlineIn: total].
 	  self write: aMethod url: url body: aStringOrNil contentType: aTypeOrNil on: stream.
 	  aBlock value: (HttpClientResponse readFrom: stream maxBodyBytes: maxBodyBytes method: aMethod)]
-		ensure: [socket close]
+		ensure: [socket isNil ifFalse: [socket close]]
 ]
 
 { #category : 'private' }

@@ -210,23 +210,38 @@ Socket class >> connectTo: hostString port: portInteger timeout: millisecondsOrN
 	deadline := millisecondsOrNil isNil
 		ifTrue: [nil]
 		ifFalse: [Time millisecondClockValue + millisecondsOrNil].
-	0 to: count - 1 do: [:i | | socket |
+	0 to: count - 1 do: [:i | | socket made |
 		socket := self new.
-		[socket setHandle: (self check:
-			(self primCommand: 11 with: hostString with: portInteger with: i)).
-		 [socket connectResult] whileFalse: [
-			deadline isNil
-				ifTrue: [socket waitWritable]
-				ifFalse: [ | left |
-					left := deadline - Time millisecondClockValue.
-					left <= 0 ifTrue: [
-						socket close.
-						^(TimedOut new) signal: 'no connection to ', hostString, ':',
-							portInteger printString, ' in ', millisecondsOrNil printString, ' ms'].
-					socket waitWritableTimeout: left]].
-		 ^socket]
-			on: NetError
-			do: [:e | socket close. last := e]].
+		"A CONNECT CUT SHORT CLOSES ITS SOCKET (Bugs08 NET-2).  The socket
+		 being connected belongs to this activation and to nobody else
+		 until it is answered, so a process terminated here -- a
+		 supervisor giving up on a host that does not answer the SYN, a
+		 user interrupting a doIt, valueWithin: around a fetch -- left it
+		 open for the life of the image: no finalizer closes a Socket, and
+		 twenty HttpClient gets stopped in their connect were twenty
+		 descriptors and twenty of the VM's slots that no collection gave
+		 back.  The NetError handler closed it for a refusal and the
+		 deadline closed it for a timeout; an unwind went past both.
+		 ifCurtailed: covers every way out that is not the ordinary one,
+		 and the ordinary one answers the socket from OUTSIDE the protected
+		 block, because a ^ through ifCurtailed: is itself a way out and
+		 would close the socket it was answering."
+		made := [[socket setHandle: (self check:
+				(self primCommand: 11 with: hostString with: portInteger with: i)).
+			 [socket connectResult] whileFalse: [
+				deadline isNil
+					ifTrue: [socket waitWritable]
+					ifFalse: [ | left |
+						left := deadline - Time millisecondClockValue.
+						left <= 0 ifTrue: [
+							socket close.
+							^(TimedOut new) signal: 'no connection to ', hostString, ':',
+								portInteger printString, ' in ', millisecondsOrNil printString, ' ms'].
+						socket waitWritableTimeout: left]].
+			 true] ifCurtailed: [socket close]]
+				on: NetError
+				do: [:e | socket close. last := e. false].
+		made ifTrue: [^socket]].
 	last isNil ifTrue: [
 		^(NetError new) signal: 'no address for ', hostString].
 	^(NetError new) errno: last errno; signal: last messageText
