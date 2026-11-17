@@ -20102,6 +20102,38 @@ test_bugs8l_5b(void)
         }
     }
 
+    /*
+     *  FILES-4.  `make clean' takes an image only with its changes file,
+     *  and a changes file only with its image: run in a directory of its
+     *  own with the build's images, the demo's, a desktop snapshot and an
+     *  image of somebody's beside them, it leaves the snapshot and the
+     *  other image and the changes file of each.  Before: [mine.im
+     *  snapshot.im ] -- `rm -f *.changes' took both changes files.
+     */
+    {
+        char    root[1024];
+
+        ++st_test_checks;
+        if (!getcwd(root, sizeof root)) {
+            ++st_test_failures;
+            printf("  FAIL FILES-4: getcwd\n");
+        } else {
+            snprintf(expression, sizeof expression,
+                "(mkdir %s/mc && cd %s/mc && touch st2026.image"
+                " st2026.image.changes demo.im demo.im.changes demo.changes"
+                " snapshot.im snapshot.changes mine.im mine.changes &&"
+                " make -s -f '%s/Makefile' clean >/dev/null 2>&1;"
+                " echo \"[$(ls | tr '\\n' ' ')]\")", dir, dir, root);
+            if (!bugs5_sys_output_has(dir, expression,
+                    "[mine.changes mine.im snapshot.changes snapshot.im ]")) {
+                ++st_test_failures;
+                keep = 1;
+                printf("  FAIL FILES-4: make clean should keep a snapshot's"
+                       " changes file (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);

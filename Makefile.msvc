@@ -558,3 +558,4 @@ clean:
 	@if exist st2026.pdb del st2026.pdb
 	@if exist st2026.ilk del st2026.ilk
 	@if exist demo.im del demo.im
+	@if exist demo.im.changes del demo.im.changes

@@ -794,9 +794,21 @@ unit-test: $(UNIT_BIN) $(VARIANT_BIN)
 #  demo's database is taken because it is made again, from demo/
 #  schema.sqlite, on the server's first start.
 #
+#  And a changes file goes only with the image it belongs to.  This was
+#  `rm -f *.changes', which spared snapshot.im and took snapshot.changes
+#  -- the file every method trailer of that image points into, and its
+#  undo of last resort -- so after `make clean' the next ./run snapshot
+#  found no changes file, made an empty one, and every method accepted
+#  before the save answered `position out of bounds' for its source
+#  (Bugs08 FILES-4).  An image this recipe removes takes `<image>.changes'
+#  with it, the name -bootstrap -o gives the file, and demo.im takes
+#  demo.changes too, the name a save from inside the image gives it.  A
+#  .changes beside a .im that stays, stays.
+#
 clean:
 	rm -rf build $(BIN)
-	rm -f *.image *.changes demo.im
+	for f in *.image demo.im; do rm -f "$$f" "$$f.changes"; done
+	rm -f demo.changes
 	rm -f screen*.pbm screen*.cov
 	rm -f st2026-*-test*.db st2026-*-test*.db-journal
 	rm -f st2026-parallel-file-test.txt
