@@ -851,6 +851,110 @@ test_crossing_object_release(void)
     CHECK_EQ_INT(OM_fetch_class(ST_NIL), nil_class);
 }
 
+/*
+ *  ----------  Compaction (Bugs08 BB-4)  ----------
+ *
+ *  A freed chunk went onto the list for its own size and was never joined
+ *  to the one beside it, and nothing ever slid objects together, so a
+ *  string concatenated in a loop -- each String a little longer than the
+ *  last, the last dropped -- left a trail of chunks each too small for the
+ *  next and carved the rest out of the large ones until there were none:
+ *  a String of 3,063 bytes failed with 789,978 words free.  The allocator
+ *  compacts and tries again now, as the Blue Book's does.  The loop goes
+ *  to 9,000 bytes; every object that was live before it must hold the
+ *  words it held, wherever it was moved to, and the census must be what
+ *  it was.  Last, after test_crossing_object_release, which needs the
+ *  crossing Array where the image put it.
+ */
+static uint32_t
+object_checksum(st_oop p)
+{
+    uint32_t    addr = OM_chunk_addr(p);
+    uint32_t    size = OM_size_bits(p);
+    uint32_t    h = 2166136261u;
+    uint32_t    i;
+
+    for (i = 0; i < size; ++i)
+        h = (h ^ st_om_words[addr + i]) * 16777619u;
+    return h;
+}
+
+static void
+test_compaction(void)
+{
+    uint32_t   *sums = (uint32_t *) calloc(ST_OT_ENTRIES, sizeof *sums);
+    uint8_t    *live = (uint8_t *) calloc(ST_OT_ENTRIES, 1);
+    uint32_t    entry;
+    uint32_t    len = 0;
+    uint32_t    changed = 0;
+    uint32_t    moved = 0;
+    uint32_t    objects;
+    om_census   c;
+    st_oop      s;
+    st_oop      t;
+
+    CHECK(sums != NULL && live != NULL);
+    if (!sums || !live) {
+        free(sums);
+        free(live);
+        return;
+    }
+    for (entry = 2; entry < st_om_ot_limit; entry += 2)
+        if (!OM_free_bit((st_oop) entry)) {
+            live[entry >> 1] = 1;
+            sums[entry >> 1] = object_checksum((st_oop) entry);
+        }
+    OM_census(&c);
+    objects = c.objects;
+    {
+        uint32_t    *where = (uint32_t *) calloc(ST_OT_ENTRIES, sizeof *where);
+
+        CHECK(where != NULL);
+        if (where)
+            for (entry = 2; entry < st_om_ot_limit; entry += 2)
+                if (live[entry >> 1])
+                    where[entry >> 1] = OM_chunk_addr((st_oop) entry);
+        s = OM_instantiate_bytes(ST_CLASS_STRING, 0);
+        CHECK(OM_is_object(s));
+        while (OM_is_object(s) && len < 9000) {
+            t = OM_instantiate_bytes(ST_CLASS_STRING, len + 3);
+            if (!OM_is_object(t)) {
+                printf("  a String of %u bytes failed with %u words free\n",
+                       len + 3, OM_core_left());
+                break;
+            }
+            OM_store_byte(len, t, 'a');
+            OM_deallocate(s);
+            s = t;
+            len += 3;
+        }
+        if (where) {
+            for (entry = 2; entry < st_om_ot_limit; entry += 2)
+                if (live[entry >> 1]
+                 && OM_chunk_addr((st_oop) entry) != where[entry >> 1])
+                    ++moved;
+            free(where);
+        }
+    }
+    CHECK_EQ_INT(len, 9000);
+    CHECK_EQ_INT(OM_fetch_byte_length(s), 9000);
+    CHECK_EQ_INT(OM_fetch_byte(8997, s), 'a');
+    for (entry = 2; entry < st_om_ot_limit; entry += 2)
+        if (live[entry >> 1]
+         && (OM_free_bit((st_oop) entry)
+          || object_checksum((st_oop) entry) != sums[entry >> 1]))
+            ++changed;
+    printf("  concatenated to %u bytes: %u objects moved, %u changed\n",
+           len, moved, changed);
+    CHECK(moved > 0);
+    CHECK_EQ_INT(changed, 0);
+    OM_deallocate(s);
+    OM_census(&c);
+    CHECK_EQ_INT(c.objects, objects);
+    free(sums);
+    free(live);
+}
+
 int
 main(void)
 {
@@ -878,6 +982,7 @@ main(void)
     test_allocation_churn();
     test_bugs7f_om();
     test_crossing_object_release();
+    test_compaction();
 
     status = ST_TEST_END();
     OM_shutdown();

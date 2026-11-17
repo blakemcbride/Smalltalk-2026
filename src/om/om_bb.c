@@ -641,6 +641,97 @@ chunk_alloc(uint32_t words, unsigned *out_segment, uint16_t *out_location)
     return 0;
 }
 
+/*
+ *  Slide every live chunk to the bottom of its segment, in address order,
+ *  and make the free lists again from what is left: one chunk per segment,
+ *  above the last object.
+ *
+ *  Bugs08 BB-4.  A freed chunk goes onto the list for its own size and is
+ *  never joined to the free chunk beside it, so a program that makes each
+ *  object a little larger than the last and drops the last -- a string
+ *  concatenated in a loop, a stream or collection growing -- left a trail
+ *  of chunks each too small for the next request and carved every new one
+ *  out of the large chunks that remained, until there were none: `s := s ,
+ *  'abc'' 1,100 times failed in String class>>new: with three quarters of
+ *  the heap free.  The Blue Book's allocateChunk: compacts the current
+ *  segment, then each other one, then reclaims inaccessible objects and
+ *  compacts again before it reports failure (ch. 30, compactCurrentSegment);
+ *  this memory only collected, which frees nothing that is not already
+ *  free.  instantiate does what the Blue Book does now, with all the
+ *  segments at once.
+ *
+ *  An object's identity is its table entry and stays where it is; only the
+ *  location word changes, so every oop held anywhere -- the interpreter's
+ *  registers, a C local, the async queue -- is still good.  What is not is
+ *  a raw pointer into the heap, which om_bb.h's OM_word_base already says
+ *  no caller may hold across an allocation; the display code re-reads its
+ *  Form after one for this reason.  The timer thread holds only oops.
+ *
+ *  Chunks are moved down, never up, and in address order, so a memmove
+ *  never overwrites a word not yet moved.  Each segment fills from
+ *  location 1, which keeps location 0 -- the free lists' terminator -- out
+ *  of every chunk that can be freed; nil, which the 1983 image has there,
+ *  stays where it is.  And a chunk may run on past the end of its segment
+ *  (see OM_rebuild_free_lists), so the next segment fills from where the
+ *  last chunk ended, not from the bottom.
+ */
+static int
+compare_u64(const void *a, const void *b)
+{
+    uint64_t    x = *(const uint64_t *) a;
+    uint64_t    y = *(const uint64_t *) b;
+
+    if (x < y)
+        return -1;
+    if (x > y)
+        return 1;
+    return 0;
+}
+
+static int
+compact(void)
+{
+    uint64_t   *live;
+    uint32_t    count = 0;
+    uint32_t    entry;
+    uint32_t    i = 0;
+    unsigned    segment;
+    uint32_t    carried = 0;        /*  where the last chunk ended  */
+
+    live = (uint64_t *) malloc(ST_OT_ENTRIES * sizeof *live);
+    if (!live)
+        return -1;
+    for (entry = 2; entry < st_om_ot_limit; entry += 2) {
+        st_oop  p = (st_oop) entry;
+
+        if (!OM_free_bit(p))
+            live[count++] = ((uint64_t) OM_chunk_addr(p) << 32) | p;
+    }
+    qsort(live, count, sizeof *live, compare_u64);
+    for (segment = 0; segment < ST_HEAP_SEGMENTS; ++segment) {
+        uint32_t    base = (uint32_t) segment << 16;
+        uint32_t    to   = carried > base + 1 ? carried - base : 1;
+
+        for (; i < count && (uint32_t) (live[i] >> 32) < base + ST_SEGMENT_WORDS;
+             ++i) {
+            uint32_t    addr = (uint32_t) (live[i] >> 32);
+            st_oop      p    = (st_oop) (live[i] & 0xFFFFFFFFu);
+            uint32_t    size = st_om_words[addr];
+
+            if (addr - base < to)
+                to = addr - base;           /*  never up: see above  */
+            if (addr != base + to)
+                memmove(&st_om_words[base + to], &st_om_words[addr],
+                        size * sizeof *st_om_words);
+            OM_set_location(p, (uint16_t) to);
+            to += size;
+        }
+        carried = base + to;
+    }
+    free(live);
+    return OM_rebuild_free_lists();
+}
+
 static st_oop
 instantiate(st_oop class_pointer, uint32_t data_words, unsigned pointer_bit,
             unsigned odd_bit, st_oop fill)
@@ -654,8 +745,14 @@ instantiate(st_oop class_pointer, uint32_t data_words, unsigned pointer_bit,
     if (total > 65535)
         return ST_OOP_INVALID;
     if (!chunk_alloc(total, &segment, &location)) {
-        /*  Out of heap: collect once and try again before giving up.  */
-        if (OM_collect() == 0 || !chunk_alloc(total, &segment, &location))
+        /*
+         *  Out of heap as the lists stand: compact and try again, then
+         *  collect, compact what that freed, and try once more before
+         *  giving up -- allocateChunk:'s order (BB-4; see compact).
+         */
+        if ((compact() != 0 || !chunk_alloc(total, &segment, &location))
+         && (OM_collect() == 0 || compact() != 0
+          || !chunk_alloc(total, &segment, &location)))
             return ST_OOP_INVALID;
     }
     p = ot_alloc();

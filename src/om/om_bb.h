@@ -468,9 +468,9 @@ extern uint32_t st_om_reclaimed;
 
 /*
  *  Derive the free lists and the object-table free chain from the object
- *  table by sweeping.  Called automatically after an image loads.  0, or -1
- *  with no memory to sort in, or OM_REBUILD_OVERLAP when two live chunks
- *  share words.
+ *  table by sweeping.  Called automatically after an image loads, and after
+ *  an allocation compacts the heap.  0, or -1 with no memory to sort in, or
+ *  OM_REBUILD_OVERLAP when two live chunks share words.
  */
 #define OM_REBUILD_OVERLAP      (-2)
 int     OM_rebuild_free_lists(void);
