@@ -1155,8 +1155,11 @@
  *  3719 -> 3720 with Bugs08 COMP-32: MessageNode>>printIfOn:indent:, which
  *  prints an or: whose argument is [false] as the or: the Decompiler now
  *  builds for it.
+ *
+ *  3704 -> 3705 with Bugs08 KERNA-24: Float>>//, exact by a number no Float
+ *  can stand for.
  */
-#define LIB_METHODS             3720
+#define LIB_METHODS             3721
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3943,8 +3946,10 @@ test_browsing(void)
      *
      *  3437759 -> 3439620 with Bugs08 COMP-32: MessageNode>>printIfOn:indent:
      *  and the Decompiler's jump sense.
+     *
+     *  3426868 -> 3427890 with Bugs08 KERNA-24: Float>>//.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3439620);
+    check_integer("(SourceFiles at: 1) contents size", 3440642);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -19387,6 +19392,18 @@ test_bugs8l_7(void)
                  "^(Object decompile: #zz32And:) decompileString",
                  "zz32And: t1 \r\t^t1 odd and: [true]");
     evaluate("Object removeSelector: #zz32Or:; removeSelector: #zz32And:. ^nil");
+
+    /*
+     *  KERNA-24.  // by a number no Float can stand for -- an Integer
+     *  past the largest double, a Fraction below the smallest -- is
+     *  worked out exactly.  Before: `-5.0 // (10 raisedTo: 400)' was 0
+     *  and `5.0 // (1 / (10 raisedTo: 400))' a ZeroDivide.
+     */
+    check_string("| b | b := 10 raisedTo: 400. ^{-5.0 // b. 5.0 // b. "
+                 "(5.0 // (1 / b)) = (5 * b). 5.0 // b negated. "
+                 "-5.0 // b negated. (-5.0 // (1 / b)) = (-5 * b). "
+                 "7.5 // 2. -7.5 // 2} printString",
+                 "(-1 0 true -1 0 true 3 -4 )");
 
     /*
      *  TESTS-5.  A doIt that runs out of this harness's budget inside a

@@ -762,6 +762,30 @@ Float >> exactRemainderOf: aSelector by: aNumber ifNot: aBlock [
 ]
 
 { #category : '*Kernel-Protocol' }
+Float >> // aNumber [
+	"My quotient by aNumber, floored, as an Integer: Number>>//'s
+	 `(self / aNumber) floor', except by a number that is not a Float and
+	 that no finite non-zero Float can stand for -- an Integer past the
+	 largest double, a Fraction below the smallest.  The division made
+	 such a divisor a Float first, an infinity or 0.0, so `-5.0 // (10
+	 raisedTo: 400)' was 0 where the floor of a small negative quotient is
+	 -1, and `5.0 // (1 / (10 raisedTo: 400))' a ZeroDivide for a divisor
+	 that is not zero (Bugs08 KERNA-24).  Those are worked out from my
+	 exact value instead, as exactRemainderOf:by:ifNot: does for rem: and
+	 \\; the answer is an Integer, so nothing is rounded.  An infinite or
+	 NaN receiver keeps Number>>//, which refuses to truncate it."
+	| float |
+	(aNumber isFloat not
+		and: [self isFinite
+		and: [aNumber isNumber
+		and: [aNumber ~= 0]]]) ifTrue: [
+			float := aNumber asFloat.
+			(float isFinite and: [float ~= 0.0])
+				ifFalse: [^self asExactFraction // aNumber]].
+	^super // aNumber
+]
+
+{ #category : '*Kernel-Protocol' }
 Float >> rem: aNumber [
 	"The remainder of dividing me by aNumber with the quotient truncated
 	 towards zero, carrying my sign -- EXACTLY, as C's fmod computes it.
