@@ -3202,25 +3202,23 @@ vm_send_has_room(uint32_t pushes, const char *why)
 /*
  *  A non-local return whose home method has already returned.
  *
- *  The selector is looked up before it is sent, because the 1983 library
- *  does not implement cannotReturn: -- it is named by SystemTracer as a
- *  special oop and nothing else.  Sending it blind would land in
- *  doesNotUnderstand:, which opens a NotifierView, which asks Sensor for
- *  the cursor position, which is the reporting recursion this file already
- *  guards against elsewhere.  With nobody to tell, behave as before: stop
- *  and keep the value.
+ *  cannotReturn: is sent whether or not the context's class has one.  The
+ *  1983 library does not implement it -- SystemTracer names it as a
+ *  special oop and nothing else -- and this used to look it up first and,
+ *  finding nothing, stop the run and keep the block's value as its
+ *  answer, which is a return off the bottom by another name: -eval
+ *  printed the value as the answer of the whole doIt and -serve stopped
+ *  every process (Bugs08 BB-2).  The Blue Book sends it regardless (ch.
+ *  28), and so does this now: in 1983 the send is not understood and
+ *  doesNotUnderstand: opens a notifier naming cannotReturn:, which is an
+ *  error the user sees, and which -eval ends as an unhandled error (Bugs07
+ *  COMP-8); a receiver with no doesNotUnderstand: either gets what
+ *  send_does_not_understand gives every such send, as mustBeBoolean does
+ *  (Bugs08 INTERP-6).  The st2026 library implements it, and raises.
  */
 static void
 send_cannot_return(st_oop ctx, st_oop result)
 {
-    st_oop  found = ST_NIL;
-
-    if (!OM_is_present(lookup_method(ST_SELECTOR_CANNOT_RETURN,
-                                     OM_fetch_class(ctx), &found))) {
-        st_vm.return_value = result;
-        st_vm.running = 0;
-        return;
-    }
     if (!vm_send_has_room(2, "a cannotReturn: with no room in its frame "
                              "for the context and the value"))
         return;
@@ -3542,6 +3540,35 @@ return_value(st_oop result)
 
         home   = st_vm.home_context;
         sender = OM_fetch_pointer(ST_CTX_SENDER, home);
+        /*
+         *  A home that has returned, or whose sender has: the Blue Book's
+         *  returnValue:to: sends cannotReturn: when the context it would
+         *  return to has a nil pc (ch. 28), and a context that returns has
+         *  its sender and pc made nil by do_return, as nilContextFields
+         *  does.  This arm went straight to do_return, which read the
+         *  dead home's nil sender as the bottom of the world: it kept the
+         *  block's value as the run's answer and stopped, so `Object new
+         *  zz04b value. ^#fellThrough' answered the 7 of `zz04b ^[^7]'
+         *  under -eval, and under -serve the whole image stopped (Bugs08
+         *  BB-2).  A home whose sender has returned is the other way the
+         *  return has nowhere to go: the home was abandoned by a `^' that
+         *  unwound through it, and its pc was left as it was.
+         *
+         *  A LIVE home with a nil sender is still the bottom of the world
+         *  and still returns there -- -eval's doIt is one, `#(5 6) do: [:x
+         *  | ^x * 1234567]' answers from it -- and a sender that is not a
+         *  context is do_return's to diagnose (INTERP-7).  The two reads
+         *  are all this adds to a block that returns to a live home, which
+         *  trace2's two do, so the trace is the trace it was.
+         */
+        if (OM_fetch_pointer(ST_CTX_IP, home) == ST_NIL
+         || (OM_is_object(sender)
+          && (OM_fetch_class(sender) == ST_CLASS_METHOD_CONTEXT
+           || OM_fetch_class(sender) == ST_CLASS_BLOCK_CONTEXT)
+          && OM_fetch_pointer(ST_CTX_IP, sender) == ST_NIL)) {
+            send_cannot_return(ctx, result);
+            return;
+        }
         discarded = frames_through(ctx, home);
         do_return(result, sender, 0);
         settle_depth_after_unwind(discarded);

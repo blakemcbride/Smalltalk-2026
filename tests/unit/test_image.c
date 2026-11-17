@@ -17253,6 +17253,40 @@ test_bugs8l_4b(void)
         "under pharo-collections a class should answer its variable names as"
         " a Set, as 1983 does");
 
+    /*
+     *  BB-2, under profiles/bluebook.  A `^' from a blockCopy: block whose
+     *  home had returned went to do_return with the home's nil sender,
+     *  which is the bottom of the world: the run stopped with the block's
+     *  value as its answer, so the first doIt printed 7 and never reached
+     *  #fellThrough.  The Blue Book sends cannotReturn:, which 1983 does
+     *  not implement, so the answer is the notifier for it.  The second
+     *  is a home abandoned by an `^' out of its own do: and then outlived
+     *  by its sender: its pc is live and its sender's is not, which the
+     *  Blue Book also refuses.  Before: `7', then `cannot run
+     *  Object>>zzS: a context whose instruction pointer is outside its
+     *  method's bytecodes'.  The third is a live home at the bottom of
+     *  the stack, which still returns there.
+     */
+    bugs8l_4b_profile_check("BB-2", "bluebook",
+        "Object compile: 'zz04b ^[^7]' classified: 'x'."
+        " Object new zz04b value. ^#fellThrough",
+        "stopped in a notifier: Message not understood: cannotReturn:",
+        "a bluebook block returning to a home that has returned should be"
+        " sent cannotReturn:");
+    bugs8l_4b_profile_check("BB-2", "bluebook",
+        "Object compile: 'zzS self zzH. ^#sDone' classified: 'x'."
+        " Object compile: 'zzH Smalltalk at: #ZzK put: [^#fromH]."
+        " #(1) do: [:x | ^#early]. ^#late' classified: 'x'."
+        " Object new zzS. (Smalltalk at: #ZzK) value. ^#fellThrough",
+        "stopped in a notifier: Message not understood: cannotReturn:",
+        "a bluebook block whose home's sender has returned should be sent"
+        " cannotReturn:");
+    bugs8l_4b_profile_check("BB-2", "bluebook",
+        "#(5 6) do: [:x | ^x * 1234567]",
+        "6172835",
+        "a bluebook block returning to a live home at the bottom of the"
+        " stack should answer from it");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
