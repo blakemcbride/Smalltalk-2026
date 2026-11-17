@@ -751,15 +751,27 @@ endif
 #  Each suite under a wall-clock limit, as the profile runs are (Bugs6
 #  DOCS-10): a suite that hangs is stopped and named rather than holding
 #  `make test' for ever.
-UNIT_SECONDS := $(if $(strip $(TSAN)$(ASAN)),14400,900)
+#
+#  Thirty minutes (Bugs08 FIXES-5).  The limit is for a hang, and it has to
+#  stand well clear of a suite that is merely slow: test_serve_faults,
+#  which starts a fresh -serve for many of its checks, takes eleven to
+#  fourteen minutes on a 32-CPU machine as its load varies, and fifteen
+#  left it a minute: a busier machine fails `make test' with every check
+#  passing, and the failure names no check.  Thirty keeps the room the
+#  limit had over that suite when it was set.
+#  Each suite's time is printed after it, so a suite that creeps toward
+#  the limit is seen before it reaches it.
+UNIT_SECONDS := $(if $(strip $(TSAN)$(ASAN)),14400,1800)
 
 unit-test: $(UNIT_BIN) $(VARIANT_BIN)
 	@status=0; \
 	for t in $(UNIT_BIN); do \
 	    echo "==> $$t"; \
+	    began=$$(date +%s); \
 	    ST2026_BIN=$(VARIANT_BIN) ST_TEST_DIR=$(TEST_DIR) \
 	        sh tools/timeout.sh -k 5 $(UNIT_SECONDS) "$$t"; \
 	    s=$$?; \
+	    echo "  $$t: $$(( $$(date +%s) - began )) s of $(UNIT_SECONDS)"; \
 	    if [ $$s -eq 124 ]; then echo "  $$t did not finish in $(UNIT_SECONDS) s"; fi; \
 	    [ $$s -eq 0 ] || status=1; \
 	done; \
