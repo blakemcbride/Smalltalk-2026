@@ -16923,6 +16923,37 @@ test_bugs8_lib(void)
 }
 
 /*
+ *  One -eval of a fresh bootstrap of profiles/<profile>.profile, passed if
+ *  its output holds `want'.  The doIt goes inside double quotes on a shell
+ *  line, so it may not hold a double quote, a dollar sign, a backquote or
+ *  a backslash.
+ */
+static void
+bugs8l_4b_profile_check(const char *id, const char *profile,
+                        const char *expression, const char *want,
+                        const char *why)
+{
+    char        dir[] = "/tmp/st2026-bugs8l-4b-XXXXXX";
+    char        command[4096];
+
+    ++st_test_checks;
+    if (!mkdtemp(dir)) {
+        ++st_test_failures;
+        printf("  FAIL %s: cannot make a scratch directory\n", id);
+        return;
+    }
+    snprintf(command, sizeof command,
+        ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+        " profiles/%s.profile -eval \"%s\"", profile, expression);
+    if (!bugs5_sys_output_has(dir, command, want)) {
+        ++st_test_failures;
+        printf("  FAIL %s: %s\n", id, why);
+    }
+    snprintf(command, sizeof command, "rm -rf %s", dir);
+    (void) system(command);
+}
+
+/*
  *  Bugs08, the library's lows (group 4b): collections, strings, numbers,
  *  and what pharo-collections and pharo-time put in place of 1983's.
  *  Image-side, in-process doIts under evaluate()'s twenty-million-bytecode
@@ -16951,6 +16982,27 @@ test_bugs8l_4b(void)
                  "  [(String with: $\xC3\xA9) asJsonString] on: JSONError do: "
                  "    [:e | #refused]} printString",
                  "(233 2 false true 4 'cafe' refused )");
+
+    /*
+     *  BB-7, under profiles/pharo-collections.  WeakArray was on the
+     *  profile's #exclude list, which drops a class from every package
+     *  that provides it, so the global was nil and WeakSet new,
+     *  WeakIdentitySet new and WeakArray new: all failed with new: sent
+     *  to nil; none of the profile's tests uses one.  It is superseded
+     *  now, as in pharo-weak.  The check makes each, and asks a WeakSet
+     *  to let go of an element nothing else holds.  Before: `new:' sent
+     *  to nil, then (nil ...).
+     */
+    bugs8l_4b_profile_check("BB-7", "pharo-collections",
+        "| w k n | w := WeakSet new. k := 'kept' copy."
+        " w add: k; add: 'gone' copy. Smalltalk garbageCollect."
+        " n := 0. w do: [:x | n := n + 1]."
+        " ^{(Smalltalk at: #WeakArray) name. (WeakSet new add: 1; add: 2; yourself) size."
+        " (WeakIdentitySet new add: #a; yourself) size. WeakOrderedCollection arrayType name."
+        " (WeakArray new: 3) size. n. w includes: k} printString",
+        "(WeakArray 2 1 WeakArray 3 1 true )",
+        "pharo-collections should have Pharo's WeakArray, and WeakSet and"
+        " WeakIdentitySet on it");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

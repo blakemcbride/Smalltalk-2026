@@ -51,9 +51,14 @@ than a test to excuse:
   Collections-Support and so was missing from our Collections-Weak import.
   One file of that package is imported; see its PROVENANCE.
 
-  WeakArray is excluded from lib/ here for the same reason pharo-weak
-  excludes it: this profile is running PHARO's, and two definitions of one
-  class is an error rather than a merge.
+  WeakArray is superseded here, as in pharo-weak: Pharo's, from
+  Collections-Weak, replaces lib/Kernel's.  It was EXCLUDED, and #exclude
+  drops a class wherever it comes from, so both providers went and the
+  global was nil: WeakSet new, WeakIdentitySet new and WeakArray new: all
+  failed with `new:' sent to nil, and WeakOrderedCollection arrayType
+  answered nil.  None of this profile's tests uses a WeakSet, so nothing
+  said so (Bugs08 BB-7).  #supersede is the mechanism that means `use the
+  other one'.
 
 testOtherDictionaryEquality passes.
 
@@ -82,9 +87,10 @@ Profile {
 	#dialect  : 'closures',
 	#exclude   : [ 'ManifestCollectionsUnordered', 'HashTableSizesTest',
 	               'OrderedDictionary', 'OrderedIdentityDictionary',
-	               'KeyedTree', 'KeyedTreeTest', 'WeakArray' ],
+	               'KeyedTree', 'KeyedTreeTest' ],
 	#supersede : [ 'Set', 'Dictionary', 'IdentityDictionary', 'IdentitySet',
-	               'Bag', 'MethodDictionary', 'WeakOrderedCollection' ],
+	               'Bag', 'MethodDictionary', 'WeakArray',
+	               'WeakOrderedCollection' ],
 	#packages : [ '../pharo/Collections-Unordered',
 	              '../pharo/Collections-Weak',
 	              '../lib/Collections-Weak-Compat',
