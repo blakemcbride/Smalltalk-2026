@@ -299,6 +299,22 @@ typedef struct {
      *  fact in var_decl.is_argument.
      */
     unsigned char name_is_argument[MAX_TEMPS];
+    /*
+     *  Which of `names' are out of scope but still hold their slot: a Blue
+     *  Book block's arguments and temporaries after its closing bracket.
+     *  A 1983 block has no frame, its arguments are temporaries of the
+     *  home method, and 1983's Encoder gives each distinctly named one a
+     *  slot of its own for the life of the method.  This compiler gave the
+     *  slot back when the block closed, so the next block's arguments took
+     *  it: a block that called an earlier sibling had its own argument
+     *  overwritten -- `b2 := [:q | b1 value: q + 1. q]' answered 6 for 5
+     *  -- where the method compiled by 1983's compiler in the same image
+     *  answered 5 (Bugs08 COMP-11).  Now the name is hidden at the bracket
+     *  and the slot kept.  resolve_for does not see a hidden name; a later
+     *  block argument of the SAME name takes its slot, as in 1983.  The
+     *  closure dialect does not use this: its blocks have frames.
+     */
+    unsigned char name_hidden[MAX_TEMPS];
 
     /*
      *  How many expressions, literal arrays and blocks are open around the
@@ -1581,7 +1597,7 @@ resolve_for(st_compiler *c, const char *name, int assigning)
      *  of answering.
      */
     for (i = c->name_count; i-- > 0; ) {
-        if (strcmp(c->names[i], name) == 0) {
+        if (!c->name_hidden[i] && strcmp(c->names[i], name) == 0) {
             /*
              *  1983's rule exactly: a METHOD argument cannot be stored
              *  into.  A block argument here is a temporary of the home
@@ -1651,7 +1667,7 @@ name_declared_since(const st_compiler *c, const char *name, unsigned from)
     unsigned    i;
 
     for (i = from; i < c->name_count; ++i) {
-        if (strcmp(c->names[i], name) == 0)
+        if (!c->name_hidden[i] && strcmp(c->names[i], name) == 0)
             return 1;
     }
     return 0;
@@ -1672,6 +1688,7 @@ add_name(st_compiler *c, const char *name, unsigned from, int is_argument)
         return 0;
     snprintf(c->names[c->name_count], MAX_NAME, "%s", name);
     c->name_is_argument[c->name_count] = (unsigned char) (is_argument != 0);
+    c->name_hidden[c->name_count] = 0;
     ++c->name_count;
     return 1;
 }
@@ -2319,6 +2336,8 @@ apply_pragma(st_compiler *c, const char *selector,
         if (c->name_count < MAX_TEMPS) {
             name_fits(c, args[1].text);
             snprintf(c->names[c->name_count], MAX_NAME, "%s", args[1].text);
+            c->name_is_argument[c->name_count] = 0;
+            c->name_hidden[c->name_count] = 0;
             ++c->name_count;
             if (c->name_count > c->max_names)
                 c->max_names = c->name_count;
@@ -2917,6 +2936,9 @@ compile_primary(st_compiler *c, var_ref *out_var)
         unsigned    argc = 0;
         unsigned    first_arg = c->name_count;
         unsigned    arg_slots[MAX_ARGS];
+        /*  Arguments that took a hidden slot of their name; see below.  */
+        unsigned    reused[MAX_ARGS];
+        unsigned    reused_count = 0;
         unsigned    jump_at;
         unsigned    temp_first = c->name_count;
         unsigned    temp_count = 0;
@@ -2947,11 +2969,32 @@ compile_primary(st_compiler *c, var_ref *out_var)
              *  block is how those variables get their values; give the
              *  argument a slot of its own and the method reads nil for ever.
              */
+            /*
+             *  The innermost name in scope first -- `[:x | ...]' inside a
+             *  scope that declares x shares that x -- and failing that a
+             *  hidden one: an earlier block's argument of the same name,
+             *  whose slot 1983 would give this one too (Bugs08 COMP-11).
+             *  It is in scope again until this block's bracket.
+             */
             slot = c->name_count;
-            for (k = 0; k < c->name_count; ++k) {
-                if (strcmp(c->names[k], c->token.text) == 0) {
+            for (k = c->name_count; k-- > 0; ) {
+                if (!c->name_hidden[k]
+                 && strcmp(c->names[k], c->token.text) == 0) {
                     slot = k;
                     break;
+                }
+            }
+            if (slot == c->name_count) {
+                for (k = c->name_count; k-- > 0; ) {
+                    if (c->name_hidden[k]
+                     && strcmp(c->names[k], c->token.text) == 0) {
+                        slot = k;
+                        break;
+                    }
+                }
+                if (slot != c->name_count && reused_count < MAX_ARGS) {
+                    c->name_hidden[slot] = 0;
+                    reused[reused_count++] = slot;
                 }
             }
             /*
@@ -3114,7 +3157,19 @@ compile_primary(st_compiler *c, var_ref *out_var)
         /*  The frame still has to hold them; see max_names.  */
         if (c->name_count > c->max_names)
             c->max_names = c->name_count;
-        c->name_count = first_arg;          /*  arguments leave scope  */
+        /*
+         *  The arguments and temporaries leave scope and keep their slots
+         *  (Bugs08 COMP-11; see name_hidden), and so do the inner blocks'
+         *  that are still listed after them.
+         */
+        {
+            unsigned    k;
+
+            for (k = first_arg; k < c->name_count; ++k)
+                c->name_hidden[k] = 1;
+            for (k = 0; k < reused_count; ++k)
+                c->name_hidden[reused[k]] = 1;
+        }
         return;
     }
     default:
@@ -3411,9 +3466,23 @@ compile_inline_block(st_compiler *c)
         fail(c, "expected ] closing an inlined block");
     /*
      *  The names go out of scope; their frame slots stay reserved, because
-     *  max_names is the high-water mark the frame is sized from.
+     *  max_names is the high-water mark the frame is sized from.  In the
+     *  Blue Book dialect the slots of the names this block declared, and of
+     *  the real blocks inside it, are not handed out again either: a real
+     *  block's arguments live in them, and a sibling block that reused one
+     *  would overwrite it while the first was running (Bugs08 COMP-11; see
+     *  name_hidden).
      */
-    c->name_count   = outer_names;
+    if (c->dialect == ST_DIALECT_CLOSURES) {
+        c->name_count = outer_names;
+    }  else  {
+        unsigned    k;
+
+        if (c->name_count > c->max_names)
+            c->max_names = c->name_count;
+        for (k = outer_names; k < c->name_count; ++k)
+            c->name_hidden[k] = 1;
+    }
     c->decl_visible = outer_visible;
 }
 

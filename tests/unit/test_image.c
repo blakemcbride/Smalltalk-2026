@@ -1617,13 +1617,15 @@ test_blocks_activate_separately(void)
     check_integer("(1 to: 10) inject: 0 into: [:a :b | a + b]", 55);
 
     /*
-     *  And the boundary, asserted rather than left to be discovered.  The
-     *  argument of the outer activation is gone after the inner one runs,
-     *  because both wrote the same home slot.  When Phase D lands this
-     *  answers 7 and the test changes with the behaviour it describes.
+     *  And the boundary, asserted rather than left to be discovered.  Two
+     *  blocks whose arguments have different names have a home slot each,
+     *  as 1983's Encoder gives them, so the outer activation's argument
+     *  is still there after the inner block has run: 7.  It was 99 while
+     *  the compiler gave a block's slot back at its closing bracket and the
+     *  next block's argument took it (Bugs08 COMP-11).
      */
     check_integer("| b c | c := [:m | m * 10]. b := [:n | (c value: 99). n]. "
-                  "^b value: 7", 99);
+                  "^b value: 7", 7);
 }
 
 /*
@@ -1696,17 +1698,20 @@ test_closures(void)
     check_integer("^(1 to: 10) detect: [:i | i > 6]", 7);
 
     /*
-     *  And the boundary Phase B recorded.  As a Blue Book block this
-     *  answers 99, because both blocks are given the same home slot; as
-     *  closures each argument is its own.  The assertion changes with the
-     *  behaviour it describes, which is what it was written for.
+     *  And the boundary Phase B recorded.  As closures each argument is
+     *  its own.  As Blue Book blocks it is too, now that two blocks whose
+     *  arguments have different names have a home slot each, as 1983's
+     *  Encoder gives them; it answered 99 while the second block's argument
+     *  took the slot the first block had given back (Bugs08 COMP-11).  The
+     *  assertion changes with the behaviour it describes, which is what it
+     *  was written for.
      */
     check_integer("| b c | c := [:m | m * 10]. b := [:n | (c value: 99). n]. "
                   "^b value: 7", 7);
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
     check_integer("| b c | c := [:m | m * 10]. b := [:n | (c value: 99). n]. "
-                  "^b value: 7", 99);
+                  "^b value: 7", 7);
 }
 
 /*
@@ -15287,6 +15292,21 @@ test_bugs8l_3a(void)
                  "cls := Smalltalk at: #Bugs8lFo. "
                  "^{cls new a. cls organization categories asArray. cls category} printString",
                  "(1 (don't use fine ) Bugs8l )");
+
+    /*
+     *  COMP-11.  In the Blue Book dialect a block's argument keeps its
+     *  home-frame slot for the life of the method, so a block that calls
+     *  an earlier sibling keeps its own argument, and a do: after a
+     *  collect: leaves the collected blocks' variable alone.  Before: (6 7 ),
+     *  q and z sharing the slots of p and i; 1983's own compiler answers
+     *  (5 3 ) for the same text.
+     */
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+    check_string("| b1 b2 r | b1 := [:p | p * 2]. b2 := [:q | b1 value: q + 1. q]. "
+                 "r := (1 to: 3) collect: [:i | [i]]. #(7) do: [:z | z]. "
+                 "^(Array with: (b2 value: 5) with: (r at: 1) value) printString",
+                 "(5 3 )");
+    test_dialect = ST_DIALECT_CLOSURES;
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

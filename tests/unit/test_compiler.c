@@ -1236,6 +1236,43 @@ test_literal_ceiling(void)
     CHECK(code.literal_count <= 63);
 }
 
+/*
+ *  Bugs08, the compiler group's lows done by worker 3a: COMP-11, COMP-2,
+ *  COMP-5 and COMP-14, as the C compiler and its lexer read them.  The
+ *  image-side halves are test_bugs8l_3a in test_image.c.
+ */
+static void
+test_bugs8l_3a(void)
+{
+    /*
+     *  COMP-11.  In the Blue Book dialect a block's argument is a
+     *  temporary of the home frame, and it keeps its slot for the life of
+     *  the method, as 1983's Encoder gives it: [:p | p] has p in
+     *  temporary 0 and [:q | q] after it has q in temporary 1 (the store
+     *  is 105, the read 17), and the header counts both.  The slot was
+     *  given back at the closing bracket, q took temporary 0 as well, and
+     *  a block that called its sibling had its own argument overwritten.
+     */
+    {
+        st_compile_context  ctx = context();
+        st_compiled_code    code;
+
+        CHECK_CODE("foo ^[:p | p] value: [:q | q]",
+                   "sibling blocks' arguments have slots of their own",
+                   137, 118, 200, 164, 3, 104, 16, 125,
+                   137, 118, 200, 164, 3, 105, 17, 125, 202, 124);
+        symbol_count = 0;
+        CHECK(COMPILE_to_bytecodes("foo ^[:p | p] value: [:q | q]", &ctx,
+                                   &code) == 0);
+        CHECK_EQ_INT((int) code.temporary_count, 2);
+        /*  And one name in two blocks is still one slot, temporary 0.  */
+        CHECK_CODE("foo ^[:p | p] value: [:p | p]",
+                   "one name, one slot",
+                   137, 118, 200, 164, 3, 104, 16, 125,
+                   137, 118, 200, 164, 3, 104, 16, 125, 202, 124);
+    }
+}
+
 int
 main(void)
 {
@@ -1263,6 +1300,7 @@ main(void)
     test_inlined_or_real_is_decided_by_lookahead();
     test_what_reading_pharo_found();
     test_literal_ceiling();
+    test_bugs8l_3a();
 
     return ST_TEST_END();
 }
