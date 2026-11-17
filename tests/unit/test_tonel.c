@@ -952,6 +952,55 @@ test_bugs8l_4a(void)
         DOCTEST_free(&examples);
         remove(path);
     }
+
+    /*
+     *  COMP-25.  A profile key the reader does not know, a list key given
+     *  one string, a single-valued key given a list and a key given twice
+     *  are each refused, naming the file and the key.  Before: each was
+     *  dropped and the profile expanded, without the package.  A profile
+     *  that says what it means still expands, and a list key may be nil.
+     */
+    {
+        static const struct {
+            const char *body;
+            const char *refusal;
+        } cases[] = {
+            { "#package : [ 'x' ]", "unknown key '#package'" },
+            { "#packages : 'x'", "#packages must be a list" },
+            { "#dialect : [ 'closures' ]", "#dialect must be one value" },
+            { "#packages : [ ], #packages : [ 'x' ]",
+              "#packages is given twice" },
+            { "#dialect : 'closures', #packages : [ ], #exclude : nil",
+              NULL }
+        };
+        unsigned    k;
+
+        for (k = 0; k < sizeof cases / sizeof *cases; ++k) {
+            char        text[256];
+            st_names    files;
+            int        *dialects = NULL;
+            int         ok;
+
+            snprintf(text, sizeof text, "Profile { #name : 'p', %s }\n",
+                     cases[k].body);
+            if (!write_text("p.profile", text, path, sizeof path))
+                continue;
+            memset(&files, 0, sizeof files);
+            ok = PROFILE_expand(path, &files, &dialects, error, sizeof error);
+            if (cases[k].refusal) {
+                CHECK(!ok);
+                CHECK(strstr(error, cases[k].refusal) != NULL);
+                CHECK(strstr(error, path) != NULL);
+                if (!strstr(error, cases[k].refusal))
+                    printf("  COMP-25 case %u: %s\n", k, error);
+            }  else  {
+                CHECK(ok);
+                SRC_names_free(&files);
+                free(dialects);
+            }
+            remove(path);
+        }
+    }
 }
 
 int

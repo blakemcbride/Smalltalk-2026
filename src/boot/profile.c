@@ -552,6 +552,73 @@ add_manifest(expansion *e, const char *path, int dialect)
 
 /*  ----------  A profile  ----------  */
 
+/*
+ *  Every key of a profile is one of the eight the manual lists, holds the
+ *  kind of value that key takes, and is given once; anything else is
+ *  refused, naming the file and the key.
+ *
+ *  The reader looked keys up by name and ignored every other pair, and a
+ *  list key whose value was not a list read as no list.  So a misspelt
+ *  key (`#package'), a list written as the single string `#name' and
+ *  `#dialect' take just above it (`#packages : 'lib/MyStuff''), or a key
+ *  given twice -- where the reader took the first and a reader of the
+ *  file takes the second -- all built and wrote an image without the
+ *  package, exit 0, and the first sign was `nil doesNotUnderstand: #new'
+ *  from whatever used it (Bugs08 COMP-25).  An unknown dialect was
+ *  already refused by name; now everything else the reader would have
+ *  dropped is.  A list key may still say nil, which is no list.
+ */
+static int
+keys_are_known(const st_ston_pair *pairs, unsigned count, const char *path,
+               char *error, size_t error_len)
+{
+    static const struct {
+        const char *key;
+        int         is_list;
+    } known[] = {
+        { "name", 0 },          { "dialect", 0 },
+        { "requires", 1 },      { "packages", 1 },
+        { "manifests", 1 },     { "files", 1 },
+        { "exclude", 1 },       { "supersede", 1 }
+    };
+    unsigned    i;
+
+    for (i = 0; i < count; ++i) {
+        unsigned    k;
+        unsigned    j;
+
+        for (k = 0; k < sizeof known / sizeof *known; ++k)
+            if (strcmp(pairs[i].key, known[k].key) == 0)
+                break;
+        if (k == sizeof known / sizeof *known) {
+            snprintf(error, error_len, "%s: unknown key '#%s' (a profile "
+                     "has #name, #requires, #dialect, #packages, #manifests,"
+                     " #files, #exclude and #supersede)", path, pairs[i].key);
+            return 0;
+        }
+        for (j = 0; j < i; ++j) {
+            if (strcmp(pairs[j].key, pairs[i].key) == 0) {
+                snprintf(error, error_len, "%s: #%s is given twice", path,
+                         pairs[i].key);
+                return 0;
+            }
+        }
+        if (pairs[i].is_nil)
+            continue;
+        if (known[k].is_list && !pairs[i].is_list) {
+            snprintf(error, error_len, "%s: #%s must be a list, "
+                     "[ '...', '...' ]", path, pairs[i].key);
+            return 0;
+        }
+        if (!known[k].is_list && pairs[i].is_list) {
+            snprintf(error, error_len, "%s: #%s must be one value, not a "
+                     "list", path, pairs[i].key);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int
 expand_one(expansion *e, const char *path, unsigned depth)
 {
@@ -598,6 +665,12 @@ expand_one(expansion *e, const char *path, unsigned depth)
     if (!SRC_ston_object(&cursor, pairs, &count, ST_STON_MAX_PAIRS,
                          detail, sizeof detail)) {
         snprintf(e->error, e->error_len, "%s: %s", path, detail);
+        free(text);
+        return 0;
+    }
+
+    if (!keys_are_known(pairs, count, path, e->error, e->error_len)) {
+        SRC_ston_free(pairs, count);
         free(text);
         return 0;
     }

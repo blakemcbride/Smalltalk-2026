@@ -205,6 +205,11 @@ Profile {
 \end{tabular}
 \end{center}
 
+Every key but \ctp{\#name} and \ctp{\#dialect} takes a list, even of one
+item. A key not in the table, a list key given a single string, and a key
+given twice are each refused, naming the profile and the key, so that a
+misspelling cannot build an image without the package it meant.
+
 Build and run it:
 
 \begin{sh}
