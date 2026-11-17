@@ -906,8 +906,11 @@
  *
  *  3596 -> 3597 with Bugs08 NET-7: LLM>>reading:do:, so a reply that is
  *  JSON in the wrong shape is an LLMError.
+ *
+ *  3597 -> 3598 with Bugs08 NET-9: RestDispatcher>>failed:core:in:, the
+ *  envelope for a Login or a Logout that raised any Error.
  */
-#define LIB_METHODS             3597
+#define LIB_METHODS             3598
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3561,7 +3564,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3293372);
+    check_integer("(SourceFiles at: 1) contents size", 3294586);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16991,6 +16994,79 @@ test_bugs8l_1b(void)
                  "run value: (t chunked: '{\"message\":{\"content\":\"ok\"}}')} "
                  "printString",
                  "(LLMError LLMError LLMError LLMError LLMError 'ok' )");
+
+    /*
+     *  NET-9.  A Login that raised anything but a RestError -- the demo's,
+     *  binding a `username' that is a JSON array -- left the dispatcher as
+     *  an HTTP 500 `internal server error', where every other failed login
+     *  is the envelope's `Invalid login.'.  A back end's Login that raises
+     *  a plain Error is now that envelope, logged; before, the Error left
+     *  handle:.  Then the demo's own Login, through SQLite: a name that is
+     *  an array or an object is refused before the lookup, as a password
+     *  that is not text is, and costs a verify like a wrong password.
+     *  Before: (Error ) and ((nil DbError DbError ) false ).
+     */
+    {
+        const char *dir = st_test_path("bugs8l-net9");
+        const char *db  = st_test_path("bugs8l-net9.db");
+        char        sub[1024];
+        char        expression[2048];
+        FILE       *f;
+
+        mkdir(dir, 0755);
+        snprintf(sub, sizeof sub, "%s/Login.class.st", dir);
+        if ((f = fopen(sub, "w")) != NULL) {
+            fputs("Class { #name : 'Login', #superclass : 'Object', #category : 'bugs8l' }\n\n"
+                  "{ #category : 'x' }\nLogin class >> login: u password: p outjson: o request: r [\n"
+                  "\t^Error new signal: 'parameter 1 would not bind as JSONArray'\n]\n", f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "| crlf srv d json r | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "srv := RestServer new backendDirectory: '%s'; requireAuthentication: true; yourself. "
+                 "d := RestDispatcher on: srv. "
+                 "json := '{\"_class\":\"\",\"_method\":\"Login\",\"username\":[\"x\"],\"password\":\"p\"}'. "
+                 "r := [ | h | h := d handle: (HttpRequest readFrom: (ReadStream on: "
+                 "  'POST /rest HTTP/1.1', crlf, 'Host: x', crlf, 'Content-Type: application/json', crlf, "
+                 "  'Content-Length: ', json size printString, crlf, crlf, json) maxBodyBytes: 100000). "
+                 "  {h status. (JSONObject fromString: h body) at: '_ErrorMessage'}] "
+                 "  on: Error do: [:e | {e class name}]. "
+                 "(Smalltalk at: #Login ifAbsent: [nil]) ifNotNil: [:c | TonelSource forget: c. "
+                 "  c removeFromSystem]. "
+                 "^r printString", dir);
+        check_string(expression, "(200 'Invalid login.' )");
+
+        unlink(db);
+        snprintf(expression, sizeof expression,
+                 "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s;') close. true] "
+                 "on: Error do: [:e | false]", db);
+        if (evaluate(expression) == ST_TRUE) {
+            snprintf(expression, sizeof expression,
+                     "| c login req r t0 t1 t2 try | "
+                     "c := DbConnection open: 'DRIVER=SQLITE3;Database=%s;'. "
+                     "r := OrderedCollection new. "
+                     "[c execute: 'create table users (user_id integer, user_name varchar(40), "
+                     "user_password varchar(200), user_active char(1))'. "
+                     "c execute: 'insert into users values (1, ''ada'', ?, ''Y'')' "
+                     "with: {PasswordHash hash: 'secret'}. "
+                     "login := (RestServiceLoader on: 'demo/backend') classFor: 'Login'. "
+                     "req := (RestRequest server: RestServer new httpRequest: nil injson: nil "
+                     "outjson: nil) db: c; yourself. "
+                     "try := [:u :p | [login login: u password: p outjson: Dictionary new "
+                     "request: req] on: Error do: [:e | e class name]]. "
+                     "t0 := Time millisecondClockValue. r add: (try value: 'ada' value: 'wrong'). "
+                     "t1 := Time millisecondClockValue. r add: (try value: #('ada') value: 'secret'); "
+                     "add: (try value: Dictionary new value: 'secret'). "
+                     "t2 := Time millisecondClockValue] "
+                     "ensure: [c close. login notNil ifTrue: "
+                     "[TonelSource forget: login. login removeFromSystem]]. "
+                     "^{r asArray. (t2 - t1) // 2 * 4 >= (t1 - t0)} printString", db);
+            check_string(expression, "((nil nil nil ) true )");
+        } else
+            printf("  skipped NET-9 through SQLite: no SQLITE3 driver\n");
+        unlink(db);
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -38,10 +38,17 @@ Login class >> login: username password: password outjson: outjson request: requ
 	 verify spendAVerifyOn: spends, two hundred: one request a name said
 	 which accounts exist (Bugs07 NET-6).  Refused here, every such login
 	 costs the same verify whoever it names, and the database is asked
-	 nothing, for any name."
+	 nothing, for any name.
+
+	 SO IS A NAME THAT IS NOT TEXT (Bugs08 NET-9).  A `username' that was
+	 a JSON array or object went to the query as it came, would not bind,
+	 and the DbError left the dispatcher as an HTTP 500 in five
+	 milliseconds -- the one failed login that cost nothing.  Refused
+	 here, it is `Invalid login.' after a verify like any other."
 	| rec stored |
 	request db isNil ifTrue: [^nil].
-	password isString ifFalse: [self spendAVerifyOn: password. ^nil].
+	(password isString and: [username isString])
+		ifFalse: [self spendAVerifyOn: password. ^nil].
 	rec := request db
 		fetchOne: 'select user_id, user_password from users where user_name = ? and user_active = ''Y'''
 		with: (Array with: username).

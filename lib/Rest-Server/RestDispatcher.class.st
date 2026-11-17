@@ -361,8 +361,8 @@ RestDispatcher >> core: methodName request: request [
 			user := self login: (injson at: 'username') password: (injson at: 'password') request: request.
 			outjson at: 'uuid' put: user uuid.
 			self success: request]
-			on: RestError
-			do: [:e | self failure: e messageText code: e errorCode in: outjson]].
+			on: Error
+			do: [:e | self failed: e core: methodName in: outjson]].
 	methodName = 'Logout' ifTrue: [
 		^[ | user |
 			user := server userCache findUser: (injson at: '_uuid').
@@ -374,9 +374,34 @@ RestDispatcher >> core: methodName request: request [
 				server userCache removeUser: user uuid.
 				outjson at: 'success' put: true.
 				self success: request]]
-			on: RestError
-			do: [:e | self failure: e messageText code: e errorCode in: outjson]].
+			on: Error
+			do: [:e | self failed: e core: methodName in: outjson]].
 	^self failure: 'Incorrect internal method call.' code: -1 in: outjson
+]
+
+{ #category : 'private - serving' }
+RestDispatcher >> failed: anError core: methodName in: outjson [
+	"The envelope for a Login or a Logout that raised anError.
+
+	 ANY ERROR, NOT ONLY A RestError (Bugs08 NET-9).  These two handled
+	 RestError alone, so anything else the application's Login class
+	 raised left the envelope altogether: the demo's Login, binding a
+	 `username' that was a JSON array, raised a DbError, and the reply
+	 was an HTTP 500 `internal server error' -- which Kiss's front end,
+	 reading every reply as JSON, shows as nothing -- where doc/REST-
+	 SERVER.md promises `always HTTP 200; errors are in the document'.  A
+	 service's own Error has always been turned into the envelope by
+	 serve:method:request:; this is the same net for the framework's own
+	 methods.  A RestError is answered as it was.  Anything else is
+	 logged, as serve:method:request: logs it, and a failed login says
+	 `Invalid login.' as every other failed login does: the client is
+	 not told what the Login class tripped on."
+	(anError isKindOf: RestError) ifTrue: [
+		^self failure: anError messageText code: anError errorCode in: outjson].
+	self log: anError in: '' method: methodName.
+	^self failure: (methodName = 'Login' ifTrue: ['Invalid login.'] ifFalse: [anError messageText])
+		code: -1
+		in: outjson
 ]
 
 { #category : 'private - login' }
