@@ -35,6 +35,15 @@ closes — a 413 for a body over its limit, a proxy's 401 — is that reply,
 not the failed send: the reply is read, and only when there is none is
 the send's `NetError` raised.
 
+## What a URL is
+
+`http://` or `https://`, a host (an IPv6 address in brackets), an optional
+port — empty is the scheme's own — and the path and query, sent as they
+were written; a fragment is never sent. Any other scheme, a URL that does
+not begin with its scheme, one with no host, and one holding a space or a
+control character are a `NetError` before anything is connected: a
+mistyped `httpss://` is refused, never fetched as plain HTTP.
+
 ## What a request carries
 
 `Host`, `User-Agent: Smalltalk-2026`, `Accept: */*` and `Connection:

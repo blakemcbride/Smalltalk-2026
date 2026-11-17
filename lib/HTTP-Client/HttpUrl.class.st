@@ -12,7 +12,9 @@ No more than that: no user and password, no fragment (it is dropped, since
 it is never sent), no percent-decoding
 -- the path is sent as it was given, which is what a caller who wrote it
 wants.  A URL with no `://', or no host, is refused with a NetError, and so
-is one holding a space or a control character: see setFromString:.
+is one holding a space or a control character, and one whose scheme -- at
+the front, before the `://' -- is not http or https: see setFromString:.
+An empty port, `http://host:/', is the scheme's own.
 isSecure says whether the scheme is https, which the client answers with
 TLS when the build has it and refuses by name when it does not.
 "
@@ -43,11 +45,25 @@ HttpUrl >> setFromString: aString [
 	(aString anySatisfy: [:c | c asInteger <= 32 or: [c asInteger = 127]])
 		ifTrue: [^NetError new signal:
 			'a URL with a space or a control character in it: ', aString printString].
-	i := 0.
-	1 to: aString size - 2 do: [:k |
-		(i = 0 and: [(aString copyFrom: k to: k + 2) = '://']) ifTrue: [i := k]].
+	"THE SCHEME IS AT THE FRONT AND IS HTTP OR HTTPS (Bugs08 NET-21).  It
+	 was whatever came before the first `://' anywhere in the text, and
+	 nothing looked at it: `httpss://', `ftp://' and `x://' were all
+	 fetched, as plain HTTP to port 80 since only exactly `https' meant
+	 TLS -- so a typo that lost the caller's TLS sent the request,
+	 Authorization header and all, in clear text -- and a URL that had
+	 lost its scheme, `host:8080/api?next=http://other/p', took the
+	 scheme `host:8080/api?next=http' and went to `other'.  A scheme is
+	 RFC 3986's ALPHA *( ALPHA / DIGIT / + / - / . ) at the very start,
+	 and only http and https are fetched; anything else is a NetError
+	 before a connection is made."
+	i := (aString notEmpty and: [self isSchemeStart: aString first]) ifTrue: [2] ifFalse: [0].
+	i > 0 ifTrue: [
+		[i <= aString size and: [self isSchemeCharacter: (aString at: i)]] whileTrue: [i := i + 1].
+		(i + 2 <= aString size and: [(aString copyFrom: i to: i + 2) = '://']) ifFalse: [i := 0]].
 	i = 0 ifTrue: [^NetError new signal: 'not a URL: ', aString printString].
 	scheme := (aString copyFrom: 1 to: i - 1) asLowercase.
+	(scheme = 'http' or: [scheme = 'https']) ifFalse: [
+		^NetError new signal: 'not an http or https URL: ', aString printString].
 	rest := aString copyFrom: i + 3 to: aString size.
 	"THE AUTHORITY ENDS AT THE FIRST `/', `?' OR `#', as RFC 3986 says,
 	 and not at the first slash alone: `http://127.0.0.1?x=1' had the host
@@ -79,11 +95,29 @@ HttpUrl >> setFromString: aString [
 					host := hostPort copyFrom: 1 to: colon - 1.
 					portText := hostPort copyFrom: colon + 1 to: hostPort size]].
 	host isEmpty ifTrue: [^NetError new signal: 'a URL with no host: ', aString printString].
+	"An empty port is the scheme's own, as RFC 3986 section 3.2.3 says:
+	 `http://host:/' is port 80, where it was `not a port' (Bugs08
+	 NET-21)."
+	(portText notNil and: [portText isEmpty]) ifTrue: [portText := nil].
 	portText isNil
 		ifTrue: [port := scheme = 'https' ifTrue: [443] ifFalse: [80]]
 		ifFalse: [
 			port := self portFrom: portText.
 			port isNil ifTrue: [^NetError new signal: 'not a port: ', aString printString]]
+]
+
+{ #category : 'private' }
+HttpUrl >> isSchemeStart: aCharacter [
+	"An ASCII letter: what a scheme begins with (RFC 3986 section 3.1)."
+	^aCharacter asInteger < 128 and: [aCharacter isLetter]
+]
+
+{ #category : 'private' }
+HttpUrl >> isSchemeCharacter: aCharacter [
+	"An ASCII letter or digit, `+', `-' or `.': what the rest of a scheme
+	 is made of (RFC 3986 section 3.1)."
+	^aCharacter asInteger < 128
+		and: [aCharacter isLetter or: [aCharacter isDigit or: ['+-.' includes: aCharacter]]]
 ]
 
 { #category : 'private' }

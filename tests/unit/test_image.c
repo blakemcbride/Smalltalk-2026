@@ -933,8 +933,12 @@
  *  3608 -> 3610 with Bugs08 NET-20: HttpClient>>checkNotFraming:, the
  *  three headers the client keeps to itself, and headerValueAt:, the
  *  caller's value written in place of a default.
+ *
+ *  3610 -> 3612 with Bugs08 NET-21: HttpUrl>>isSchemeStart: and
+ *  isSchemeCharacter:, a scheme read from the front of a URL as RFC 3986
+ *  writes it.
  */
-#define LIB_METHODS             3610
+#define LIB_METHODS             3612
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3588,7 +3592,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3316401);
+    check_integer("(SourceFiles at: 1) contents size", 3318178);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16498,6 +16502,29 @@ test_bugs8l_2b(void)
                  "  collect: [:n | [HttpClient new headerAt: n put: '0'. 'set'] "
                  "    on: Error do: [:e | 'refused']]) printString",
                  "('refused' 'refused' 'refused' 'set' )");
+
+    /*
+     *  NET-21.  HttpUrl took for its scheme whatever came before the
+     *  first `://' anywhere and never looked at it, and only exactly
+     *  `https' meant TLS: `httpss://' and `ftp://' were fetched as plain
+     *  HTTP to port 80, and a URL that had lost its scheme took its host
+     *  and path from a `://' in its query.  The scheme is at the front
+     *  and is http or https now, and an empty port is the scheme's own.
+     *  Before: ('httpss 127.0.0.1 80 /x' 'ftp 127.0.0.1 80 /x' 'a URL
+     *  with no host: ...' '127.0.0.1:21511/api?next=http 127.0.0.1 80 /p'
+     *  'https h 443 /' 'not a port: ...' 'not a port: ...' '1http h 80
+     *  /' 'ht-tp h 80 /' 'not a URL: ...' ).
+     */
+    check_string("^(#('httpss://127.0.0.1/x' 'ftp://127.0.0.1/x' 'file:///etc/passwd' "
+                 "  '127.0.0.1:21511/api?next=http://127.0.0.1/p' 'HTTPS://h/' "
+                 "  'http://127.0.0.1:/empty' 'http://[::1]:/x' '1http://h/' 'ht-tp://h/' "
+                 "  'http:/h/') collect: [:u | [ | x | x := HttpUrl fromString: u. "
+                 "    x scheme, ' ', x host, ' ', x port printString, ' ', x path] "
+                 "    on: NetError do: [:e | (e messageText copyUpTo: $:), ':']]) printString",
+                 "('not an http or https URL:' 'not an http or https URL:' "
+                 "'not an http or https URL:' 'not a URL:' 'https h 443 /' "
+                 "'http 127.0.0.1 80 /empty' 'http [::1] 80 /x' 'not a URL:' "
+                 "'not an http or https URL:' 'not a URL:' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
