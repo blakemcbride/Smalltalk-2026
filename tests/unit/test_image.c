@@ -3729,7 +3729,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3390886);
+    check_integer("(SourceFiles at: 1) contents size", 3391659);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20393,6 +20393,31 @@ test_bugs8l_5a(void)
                  "new foo. g organization categoryOfElement: #bar. g "
                  "organization categories asArray} printString",
                  "(accessing 2 As yet unclassified (accessing As yet unclassified ) )");
+
+    /*
+     *  KERNB-14.  addCategory: of a heading already where it would go is
+     *  a no-op -- the default heading alone above all, which recursed --
+     *  and a heading elsewhere still moves, as 1983's did: b before c
+     *  stays, a with no nextHeading goes last, c before a stays.
+     *  Before: ((As yet unclassified ) recursed ...).
+     */
+    check_string("| k o r | k := Object subclass: #Bugs8l5aOrg "
+                 "instanceVariableNames: '' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. k compile: 'foo "
+                 "^1' classified: 'x'. k removeSelector: #foo. o := k "
+                 "organization. o removeEmptyCategories. r := "
+                 "OrderedCollection new. r add: (o instVarAt: 2) copy. r add: "
+                 "([o addCategory: #'As yet unclassified'. #ok] on: "
+                 "RecursionDepthExceeded do: [:e | e return: #recursed]). r "
+                 "add: (o instVarAt: 2) copy. k compile: 'a ^1' classified: "
+                 "'a'. k compile: 'b ^2' classified: 'b'. k compile: 'c ^3' "
+                 "classified: 'c'. o removeEmptyCategories. o addCategory: #b "
+                 "before: #c. r add: o categories asArray. o addCategory: #a. "
+                 "r add: o categories asArray. o addCategory: #c before: #a. r "
+                 "add: o categories asArray. r add: (o listAtCategoryNamed: "
+                 "#a) asArray. ^r asArray printString",
+                 "((As yet unclassified ) ok (As yet unclassified ) (a b c ) "
+                 "(b c a ) (b c a ) (a ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

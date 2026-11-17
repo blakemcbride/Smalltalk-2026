@@ -73,23 +73,36 @@ ClassOrganizer >> changeFromString: aString [
 
 { #category : '*Concurrency' }
 ClassOrganizer >> addCategory: heading before: nextHeading [
-	| nextIndex elements |
+	| index nextIndex elements |
 	"Add a new category named heading.  If nextHeading is specified (not nil)
 	and can be found, then INSERT before that entry.  Otherwise ADD it at the end.
-	If heading already exists, then MOVE it where it would have gone otherwise."
+	If heading already exists, then MOVE it where it would have gone otherwise.
+
+	 1983's, asking first whether a heading that is already there is
+	 already where it would go -- last, for no nextHeading or one that is
+	 not there; just before nextHeading; or nextHeading itself -- and then
+	 doing nothing.  1983 moved it regardless, by removing it and adding
+	 it again, and for the default heading when it is the only one that
+	 never ends: removeCategory: puts the default straight back into a
+	 list it has emptied, so the add finds it already there again.  The
+	 ordinary state of a class whose methods are all unclassified or all
+	 removed; the Browser's `add protocol' of that name died with
+	 RecursionDepthExceeded inside the Classes lock (Bugs08 KERNB-14)."
 
 	LibraryLocks holdingClasses: [
-	(categoryArray indexOf: heading) > 0
+	index := categoryArray indexOf: heading.
+	nextIndex := categoryArray indexOf: nextHeading
+							ifAbsent: [categoryArray size+1].
+	index > 0
 		ifTrue:  "already there - maybe move"
-			["slow but sure;  remove all, then insert all"
+			[(nextIndex = index or: [nextIndex = (index + 1)]) ifFalse: [
+			"slow but sure;  remove all, then insert all"
 			elements := self listAtCategoryNamed: heading.	"Save elements"
 			elements do: [:elt | self removeElement: elt].
 			self removeCategory: heading.		"Remove old entry"
 			self addCategory: heading before: nextHeading.	"Now insert anew"
-			self classifyAll: elements under: heading]			"And restore elements"
+			self classifyAll: elements under: heading]]			"And restore elements"
 		ifFalse: [
-	nextIndex := categoryArray indexOf: nextHeading
-							ifAbsent: [categoryArray size+1].
 	categoryArray := categoryArray  "insert before nextIndex"
 			copyReplaceFrom: nextIndex
 			to: nextIndex-1
