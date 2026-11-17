@@ -1119,8 +1119,12 @@
  *  fontFor:face:, underlinedFontFor: and unUnderlinedFontFor: through
  *  it, which take an emphasis code past the font array as the last
  *  font.
+ *
+ *  3699 -> 3700 with Bugs08 GUI-15: BitEditor
+ *  class>>locateMagnifiedView:scale:, which waits for the placing click
+ *  to end.
  */
-#define LIB_METHODS             3699
+#define LIB_METHODS             3700
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3814,8 +3818,11 @@ test_browsing(void)
      *
      *  3418714 -> 3421662 with Bugs08 GUI-8: TextStyle's three face
      *  look-ups and fontIndexFor: in lib/Graphics-Fixes.
+     *
+     *  3421662 -> 3423205 with Bugs08 GUI-15: BitEditor
+     *  class>>locateMagnifiedView:scale: in lib/Graphics-Fixes.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3421662);
+    check_integer("(SourceFiles at: 1) contents size", 3423205);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17183,6 +17190,34 @@ test_bugs8l_6a(void)
                  "^((#(5 9 12) collect: [:i | row value: i]) "
                  "  collect: [:r | r = (row value: s fontArray size)]) printString",
                  "(true true true )");
+
+    /*
+     *  GUI-15.  BitEditor class>>locateMagnifiedView:scale: answered on the
+     *  press of the click that places the editor; the scheduler then put
+     *  the pointer at the new window's centre and the editor, finding red
+     *  still down, painted a black cell there.  It answers on the release
+     *  now.  The red button goes down at 100@100, the placing runs in a
+     *  process of its own, and it has no answer until the button comes up.
+     *  The process is forked only once red is seen, because the loop that
+     *  waits for the press is 1983's and never yields.  Before: the
+     *  rectangle at once, in the first check.
+     */
+    GFX_inject_mouse(100, 100);
+    GFX_inject_button(130, 1);
+    check_string("Processor yield. Smalltalk at: #Bugs8lBitEd put: nil. "
+                 "Sensor redButtonPressed ifFalse: [^'red is not down']. "
+                 "Smalltalk at: #Bugs8lBitEdProcess put: [Smalltalk at: #Bugs8lBitEd put: "
+                 "  (BitEditor locateMagnifiedView: (Form extent: 4@4) scale: 4)] fork. "
+                 "Processor yield. Processor yield. "
+                 "^(Smalltalk at: #Bugs8lBitEd) printString",
+                 "nil");
+    GFX_inject_button(130, 0);
+    check_string("Processor yield. Processor yield. Processor yield. "
+                 "^(Smalltalk at: #Bugs8lBitEd) printString",
+                 "100@100 corner: 116@166");
+    evaluate("(Smalltalk at: #Bugs8lBitEdProcess ifAbsent: [nil]) ifNotNil: [:p | p terminate]. "
+             "Smalltalk removeKey: #Bugs8lBitEd ifAbsent: [nil]; "
+             "  removeKey: #Bugs8lBitEdProcess ifAbsent: [nil]. ^1");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
