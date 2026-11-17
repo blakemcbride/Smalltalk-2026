@@ -51,12 +51,25 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 
 	 Everything else is Xerox's, in Xerox's order -- the superclass
 	 change, the reserved-name check, the format -- because the Browser
-	 and TonelReader both depend on which of those happens when."
+	 and TonelReader both depend on which of those happens when.
 
-	| old new usedNames invalid oldSuperMeta newInstVarArray |
+	 But the two superclasses' subclass lists are edited only once every
+	 check has passed (Bugs08 KERNB-24).  Xerox edited them first, and
+	 the receiver is the copy a definition builds, so a definition the
+	 sixty-four-field or reserved-name check then refused had already
+	 put that copy into the new superclass's subclasses: `B subclass: #A
+	 instanceVariableNames: ''x''' for an A under Object, x in B, raised
+	 `x is reserved' and left B with a subclass named A that was not A,
+	 which allSubclasses, the Browser's hierarchy and the next reshape of
+	 B -- laying out every subclass again -- then took for one.  The
+	 checks read the new superclass's names, so the superclass field is
+	 set first, on the copy alone, which a refusal throws away."
+
+	| old new usedNames invalid oldSuper oldSuperMeta newInstVarArray |
 	old := self allInstVarNames.
 	usedNames := #(self super thisContext true false nil ) asSet.
 	newInstVarArray := Scanner new scanFieldNames: newInstVarString.
+	oldSuper := superclass.
 	(invalid := superclass ~~ newSuper)
 		ifTrue:
 			["superclass changed"
@@ -68,13 +81,7 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 							, ', so it cannot be ' , oldClass name , '''s superclass']).
 					^badBlock value].
 			(self reshapeIsRefusedFor: oldClass) ifTrue: [^badBlock value].
-			oldSuperMeta := superclass class.
-			superclass removeSubclass: self.
-			superclass := newSuper.
-			superclass addSubclass: self.
-			self class superclass == oldSuperMeta
-				ifTrue: ["Only false when self is a metaclass"
-						self class superclass: newSuper class]].
+			superclass := newSuper].
 	instanceVariables := nil.  "To give us all super names"
 	new := self allInstVarNames , newInstVarArray.
 	new size > 64
@@ -91,6 +98,15 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 		usedNames add: fieldName].
 	(new ~= old and: [self layoutOfSubclassesOf: oldClass isRefusedUnder: new])
 		ifTrue: [^badBlock value].
+	invalid
+		ifTrue:
+			["the superclass change, now that nothing refuses it"
+			oldSuperMeta := oldSuper class.
+			oldSuper removeSubclass: self.
+			superclass addSubclass: self.
+			self class superclass == oldSuperMeta
+				ifTrue: ["Only false when self is a metaclass"
+						self class superclass: newSuper class]].
 	instanceVariables := newInstVarArray size = 0
 		ifTrue: [nil]
 		ifFalse: [newInstVarArray].

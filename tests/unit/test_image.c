@@ -3722,7 +3722,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3385220);
+    check_integer("(SourceFiles at: 1) contents size", 3386077);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20150,6 +20150,35 @@ test_bugs8l_5a(void)
                  "instVarNames size} printString",
                  "('Cv is still used in code of class Bugs8l5aN' 42 "
                  "'Ev is still used in code of class Bugs8l5aMs' 7 0 2 )");
+
+    /*
+     *  KERNB-24.  A definition that moves a class under a new superclass
+     *  and is then refused -- a name the new superclass already has, or
+     *  past sixty-four fields under it -- leaves the new superclass's
+     *  subclasses as they were; one that is not refused moves the class.
+     *  Before: (refused refused 2 ...) -- each refusal had left the
+     *  definition's copy in Bugs8l5aSb's subclasses.
+     */
+    check_string("| b ws r1 r2 n0 a | Object subclass: #Bugs8l5aSa "
+                 "instanceVariableNames: 'p' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. b := Object "
+                 "subclass: #Bugs8l5aSb instanceVariableNames: 'x' "
+                 "classVariableNames: '' poolDictionaries: '' category: "
+                 "'Bugs8l5a'. r1 := [b subclass: #Bugs8l5aSa "
+                 "instanceVariableNames: 'x' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. #defined] on: "
+                 "Error do: [:e | e return: #refused]. ws := WriteStream on: "
+                 "String new. 1 to: 64 do: [:i | ws nextPutAll: 'v'; print: i; "
+                 "space]. r2 := [b subclass: #Bugs8l5aSa "
+                 "instanceVariableNames: ws contents classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. #defined] on: "
+                 "Error do: [:e | e return: #refused]. n0 := b subclasses "
+                 "size. a := b subclass: #Bugs8l5aSa instanceVariableNames: "
+                 "'q' classVariableNames: '' poolDictionaries: '' category: "
+                 "'Bugs8l5a'. ^{r1. r2. n0. (Object subclasses includes: a). "
+                 "(b subclasses collect: [:c | c == a]) asArray. a superclass "
+                 "== b} printString",
+                 "(refused refused 0 false (true ) true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
