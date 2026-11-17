@@ -363,6 +363,10 @@ Object >> becomeForward: anObject [
 	 rewriting the references, so this sweeps the whole object table at a
 	 safepoint.  It is expensive on purpose.  See primitive 249.
 
+	 anObject takes my identityHash, so an identity collection that held
+	 me holds anObject in the right bucket -- unless it is a Symbol, a
+	 Character, nil, true, false or a fixed class, which keep their own.
+
 	 Answers me, which after this call is a reference to anObject."
 	(Array with: self) elementsForwardIdentityTo: (Array with: anObject).
 	^self

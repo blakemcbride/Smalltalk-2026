@@ -2087,6 +2087,7 @@ next_instance_scan(void *user)
  *  saw exactly that under the REST gate, where Symbol rehash walks every
  *  Symbol while thirty workers allocate.  Stopping the world per instance is
  *  slow, and enumeration is meant to be: it is a tool, not a path.
+
  */
 st_oop
 OM_next_instance_after(st_oop after, st_oop class_oop)
@@ -2135,8 +2136,9 @@ swap_identities_unguarded(void *user)
      *  Fourteen bits hid this behind ordinary collisions; at thirty
      *  (Bugs3 B33) it would have been visible, so it is fixed here rather
      *  than widened along with everything else.  The one-way become:
-     *  forwards references to the other object and keeps that object's
-     *  hash, which is the right answer for that operation.
+     *  is the other way round: there the references move to another
+     *  object, and the hash moves with them (Bugs08 OM-8; see
+     *  hashes_follow_references).
      */
     {
         uint32_t    hash = ha->hash;
@@ -2278,6 +2280,7 @@ struct forward_pair {
     st_oop      from;
     st_oop      to;
     uint32_t    order;          /*  its index in the request  */
+    uint32_t    hash;           /*  from's, read before anything moved  */
 };
 
 struct forward_map {
@@ -2435,6 +2438,72 @@ forward_pair_order(const void *a, const void *b)
     return x->order < y->order ? -1 : x->order > y->order;
 }
 
+/*
+ *  Whether a forward's target keeps its own identity hash rather than
+ *  taking its source's (see hashes_follow_references).  The VM itself
+ *  looks a Symbol up by its hash -- every method dictionary and the
+ *  method cache are keyed by the selector's -- and a guaranteed pointer or
+ *  a Character is a value shared by the whole image, held under its own
+ *  hash by any identity collection anywhere.
+ */
+static int
+keeps_own_hash(st_oop to)
+{
+    st_oop      cls;
+
+    if (to <= ST_LAST_IMMORTAL_OOP)
+        return 1;
+    cls = OM_fetch_class(to);
+    if (cls == ST_CLASS_CHARACTER)
+        return 1;
+    return OM_is_object(ST_SELECTOR_DOES_NOT_UNDERSTAND)
+        && cls == OM_fetch_class(ST_SELECTOR_DOES_NOT_UNDERSTAND);
+}
+
+static int
+forward_pair_latest_first(const void *a, const void *b)
+{
+    const struct forward_pair  *x = a;
+    const struct forward_pair  *y = b;
+
+    return x->order < y->order ? 1 : x->order > y->order ? -1 : 0;
+}
+
+/*
+ *  Each target takes its source's identity hash (Bugs08 OM-8).
+ *
+ *  A forward rewrites every slot that named the source to name the
+ *  target, and the hashed collections that held the source filed it in
+ *  the bucket of the SOURCE's identity hash.  Kept with the target, its
+ *  own hash sent every probe somewhere else: an IdentityDictionary keyed
+ *  by `a' answered `at: b' absent after `a becomeForward: b', and `at: b
+ *  put:' then gave it the same key twice.  Squeak and Pharo copy the hash
+ *  for exactly this reason -- "the identityHashes remain with the pointers
+ *  rather than with the objects so that the objects ... should still be
+ *  properly indexed in any existing hashed structures after the mutation"
+ *  -- and the classic use, a placeholder or proxy replaced by the real
+ *  object, is a fresh target and a source that was already a key.  A
+ *  target that keeps_own_hash does: the VM's own lookups depend on it.
+ *
+ *  The hashes were read before any was written, so {a. b} forwarded to
+ *  {b. c} gives b a's hash and c b's.  A target named by two sources takes
+ *  the hash of the one listed first: the pairs are written latest first.
+ *  At the safepoint, where the Semaphore stripe a hash chooses
+ *  (st_sched.c) is held by no worker.
+ */
+static void
+hashes_follow_references(struct forward_pair *pairs, uint32_t n)
+{
+    uint32_t    i;
+
+    if (n > 1)
+        qsort(pairs, n, sizeof *pairs, forward_pair_latest_first);
+    for (i = 0; i < n; ++i) {
+        if (!keeps_own_hash(pairs[i].to))
+            OM_head(pairs[i].to)->hash = pairs[i].hash;
+    }
+}
+
 static uint32_t
 forward_pairs(const st_oop *from, const st_oop *to, uint32_t n)
 {
@@ -2464,6 +2533,7 @@ forward_pairs(const st_oop *from, const st_oop *to, uint32_t n)
         pairs[kept].from  = from[i];
         pairs[kept].to    = to[i];
         pairs[kept].order = i;
+        pairs[kept].hash  = OM_head(from[i])->hash;
         ++kept;
     }
     if (kept > 0) {
@@ -2485,6 +2555,7 @@ forward_pairs(const st_oop *from, const st_oop *to, uint32_t n)
         map.lowest  = pairs[0].from;
         map.highest = pairs[unique - 1].from;
         forward_sweep(&map);
+        hashes_follow_references(pairs, unique);
     }
     if (pairs != &one)
         free(pairs);

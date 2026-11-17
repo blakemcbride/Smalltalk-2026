@@ -55,6 +55,13 @@ ArrayedCollection >> elementsForwardIdentityTo: otherArray [
 	 the two (Bugs07 OM-4).  An element listed twice goes to the object
 	 paired with it first.
 
+	 Each object forwarded to takes the identityHash of the element
+	 forwarded to it -- of the first listed, when several are -- so the
+	 identity collections that held the elements still find them, as in
+	 Pharo.  A Symbol, a Character, nil, true, false and the fixed classes
+	 keep their own: the VM and every identity collection look them up by
+	 it.
+
 	 The primitive fails, and this reports why, when the two are not the
 	 same size or when an element cannot be forwarded.  An object cannot be
 	 forwarded if it is a guaranteed pointer, or if the VM holds it in a

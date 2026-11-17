@@ -3575,7 +3575,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3302882);
+    check_integer("(SourceFiles at: 1) contents size", 3303444);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15271,6 +15271,50 @@ test_bugs8n_vm(void)
 }
 
 /*
+ *  Bugs08, the object memory's lows (group 1a).  Image-side doIts.
+ */
+static void
+test_bugs8l_1a(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  OM-8.  becomeForward: left the target its own identity hash, so an
+     *  IdentityDictionary keyed by the source held the target in the
+     *  source's bucket: `at: b' absent and `at: b put:' a second key.  The
+     *  target takes the source's hash now, as in Pharo; {a. b} forwarded
+     *  in bulk to {b. c} gives b a's hash and c b's (what named a names b
+     *  afterwards, and what named b names c); and a Symbol or nil
+     *  forwarded to keeps its own, which the VM looks it up by.  Presized,
+     *  so that a probe from the target's own hash cannot wrap round to the
+     *  source's slot.  Before: (absent false false 2 false false true ...).
+     */
+    check_string("| a b c ha hb d s sel hs r | "
+                 "a := Object new. b := Object new. c := Object new. "
+                 "ha := a identityHash. hb := b identityHash. "
+                 "d := IdentityDictionary new: 64. d at: a put: #found. "
+                 "s := IdentitySet new: 64. s add: a. "
+                 "a becomeForward: b. "
+                 "r := OrderedCollection new. "
+                 "r add: (d at: b ifAbsent: [#absent]); add: (s includes: b); "
+                 "  add: b identityHash = ha. "
+                 "d at: b put: 2. r add: d size. "
+                 "a := Object new. b := Object new. ha := a identityHash. "
+                 "hb := b identityHash. "
+                 "{a. b} elementsForwardIdentityTo: {b. c}. "
+                 "r add: a identityHash = ha; add: b identityHash = hb; add: a ~~ b. "
+                 "sel := #printString. hs := sel identityHash. "
+                 "Object new becomeForward: sel. "
+                 "hb := nil identityHash. Object new becomeForward: nil. "
+                 "r add: sel identityHash = hs; add: 3 printString; "
+                 "  add: nil identityHash = hb. "
+                 "^r asArray printString",
+                 "(found true true 1 true true true true '3' true )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the VM group.  Image-side doIts, in-process where the old
  *  behaviour fails the check without taking the test binary with it.
  */
@@ -18790,6 +18834,7 @@ main(void)
     test_bugs7f_kern();
     test_bugs8c_comp();
     test_bugs8n_vm();
+    test_bugs8l_1a();
     test_bugs8m_vm();
     test_bugs8_lib();
     test_bugs8m_lib();
