@@ -15773,6 +15773,22 @@ test_bugs8l_4a(void)
                  "(true + true 60 117 ('m' 'f' 0 0 ) )");
 
     /*
+     *  TESTS-4.  The value of a radix literal with a signed exponent, on
+     *  both of the lexer's radix paths -- an integer mantissa and one with
+     *  a fraction -- and a digit equal to or past its radix refused.  The
+     *  only check of a signed radix exponent was that `2r1.0e-10'
+     *  compiled, and nothing used a digit at its radix, so a lexer that
+     *  read `e-3' as `e3' (2r1e-3 = 8.0) or took `2' as a binary digit
+     *  (2r12 = 4) passed every suite.
+     */
+    check_string("{2r1e-3 = (1/8). 2r1.1e+2. 8r1.4e-1. "
+                 "2r1.0e-10 = (1/1024)} printString",
+                 "(true 6.0 0.1875 true )");
+    check_refused("2r12", "unexpected token");
+    check_refused("8r18", "unexpected token");
+    check_refused("16rG", "digits expected after 16r");
+
+    /*
      *  COMP-26 and COMP-27/31, from the binary.
      */
     {
