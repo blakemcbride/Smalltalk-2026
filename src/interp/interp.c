@@ -3638,6 +3638,7 @@ send_to_class(st_oop selector, uint32_t argc, st_oop lookup_class)
  *  refused as the moved field it names.  The Blue Book memory has no
  *  marks and no second worker to reshape under a running method.
  */
+#if defined(ST_OM_MT)
 static int
 class_in_chain(st_oop cls, st_oop from)
 {
@@ -3650,6 +3651,7 @@ class_in_chain(st_oop cls, st_oop from)
     }
     return 0;
 }
+#endif
 
 static void
 send_super(st_oop selector, uint32_t argc, st_oop bound)
