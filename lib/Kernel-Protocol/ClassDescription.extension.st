@@ -65,12 +65,13 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 	 checks read the new superclass's names, so the superclass field is
 	 set first, on the copy alone, which a refusal throws away."
 
-	| old new usedNames invalid oldSuper oldSuperMeta newInstVarArray |
+	| old new usedNames invalid moved oldSuper oldSuperMeta newInstVarArray |
 	old := self allInstVarNames.
 	usedNames := #(self super thisContext true false nil ) asSet.
 	newInstVarArray := Scanner new scanFieldNames: newInstVarString.
 	oldSuper := superclass.
-	(invalid := superclass ~~ newSuper)
+	moved := superclass ~~ newSuper.
+	(invalid := moved)
 		ifTrue:
 			["superclass changed"
 			(newSuper notNil and: [newSuper == oldClass or: [newSuper inheritsFrom: oldClass]])
@@ -121,6 +122,19 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 		variable: v
 		words: w
 		pointers: p.
+	"And a new superclass's weakness or ephemeron property, which no
+	 definition message has a word for (Bugs08 KERNB-17).  format:...
+	 carries the bits a class already has; a class that has just been
+	 put under WeakArray -- every new class is, by `WeakArray subclass:'
+	 -- had none to carry, so a subclass of a weak class was strong and
+	 one of an ephemeron class an ordinary object.  Pharo's and Squeak's
+	 class builders take the superclass's layout; this takes its bit,
+	 for the shape that bit is about.  A redefinition under the same
+	 superclass keeps whatever bits the class has."
+	(moved and: [newSuper notNil and: [p]])
+		ifTrue:
+			[(v and: [newSuper isWeak]) ifTrue: [self beWeak].
+			(v not and: [newSuper isEphemeron]) ifTrue: [self beEphemeron]].
 	invalid := invalid | (format ~= old).
 	"format changed"
 	(invalid and: [self reshapeIsRefusedFor: oldClass]) ifTrue: [^badBlock value].

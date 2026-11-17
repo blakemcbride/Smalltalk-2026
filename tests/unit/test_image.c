@@ -3740,7 +3740,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3396788);
+    check_integer("(SourceFiles at: 1) contents size", 3397575);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20497,6 +20497,31 @@ test_bugs8l_5a(void)
                  "asArray printString",
                  "(nil Class true 42 Bugs8l5a true false 2 43 nil Object "
                  "Object class true 41 )");
+
+    /*
+     *  KERNB-17.  A new subclass of a weak class is weak and one of an
+     *  ephemeron class an ephemeron, and the collector clears the weak
+     *  subclass's field as it clears WeakArray's; a redefinition under
+     *  the same superclass stays weak.  Before: (false true false false
+     *  nil (3 4 ) false ).
+     */
+    check_string("| a e w s r | a := WeakArray subclass: #Bugs8l5aWA "
+                 "instanceVariableNames: '' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. e := (Object "
+                 "ephemeronSubclass: #Bugs8l5aE instanceVariableNames: 'key "
+                 "value' classVariableNames: '' poolDictionaries: '' category: "
+                 "'Bugs8l5a') subclass: #Bugs8l5aES instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: "
+                 "'Bugs8l5a'. w := WeakArray new: 1. s := a new: 1. w at: 1 "
+                 "put: (Array with: 1 with: 2). s at: 1 put: (Array with: 3 "
+                 "with: 4). Smalltalk garbageCollect. Smalltalk "
+                 "garbageCollect. r := OrderedCollection new. r add: a isWeak; "
+                 "add: a isVariable; add: e isEphemeron; add: e isVariable; "
+                 "add: (w at: 1); add: (s at: 1). r add: (WeakArray subclass: "
+                 "#Bugs8l5aWA instanceVariableNames: 'x' classVariableNames: "
+                 "'' poolDictionaries: '' category: 'Bugs8l5a') isWeak. ^r "
+                 "asArray printString",
+                 "(true true true false nil nil true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
