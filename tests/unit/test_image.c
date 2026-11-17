@@ -3555,7 +3555,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3286139);
+    check_integer("(SourceFiles at: 1) contents size", 3287296);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16819,6 +16819,48 @@ test_bugs8l_1b(void)
                  "r add: (n isNil ifTrue: ['nothing'] ifFalse: [buf copyFrom: 1 to: n]). "
                  "c close. a close. l close. ^r asArray printString",
                  "('refused' true 'refused' 'refused' true true 'refused' 'abc' )");
+
+    /*
+     *  NET-11.  A bare CR inside a request line or a header line stayed in
+     *  it: `X: a' CR `Content-Length: 37' was one header here and two to
+     *  a front end that ends a line at CR, so the 37 bytes after the
+     *  blank line were served as a second request.  Now a line holding a
+     *  CR, or a NUL, is 400: in a header value, in Host, in the target, a
+     *  NUL in a value; an ordinary request is read as before.  Before:
+     *  (2 1 1 2 2 ).  Then the smuggle itself, through a socket: before,
+     *  two responses and the connection left open, (2 false nil ); now
+     *  one 400 and the connection closed.
+     */
+    check_string("| crlf cr run | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "cr := String with: (Character value: 13). "
+                 "run := [:text | [(HttpRequest fromString: text) headers size] "
+                 "  on: HttpError do: [:e | e status]]. "
+                 "^{run value: 'POST /echo HTTP/1.1', crlf, 'Host: x', crlf, 'X: a', cr, "
+                 "  'Content-Length: 5', crlf, crlf, 'hello'. "
+                 "run value: 'GET /echo HTTP/1.1', crlf, 'Host: a', cr, 'b', crlf, crlf. "
+                 "run value: 'GET /echo', cr, 'X HTTP/1.1', crlf, 'Host: x', crlf, crlf. "
+                 "run value: 'GET /echo HTTP/1.1', crlf, 'Host: x', crlf, 'X: a', "
+                 "  (String with: (Character value: 0)), 'b', crlf, crlf. "
+                 "run value: 'GET /echo HTTP/1.1', crlf, 'Host: x', crlf, 'X: a', crlf, crlf} "
+                 "printString",
+                 "(400 400 400 400 2 )");
+    check_string("| s c crlf buf n all inner | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "s := HttpServer new port: 0; bindAddress: '127.0.0.1'; yourself. "
+                 "s at: '/echo' put: [:q | HttpResponse text: 'echo ', q body size printString]. "
+                 "s start. buf := String new: 4096. all := ''. "
+                 "inner := 'GET /echo HTTP/1.1', crlf, 'Host: x', crlf, crlf. "
+                 "[c := Socket connectTo: '127.0.0.1' port: s port. "
+                 " c send: 'POST /echo HTTP/1.1', crlf, 'Host: x', crlf, 'X: a', "
+                 "   (String with: (Character value: 13)), 'Content-Length: ', "
+                 "   inner size printString, crlf, crlf, inner. "
+                 " [(n := c receiveInto: buf timeout: 2000) notNil and: [n > 0]] "
+                 "   whileTrue: [all := all, (buf copyFrom: 1 to: n)]. "
+                 " c close] ensure: [s stop]. "
+                 "^{all size - (all copyReplaceAll: 'HTTP/1.1 ' with: '') size // 9. "
+                 "(all beginsWith: 'HTTP/1.1 400'). n} printString",
+                 "(1 true 0 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -328,7 +328,8 @@ body × boundary, scanned before authentication, until Bugs6 NET-1. Kiss's
 **Framing is strict**, because the documented way to run this is behind a
 reverse proxy and two parsers that divide the same bytes into different
 messages is the whole of request smuggling. Each of these is 400: a line ended
-by a bare line feed, a field name with whitespace in it (`Content-Length : 25`),
+by a bare line feed, a bare carriage return or a NUL anywhere in the request
+line or a header line, a field name with whitespace in it (`Content-Length : 25`),
 a second `Content-Length`, a `Content-Length` that is not all digits
 (`5, 5`), and `Transfer-Encoding` together with `Content-Length`. A malformed
 percent escape in the target — `%zz`, `%2`, a trailing `%` — is 400 as well,

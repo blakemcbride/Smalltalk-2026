@@ -18,7 +18,8 @@ Header names are kept lower-cased, so headerAt: 'content-type' finds
 FRAMING IS STRICT, because the documented way to run this server is behind a
 reverse proxy and two parsers that disagree about where one message ends and
 the next begins is the whole of request smuggling.  Lines end with CR LF and
-a bare line feed is 400; a field name with whitespace in it is 400 rather
+a bare line feed is 400, as is a bare carriage return or a NUL anywhere in a
+line (Bugs08 NET-11); a field name with whitespace in it is 400 rather
 than trimmed; a second Content-Length is 400 rather than the last one
 winning; a Content-Length that is not all digits is 400 rather than as much
 of it as asInteger understood; and Transfer-Encoding together with
@@ -114,7 +115,21 @@ HttpRequest >> nextLineFrom: aStream limit: anInteger status: statusForTooLong [
 
 	 The end of the stream is NOT that fault: a connection that stops
 	 mid-line answers what it had, and the caller turns a truncated request
-	 into `the headers were cut off' or `not a request line'."
+	 into `the headers were cut off' or `not a request line'.
+
+	 A BARE CARRIAGE RETURN IS REFUSED TOO, and a NUL, wherever they are in
+	 the line (Bugs08 NET-11).  The line ended at LF only, and a CR
+	 anywhere but before it stayed in the line: `X: a' CR `Content-Length:
+	 37' was one header here, whose value held the CR, and two to a front
+	 end that ends a line at CR -- which forwarded one request with a
+	 37-byte body, while this server read no body and served those 37
+	 bytes as a second request.  That is the smuggling the bare line feed
+	 is refused for, from the other side.  RFC 9112 section 2.2 says a
+	 bare CR makes the element invalid or is replaced by a space, and RFC
+	 9110 section 5.5 says the same of a NUL in a field value; replacing
+	 would agree with some front ends and not others, so this refuses.
+	 The request line is held to it as well: a CR there reached a
+	 handler's 404 page, echoed."
 	| out c n line lf cr |
 	lf := Character value: 10.
 	cr := Character value: 13.
@@ -127,8 +142,14 @@ HttpRequest >> nextLineFrom: aStream limit: anInteger status: statusForTooLong [
 		n > anInteger ifTrue: [HttpError status: statusForTooLong reason: 'a line is too long'].
 		out nextPut: c].
 	line := out contents.
-	(line size > 0 and: [line last = cr]) ifTrue: [^line copyFrom: 1 to: line size - 1].
-	HttpError status: 400 reason: 'a line ends with a bare line feed'
+	(line size > 0 and: [line last = cr]) ifFalse: [
+		HttpError status: 400 reason: 'a line ends with a bare line feed'].
+	line := line copyFrom: 1 to: line size - 1.
+	(line includes: cr) ifTrue: [
+		HttpError status: 400 reason: 'a line holds a bare carriage return'].
+	(line includes: (Character value: 0)) ifTrue: [
+		HttpError status: 400 reason: 'a line holds a NUL'].
+	^line
 ]
 
 { #category : 'private - reading' }
