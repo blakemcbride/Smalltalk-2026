@@ -20892,6 +20892,33 @@ test_bugs8l_5b(void)
         }
     }
 
+    /*
+     *  FILES-9, the -eval item.  An -eval whose answer cannot be written
+     *  -- standard output a full device, or closed -- exits 1 and says
+     *  so.  Before: nothing written and exit 0, both ways.
+     */
+    if (access("/dev/full", W_OK) == 0) {
+        int     ok;
+
+        ok = bugs5_sys_output_has(dir,
+                 "(\"$ST2026\" -bootstrap -profile " PROFILE
+                 " -eval '3 + 4' >/dev/full; echo \"full $?\"; "
+                 "\"$ST2026\" -bootstrap -profile " PROFILE
+                 " -eval '3 + 4' >&-; echo \"closed $?\" >&2)",
+                 "the answer could not be written to standard output: "
+                 "No space left on device")
+          && bugs8n_output_has(dir, "full 1")
+          && bugs8n_output_has(dir, "standard output: Bad file descriptor")
+          && bugs8n_output_has(dir, "closed 1");
+        ++st_test_checks;
+        if (!ok) {
+            ++st_test_failures;
+            keep = 1;
+            printf("  FAIL FILES-9: an -eval whose answer could not be"
+                   " written should exit 1 (output in %s/out.txt)\n", dir);
+        }
+    }
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);

@@ -93,8 +93,9 @@ Zero when the thing asked for was done, and when nothing was asked for:
 One when the work was attempted and failed---an image that cannot be opened,
 a bootstrap that will not compile, \ct{-tests} with a test that did not pass
 or an error nobody handled,
-an \ct{-eval} whose expression ended in an unhandled error or that the
-scheduler had to stop because every process was blocked.
+an \ct{-eval} whose expression ended in an unhandled error, that the
+scheduler had to stop because every process was blocked, or whose answer
+could not be written to standard output.
 
 Two when the command line itself is wrong: an option this system does not
 have, or one whose argument is missing. The message names the option and goes

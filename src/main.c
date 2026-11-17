@@ -3516,6 +3516,24 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
          */
         if (!printed_ok)
             return 1;
+        /*
+         *  And an answer that never reached anyone (Bugs08 FILES-9, the
+         *  -eval item).  Standard output is a file or a pipe here, so the
+         *  answer sits in stdio's buffer until exit flushes it, and what
+         *  exit's flush answers nobody hears: `-eval "3 + 4" > /dev/full'
+         *  wrote nothing and exited 0, and so did one whose standard
+         *  output was closed.  A script that captures the answer on a full
+         *  disk got an empty string and success.  Flushed here, and a
+         *  failure of that flush, or of any write before it, is a failed
+         *  -eval.
+         */
+        errno = 0;
+        if (fflush(stdout) != 0 || ferror(stdout)) {
+            fprintf(stderr, "st2026: the answer could not be written to "
+                            "standard output%s%s\n",
+                    errno ? ": " : "", errno ? strerror(errno) : "");
+            return 1;
+        }
     }
     write_screenshot();
     GFX_write_coverage(shot_path);
