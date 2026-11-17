@@ -133,8 +133,11 @@ compositor. SDL3's own rules also force this: `SDL_PumpEvents`, `SDL_WaitEvent`,
 "main thread" means the thread that entered `main()` — that is not negotiable.
 
 Smalltalk `Process` objects remain green and cheap, multiplexed M:N over the
-worker pool with per-worker ready queues and work stealing. `Processor
-activeProcess` is per-worker state.
+worker pool from one set of ready lists: Processor's own
+`quiescentProcessLists`, under one lock (`ready_lock` in
+`src/sched/st_sched.c`), which every worker takes its next process from.
+There are no per-worker queues and no work stealing; "Phase H4 was measured,
+and deferred" below says why. `Processor activeProcess` is per-worker state.
 
 The timer has to be a thread and not a poll in the idle loop, and the reason is
 the whole nature of a delay: it expires while nothing is running. With every

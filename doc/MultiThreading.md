@@ -604,7 +604,8 @@ easy to read a design as a report.
 |---|---|
 | Parallel bytecode execution over a shared heap | **working, measured, TSAN-clean** |
 | Safepoints, parallel-safe collection, atomic `become:` | **working** |
-| M:N multiplexing of green `Process`es over the worker pool, work stealing | **working** — `src/sched/st_sched.c`, gated by `test_parallel_shared.c`; `doc/CONCURRENCY.md` has the invariants |
+| M:N multiplexing of green `Process`es over the worker pool, from one set of ready lists under one lock | **working** — `src/sched/st_sched.c`, gated by `test_parallel_shared.c`; `doc/CONCURRENCY.md` has the invariants |
+| Per-worker ready queues and work stealing | **deferred** — measured and not justified; `doc/CONCURRENCY.md`, "Phase H4 was measured, and deferred" |
 | `Mutex`, `Monitor`, `Promise`, `Processor>>#forkParallel:` | **implemented**, in `lib/Concurrency` |
 | Genuinely atomic `Semaphore>>#signal` / `#wait` | **working**; `SharedQueue` is `lib/Concurrency`'s, on a `Monitor` |
 | A run mode that starts the pool | **`st2026 -serve`** — `doc/NETWORK.md`. `-run` and `-bootstrap -eval` are still single-threaded |
