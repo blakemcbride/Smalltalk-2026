@@ -30,7 +30,10 @@ sending any of the reply or taking any of the request, or that has not
 finished the whole exchange in `totalTimeout:` — ten times that unless
 told — (`TimedOut`), a reply that is not HTTP (`NetError`), and a
 certificate that does not check out (`NetError`, with OpenSSL's words —
-below).
+below). A server that answers before it has read the whole request and
+closes — a 413 for a body over its limit, a proxy's 401 — is that reply,
+not the failed send: the reply is read, and only when there is none is
+the send's `NetError` raised.
 
 ## TLS
 

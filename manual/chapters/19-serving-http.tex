@@ -604,7 +604,8 @@ HttpClient new readTimeout: 60000; headerAt: 'Authorization' put: token; get: ur
 \end{st}
 
 The reply is an \ct{HttpClientResponse}: \ct{status}, \ct{isSuccess},
-\ct{headerAt:}, \ct{body}, \ct{json}. A 404 is a reply and not an error;
+\ct{headerAt:}, \ct{body}, \ct{json}. A 404 is a reply and not an error,
+and so is a 413 that a server sends before it has taken the whole request;
 a host that refuses is a \ct{NetError}; a reply that takes longer than the
 timeout---thirty seconds unless told---is a \ct{TimedOut}, and so is a peer
 that stops taking the request for as long, or a whole exchange that outlasts

@@ -900,8 +900,11 @@
  *
  *  3594 -> 3595 with Bugs08 NET-4: Socket>>send:timeout:deadline:, so a
  *  SocketStream's deadline bounds what it writes as well as what it reads.
+ *
+ *  3595 -> 3596 with Bugs08 NET-5: HttpClient>>replyAfter:from:method:,
+ *  the reply a server sent before it stopped taking the request.
  */
-#define LIB_METHODS             3595
+#define LIB_METHODS             3596
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3555,7 +3558,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3287296);
+    check_integer("(SourceFiles at: 1) contents size", 3288886);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16861,6 +16864,38 @@ test_bugs8l_1b(void)
                  "^{all size - (all copyReplaceAll: 'HTTP/1.1 ' with: '') size // 9. "
                  "(all beginsWith: 'HTTP/1.1 400'). n} printString",
                  "(1 true 0 )");
+
+    /*
+     *  NET-5.  A server that answers before it has read the whole request
+     *  and closes -- 413 for a body over its limit, 401 from a proxy --
+     *  was reported by HttpClient as `send: Connection reset by peer': the
+     *  reply that says why was in the receive buffer and was never read.
+     *  A peer of the check's own reads 100 bytes, answers 413 with a
+     *  three-byte body and closes; and this project's HttpServer, at a
+     *  maxRequestBytes of 1,000, answers a 20 MB POST 413 before reading
+     *  it.  Each is now the reply; a peer that answers nothing is still
+     *  the send's NetError.  Before: ('send: Connection reset by peer'
+     *  'send:' 'send: Connection reset by peer' ).
+     */
+    check_string("| crlf body l buf r s post | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "body := String new: 20000000. buf := String new: 100. r := OrderedCollection new. "
+                 "post := [:url | [ | p | p := HttpClient new post: url body: body "
+                 "  contentType: 'text/plain'. {p status. p body size}] "
+                 "  on: NetError do: [:e | e messageText]]. "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 4. "
+                 "[[ | a | a := l accept. a receiveInto: buf. a send: 'HTTP/1.1 413 Too Big', crlf, "
+                 "  'Content-Length: 3', crlf, 'Connection: close', crlf, crlf, 'big'. "
+                 "  (Delay forMilliseconds: 300) wait. a close] on: Error do: [:e | nil]] fork. "
+                 "r add: (post value: 'http://127.0.0.1:', l localPort printString, '/'). "
+                 "[[ | a | a := l accept. a receiveInto: buf. a close] on: Error do: [:e | nil]] fork. "
+                 "r add: ((post value: 'http://127.0.0.1:', l localPort printString, '/') "
+                 "  copyFrom: 1 to: 5). l close. "
+                 "s := HttpServer new port: 0; bindAddress: '127.0.0.1'; maxRequestBytes: 1000; yourself. "
+                 "s at: '/x' put: [:q | HttpResponse text: 'ok']. s start. "
+                 "[r add: (post value: 'http://127.0.0.1:', s port printString, '/x')] ensure: [s stop]. "
+                 "^r asArray printString",
+                 "((413 3 ) 'send:' (413 34 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

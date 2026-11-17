@@ -287,7 +287,7 @@ HttpClient >> request: aMethod url: aUrlString body: aStringOrNil contentType: a
 HttpClient >> request: aMethod url: aUrlString body: aStringOrNil contentType: aTypeOrNil do: aBlock [
 	"One request; the reply -- status and headers read, body on the wire
 	 -- to aBlock; the connection closed after, whatever the block did."
-	| url socket stream total |
+	| url socket stream total failed |
 	url := HttpUrl fromString: aUrlString.
 	(url isSecure and: [Socket isTlsAvailable not]) ifTrue: [
 		^NetError new signal: 'this build has no TLS, so it cannot fetch ', aUrlString,
@@ -311,9 +311,43 @@ HttpClient >> request: aMethod url: aUrlString body: aStringOrNil contentType: a
 	   peer that accepted and stopped reading parked the caller for ever."
 	  stream writeTimeout: readTimeout.
 	  total isNil ifFalse: [stream deadlineIn: total].
-	  self write: aMethod url: url body: aStringOrNil contentType: aTypeOrNil on: stream.
-	  aBlock value: (HttpClientResponse readFrom: stream maxBodyBytes: maxBodyBytes method: aMethod)]
+	  failed := [self write: aMethod url: url body: aStringOrNil contentType: aTypeOrNil on: stream.
+		  nil]
+			on: NetError
+			do: [:e | e return: e].
+	  aBlock value: (failed isNil
+		ifTrue: [HttpClientResponse readFrom: stream maxBodyBytes: maxBodyBytes method: aMethod]
+		ifFalse: [self replyAfter: failed from: stream method: aMethod])]
 		ensure: [socket isNil ifFalse: [socket close]]
+]
+
+{ #category : 'private' }
+HttpClient >> replyAfter: aNetError from: aStream method: aMethod [
+	"The reply a server sent before it stopped taking the request, or the
+	 error the send failed with when there is none to read.
+
+	 A SERVER MAY ANSWER BEFORE IT HAS READ THE REQUEST, and close: a body
+	 over its limit is 413 the moment the Content-Length is read -- this
+	 project's own server does exactly that -- and a proxy refuses an
+	 unauthorised upload with 401 before the body arrives.  The send then
+	 fails, EPIPE or `Connection reset by peer', with the reply that says
+	 why already in this socket's receive buffer.  The send's error went
+	 straight to the ensure: that closes the socket, so the caller saw a
+	 network fault where there was an HTTP status, and lib/LLM reported
+	 `connection reset' for what the service had called a request too
+	 large (Bugs08 NET-5).  RFC 9112 section 9.6 expects a client sending
+	 a body to watch for exactly this reply.  So the reply is read; if
+	 there is none -- the peer really did go away, or what is there is not
+	 HTTP -- it is the send's own error that is raised, as before."
+	| reply |
+	reply := [HttpClientResponse readFrom: aStream maxBodyBytes: maxBodyBytes method: aMethod]
+		on: Error
+		do: [:e |
+			((e isKindOf: NetError) or: [e isKindOf: TimedOut])
+				ifTrue: [e return: nil]
+				ifFalse: [e pass]].
+	reply isNil ifTrue: [^(aNetError class new) errno: aNetError errno; signal: aNetError messageText].
+	^reply
 ]
 
 { #category : 'private' }
