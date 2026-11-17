@@ -983,11 +983,15 @@
  *  1983's with a simulated doesNotUnderstand: where it raised its own
  *  error.
  *
- *  3629 -> 3631 with Bugs08 INTERP-8: ContextPart>>simulatePerform:to:
+ *  3642 -> 3644 with Bugs08 INTERP-8: ContextPart>>simulatePerform:to:
  *  withArguments: and >>simulateExecute:for:withArguments:, primitives 84
  *  and 188 simulated as the sends they are.
+ *
+ *  3644 -> 3647 with Bugs08 INTERP-15: ContextPart>>primReturn: and
+ *  >>primResume:, primitives 246 and 247 behind return: and resume:, which
+ *  run the unwind blocks between first, and >>runUnwindBlocksAbove.
  */
-#define LIB_METHODS             3644
+#define LIB_METHODS             3647
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3641,7 +3645,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3351333);
+    check_integer("(SourceFiles at: 1) contents size", 3353096);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15974,6 +15978,30 @@ test_bugs8l_2a(void)
                  "  sim value: #catchExecute. cls new viaPerform. cls new catchPerform. "
                  "  cls new catchExecute} printString",
                  "(2 caught caught 2 caught caught )");
+
+    /*
+     *  INTERP-15.  ContextPart>>return: and resume: cut the stack straight
+     *  to their receiver, and the ensure: and ifCurtailed: frames between
+     *  went without their blocks: a Mutex left held by a process that had
+     *  left critical:, an ensure block never run.  Both unwind first now.
+     *  Before: ((9 true ) (5 () ) ).
+     */
+    check_string("| cls o r | "
+                 "cls := Object subclass: #Bugs8lRt instanceVariableNames: 'log mutex' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'init log := OrderedCollection new. mutex := Mutex new' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'log ^log' classified: 'probe' notifying: nil. "
+                 "cls compile: 'mutex ^mutex' classified: 'probe' notifying: nil. "
+                 "cls compile: 'viaReturn | me | me := thisContext. "
+                 "  mutex critical: [me return: 9]. ^0' classified: 'probe' notifying: nil. "
+                 "cls compile: 'viaResume ^self inner: thisContext' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'inner: ctx [ctx resume: 5] ensure: [log add: #innerEnsure]. ^0' "
+                 "  classified: 'probe' notifying: nil. "
+                 "o := cls new init. r := o viaReturn. "
+                 "^{{r. o mutex isHeld}. {o viaResume. o log asArray}} printString",
+                 "((9 false ) (5 (innerEnsure ) ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

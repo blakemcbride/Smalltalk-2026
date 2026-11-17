@@ -41,8 +41,9 @@ interpreter sends them.  The end of a block (125) returns to its caller,
 which is MethodContext>>blockReturnTop beside this file.
 
 Two more primitives are not run for real, for the same reason as the
-closures.  246 (ContextPart>>return:) and 247 (resume:) are how an
-exception handler leaves -- Exception>>return:, resume: and every
+closures.  246 and 247 (ContextPart>>primReturn: and primResume:, which
+return: and resume: send once they have run the unwind blocks between) are
+how an exception handler leaves -- Exception>>return:, resume: and every
 on:do: that answers a value end in one of them -- and run for real they
 refuse a context that is not on the real stack, which every simulated one
 is not.  Here they cut the simulated stack back and push the value, which

@@ -35,7 +35,24 @@ ContextPart >> isUnwindContext [
 { #category : '*Kernel-Exceptions' }
 ContextPart >> return: aValue [
 	"Complete the send that made me, answering aValue, and abandon
-	 everything I called."
+	 everything I called -- running, first, every ensure: and ifCurtailed:
+	 block in the frames abandoned, innermost first.
+
+	 Primitive 246 cuts the stack straight back to me, and the frames
+	 between used to go without their unwind blocks: `mutex critical: [me
+	 return: 9]' answered 9 and left the Mutex held for ever (Bugs08
+	 INTERP-15).  Exception>>return: always unwound before it came here
+	 (Bugs5 KERN-2); a generator, an early exit through a saved
+	 thisContext or a ported debugger's `return value' did not.  Pharo's
+	 return: unwinds the same way.  A block already run is disarmed, so
+	 the exception's own unwind and this one do not run it twice."
+	self runUnwindBlocksAbove.
+	^self primReturn: aValue
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> primReturn: aValue [
+	"return: without the unwind blocks: primitive 246 alone."
 	<primitive: 246>
 	^self primitiveFailed
 ]
@@ -43,12 +60,40 @@ ContextPart >> return: aValue [
 { #category : '*Kernel-Exceptions' }
 ContextPart >> resume: aValue [
 	"Carry on where I stopped, as though the send I was waiting on had
-	 answered aValue.
+	 answered aValue, after running every ensure: and ifCurtailed: block
+	 in the frames above me, innermost first, as return: does and for the
+	 same reason (Bugs08 INTERP-15): `[ctx resume: 5] ensure: [...]' never
+	 ran its ensure block.
 
 	 The primitive refuses a context that is no longer on the stack, which
 	 is what an exception resumed after its handler returned would be."
+	self runUnwindBlocksAbove.
+	^self primResume: aValue
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> primResume: aValue [
+	"resume: without the unwind blocks: primitive 247 alone."
 	<primitive: 247>
 	^Error new signal: 'that context has already returned'
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> runUnwindBlocksAbove [
+	"Run the unwind block of every ensure: and ifCurtailed: frame between
+	 the running context and me, innermost first, as Exception>>unwindTo:
+	 does -- and only if I am on the running stack: a context that has
+	 returned is refused by the jump after this anyway, and a walk looking
+	 for one would run every unwind block to the bottom of the process."
+	| ctx unwind |
+	ctx := thisContext.
+	[ctx == self] whileFalse: [
+		ctx := ctx sender.
+		ctx isNil ifTrue: [^self]].
+	unwind := thisContext findNextUnwindUpTo: self.
+	[unwind isNil] whileFalse: [
+		unwind runUnwindBlock.
+		unwind := unwind findNextUnwindUpTo: self]
 ]
 
 { #category : '*Kernel-Exceptions' }
