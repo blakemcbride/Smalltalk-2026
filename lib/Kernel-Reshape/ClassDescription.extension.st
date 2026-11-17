@@ -33,9 +33,11 @@ fixing it means deciding what `the instances of a class' means while the
 class is changing, which is a larger question than a lost write.
 
 AND THE FALLBACK IS 1983's.  If the primitive refuses -- some
-instance is a context a worker is executing in -- the loop below is the
-body this method replaced, with the two collections it walks already made.
-A refusal must not be a reshape that does not happen.
+instance is a context a worker is executing in, or the definition changed
+the storage kind, which is a conversion element by element rather than a
+copy -- the loop below is the body this method replaced, with the two
+collections it walks already made, filling every new body before it swaps
+any.  A refusal must not be a reshape that does not happen.
 "
 Extension { #name : 'ClassDescription' }
 
@@ -75,7 +77,16 @@ ClassDescription >> updateInstancesFrom: oldClass [
 		permuting: map
 		oldNamed: oldClass instSize) isNil ifFalse: [^self].
 
-	"1983's own loop, for the cases the primitive refuses."
+	"1983's own loop, for the cases the primitive refuses -- and in two
+	 passes: every new body is filled before the first become:.  A
+	 change of storage kind comes here (the primitive refuses it), and a
+	 pointer instance holding an element that is not a byte raises
+	 `Improper store' at that element.  1983 filled and swapped one
+	 instance at a time, so the instances before it had already become
+	 instances of the new class, which the error then left uninstalled:
+	 two of ten byte objects of an orphan class, eight of the old one
+	 (Bugs08 KERNB-12).  Filled first, a store that fails refuses the
+	 definition with every instance where it was."
 	olds with: news do: [:old :new |
 		1 to: instSize do:
 			[:offset |
@@ -83,8 +94,8 @@ ClassDescription >> updateInstancesFrom: oldClass [
 				ifTrue: [new instVarAt: offset put: (old instVarAt: (map at: offset))]].
 		variable
 			ifTrue: [1 to: old basicSize do:
-						[:offset | new basicAt: offset put: (old basicAt: offset)]].
-		old become: new].
+						[:offset | new basicAt: offset put: (old basicAt: offset)]]].
+	olds with: news do: [:old :new | old become: new].
 	"And the methods still running on them told which fields moved, as
 	 the primitive tells them when it does the work: nil for the new
 	 instances asks for that alone (Bugs07 X-18).  An old method that

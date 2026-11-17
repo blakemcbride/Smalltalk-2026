@@ -3718,7 +3718,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3380850);
+    check_integer("(SourceFiles at: 1) contents size", 3381477);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20069,6 +20069,51 @@ test_bugs8s_sched(void)
 }
 
 /*
+ *  Bugs08, group 5a's low-mediums and lows: kernel B -- class definition
+ *  and redefinition, SUnit, exceptions, Monitor.  Image-side, in-process
+ *  doIts, one worker.
+ */
+static void
+test_bugs8l_5a(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  KERNB-12.  A redefinition that changes the storage kind is a
+     *  conversion element by element, and it is all or nothing.  Ten
+     *  pointer instances, the fifth holding a Symbol, redefined as bytes:
+     *  the definition is refused and every instance is still the old
+     *  class.  Four bytes redefined as words are four words, and back
+     *  again four bytes.  Before: (refused 8 2 (513 51203 0 0 ) ...) --
+     *  1983's loop had converted and swapped the first instances before it
+     *  met the Symbol, and the primitive copied bytes into words byte for
+     *  byte.
+     */
+    check_string("| q qs r bw back | "
+                 "q := Object variableSubclass: #Bugs8l5aQ instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs8l5a'. "
+                 "qs := (1 to: 10) collect: [:i | (q new: 1) basicAt: 1 put: i; yourself]. "
+                 "(qs at: 5) basicAt: 1 put: #notAByte. "
+                 "r := [Object variableByteSubclass: #Bugs8l5aQ instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs8l5a'. #defined] "
+                 "on: Error do: [:e | e return: #refused]. "
+                 "q := Object variableByteSubclass: #Bugs8l5aBW instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs8l5a'. "
+                 "bw := (q new: 4) at: 1 put: 1; at: 2 put: 2; at: 3 put: 3; at: 4 put: 200; yourself. "
+                 "Object variableWordSubclass: #Bugs8l5aBW instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs8l5a'. "
+                 "back := (1 to: bw basicSize) collect: [:i | bw basicAt: i]. "
+                 "Object variableByteSubclass: #Bugs8l5aBW instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs8l5a'. "
+                 "^{r. (qs select: [:x | x class == (Smalltalk at: #Bugs8l5aQ)]) size. "
+                 "(qs select: [:x | x class isBytes]) size. back. bw class isBytes. "
+                 "(1 to: bw basicSize) collect: [:i | bw basicAt: i]} printString",
+                 "(refused 10 0 (1 2 3 200 ) true (1 2 3 200 ) )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs07 round 6, NET.  Image-side, in-process doIts: an HttpServer of
  *  the check's own on 127.0.0.1 and a port the system picks; no outside
  *  host.
@@ -21487,6 +21532,7 @@ main(void)
     test_bugs8n_lib();
     test_bugs8l_1b();
     test_bugs8s_sched();
+    test_bugs8l_5a();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

@@ -90,12 +90,27 @@ pair_is_movable(const migrate_args *a, st_oop old, st_oop fresh)
     if (fresh == a->olds || fresh == a->news || fresh == a->map)
         return 0;
     /*
-     *  A pointer object and a byte object have nothing to copy between
-     *  them.  updateInstancesFrom: makes the new one with the new class's
-     *  own shape, so this differs only if the reshape changed the storage
-     *  kind, which the caller should have refused.
+     *  A change of storage kind is not this primitive's: pointers to
+     *  bytes or words, back again, or bytes to words.  updateInstancesFrom:
+     *  makes the new one with the new class's own shape, so the two differ
+     *  here only when the definition changed the kind, and the definitions
+     *  do not refuse that.  copy_across moves a body as it is -- slots, or
+     *  bytes counted as bytes -- and a change of kind is a change of what
+     *  an element IS: `(1 2 3 4)' as bytes copied byte for byte into four
+     *  16-bit words came out `(513 1027 0 0)', two bytes packed into each
+     *  of the first two words, where 1983's loop copies element by element
+     *  and gives `(1 2 3 4)'; and an element of a pointer object that is
+     *  not a byte has nowhere to go at all (Bugs08 KERNB-12).  So the
+     *  primitive refuses the pair and the method falls back to its 1983
+     *  loop, which converts element by element and now builds every new
+     *  body before the first become:, so an element that does not fit
+     *  refuses the definition with no instance moved.  The loop's window
+     *  for a lost write is the price, for a reshape that is rarer still
+     *  than the ones this exists for.
      */
     if (OM_pointer_bit(old) != OM_pointer_bit(fresh))
+        return 0;
+    if (!OM_pointer_bit(old) && OM_words_bit(old) != OM_words_bit(fresh))
         return 0;
     /*
      *  Nor a Symbol on either side (Bugs5 INTERP-7), for primitive 72's
