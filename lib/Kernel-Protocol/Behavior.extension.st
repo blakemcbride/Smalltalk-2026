@@ -17,6 +17,32 @@ Behavior >> includesBehavior: aClass [
 ]
 
 { #category : '*Kernel-Protocol' }
+Behavior >> inheritsFrom: aClass [
+	"Whether aClass is on my superclass chain: 1983's answer, walked up
+	 the chain in a loop.
+
+	 1983 asks each class for its superclasses -- an Array made for the
+	 question, because a class of MetaclassForMultipleInheritance has more
+	 than one -- and recurses into each, returning through the do: block
+	 when it finds aClass.  For the single chain every class here has,
+	 that cost an Array and a block return per level: `3 isKindOf: Number'
+	 took 6 microseconds, and Number>>retry:coercing: asks it of every
+	 mixed operation, so `0.001 * 7' cost 9 and an Interval with a Float
+	 step 15 an element (Bugs08 KERNA-27).  The loop follows superclass
+	 while no class on the way has a second superclass, and hands the
+	 rest of the question to 1983's walk at the first one that does."
+	| class |
+	class := self.
+	[class hasMultipleSuperclasses] whileFalse: [
+		class := class superclass.
+		class == nil ifTrue: [^false].
+		class == aClass ifTrue: [^true]].
+	class superclasses do: [:each |
+		(each == aClass or: [each inheritsFrom: aClass]) ifTrue: [^true]].
+	^false
+]
+
+{ #category : '*Kernel-Protocol' }
 Behavior >> environment [
 	"Where my global names live.
 

@@ -1162,8 +1162,11 @@
  *  3705 -> 3710 with Bugs08 KERNA-25: LinkedList>>copyWith:, with:collect:
  *  and sequenceForIndexing, Collection>>sequenceForIndexing, and
  *  SequenceableCollection>>with:do:, which reads its argument through it.
+ *
+ *  3710 -> 3712 with Bugs08 KERNA-27: Behavior>>inheritsFrom:, a loop up the
+ *  chain, and Interval>>floatAt:.
  */
-#define LIB_METHODS             3726
+#define LIB_METHODS             3728
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3955,8 +3958,11 @@ test_browsing(void)
      *
      *  3427890 -> 3429805 with Bugs08 KERNA-25: the LinkedList methods and
      *  sequenceForIndexing.
+     *
+     *  3429805 -> 3432415 with Bugs08 KERNA-27: Behavior>>inheritsFrom: and the
+     *  Interval walk in Floats.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3442557);
+    check_integer("(SourceFiles at: 1) contents size", 3445167);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -19429,6 +19435,32 @@ test_bugs8l_7(void)
                   "20000 timesRepeat: [big add: Link new]. n := 0. "
                   "(Array new: 20000) with: big do: [:x :y | n := n + 1]. "
                   "^((Array new: 20000) , big) size + n", 60000);
+
+    /*
+     *  KERNA-27.  An Interval with a Float start or step computes its
+     *  elements in Floats -- the same Floats, bit for bit, as at: -- and
+     *  inheritsFrom:, which every mixed operation's coercion asks through
+     *  isKindOf:, walks the chain in a loop.  Before: 15 microseconds an
+     *  element, and a hundred thousand of them did not finish inside this
+     *  harness's budget.
+     */
+    check_boolean("| ok | ok := true. #(#(0 10 0.01) #(0.5 7 0.25) #(1 0 -0.1) "
+                  "#(3 10 0.7) #(0.1 2 1) #(1 5 0.5) #(0.25 3 0.125) "
+                  "#(7 -3 -1.5)) do: [:spec | | iv arr back | "
+                  "iv := Interval from: (spec at: 1) to: (spec at: 2) by: (spec at: 3). "
+                  "arr := OrderedCollection new. iv do: [:x | arr add: x]. "
+                  "back := OrderedCollection new. iv reverseDo: [:x | back addFirst: x]. "
+                  "(arr size = iv size and: [back asArray = arr asArray "
+                  "and: [(iv collect: [:x | x]) = arr asArray]]) ifFalse: [ok := false]. "
+                  "1 to: iv size do: [:i | ((iv at: i) = (arr at: i) "
+                  "and: [(iv at: i) class == (arr at: i) class]) "
+                  "ifFalse: [ok := false]]]. ^ok", 1);
+    check_integer("| n | n := 0. (0 to: 100 by: 0.001) do: [:x | n := n + 1]. ^n",
+                  100001);
+    check_string("^{3 isKindOf: Number. 3 isKindOf: String. "
+                 "Object inheritsFrom: Object. SmallInteger class inheritsFrom: "
+                 "Object class. Metaclass inheritsFrom: Behavior} printString",
+                 "(true false false true true )");
 
     /*
      *  TESTS-5.  A doIt that runs out of this harness's budget inside a

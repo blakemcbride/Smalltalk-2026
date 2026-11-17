@@ -157,14 +157,48 @@ Interval >> do: aBlock [
 	 walk, raised SubscriptOutOfBounds on an ordinary Interval.  Now every
 	 element comes from the one expression, so every message agrees;
 	 reverseDo: and collect: below are the same arithmetic the other way
-	 round and into an Array."
+	 round and into an Array.
+
+	 With a Float start or step the element is the same expression in
+	 Floats, written out (floatAt:): Float arithmetic with an Integer
+	 argument fails its primitive and goes round Number>>retry:coercing:,
+	 twice an element here, which was most of the 15 microseconds each
+	 element of `(0 to: 100 by: 0.001)' cost (Bugs08 KERNA-27).  floatAt:'s
+	 arithmetic is written into the two loops here, start made a Float
+	 once, because this is the walk everything else is built on."
+	| first |
+	(start isFloat or: [step isFloat]) ifTrue: [
+		first := start asFloat.
+		step isFloat
+			ifTrue: [1 to: self size do: [:i |
+				aBlock value: first + (step * (i - 1) asFloat)]]
+			ifFalse: [1 to: self size do: [:i |
+				aBlock value: first + (step * (i - 1)) asFloat]].
+		^self].
 	1 to: self size do: [:i | aBlock value: start + (step * (i - 1))]
+]
+
+{ #category : '*Collections-Protocol' }
+Interval >> floatAt: i [
+	"My i'th element when my start or my step is a Float: what `start +
+	 (step * (i - 1))' answers, computed as its coercions would compute
+	 it -- each side that is not a Float made one with asFloat, which is
+	 what Float>>coerce: does -- without sending the arithmetic a
+	 non-Float argument for it to refuse first.  The same Float, bit for
+	 bit; see do:."
+	| term |
+	term := step isFloat
+		ifTrue: [step * (i - 1) asFloat]
+		ifFalse: [(step * (i - 1)) asFloat].
+	^start asFloat + term
 ]
 
 { #category : '*Collections-Protocol' }
 Interval >> reverseDo: aBlock [
 	"Evaluate aBlock with each of my elements, last to first: do:'s
 	 arithmetic, counted down.  See do:."
+	(start isFloat or: [step isFloat]) ifTrue: [
+		^self size to: 1 by: -1 do: [:i | aBlock value: (self floatAt: i)]].
 	self size to: 1 by: -1 do: [:i | aBlock value: start + (step * (i - 1))]
 ]
 
@@ -175,7 +209,9 @@ Interval >> collect: aBlock [
 	| size result |
 	size := self size.
 	result := self species new: size.
-	1 to: size do: [:i | result at: i put: (aBlock value: start + (step * (i - 1)))].
+	(start isFloat or: [step isFloat])
+		ifTrue: [1 to: size do: [:i | result at: i put: (aBlock value: (self floatAt: i))]]
+		ifFalse: [1 to: size do: [:i | result at: i put: (aBlock value: start + (step * (i - 1)))]].
 	^result
 ]
 
