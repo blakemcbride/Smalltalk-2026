@@ -1114,8 +1114,13 @@
  *
  *  3694 -> 3695 with Bugs08 GUI-11: String>>oldRunEncoded, whose runs
  *  stop at 255 and which encodes an empty String as empty.
+ *
+ *  3695 -> 3699 with Bugs08 GUI-8: TextStyle>>fontIndexFor:, and
+ *  fontFor:face:, underlinedFontFor: and unUnderlinedFontFor: through
+ *  it, which take an emphasis code past the font array as the last
+ *  font.
  */
-#define LIB_METHODS             3695
+#define LIB_METHODS             3699
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3806,8 +3811,11 @@ test_browsing(void)
      *  3418182 -> 3418714 with Bugs08 GUI-3:
      *  ParagraphEditor>>indexOfLineEndAt: takes a space for a wrap only
      *  on a line another follows.
+     *
+     *  3418714 -> 3421662 with Bugs08 GUI-8: TextStyle's three face
+     *  look-ups and fontIndexFor: in lib/Graphics-Fixes.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3418714);
+    check_integer("(SourceFiles at: 1) contents size", 3421662);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17157,6 +17165,24 @@ test_bugs8l_6a(void)
                  "    with: Character cr))). "
                  "  (ends value: p) asSet asSortedCollection asArray} printString",
                  "((4 4 4 4 ) (3 3 3 4 ) (31 59 63 ) )");
+
+    /*
+     *  GUI-8.  The control-digit keys store emphasis codes 1 to 12 and
+     *  the style has four fonts; fontAt: displays a code past the end as
+     *  the last font, but the face keys' look-ups indexed the font array
+     *  with it, so Ctrl-5, a character, then Ctrl-b raised `subscript is
+     *  out of bounds: 5' in a notifier.  The five look-ups the face keys
+     *  run answer for 5, 9 and 12 what they answer for 4, the font those
+     *  codes display as.  Before: (false false false ), each row the
+     *  message `subscript is out of bounds: 5' (9, 12).
+     */
+    check_string("| s row | s := TextStyle default. "
+                 "row := [:i | [Array with: (s boldFontFor: i) with: (s italicFontFor: i) "
+                 "  with: (s basalFontFor: i) with: (s underlinedFontFor: i) "
+                 "  with: (s unUnderlinedFontFor: i)] on: Error do: [:e | e messageText]]. "
+                 "^((#(5 9 12) collect: [:i | row value: i]) "
+                 "  collect: [:r | r = (row value: s fontArray size)]) printString",
+                 "(true true true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
