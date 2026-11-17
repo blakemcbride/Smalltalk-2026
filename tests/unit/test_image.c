@@ -937,8 +937,12 @@
  *  3610 -> 3612 with Bugs08 NET-21: HttpUrl>>isSchemeStart: and
  *  isSchemeCharacter:, a scheme read from the front of a URL as RFC 3986
  *  writes it.
+ *
+ *  3612 -> 3614 with Bugs08 NET-18: RestServer>>exemptionKeyFor:method:,
+ *  an exemption keyed by its class path's words, and RestServiceLoader
+ *  class>>segmentsOf:, the words without a loader.
  */
-#define LIB_METHODS             3612
+#define LIB_METHODS             3614
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3592,7 +3596,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3318178);
+    check_integer("(SourceFiles at: 1) contents size", 3319971);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16525,6 +16529,32 @@ test_bugs8l_2b(void)
                  "'not an http or https URL:' 'not a URL:' 'https h 443 /' "
                  "'http 127.0.0.1 80 /empty' 'http [::1] 80 /x' 'not a URL:' "
                  "'not an http or https URL:' 'not a URL:' )");
+
+    /*
+     *  NET-18.  The exemptions were keyed by the class path's text, so
+     *  one written as the documentation writes it, `services.Catalog',
+     *  never matched the `services/Catalog' the Kiss front end sends, and
+     *  the other way round; the loader takes both as one class.  They are
+     *  keyed by the path's words now, and a path the loader refuses is
+     *  never exempt.  Before: (false true false false false false true
+     *  false ).
+     */
+    check_string("| s t | s := RestServer new. "
+                 "s allowWithoutAuthentication: 'services.Catalog' method: 'list'. "
+                 "s allowWithoutAuthentication: 'shop/Cart' method: 'peek'. "
+                 "s allowWithoutAuthentication: '../etc' method: 'x'. "
+                 "t := RestServer fromConfig: (JSONObject fromString: "
+                 "  '{\"allowWithoutAuthentication\": [\"services.MyService:addNumbers\"]}'). "
+                 "^{s allowsWithoutAuthentication: 'services/Catalog' method: 'list'. "
+                 "  s allowsWithoutAuthentication: 'services.Catalog' method: 'list'. "
+                 "  s allowsWithoutAuthentication: 'services/Catalog' method: 'other'. "
+                 "  s allowsWithoutAuthentication: 'shop.Cart' method: 'peek'. "
+                 "  s allowsWithoutAuthentication: 'services//Catalog' method: 'list'. "
+                 "  s allowsWithoutAuthentication: 'Catalog' method: 'list'. "
+                 "  s allowsWithoutAuthentication: '../etc' method: 'x'. "
+                 "  t allowsWithoutAuthentication: 'services/MyService' method: 'addNumbers'} "
+                 "  printString",
+                 "(true true false true false false false true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

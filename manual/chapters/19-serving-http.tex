@@ -386,7 +386,10 @@ Login class >> checkLogin: aUser request: request
 
 Login is required when the configuration says so, and otherwise whenever
 there is a database. \ct{allowWithoutAuthentication:method:} exempts a method
----a public catalogue, a sign-up form.
+---a public catalogue, a sign-up form. Its class is named as a request names
+it, and \ct{services.Catalog} and \ct{services/Catalog} are the same class
+there as everywhere, so an exemption written with dots applies to the front
+end's slashes.
 
 Inside a service the user is \ct{request userData}: nil when nobody is
 logged in, otherwise a \ct{RestUserData} answering \ct{username},

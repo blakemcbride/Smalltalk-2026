@@ -269,8 +269,36 @@ RestServer >> name: aString [
 { #category : 'configuration' }
 RestServer >> allowWithoutAuthentication: aClassPath method: aMethodName [
 	"Let this method be called with no login even when logins are required
-	 -- a public catalogue, a sign-up form."
-	allowedLock critical: [allowed add: aClassPath, ':', aMethodName]
+	 -- a public catalogue, a sign-up form.  `services.Catalog' and
+	 `services/Catalog' are one class here as they are to the loader, so
+	 an exemption written either way applies to a request sent either
+	 way; a class path the loader would refuse is never exempt."
+	| key |
+	key := self exemptionKeyFor: aClassPath method: aMethodName.
+	key isNil ifTrue: [^self].
+	allowedLock critical: [allowed add: key]
+]
+
+{ #category : 'private' }
+RestServer >> exemptionKeyFor: aClassPath method: aMethodName [
+	"What the exemption set is keyed by: the class path's words joined by
+	 dots, a colon, the method -- or nil for a path that names no class.
+
+	 BY THE WORDS AND NOT BY THE TEXT (Bugs08 NET-18).  The loader takes
+	 a dot and a slash as one separator, and so the class comment and
+	 doc/REST-SERVER.md write every exemption with dots, while the Kiss
+	 front end sends every _class with slashes.  Compared as text, an
+	 exemption configured as documented was never matched by a browser's
+	 request: the public method meant to need no login answered `You have
+	 been logged out' to a visitor who had never logged in."
+	| segments out |
+	(aMethodName isKindOf: String) ifFalse: [^nil].
+	segments := RestServiceLoader segmentsOf: aClassPath.
+	segments isNil ifTrue: [^nil].
+	out := WriteStream on: (String new: 64).
+	segments do: [:each | out nextPutAll: each] separatedBy: [out nextPut: $.].
+	out nextPut: $:; nextPutAll: aMethodName.
+	^out contents
 ]
 
 { #category : 'configuration' }
@@ -281,7 +309,12 @@ RestServer >> logoutHandler: aBlock [
 
 { #category : 'accessing' }
 RestServer >> allowsWithoutAuthentication: aClassPath method: aMethodName [
-	^allowedLock critical: [allowed includes: aClassPath, ':', aMethodName]
+	"Whether that method may be called with no login; either separator,
+	 as allowWithoutAuthentication:method: says."
+	| key |
+	key := self exemptionKeyFor: aClassPath method: aMethodName.
+	key isNil ifTrue: [^false].
+	^allowedLock critical: [allowed includes: key]
 ]
 
 { #category : 'accessing' }

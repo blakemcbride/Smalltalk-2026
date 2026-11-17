@@ -61,8 +61,16 @@ RestServiceLoader >> backendDirectory [
 
 { #category : 'naming' }
 RestServiceLoader >> segmentsOf: aClassPath [
+	"See the class-side method: the rule is the same for every loader."
+	^self class segmentsOf: aClassPath
+]
+
+{ #category : 'naming' }
+RestServiceLoader class >> segmentsOf: aClassPath [
 	"The words between the dots or slashes, or nil if any of them is not a
-	 name.  A dot and a slash are the same separator, as they are to Kiss,
+	 name.  Class-side as well because the server's exemptions are keyed
+	 by the same words (RestServer>>exemptionKeyFor:method:, Bugs08
+	 NET-18), whether or not a loader has been made yet.  A dot and a slash are the same separator, as they are to Kiss,
 	 whose front end sends `services/Adder' for what the tests here spell
 	 `services.Adder' (the class comment says how that was found).
 	 substrings: folds a run of separators into one break, which would let

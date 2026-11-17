@@ -424,6 +424,11 @@ has, are not here yet.
   "allowWithoutAuthentication": [ "services.Catalog:list" ] }
 ```
 
+An `allowWithoutAuthentication` entry is `class:method`, the class named
+either way a request may name it: `services.Catalog` and `services/Catalog`
+are one class, so an exemption written with dots applies to the slashes the
+Kiss front end sends.
+
 `maxSessions` caps the users logged in at once (10,000); the three after
 `keepAliveSeconds` are the HTTP server's limits above, and may be left out.
 `maxJsonBytes` (8 MB by default) caps the JSON one request to `/rest` may
