@@ -1028,8 +1028,11 @@
  *
  *  3660 -> 3661 with Bugs08 KERNA-20: Interval>>at:, which refuses an
  *  index that is not an Integer.
+ *
+ *  3661 -> 3662 with Bugs08 KERNA-21: LinkedList>>do:, which stops at
+ *  the link that was last when it began.
  */
-#define LIB_METHODS             3667
+#define LIB_METHODS             3668
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3690,7 +3693,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3372867);
+    check_integer("(SourceFiles at: 1) contents size", 3374422);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17148,6 +17151,39 @@ test_bugs8l_4b(void)
                  "'only integers should be used as indices' "
                  "'subscript is out of bounds: 11' 'subscript is out of bounds: 0' 30 (1/4) "
                  "'only integers should be used as indices' )");
+
+    /*
+     *  KERNA-21.  LinkedList>>do: followed nextLink to nil and
+     *  OrderedCollection>>removeAllSuchThat: compared with lastIndex at
+     *  every step, so a block that added kept each walk going: the blocks
+     *  here stop adding at a thousand so that the old walks end at all.
+     *  Each looks at what was there when it began now, as
+     *  OrderedCollection>>do: does; the second check is that removing
+     *  still removes what it should, from either end.  Before: `(1000
+     *  1002 3 )'.
+     */
+    check_string("| l o n m | l := LinkedList new. l add: Link new. n := 0. "
+                 "l do: [:x | n := n + 1. n < 1000 ifTrue: [l add: Link new]]. "
+                 "o := (1 to: 3) asOrderedCollection. m := 0. "
+                 "o removeAllSuchThat: [:x | m := m + 1. m < 1000 ifTrue: [o addLast: 0]. false]. "
+                 "^{n. m. [:c | | k | k := 0. c do: [:x | k := k + 1. c addLast: 0]. k] "
+                 "  value: (1 to: 3) asOrderedCollection} printString",
+                 "(1 3 3 )");
+    check_string("| o r l a b c | o := (1 to: 10) asOrderedCollection. "
+                 "r := o removeAllSuchThat: [:x | x even]. "
+                 "l := LinkedList new. a := Link new. b := Link new. c := Link new. "
+                 "l add: a; add: b; add: c. "
+                 "^{o asArray. r asArray. "
+                 "  ((1 to: 10) asOrderedCollection removeAllSuchThat: "
+                 "    [:x | x < 4 or: [x > 7]]) asArray. "
+                 "  ((1 to: 10) asOrderedCollection removeAllSuchThat: [:x | true]) size. "
+                 "  (OrderedCollection new removeAllSuchThat: [:x | true]) size. "
+                 "  (l inject: 0 into: [:s :x | s + 1]). (l collect: [:x | x == b]) asArray. "
+                 "  (LinkedList new inject: 0 into: [:s :x | s + 1]). "
+                 "  ((10 to: 1 by: -1) asOrderedCollection removeFirst; "
+                 "    removeAllSuchThat: [:x | x odd]) asArray} printString",
+                 "((1 3 5 7 9 ) (2 4 6 8 10 ) (1 2 3 8 9 10 ) 10 0 3 (false true false ) 0 "
+                 "(9 7 5 3 1 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

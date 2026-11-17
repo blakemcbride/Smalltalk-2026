@@ -91,22 +91,30 @@ OrderedCollection >> removeAllSuchThat: aBlock [
 	 1983 stayed where it was after a removal, because its removeIndex:
 	 always moved the tail down into the gap and the next element to look
 	 at arrived there.  removeBasicIndex: moves whichever side is shorter
-	 now (Bugs07 KERNA-2), so this counts the elements still to be looked
-	 at -- they are the last ones, whichever side moved -- and finds the
-	 next from lastIndex."
-	| index element newCollection after |
+	 now (Bugs07 KERNA-2), so the place is kept as a position from
+	 firstIndex, the number of elements kept so far: whichever side moved,
+	 the next element is that many after the first.
+
+	 And the walk looks at as many elements as I held when it began.  It
+	 went on while its place was short of lastIndex, which it read at every
+	 step -- it must, since it removes as it goes -- so a block that added
+	 without removing kept the end ahead of it and the walk never finished
+	 (Bugs08 KERNA-21), where the manual's rule for a collection changed
+	 inside its own walk is that the walk is bounded when it starts.  What
+	 such a block's additions meet is unspecified, as the manual says;
+	 the second test keeps the place inside me if the block removed."
+	| position remaining element newCollection |
 	newCollection := self species new.
-	index := firstIndex.
-	[index <= lastIndex]
-		whileTrue:
-			[element := self basicAt: index.
-			(aBlock value: element)
-				ifTrue:
-					[newCollection add: element.
-					after := lastIndex - index.
-					self removeBasicIndex: index.
-					index := lastIndex - after + 1]
-				ifFalse: [index := index + 1]].
+	position := 0.
+	remaining := self size.
+	[remaining > 0 and: [firstIndex + position <= lastIndex]] whileTrue: [
+		remaining := remaining - 1.
+		element := self basicAt: firstIndex + position.
+		(aBlock value: element)
+			ifTrue: [
+				newCollection add: element.
+				self removeBasicIndex: firstIndex + position]
+			ifFalse: [position := position + 1]].
 	^newCollection
 ]
 

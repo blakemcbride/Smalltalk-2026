@@ -120,6 +120,29 @@ LinkedList >> copy [
 ]
 
 { #category : '*Collections-Protocol' }
+LinkedList >> do: aBlock [
+	"Evaluate aBlock with each of my links, first to last -- the last
+	 being the one that was last when the walk began.
+
+	 1983's followed nextLink until it found nil, so a block that added a
+	 link was always one ahead of the walk and the walk never ended
+	 (Bugs08 KERNA-21); the manual's rule for a collection changed inside
+	 its own do: is that the walk is bounded when it starts, which Bugs6
+	 KERNA-20 made true for OrderedCollection and this makes true here.
+	 The bound is the link, not a count, because size walks the whole
+	 chain and the walk would then cost two.  What a block that removes
+	 links sees is unspecified, as the manual says: a walk past a removed
+	 last link runs to the end of the chain as it then stands."
+	| aLink last |
+	last := lastLink.
+	aLink := firstLink.
+	[aLink == nil] whileFalse: [
+		aBlock value: aLink.
+		aLink == last ifTrue: [^self].
+		aLink := aLink nextLink]
+]
+
+{ #category : '*Collections-Protocol' }
 LinkedList >> collect: aBlock [
 	"An OrderedCollection of the answers, as Pharo gives for a LinkedList:
 	 the SequenceableCollection method builds its answer with `species
