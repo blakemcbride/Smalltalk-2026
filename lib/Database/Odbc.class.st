@@ -82,6 +82,34 @@ Odbc class >> lastError [
 	^self primCommand: 1 with: nil with: nil with: nil
 ]
 
+{ #category : 'availability' }
+Odbc class >> lastState [
+	"The five-character SQLSTATE of the most recent ODBC call on THIS
+	 process, when that call failed and its driver described the failure;
+	 nil otherwise.  Every call starts by clearing it, so it is asked for
+	 straight after the failure, as checkStatus:saying: and check: ask.
+
+	 lastError carries it too, in brackets after the name of the ODBC call
+	 that failed, and checkStatus:saying: puts a sentence of ours in front
+	 of that: a caller told to match on the state had to scrape it out of
+	 the middle of a sentence (Bugs08 FILES-18).  So it is kept on its own
+	 as well, and DbError>>sqlState answers it."
+
+	^self primCommand: 33 with: nil with: nil with: nil
+]
+
+{ #category : 'private' }
+Odbc class >> signalSaying: aString [
+	"Raise a DbError with aString and the SQLSTATE of the failure it
+	 reports (see lastState).  The state is asked for as lastError is, in
+	 a handler: a build whose primitive does not know the question must
+	 still raise the error it was about to."
+
+	^DbError new
+		sqlState: ([self lastState] on: Error do: [:e | e return: nil]);
+		signal: aString
+]
+
 { #category : 'private' }
 Odbc class >> checkStatus: answer saying: aString [
 	"Answer true, or raise with the driver's own words and then ours.
@@ -99,7 +127,7 @@ Odbc class >> checkStatus: answer saying: aString [
 	| said |
 	answer == true ifTrue: [^answer].
 	said := [self lastError] on: Error do: [:e | nil].
-	^DbError signal: ((said isNil or: [said isEmpty])
+	^self signalSaying: ((said isNil or: [said isEmpty])
 		ifTrue: [aString]
 		ifFalse: [aString, ': ', said])
 ]
@@ -112,7 +140,7 @@ Odbc class >> check: answer [
 	 that the message a user sees is the message the driver wrote and not a
 	 paraphrase of it invented in this image."
 
-	answer isNil ifTrue: [^DbError signal: self lastError].
+	answer isNil ifTrue: [^self signalSaying: self lastError].
 	^answer
 ]
 

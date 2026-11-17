@@ -8540,7 +8540,13 @@ enum {
      *  lives; a pool that put such a connection back handed it to the
      *  next request and the next (Bugs6 FILES-8).
      */
-    ODBC_IS_ALIVE           = 32
+    ODBC_IS_ALIVE           = 32,
+    /*
+     *  The SQLSTATE of the most recent failure on this thread, on its own,
+     *  or nil when no driver described it (Bugs08 FILES-18): LAST_ERROR
+     *  carries it in brackets in the middle of a sentence.
+     */
+    ODBC_LAST_STATE         = 33
 };
 
 /*
@@ -8933,6 +8939,13 @@ primitive_odbc_command(void)
         const char *text = ST_odbc_last_error();
 
         return odbc_answer(string_from_c(text, strlen(text)));
+    }
+
+    case ODBC_LAST_STATE: {
+        const char *state = ST_odbc_last_state();
+
+        return odbc_answer(state[0] ? string_from_c(state, strlen(state))
+                                    : ST_NIL);
     }
 
     case ODBC_CONNECT: {

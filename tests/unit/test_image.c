@@ -1148,8 +1148,11 @@
  *
  *  3714 -> 3715 with Bugs08 FILES-13: PosixFileDirectory>>checkName:
  *  fixErrors:, which keeps a name's trailing period.
+ *
+ *  3715 -> 3719 with Bugs08 FILES-18: Odbc class>>lastState and
+ *  signalSaying:, DbError>>sqlState and sqlState:.
  */
-#define LIB_METHODS             3715
+#define LIB_METHODS             3719
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3870,8 +3873,11 @@ test_browsing(void)
      *
      *  3434306 -> 3435488 with Bugs08 FILES-13: a name that ends in a
      *  period is that name.
+     *
+     *  3435488 -> 3437109 with Bugs08 FILES-18: a DbError carries its
+     *  SQLSTATE.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3435488);
+    check_integer("(SourceFiles at: 1) contents size", 3437109);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -21140,6 +21146,34 @@ test_bugs8l_5b(void)
                  "'a.'); add: 'abc.' asFileName. ^r asArray printString", dir);
         check_string(expression, "(true 'data' 'x' false true 'abc.' )");
     }
+
+    /*
+     *  FILES-18.  A DbError the driver described carries its SQLSTATE as
+     *  sqlState -- SQLite's `HY000' for a duplicate key and for a missing
+     *  column -- and one this package raises itself carries nil.  The
+     *  message is the same sentence it was.  Before: DbError did not understand sqlState.
+     *  Through SQLite, so skipped where there is no driver.
+     */
+    snprintf(expression, sizeof expression,
+             "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s/f18.db;') "
+             "close. true] on: Error do: [:e | false]", dir);
+    if (evaluate(expression) == ST_TRUE) {
+        snprintf(expression, sizeof expression,
+                 "| c r s | c := DbConnection open: "
+                 "'DRIVER=SQLITE3;Database=%s/f18.db;'. c execute: 'create "
+                 "table t (id integer primary key)'. c execute: 'insert into "
+                 "t values (1)'. r := OrderedCollection new. r add: ([c "
+                 "execute: 'insert into t values (1)'. nil] on: DbError do: "
+                 "[:e | s := e messageText. e return: e sqlState]); add: "
+                 "([c fetchAll: 'select nocol from t'. "
+                 "nil] on: DbError do: [:e | e return: e sqlState]); add: "
+                 "([DbError signal: 'ours'] on: DbError do: [:e | e return: "
+                 "e sqlState]); add: (s copyFrom: 1 to: 45). c close. "
+                 "^r asArray printString", dir);
+        check_string(expression, "('HY000' 'HY000' nil 'the statement "
+                     "would not execute: SQLExecute: ' )");
+    } else
+        printf("  skipped FILES-18: no SQLITE3 driver\n");
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);

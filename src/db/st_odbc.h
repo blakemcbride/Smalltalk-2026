@@ -97,6 +97,12 @@ typedef int64_t st_odbc_handle;
  *  empty string when nothing has failed.
  */
 const char *ST_odbc_last_error(void);
+/*
+ *  The five-character SQLSTATE of that failure, for the calling thread,
+ *  when a driver described it; an empty string otherwise (Bugs08
+ *  FILES-18).  Never NULL.
+ */
+const char *ST_odbc_last_state(void);
 /*  Record an error found before any driver was asked (Bugs6 FILES-10).  */
 void        ST_odbc_set_error(const char *text);
 

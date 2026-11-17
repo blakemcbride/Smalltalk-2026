@@ -297,7 +297,8 @@ a diagnostic useful:
   *arguments* were wrong. That is a bug in `Odbc`.
 - The primitive **succeeds and answers nil** when the *database* said no. That
   is not a bug, it is news, and `Odbc class>>lastError` carries the driver's own
-  words, SQLSTATE and all.
+  words, SQLSTATE and all; `Odbc class>>lastState` answers the SQLSTATE on its
+  own, and the `DbError` raised for the failure carries it as `sqlState`.
 
 A command that produces no value — a bind, an execute, a commit, a rollback,
 setting autocommit, read-only or the schema — answers `true` or `false` instead,

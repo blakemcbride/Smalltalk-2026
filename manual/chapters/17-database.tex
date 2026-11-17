@@ -514,8 +514,20 @@ no hierarchy of database error classes, because the useful distinction is not
 between kinds of refusal---a caller almost never wants to handle a constraint
 violation and not a deadlock---but between what the driver said and anything
 this image might invent instead. If you do want to tell one refusal from
-another, the \ctp{SQLSTATE} at the front of the message is the part that is
-the same across every database.
+another, ask the error for its \ct{sqlState}: the five-character
+\ctp{SQLSTATE}, the part that is the same across every database---\ct{'23000'}
+for a constraint, \ct{'40001'} for a serialization failure worth trying
+again---or \ct{nil} when no driver described the error. SQLite's driver
+answers \ct{'HY000'}, the general error, for most refusals; a server's
+driver is more particular.
+
+\begin{st}
+[db execute: 'insert into t values (1)']
+    on: DbError
+    do: [:e | (e sqlState notNil and: [e sqlState beginsWith: '23'])
+            ifTrue: [e return: #duplicate].
+        e pass]
+\end{st}
 
 \begin{sttry}
 No database to hand? The query builder and the join graph need none---they

@@ -195,18 +195,31 @@ static st_atomic_int        table_lock_state;       /*  0 fresh, 1 being made, 2
  */
 static _Thread_local char   error_text[ST_ODBC_ERROR_MAX];
 
+/*
+ *  And the SQLSTATE of that failure on its own, when a driver gave one
+ *  (Bugs08 FILES-18).  It is in error_text too, in brackets after the
+ *  name of the call that failed, behind whatever sentence the image puts
+ *  in front -- `the statement would not execute: SQLExecute: [23000] ...'
+ *  -- and a caller told to match on it had to scrape it out of the middle
+ *  of a sentence.  Empty for a failure no driver described.
+ */
+static _Thread_local char   error_state[6];
+
 /*  ----------  Errors  ----------  */
 
 static void
 clear_error(void)
 {
     error_text[0] = '\0';
+    error_state[0] = '\0';
 }
 
 static void
 set_error(const char *text)
 {
     size_t  n = strlen(text);
+
+    error_state[0] = '\0';
 
     if (n >= sizeof error_text)
         n = sizeof error_text - 1;
@@ -242,8 +255,11 @@ record_diagnostic(SQLSMALLINT type, SQLHANDLE handle, const char *what)
     } else {
         snprintf(buffer, sizeof buffer, "%s failed, and the driver "
                                         "reported no diagnostic", what);
+        state[0] = '\0';
     }
     set_error(buffer);
+    memcpy(error_state, state, sizeof error_state);
+    error_state[sizeof error_state - 1] = '\0';
 }
 
 /*
@@ -261,6 +277,12 @@ const char *
 ST_odbc_last_error(void)
 {
     return error_text;
+}
+
+const char *
+ST_odbc_last_state(void)
+{
+    return error_state;
 }
 
 int
@@ -2069,6 +2091,7 @@ static const char   absent[] =
 
 int         ST_odbc_available(void)                     { return 0; }
 const char *ST_odbc_last_error(void)                    { return absent; }
+const char *ST_odbc_last_state(void)                    { return ""; }
 void        ST_odbc_set_error(const char *t)            { (void) t; }
 
 st_odbc_handle ST_odbc_connect(const char *s)                     { (void) s; return -1; }
