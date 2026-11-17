@@ -455,11 +455,28 @@ on its stack -- its handler is running -- and the collector drops it from the
 list once that frame is gone or the process has ended. A holder is the process
 and that frame, both counted while listed, so an entry freed and handed to the
 next process forked cannot pass for it (Bugs07 OM-2: a bare process oop did,
-and the third request in a row to run out stopped the server). Once no process
-holds one and what is alive fits under the ceiling, the reserves are re-armed,
-however high the last survivor sits in the table. A process that ignores the
-error and allocates on reaches the raised ceiling with its reserve spent, and
-that is where the process stops.
+and the third request in a row to run out stopped the server). Once what is
+alive fits under the ceiling with a whole reserve to spare -- or fits at all,
+with no holder left -- the reserves are re-armed and every lift ends, however
+high the last survivor sits in the table and whatever frames are still on the
+holders' stacks: a process told in a frame that never returns, the Delay timing
+process in its loop, held its lift for the life of the image, and the reserve
+was never re-armed again (Bugs08 OM-1). A process that ignores the error and
+allocates on keeps the table full, reaches the raised ceiling with its reserve
+spent, and that is where the process stops.
+
+While one process's handler holds the table full, another that needs a fresh
+entry collects once, and if what is alive is still at the ceiling it is told
+too, with a reserve of its own (Bugs08 OM-1). It used to take whatever entry
+the collection had put back on the chain -- every collection hands back each
+worker's magazine -- and come back for more a few allocations later: a
+whole-table collection every handful of allocations, nobody told, and a handler
+whose work took 60 ms alone not finished in 110 s. So every process that may
+need room beside a runaway is told wherever it is, and the one place no handler
+can be -- a forked process's last send, `Processor terminateActive`, at the
+bottom of the block `newProcess` made -- ends that process when its report
+returns rather than letting the block return off the bottom of its stack, which
+stopped the worker and with it the pool.
 
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000

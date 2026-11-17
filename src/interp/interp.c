@@ -2583,6 +2583,34 @@ ST_activate_closure_spread(st_oop closure, st_oop arguments)
                             arguments);
 }
 
+#ifdef ST_OM_MT
+/*
+ *  Whether the stack a return is leaving ends in a closure activation: the
+ *  context newProcess puts at the bottom of a forked process (see
+ *  do_return).  The context being returned from is the active one or one
+ *  below it -- ST_return_to unwinds to a frame -- so the bottom is found
+ *  by walking down from the active context, bounded like
+ *  context_on_chain.
+ */
+static int
+bottom_is_a_process_block(void)
+{
+    st_oop      ctx  = st_vm.active_context;
+    uint32_t    hops = (uint32_t) ST_load_relaxed(&st_om_table_limit);
+
+    while (hops-- > 0 && context_shaped(ctx)) {
+        st_oop  sender = OM_fetch_pointer(ST_CTX_SENDER, ctx);
+
+        if (sender == ST_NIL || !OM_is_object(sender))
+            return OM_fetch_class(ctx) == ST_CLASS_METHOD_CONTEXT
+                && ST_is_block_closure(OM_fetch_pointer(ST_CTX_CLOSURE,
+                                                        ctx));
+        ctx = sender;
+    }
+    return 0;
+}
+#endif
+
 static void
 do_return(st_oop result, st_oop to_context, int from_block)
 {
@@ -2602,6 +2630,36 @@ do_return(st_oop result, st_oop to_context, int from_block)
                     (unsigned long long) st_vm.cycle);
             ST_report_backtrace();
         }
+#ifdef ST_OM_MT
+        /*
+         *  Unless it is the bottom of a forked process, which is not the
+         *  world (Bugs08 OM-1).  Stopping the run here ends this worker,
+         *  and under -serve one worker leaving ends the pool: every
+         *  request, connection and process went with it, exactly the end
+         *  Bugs07 INTERP-3b took away from a process the interpreter could
+         *  not tell.  A forked process's bottom is the block newProcess
+         *  made -- `[self value. Processor terminateActive]', as a closure
+         *  activation with a nil sender -- and that block never returns:
+         *  terminateActive does not answer.  Except when it could not be
+         *  entered.  A process that ends while another's OutOfMemory
+         *  handler holds the object table full is refused the context for
+         *  terminateActive like any other send, is told, has no handler
+         *  of its own out there below its block, and the report answers
+         *  nil -- and the block returned off the bottom and took the
+         *  server with it.  So a return off a closure activation at the
+         *  bottom of a process ends that process, as abandon_active_process
+         *  does; the worker goes on to the next.  A doIt's bottom, a
+         *  method activation -- -eval's expression, -serve's startup, the
+         *  bootstrap's initializers, a test harness's bare context -- is
+         *  the run's own and ends the run as it always has.
+         */
+        if (bottom_is_a_process_block() && SCHED_end_active()) {
+            if (errors_reported)
+                fprintf(stderr, "st2026: a process returned off the bottom "
+                                "of its stack; the process is ended\n");
+            return;
+        }
+#endif
         st_vm.return_value = result;
         st_vm.running      = 0;
         return;

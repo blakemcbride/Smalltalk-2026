@@ -5993,6 +5993,29 @@ bugs7f_sched(void)
      *  that was refused, whose frame holds the collection until the
      *  handler returns -- and a process forked then is told OutOfMemory
      *  itself, rightly.  Under load that answered (true false ).
+     *
+     *  The probe takes its own OutOfMemory inside its handler's protection
+     *  and holds the full table from there (Bugs08 OM-1).  A process with
+     *  no lift that needs room while what is alive is at the ceiling is
+     *  told now, after one collection, where it used to collect and take
+     *  whatever entry the collection's magazine hand-back put on the chain
+     *  -- so there is no `little that is left' for the probe to take:
+     *  entering its on:do: after the runaway was told, it was told on the
+     *  way in, outside its own handler, and the harness's on: Error do:
+     *  answered ERR OutOfMemory.  So it is inside its on:do: before the
+     *  runaway is told (`told wait' is the protected block's first
+     *  statement), and it wakes the timing process, waits out its second
+     *  and gives the room back inside the handler, the one place it holds
+     *  a lift of its own; outside it, while the runaway holds the table,
+     *  any allocation of its own is refused.  The timing process is told
+     *  as before, and the Delay's waiter, which its retry resumes while
+     *  the table is still full, is told at the terminateActive its block
+     *  ends with -- which used to return off the bottom of its stack and
+     *  stop the pool, and now ends that process alone.  And the timing
+     *  process, told at the on:do: of its pass in a frame it never leaves,
+     *  gives its lift back once the table has room: before, the reserve
+     *  stayed lifted for the life of the image -- oopsLeft four lifts
+     *  above what it was before the runaway.
      */
     {
         static char out[65536];
@@ -6002,10 +6025,11 @@ bugs7f_sched(void)
         int         status;
 
         if (write_file(probe,
-                "| t told hold gone d1 d2 dl ts k r1 |\n"
+                "| t told hold gone d1 d2 dl ts k r1 before |\n"
                 "told := Semaphore new. hold := Semaphore new. gone := false.\n"
                 "ts := Delay classPool at: #TimingSemaphore.\n"
                 "d1 := false. d2 := false.\n"
+                "Smalltalk garbageCollect. before := Smalltalk oopsLeft.\n"
                 "dl := Delay forMilliseconds: 100.\n"
                 "[dl delaySemaphore wait. d1 := true] fork.\n"
                 "dl schedule.\n"
@@ -6014,16 +6038,16 @@ bugs7f_sched(void)
                 "[ | a | a := OrderedCollection new: 1100000.\n"
                 "  [[a add: (Array new: 1)] repeat] on: OutOfMemory do: "
                 "[:e | told signal. hold wait. a := nil]. gone := true] fork.\n"
-                "told wait.\n"
-                "[[k add: (Array new: 1)] repeat] on: OutOfMemory do: "
-                "[:e | e return: nil].\n"
-                "Processor signal: ts atTime: "
+                "[told wait. [k add: (Array new: 1)] repeat] "
+                "on: OutOfMemory do: "
+                "[:e | Processor signal: ts atTime: "
                 "Time millisecondClockValue + 1 \\\\ 1073741824.\n"
-                "t := Time millisecondClockValue.\n"
-                "[Time millisecondClockValue - t < 1000] "
+                "  t := Time millisecondClockValue.\n"
+                "  [Time millisecondClockValue - t < 1000] "
                 "whileTrue: [Processor yield].\n"
-                "k := nil.\n"
-                "hold signal.\n"
+                "  k := nil.\n"
+                "  hold signal.\n"
+                "  e return: nil].\n"
                 "t := Time millisecondClockValue.\n"
                 "[d1 or: [Time millisecondClockValue - t > 5000]] "
                 "whileFalse: [Processor yield].\n"
@@ -6035,6 +6059,9 @@ bugs7f_sched(void)
                 "t := Time millisecondClockValue.\n"
                 "[d2 or: [Time millisecondClockValue - t > 2000]] "
                 "whileFalse: [Processor yield].\n"
+                "Smalltalk garbageCollect.\n"
+                "('reserve re-armed: ', ((Smalltalk oopsLeft - before) abs "
+                "< 65536) printString) displayNl.\n"
                 "^{r1. d2}\n") == 0) {
             snprintf(batch, sizeof batch,
                      "Compiler evaluate: (FileStream oldFileNamed: '%s') "
@@ -6055,6 +6082,9 @@ bugs7f_sched(void)
                            "X-7 a timing process refused room comes round "
                            "again");
                     expect(out, "3 + 4 ==> 7", "X-7 the pool carried on");
+                    expect(out, "reserve re-armed: true",
+                           "Bugs08 OM-1 a lift held in a frame that never "
+                           "returns ends once the table has room");
                 }
             }
             unlink(probe);
@@ -6740,6 +6770,152 @@ bugs8_sched10(void)
     } else
         expect(out, "==> 'prompt'",
                "SCHED-10 a woken process preempts a lower-priority worker");
+}
+
+/*
+ *  Bugs08 OM-1: one server run of a probe on a small table, its answer and
+ *  the pool's looked for, and the log handed back for counting.
+ */
+static int
+bugs8_om1_run(const char *name, const char *text, unsigned workers,
+              char *out, size_t len)
+{
+    const char *probe = fixture(name);
+    char        batch[1024];
+    char        command[2048];
+    int         status = -1;
+
+    if (write_file(probe, text) != 0)
+        return -1;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n3 + 4\n", probe);
+    if (write_file(BATCH, batch) == 0) {
+        snprintf(command, sizeof command,
+                 "ST_GC_LOG=1 ST_MAX_OBJECTS=1048576 " ST_TEST_TIMEOUT
+                 " -k 2 " SERVE_SECONDS " %s -serve %s -workers %u "
+                 "\"$(cat %s)\" 2>&1",
+                 st2026, IMAGE, workers, BATCH);
+        status = run(command, out, len);
+    }
+    unlink(probe);
+    return status;
+}
+
+/*
+ *  Bugs08 OM-1.  While one process's OutOfMemory handler ran, every other
+ *  process that needed a fresh entry past the ceiling collected and took
+ *  one entry from what the collection's magazine hand-back had put on the
+ *  chain: a whole-table collection every few allocations, nobody told,
+ *  and a handler whose work takes 60 ms alone not finished in 110 s.  A
+ *  process with no lift that finds what is alive still at the ceiling
+ *  after its one collection is told now, with a lift of its own.
+ *
+ *  First that.  Three requests are inside their on:do: before P1 runs
+ *  away -- under this rule a process that may need room beside a runaway
+ *  has its handler in place first -- and run away when P1 is told, while
+ *  P1's handler makes 20,000 printStrings.  They report once P1 has
+ *  returned.  The answers were the same before, only later; what moved is
+ *  the handler's work, 0.21 s alone: 0.35 s in the handler now, 6.9 s
+ *  before (the audit's shape, 5,000 printStrings, took 28 s here and did
+ *  not finish there).  The collections are counted as well: 26 now, each
+ *  request paying one, and 170 before.
+ *
+ *  Then a process that ENDS beside a runaway.  It is refused the context
+ *  for the terminateActive its newProcess block ends with, told, has no
+ *  handler of its own out there, and the report answered nil: the block
+ *  returned off the bottom of its stack, which stopped its worker and so
+ *  the pool -- no answer, `the image stopped on its own'.  Before this
+ *  finding the retry nearly always found it an entry; told now, it has to
+ *  end some other way, and ends alone.  The probe drains what the
+ *  collection put back on the chain with stores that make no context, so
+ *  the waiter's terminateActive finds nothing to reuse.
+ */
+static void
+bugs8_om1(void)
+{
+    static char out[65536];
+    int         status;
+    unsigned    collections;
+
+    status = bugs8_om1_run("bugs8-om1-handler.st",
+        "| a done r lock fin work answers go released base t |\n"
+        "answers := OrderedCollection new.\n"
+        "work := [:k | 1 to: k do: [:i | i printString]].\n"
+        "base := Time millisecondsToRun: [work value: 20000].\n"
+        "go := Semaphore new. released := Semaphore new.\n"
+        "done := Semaphore new. fin := Semaphore new.\n"
+        "lock := Semaphore forMutualExclusion.\n"
+        "1 to: 3 do: [:k | [| rr b | rr := [go wait. "
+        "b := OrderedCollection new. [b add: (Array new: 1)] repeat] "
+        "on: OutOfMemory do: [:e | b := nil. e return: #told]. "
+        "released wait. lock critical: [answers add: rr]. "
+        "fin signal] fork].\n"
+        "[r := [a := OrderedCollection new. [a add: (Array new: 1)] repeat] "
+        "on: OutOfMemory do: [:e | 3 timesRepeat: [go signal]. "
+        "t := Time millisecondsToRun: [work value: 20000]. a := nil. "
+        "e return: #caught]. 3 timesRepeat: [released signal]. "
+        "done signal] fork.\n"
+        "done wait.\n"
+        "3 timesRepeat: [fin wait].\n"
+        "('  OM-1: the handler''s work took ', t printString, ' ms, ', "
+        "base printString, ' ms alone') displayNl.\n"
+        "^{r. answers asArray. t < (base * 5 + 2000)}\n",
+        4, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL OM-1: could not run the server\n");
+    } else {
+        collections = om_collections_logged(out);
+        if (strstr(out, "  OM-1: "))
+            printf("%.*s, %u collections\n",
+                   (int) strcspn(strstr(out, "  OM-1: "), "\n"),
+                   strstr(out, "  OM-1: "), collections);
+        expect(out, "==> (caught (told told told ) true )",
+               "Bugs08 OM-1 the others are told while a handler runs");
+        expect(out, "3 + 4 ==> 7", "Bugs08 OM-1 the pool carried on");
+        ++st_test_checks;
+        if (collections > 45) {
+            ++st_test_failures;
+            printf("  FAIL Bugs08 OM-1: %u collections, want 45 or fewer\n",
+                   collections);
+        }
+    }
+
+    status = bugs8_om1_run("bugs8-om1-end.st",
+        "| told hold go k gone t arr |\n"
+        "told := Semaphore new. hold := Semaphore new. go := Semaphore new.\n"
+        "gone := false.\n"
+        "k := OrderedCollection new: 100000. arr := Array new: 50000.\n"
+        "[go wait] fork.\n"
+        "[ | a | a := OrderedCollection new: 1100000.\n"
+        "  [[a add: (Array new: 1)] repeat] on: OutOfMemory do: "
+        "[:e | told signal. hold wait. a := nil]. gone := true] fork.\n"
+        "[told wait. [k add: (Array new: 1)] repeat] on: OutOfMemory do: "
+        "[:e |\n"
+        "  1 to: 50000 do: [:i | arr at: i put: (Array new: 1)].\n"
+        "  go signal.\n"
+        "  t := Time millisecondClockValue.\n"
+        "  [Time millisecondClockValue - t < 500] "
+        "whileTrue: [Processor yield].\n"
+        "  k := nil. arr := nil. hold signal.\n"
+        "  t := Time millisecondClockValue.\n"
+        "  [gone or: [Time millisecondClockValue - t > 5000]] "
+        "whileFalse: [Processor yield].\n"
+        "  e return: nil].\n"
+        "^gone\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL OM-1: could not run the server\n");
+    } else {
+        expect(out, "contentsOfEntireFile ==> true",
+               "Bugs08 OM-1 a process ending beside a runaway ends alone");
+        expect(out, "3 + 4 ==> 7",
+               "Bugs08 OM-1 the pool outlived a process refused its end");
+    }
 }
 
 int
@@ -7438,6 +7614,7 @@ main(void)
     bugs8_net1();
     bugs8_sched_snapshots();
     bugs8_sched10();
+    bugs8_om1();
 
     unlink(IMAGE);
     unlink(BATCH);

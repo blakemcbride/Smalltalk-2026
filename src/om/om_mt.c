@@ -1015,8 +1015,14 @@ grow_at_safepoint(void *user)
  *  entries, and what is allocated before that collection lands at the
  *  top of the table -- above the ceiling, where one survivor holds the
  *  limit up for as long as it lives.  Collected first, it lands low.  If
- *  the collection frees nothing, the process is out of room, is refused,
- *  and is told -- with a reserve of its own, as before.
+ *  what is alive after that collection still fills the table to the
+ *  ceiling, the process is out of room, is refused, and is told -- with a
+ *  reserve of its own, as before -- whatever the collection happened to
+ *  put back on the free chain (Bugs08 OM-1; see instantiate).
+ *
+ *  And every lift ends when a collection finds what is alive back under
+ *  the ceiling, whatever frames are still on the holders' stacks (Bugs08
+ *  OM-1; see OM_rearm_table_reserve).
  */
 #define OM_RESERVE_LIFTS    16
 
@@ -1197,10 +1203,35 @@ reserve_prune(void)
 }
 
 /*
- *  Re-arm once no process holds a lift and what is alive fits under the
- *  ceiling the reserve was lifted from.  Called by the collector, after
- *  reserve_prune, which is the only thing that can make the first half
- *  true.
+ *  Re-arm once what is alive fits under the ceiling the reserve was lifted
+ *  from, and let every lift go with it.  Called by the collector, after
+ *  reserve_prune and the sweep.
+ *
+ *  It waited for no process to hold a lift as well, and a lift is held
+ *  for as long as the frame it was given in is on the stack -- so a
+ *  process told in a frame that never returns held one for ever: the
+ *  Delay timing process, told at the on:do: of its pass, in
+ *  runTimingLoopOn:, the loop it never leaves; a server's accept loop told
+ *  at a send of its own.  The reserve was never re-armed again, every
+ *  later process out of room was lifted from the top of the last lift,
+ *  the sixteen lifts' worth of room above the ceiling ran out a few
+ *  incidents later, and from then on a process out of room could not be
+ *  told at all; and the timing process, still on the list, was refused
+ *  its second tell -- its rope spent -- and ended, and every Delay with it
+ *  (Bugs08 OM-1).  A lift is room to signal in while the table is full.
+ *  Once a collection finds a whole reserve's worth of room under the
+ *  ceiling -- what is alive at least OM_TABLE_RESERVE short of it -- the
+ *  table is not full: a holder still in its handler has the free entries
+ *  below the limit like everyone else, and is told again, with a lift of
+ *  its own, only if the table fills again.  Not merely `under the
+ *  ceiling', which is where the first runaway is told -- one entry short,
+ *  the table holding every index up to it but one -- so that the
+ *  collection its handler's first allocation asked for took its lift
+ *  back, it was refused again, and told again, for ever.  A process that
+ *  ignores the error and allocates on keeps what it allocates alive, so
+ *  the table stays full, the lifts stay, and its rope is spent where it
+ *  always was.  With no holder left the old test stands: under the
+ *  ceiling at all.
  *
  *  "Fits under" is a count of what is ALIVE.  The limit -- a high-water
  *  mark trimmed only of trailing free entries -- is not the question: one
@@ -1217,9 +1248,24 @@ reserve_prune(void)
 void
 OM_rearm_table_reserve(void)
 {
+    uint32_t    i;
+
     ST_mutex_lock(&table_lock);
-    if (reserve_raised && reserve_lifts == 0
-     && live_objects < reserve_ceiling) {
+    if (reserve_raised && live_objects < reserve_ceiling
+     && (reserve_lifts == 0
+      || (uint64_t) live_objects + OM_TABLE_RESERVE <= reserve_ceiling)) {
+        /*
+         *  The list's counts go back.  Each holder still listed was
+         *  reached by this collection's walk, which counted it, so none
+         *  of these reaches zero here.
+         */
+        for (i = 0; i < reserve_lifts; ++i) {
+            OM_decrease_ref(reserve_holders[i].process);
+            OM_decrease_ref(reserve_holders[i].context);
+            reserve_holders[i].process = ST_NIL;
+            reserve_holders[i].context = ST_NIL;
+        }
+        reserve_lifts   = 0;
         st_om_table_max = reserve_ceiling;
         reserve_raised  = 0;
     }
@@ -1311,6 +1357,19 @@ OM_take_table_refused(void)
 
     table_refused = 0;
     return was;
+}
+
+/*
+ *  Whether the running process holds no lift while what is alive is at
+ *  the ceiling the reserve was lifted from: the table is full for it, by
+ *  what is alive and not by where the free entries happen to be (Bugs08
+ *  OM-1).  Under the table lock.
+ */
+static int
+reserve_full_here(void)
+{
+    return reserve_raised && live_objects >= reserve_ceiling
+        && !reserve_held_here();
 }
 
 /*
@@ -1513,6 +1572,39 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
          */
         (void) OM_collect();
         ST_mutex_lock(&table_lock);
+        /*
+         *  Past the ceiling with no lift of its own, what the retry finds
+         *  is not the question (Bugs08 OM-1).  Every collection begins by
+         *  putting each worker's magazine of free entries on the chain, so
+         *  the retry nearly always found one -- the holder's own recycled
+         *  contexts, as often as not -- and took it; the same process was
+         *  back at the full table a few allocations later, and collected
+         *  again.  While one process's OutOfMemory handler ran, every
+         *  other that needed room stopped the world once per handful of
+         *  allocations, nobody was refused and so nobody was told, and a
+         *  handler whose work takes 60 ms alone had not finished in 110 s.
+         *  The table is full for this process when what is alive is still
+         *  at the ceiling: it is refused, and #outOfMemory gives it a lift
+         *  of its own, as it gave the first.  Each such process pays the
+         *  one collection, and only one, since it holds a lift after.  Not
+         *  remembering that the table was found full and refusing the next
+         *  without collecting: whether a collection would make room cannot
+         *  be known without one.  A handler that has returned leaves its
+         *  runaway held by the cycle between the exception and its signal
+         *  context, and a holder whose frame is gone is dropped only by a
+         *  collection; refused on the memory of the last, the process that
+         *  waited for the handler was told after it had let go.  So any
+         *  process that needs room while another's handler holds the table
+         *  full is told, wherever it is; the one place no handler can be,
+         *  a forked process's last send of terminateActive, ends that
+         *  process and nothing else (interp.c, do_return).
+         */
+        if (reserve_full_here()) {
+            ST_mutex_unlock(&table_lock);
+            free(head);
+            table_refused = 1;
+            return ST_OOP_INVALID;
+        }
         index = table_alloc_locked();
         if (index == 0) {
             /*
