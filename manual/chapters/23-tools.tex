@@ -59,9 +59,11 @@ Inspectors at the bottom---one on
 the receiver, one on the method's own variables. For a block's frame the
 second lists the block's own: its arguments, the variables it uses from
 around it, and its temporaries. A variable that a method shares with its
-blocks lives in a small Array, which the list shows under the names it holds,
-such as \ct{[a c]}; in the code pane \ct{a} and \ct{c} are the variables
-themselves.
+blocks lives in a small Array, and the list shows each variable in it under
+its own name, in the method's frame and in every block's that shares it:
+select \ct{sum}, type a new value and \ct{accept}, and the method and its
+blocks see the new \ct{sum}. In the code pane, too, the shared variables are
+the variables themselves.
 
 What makes this different from a debugger in another language:
 

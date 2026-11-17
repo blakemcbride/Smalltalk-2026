@@ -1171,8 +1171,13 @@
  *  magnitudeOfDigitsInPieces:radix: and primMagnitudeOfDigits:radix:
  *  after:, which do in steps a power or a numeral too long for one call
  *  of primitive 211 or 238.
+ *
+ *  3732 -> 3738 with Bugs08 GUI-10: ContextInspector>>fieldLocations,
+ *  locationOf:, fieldList, fieldIndex, fieldValue and acceptText:from:,
+ *  which give each temporary shared through a vector a field of its
+ *  own.
  */
-#define LIB_METHODS             3732
+#define LIB_METHODS             3738
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3974,8 +3979,11 @@ test_browsing(void)
      *
      *  3445373 -> 3449956 with Bugs08 FIXES-1: the stepped modular power
      *  and numeral in Kernel-Protocol.
+     *
+     *  3449956 -> 3452754 with Bugs08 GUI-10: ContextInspector's fields
+     *  in Kernel-Methods.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3449956);
+    check_integer("(SourceFiles at: 1) contents size", 3452754);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17408,6 +17416,48 @@ test_bugs8l_6a(void)
                  "(true true true ) )");
 
     /*
+     *  GUI-10.  The context inspector listed the slot holding the vector
+     *  of temporaries a method shares with its blocks as one field,
+     *  `[sum]', showed the Array, and accept stored into the slot: 100
+     *  accepted for `sum' replaced the vector, and the resumed method was
+     *  abandoned with CorruptMethod, its answer lost.  Each name in a
+     *  vector is a field of its own now, read and written through the
+     *  vector.  A method suspended after a do: that sums into a shared
+     *  temporary: the method's frame and the block-free one beside it --
+     *  the fields, `sum''s value, 100 accepted for it, and what the method
+     *  answers when resumed; then the fields of a frame of a block that
+     *  shares two (`[a c]' in tempNames), `c''s value, and 40 accepted
+     *  for it.  Before: (('[sum]' ) error error 3 ('x' '[a c]' ) nil 3 ):
+     *  no field named `sum' or `c' -- and 100 accepted into `[sum]', the
+     *  only field there was, abandoned the method.
+     */
+    check_string("| p ctx ci r out | "
+                 "Object compile: 'zzG10Sum | sum | sum := 0. "
+                 "#(1 2) do: [:x | sum := sum + x]. "
+                 "Processor activeProcess suspend. ^sum' classified: #probe. "
+                 "Object compile: 'zzG10Two | a c | a := 1. c := 2. "
+                 "#(5) do: [:x | a := a + x. c := c + a. "
+                 "Processor activeProcess suspend]. ^a @ c' classified: #probe. "
+                 "^[out := OrderedCollection new. "
+                 "p := [r := Object new zzG10Sum] newProcess. p resume. "
+                 "(Delay forMilliseconds: 30) wait. "
+                 "ci := ContextInspector new. ci inspect: p suspendedContext. "
+                 "out add: ci fieldList asArray. ci field: 'sum'. "
+                 "out add: ([ci text string] on: Error do: [:e | #error]). "
+                 "out add: ([ci acceptText: '100' asText from: nil] "
+                 "  on: Error do: [:e | #error]). "
+                 "p resume. (Delay forMilliseconds: 30) wait. out add: r. "
+                 "p := [r := Object new zzG10Two] newProcess. p resume. "
+                 "(Delay forMilliseconds: 30) wait. ctx := p suspendedContext. "
+                 "ci inspect: ctx. out add: ci fieldList asArray. ci field: 'c'. "
+                 "out add: ci fieldValue. ci acceptText: '40' asText from: nil. "
+                 "p resume. (Delay forMilliseconds: 30) wait. out add: r. "
+                 "out asArray printString] "
+                 "ensure: [p terminate. #(zzG10Sum zzG10Two) "
+                 "  do: [:s | Object removeSelector: s]]",
+                 "(('sum' ) '3' true 100 ('x' 'a' 'c' ) 8 6@40 )");
+
+    /*
      *  FIXES-1.  Primitives 211 (raisedTo:modulo:, and so isPrime) and 238
      *  (a numeral's digits) did all their work in one call, and nothing
      *  stops a primitive: an 8,000-digit modular power was thirty seconds
@@ -22718,7 +22768,9 @@ test_bugs7f_gui(void)
      *  under the first name declared.  Now the C compiler's description
      *  of each frame: the inner block, the outer block and the method,
      *  the inspector's list and one value from it, then four doIts that
-     *  read and write variables through the vectors.  Before: each frame
+     *  read and write variables through the vectors.  The inspector lists
+     *  each name in a vector as a field of its own (Bugs08 GUI-10), where
+     *  tempNames names the vector's slot.  Before: each frame
      *  ('log' 'a' 'b' 'c' 'x' 'z' ), the inspector's w nil, and every
      *  doIt failing or naming an undeclared variable -- the vector (9 5 )
      *  was not written.
@@ -22750,7 +22802,7 @@ test_bugs7f_gui(void)
                  "r asArray printString] "
                  "ensure: [p terminate. Object removeSelector: #zzB7fNames:]",
                  "(('z' '[u]' '[a c]' 'log' 'w' ) ('x' '[a c]' 'log' '[u]' 't' ) "
-                 "('log' '[a c]' 'b' 'k' 'k(2)' ) ('z' '[u]' '[a c]' 'log' 'w' ) "
+                 "('log' '[a c]' 'b' 'k' 'k(2)' ) ('z' 'u' 'a' 'c' 'log' 'w' ) "
                  "9 14 20 (9 7 ) 27 )");
 
     /*
