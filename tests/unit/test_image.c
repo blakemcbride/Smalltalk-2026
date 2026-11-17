@@ -1019,8 +1019,11 @@
  *
  *  3660 -> 3662 with Bugs08 KERNA-17: Fraction>>< and >, which
  *  cross-multiply where 1983 built the difference to learn its sign.
+ *
+ *  3656 -> 3658 with Bugs08 KERNA-18: Dictionary>>intersection: and
+ *  union:, over bindings where Collection's gathered values.
  */
-#define LIB_METHODS             3662
+#define LIB_METHODS             3664
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3681,7 +3684,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3367159);
+    check_integer("(SourceFiles at: 1) contents size", 3369988);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17061,6 +17064,42 @@ test_bugs8l_4b(void)
                  "true true false false true true true (1/3) (2/7) "
                  "'a UndefinedObject is not a Number, so (1/2) < it has no answer' "
                  "'a UndefinedObject is not a Number, so (1/2) > it has no answer' )");
+
+    /*
+     *  KERNA-18.  Collection>>intersection: added to `self species new',
+     *  and add: is shouldNotImplement on a collection of fixed size, so
+     *  it failed on every Array, String, Symbol, ByteArray and Interval;
+     *  on a Dictionary it and union: gathered values and sent #key to
+     *  the first.  Common elements are gathered and handed to withAll:
+     *  now, each once and in the receiver's order, and a Dictionary
+     *  intersects and unites its bindings.  Before: `This message is not
+     *  appropriate for this object' five times, then `Message not
+     *  understood: key (sent to a SmallInteger)' twice.
+     */
+    check_string("| t d e | t := [:blk | [blk value] on: Error do: [:x | x messageText]]. "
+                 "d := Dictionary new at: 1 put: 2; at: 3 put: 4; yourself. "
+                 "e := Dictionary new at: 1 put: 2; at: 3 put: 5; at: 6 put: 7; yourself. "
+                 "^{t value: [#(1 2 3) intersection: #(2 3 4)]. "
+                 "  t value: ['abc' intersection: 'bcd']. "
+                 "  t value: [(1 to: 5) intersection: #(2 3)]. "
+                 "  t value: [#abc intersection: #bcd]. "
+                 "  t value: [(#[1 2 3] intersection: #[2 3]) asArray]. "
+                 "  t value: [#(3 1 2 3 1) intersection: #(1 3 5)]. "
+                 "  t value: [#(nil 1 nil) intersection: #(nil)]. "
+                 "  t value: [#(1 2 3) asOrderedCollection intersection: #(2 3 4)]. "
+                 "  t value: [(#(1 2 3 2) asBag intersection: #(2 3)) size]. "
+                 "  t value: [(#(1 2 3) asSet intersection: #(2 9)) asArray]. "
+                 "  t value: [(d intersection: e) associations asArray]. "
+                 "  t value: [(d intersection: {3->4}) associations asArray]. "
+                 "  t value: [(d intersection: #(2)) size]. "
+                 "  t value: [(d union: e) associationsSortedByKey]. "
+                 "  t value: [(d union: {9->9}) size]. "
+                 "  t value: [d union: #(2)]. d size} printString",
+                 "((2 3 ) 'bc' (2 3 ) 'bc' (2 3 ) (3 1 ) (nil ) "
+                 "an OrderedCollection(2 3 ) 2 (2 ) (1->2 ) (3->4 ) 0 "
+                 "(1->2 3->5 6->7 ) 3 "
+                 "'a Dictionary''s union: takes a Dictionary or Associations, "
+                 "and 2 is not one' 2 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

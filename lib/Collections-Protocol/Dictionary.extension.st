@@ -50,6 +50,51 @@ Dictionary >> , aDictionary [
 ]
 
 { #category : '*Collections-Protocol' }
+Dictionary >> intersection: aCollection [
+	"The bindings I share with that collection, as a dictionary of my kind:
+	 a key it binds to an equal value, when it is a Dictionary, and
+	 otherwise an Association equal to one of its elements.
+
+	 Collection>>intersection: gathers what do: yields, and a Dictionary's
+	 do: yields VALUES, which no Dictionary can be built from -- the
+	 result sent #key to the first one (Bugs08 KERNA-18), the trap
+	 copyWithout:'s comment describes.  Pharo's Dictionary>>intersection:
+	 is over associations, and so is this; under the pharo-collections
+	 profile that one is Pharo's own."
+	| result |
+	result := self species new.
+	self associationsDo: [:each |
+		((aCollection isKindOf: Dictionary)
+			ifTrue: [(aCollection includesKey: each key)
+				and: [(aCollection at: each key) = each value]]
+			ifFalse: [aCollection includes: each])
+				ifTrue: [result at: each key put: each value]].
+	^result
+]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> union: aCollection [
+	"My bindings and that collection's -- another Dictionary's, or its
+	 Associations -- the argument's winning where we bind one key, as in
+	 Pharo, whose union: is a copy of me with the argument added.
+
+	 Collection>>union: gathers values into a Set and builds my species
+	 from them, which sent #key to the first value (Bugs08 KERNA-18).  An
+	 element that is not an Association cannot be a binding, and is
+	 refused by name rather than by its doesNotUnderstand of #key."
+	| merged |
+	merged := self copy.
+	(aCollection isKindOf: Dictionary)
+		ifTrue: [aCollection keysAndValuesDo: [:key :value | merged at: key put: value]]
+		ifFalse: [aCollection do: [:each |
+			(each isKindOf: Association) ifFalse: [
+				^self error: 'a Dictionary''s union: takes a Dictionary or Associations, and '
+					, each printString , ' is not one'].
+			merged at: each key put: each value]].
+	^merged
+]
+
+{ #category : '*Collections-Protocol' }
 Dictionary >> inspect [
 	"Open an inspector on me, or say what I am when there is nowhere to
 	 open one.

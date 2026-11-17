@@ -539,13 +539,30 @@ Collection >> asMultilineString [
 
 { #category : '*Collections-Protocol' }
 Collection >> intersection: aCollection [
-	"The elements I share with that collection, as a collection of my kind."
-	| result |
-	result := self species new.
+	"The elements I share with that collection, each once and in my order,
+	 as a collection of my species.
+
+	 Gathered into an OrderedCollection and handed to withAll:, as union:
+	 below does.  It added to `self species new', and add: on a collection
+	 of fixed size is shouldNotImplement -- an Array's species is Array, a
+	 String's String, an Interval's Array -- so the commonest receiver, a
+	 literal Array, failed at its first common element with `This message
+	 is not appropriate for this object', and so did every String, Symbol,
+	 ByteArray and Interval (Bugs08 KERNA-18).  Pharo answers `#(2 3)' and
+	 `'bc'' for those, and so does this.  A Set notes what has been taken,
+	 so a repeated element is taken once, as before, without a search of
+	 what has been gathered; and the argument is asked through a Set of its
+	 own elements, so a long Array argument is not walked once per element
+	 of mine.  A Dictionary answers its own; see Dictionary>>intersection:."
+	| members taken gathered |
+	members := aCollection asSet.
+	taken := Set new.
+	gathered := OrderedCollection new.
 	self do: [:each |
-		((aCollection includes: each) and: [(result includes: each) not])
-			ifTrue: [result add: each]].
-	^result
+		((members includes: each) and: [(taken includes: each) not]) ifTrue: [
+			taken add: each.
+			gathered addLast: each]].
+	^self species withAll: gathered
 ]
 
 { #category : '*Collections-Protocol' }
