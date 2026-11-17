@@ -803,6 +803,8 @@ void        OM_epoch_resume(void);
  *
  *  Pass ST_OOP_INVALID to start.  The order is the object table's, which is
  *  arbitrary but stable, and that is all someInstance/nextInstance promise.
+ *  The instance is answered with a count taken for the caller, which gives
+ *  it back once it has stored the oop (Bugs08 OM-10; see om_mt.c).
  */
 st_oop  OM_next_instance_after(st_oop after, st_oop class_oop);
 

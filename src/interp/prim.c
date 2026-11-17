@@ -1769,6 +1769,11 @@ primitive_object_hash(void)
  *  what exists.  The walk is over the object table, which is the only place
  *  that knows.
  */
+/*
+ *  The instance comes back counted, the count taken where it was found
+ *  (Bugs08 OM-10; see OM_next_instance_after): pushed, and that count
+ *  given back.
+ */
 static int
 primitive_some_instance(void)
 {
@@ -1779,6 +1784,7 @@ primitive_some_instance(void)
         return 0;               /*  none: the primitive fails  */
     ST_pop_n(1);
     ST_push(found);
+    OM_decrease_ref(found);
     return 1;
 }
 
@@ -1795,6 +1801,7 @@ primitive_next_instance(void)
         return 0;
     ST_pop_n(1);
     ST_push(found);
+    OM_decrease_ref(found);
     return 1;
 }
 

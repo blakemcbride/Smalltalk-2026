@@ -1763,6 +1763,21 @@ om5_one_collection_per_crossing(void)
     (void) OM_collect();
 }
 
+/*  OM-10: one instance made and dropped on a worker, so retired.  */
+static st_oop   om10_class;
+
+static void
+om10_worker(st_worker *self, void *user)
+{
+    st_oop  p;
+
+    (void) self;
+    (void) user;
+    p = OM_instantiate_pointers(om10_class, 0);
+    OM_increase_ref(p);
+    OM_decrease_ref(p);
+}
+
 /*  Set, or with NULL remove, an environment variable OM_init reads.  */
 static void
 set_env(const char *name, const char *value)
@@ -1873,6 +1888,47 @@ test_bugs8l_om(void)
     om3_collects_with_the_heap_full();
 #endif
     om5_one_collection_per_crossing();
+
+    /*
+     *  OM-10.  someInstance and nextInstance answered an object the table
+     *  walk found and counted it only when the primitive pushed it, after
+     *  the safepoint had let the other workers go: an instance retired
+     *  with a zero count could be freed by its worker's epoch in between
+     *  and the entry handed to some other object.  The count is taken
+     *  where the object is found now, and the caller owns it.  Here the
+     *  instance has one count of its own and comes back with two (before:
+     *  one); one made and dropped on a worker -- retired, its count zero --
+     *  comes back resurrected, with one (before: zero).
+     */
+    printf("  Bugs08 OM-10: an instance is counted where the walk finds it\n");
+    {
+        st_oop  cls  = OM_instantiate_pointers(ST_CLASS_ARRAY, 0);
+        st_oop  one;
+        st_oop  found;
+
+        OM_increase_ref(cls);
+        one = OM_instantiate_pointers(cls, 0);
+        OM_increase_ref(one);
+        found = OM_next_instance_after(ST_OOP_INVALID, cls);
+        CHECK(found == one);
+        CHECK_EQ_INT(OM_count_bits(one), 2);
+        if (found == one)
+            OM_decrease_ref(found);
+        CHECK(OM_next_instance_after(one, cls) == ST_OOP_INVALID);
+        CHECK_EQ_INT(OM_count_bits(one), 1);
+        OM_decrease_ref(one);
+        om10_class = cls;
+        CHECK_EQ_INT(WORKER_start(1, om10_worker, NULL), 0);
+        WORKER_stop();
+        found = OM_next_instance_after(ST_OOP_INVALID, cls);
+        CHECK(OM_is_object(found));
+        if (OM_is_object(found)) {
+            CHECK_EQ_INT(OM_count_bits(found), 1);
+            OM_decrease_ref(found);
+        }
+        OM_decrease_ref(cls);
+        (void) OM_collect();
+    }
 }
 
 int

@@ -672,8 +672,11 @@ OM_next_instance_after(st_oop after, st_oop class_oop)
     for (; p < st_om_ot_limit; p += 2) {
         if (!OM_is_object(p))
             continue;
-        if (OM_fetch_class(p) == class_oop)
+        if (OM_fetch_class(p) == class_oop) {
+            /*  Answered counted, as the threaded memory's is (OM-10).  */
+            OM_increase_ref(p);
             return p;
+        }
     }
     return ST_OOP_INVALID;
 }

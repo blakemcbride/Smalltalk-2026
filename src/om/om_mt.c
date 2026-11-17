@@ -2070,8 +2070,10 @@ next_instance_scan(void *user)
         if (!head || (head->flags & ST_FMT_FREE) != 0)
             continue;
         p = (st_oop) index << 1;
-        if (OM_fetch_class(p) == a->class_oop)
+        if (OM_fetch_class(p) == a->class_oop) {
+            OM_increase_ref(p);     /*  the caller's, taken here (OM-10)  */
             return index;
+        }
     }
     return 0;
 }
@@ -2087,7 +2089,20 @@ next_instance_scan(void *user)
  *  saw exactly that under the REST gate, where Symbol rehash walks every
  *  Symbol while thirty workers allocate.  Stopping the world per instance is
  *  slow, and enumeration is meant to be: it is a tool, not a path.
-
+ *
+ *  The instance is answered COUNTED, and the count is taken inside the
+ *  safepoint, where the object was found (Bugs08 OM-10).  The walk reaches
+ *  objects through the table, not through a reference, so it finds an
+ *  object retired with a zero count -- garbage waiting in some worker's
+ *  epoch bucket -- as readily as a live one.  Taken after the safepoint,
+ *  when the primitive pushed it, the count came too late: the worker that
+ *  had retired it could reach the epoch that frees its bucket in between,
+ *  the next allocation reused the entry, and allInstances handed out
+ *  whatever had taken it -- with the gap widened to 200 microseconds,
+ *  78,860 of 110,977 `instances' of a class were other processes'
+ *  MethodContexts.  Counted with the world stopped, a retired object is
+ *  simply resurrected, which bucket_release allows.  The caller owns the
+ *  count: it pushes the oop and gives it back.
  */
 st_oop
 OM_next_instance_after(st_oop after, st_oop class_oop)
