@@ -1005,8 +1005,12 @@
  *  messages:, elements, printOn:indent: and printOn:indent:precedence:,
  *  a brace array as the Decompiler reads it back, and the new the loader
  *  gives it (see news_synthesized).
+ *
+ *  3654 -> 3657 with Bugs08 COMP-19: TonelReader>>refuse:, >>reading:
+ *  and >>skipWhiteSpace -- a refusal nobody handles ends the read, and a
+ *  comment stands wherever white space may, as in the C reader.
  */
-#define LIB_METHODS             3654
+#define LIB_METHODS             3657
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3667,7 +3671,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3357548);
+    check_integer("(SourceFiles at: 1) contents size", 3360576);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15605,6 +15609,61 @@ test_bugs8l_3a(void)
 }
 
 /*
+ *  Bugs08, the lows of Tonel, the bootstrap, profiles, doctests and
+ *  pragmas, and the test-coverage findings (worker 4a).  Image-side
+ *  doIts, and the command line through bugs7f_shell, as test_bugs8l_3a's.
+ */
+static void
+test_bugs8l_4a(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  COMP-19.  The image's TonelReader skips a comment wherever white
+     *  space may stand, as the bootstrap's reader does, and of the
+     *  comments before the header keeps the last.  Before: the comment
+     *  after the header was `expected a class name before >>', and the
+     *  second leading comment `not a Tonel file'.
+     */
+    check_string("| cr text c | cr := String with: Character cr. "
+                 "text := '\"the first comment\"', cr, '\"the class comment\"', cr, "
+                 "'Class { #name : ''Bugs8lTc'', \"in the header\" "
+                 "  #superclass : ''Object'', #category : ''Bugs8l'' }', cr, "
+                 "'\"after the header\"', cr, '{ #category : ''x'' }', cr, "
+                 "'\"between a category and its method\"', cr, "
+                 "'Bugs8lTc >> a [ ^1 ]', cr, '\"between two methods\"', cr, "
+                 "'{ #category : ''x'' }', cr, 'Bugs8lTc >> b [ ^2 ]', cr, "
+                 "'\"at the end\"', cr. "
+                 "c := TonelReader loadString: text named: 'Bugs8lTc.class.st'. "
+                 "^{c new a. c new b. c comment} printString",
+                 "(1 2 'the class comment' )");
+
+    /*
+     *  COMP-19.  A refusal nobody handles ends the load: the reader
+     *  answers nil and defines nothing, whether the refusal is the
+     *  reader's own or the compiler's.  Before: the stray `!' was read
+     *  again for ever, one unhandled TonelError each time, until the
+     *  harness's bytecode budget ran out and there was no answer.
+     */
+    check_string("| cr text r | cr := String with: Character cr. "
+                 "text := 'Class { #name : ''Bugs8lTd'', #superclass : ''Object'', "
+                 "  #category : ''Bugs8l'' }', cr, 'Bugs8lTd >> a [ ^1 ]', cr, '!', cr, "
+                 "'Bugs8lTd >> b [ ^2 ]', cr. "
+                 "r := TonelReader loadString: text named: 'Bugs8lTd.class.st'. "
+                 "^{r. Smalltalk includesKey: #Bugs8lTd} printString",
+                 "(nil false )");
+    check_string("| cr text r | cr := String with: Character cr. "
+                 "text := 'Class { #name : ''Bugs8lTe'', #superclass : ''Object'', "
+                 "  #category : ''Bugs8l'' }', cr, 'Bugs8lTe >> a [ ^1 ]', cr, "
+                 "'Bugs8lTe >> b [ ^( ]', cr. "
+                 "r := TonelReader loadString: text named: 'Bugs8lTe.class.st'. "
+                 "^{r. Smalltalk includesKey: #Bugs8lTe} printString",
+                 "(nil false )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the VM group's mediums: INTERP-13, KERNB-7, INTERP-14,
  *  KERNB-2, OM-1, OM-4.  Image-side doIts, as test_bugs8m_vm's.
  */
@@ -20708,6 +20767,7 @@ main(void)
     test_bugs7f_kern();
     test_bugs8c_comp();
     test_bugs8l_3a();
+    test_bugs8l_4a();
     test_bugs8n_vm();
     test_bugs8l_1a();
     test_bugs8m_vm();

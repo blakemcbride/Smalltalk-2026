@@ -23,7 +23,12 @@ THE GRAMMAR, as tonel.c states it:
     Foo class >> new [ ^super new initialize ]
 
 `Extension { #name : 'Foo' }' adds methods to a class defined elsewhere, and
-`Package { #name : 'X' }' defines nothing.  A method body balances its opening
+`Package { #name : 'X' }' defines nothing.  A comment may stand wherever
+white space may -- between methods, between a `{ #category }' and its method,
+inside a header, at the end -- and is skipped like white space; of the
+comments before the header, the last is the class comment.  That is how
+tonel.c reads them (SRC_skip_separators), and the library ships files that
+rely on it.  A method body balances its opening
 bracket, and four constructs may hold a bracket that is not one: a comment, a
 string, a character literal such as $], and a literal array, which has bracket
 rules of its own.  Each is skipped exactly as tonel.c skips it.
@@ -83,7 +88,7 @@ marked was `not a Tonel file' (Bugs3 B63).
 Class {
 	#name : 'TonelReader',
 	#superclass : 'Object',
-	#instVars : [ 'text', 'position', 'path', 'definedClass', 'fileType', 'fileComment', 'categoriesRead', 'methodsRead', 'currentSource', 'currentLine' ],
+	#instVars : [ 'text', 'position', 'path', 'definedClass', 'fileType', 'fileComment', 'categoriesRead', 'methodsRead', 'currentSource', 'currentLine', 'abandon' ],
 	#category : 'Tonel'
 }
 
@@ -192,13 +197,15 @@ TonelReader >> packageName [
 	"For a Package file, the name it declares; nil for any other kind.
 	 Reads the header and no further: how TonelSource learns the name
 	 of the package an extension file sits in."
-	| type header |
-	self readComment.
-	self skipSeparators.
-	type := self readWord.
-	type = 'Package' ifFalse: [^nil].
-	header := self readSton.
-	^header at: 'name' ifAbsent: [nil]
+	^self reading: [ | type header |
+		self readComment.
+		self skipSeparators.
+		type := self readWord.
+		type = 'Package'
+			ifTrue: [
+				header := self readSton.
+				header at: 'name' ifAbsent: [nil]]
+			ifFalse: [nil]]
 ]
 
 { #category : 'accessing' }
@@ -209,14 +216,16 @@ TonelReader >> classNameDeclared [
 	 would define before it lets the file define it, since loading a
 	 Class file over a class of the image rebuilds that class (Bugs08
 	 NET-26)."
-	| type header name |
-	self readComment.
-	self skipSeparators.
-	type := self readWord.
-	type = 'Class' ifFalse: [^nil].
-	header := self readSton.
-	name := header at: 'name' ifAbsent: [^nil].
-	^name asString
+	^self reading: [ | type header name |
+		self readComment.
+		self skipSeparators.
+		type := self readWord.
+		type = 'Class'
+			ifTrue: [
+				header := self readSton.
+				name := header at: 'name' ifAbsent: [nil].
+				name isNil ifFalse: [name asString]]
+			ifFalse: [nil]]
 ]
 
 { #category : 'private - scanning' }
@@ -249,12 +258,67 @@ TonelReader >> lineNumber [
 
 { #category : 'private - scanning' }
 TonelReader >> fail: aString [
-	^TonelError new signal: path, ':', self lineNumber printString, ': ', aString
+	"Refuse the file, naming it and the line the reading stopped on."
+	^self refuse: path, ':', self lineNumber printString, ': ', aString
+]
+
+{ #category : 'private - scanning' }
+TonelReader >> refuse: aString [
+	"Signal a TonelError whose text is aString, and do not come back to
+	 the read.
+
+	 Every caller was written `^self fail: ...', taking the signal for the
+	 end of the read, and a handler does end it, by unwinding.  But the
+	 signal can return: an Error nobody handles is printed, its ensure:
+	 blocks are run, and the signal answers nil -- what an -eval, a
+	 -startup and a script under -serve do (Error>>
+	 unhandledErrorDefaultAction).  The read then went on from the
+	 refusal with nil.  readMethods, refused at a character
+	 readMethodClassified: could not read, took the nil for a method and
+	 read the same character again, for ever: 141,688 copies of one error
+	 in forty seconds from an 11-line file (Bugs08 COMP-19).  So when the
+	 signal comes back the read is abandoned: the entry point that began
+	 it answers nil at once, through the block reading: left in abandon,
+	 taken before the signal because the unhandled error's clean-up runs
+	 reading:'s ensure: block before the signal returns.  The position is
+	 put past the end as well, so that a scanning method driven from
+	 outside any entry point ends rather than looping."
+	| exit |
+	exit := abandon.
+	TonelError new signal: aString.
+	position := text size + 1.
+	exit isNil ifFalse: [exit value].
+	^nil
+]
+
+{ #category : 'private - scanning' }
+TonelReader >> reading: aBlock [
+	"Answer what aBlock, a read of the text, answers -- or nil, if a
+	 refusal's signal comes back to refuse: before the read is done (see
+	 refuse:).  Each entry point that reads -- load, readBackHolding:,
+	 classNameDeclared, packageName -- reads inside this."
+	| outer |
+	outer := abandon.
+	abandon := [^nil].
+	^aBlock ensure: [abandon := outer]
+]
+
+{ #category : 'private - scanning' }
+TonelReader >> skipWhiteSpace [
+	[self atEnd not and: [self peek isSeparator]] whileTrue: [position := position + 1]
 ]
 
 { #category : 'private - scanning' }
 TonelReader >> skipSeparators [
-	[self atEnd not and: [self peek isSeparator]] whileTrue: [position := position + 1]
+	"Past white space and comments: a comment stands wherever white space
+	 may, as tonel.c's SRC_skip_separators reads it.  This skipped white
+	 space only, so a comment between two methods -- which the bootstrap
+	 skipped, and two library files hold (Kernel-Protocol's Date and
+	 Fraction extensions) -- reached readMethodClassified: as a class name
+	 and the file was refused here and loaded there (Bugs08 COMP-19).
+	 A comment that does not end is refused, as it is inside a method."
+	[self skipWhiteSpace.
+	 self peek = $"] whileTrue: [self readQuoted: $"]
 ]
 
 { #category : 'private - scanning' }
@@ -273,10 +337,13 @@ TonelReader >> readQuoted: quote [
 
 { #category : 'private - scanning' }
 TonelReader >> readComment [
-	"A comment, if the next thing is one; nil otherwise."
-	self skipSeparators.
-	self peek = $" ifFalse: [^nil].
-	^self readQuoted: $"
+	"The comment before the header, or nil when there is none.  Of
+	 several, the last, as tonel.c takes it (SRC_take_comment): it read
+	 the first, and the second was `not a Tonel file' (Bugs08 COMP-19)."
+	| comment |
+	[self skipWhiteSpace.
+	 self peek = $"] whileTrue: [comment := self readQuoted: $"].
+	^comment
 ]
 
 { #category : 'private - scanning' }
@@ -543,7 +610,7 @@ TonelReader >> insertAndSelect: aString at: anInteger [
 
 	| pattern |
 	pattern := currentSource copyFrom: 1 to: ((currentSource indexOf: Character cr) - 1 max: 0).
-	^TonelError new signal: path, ':', currentLine printString, ': in ', pattern, ': ',
+	^self refuse: path, ':', currentLine printString, ': in ', pattern, ': ',
 		aString, ' at character ', anInteger printString
 ]
 
@@ -587,7 +654,7 @@ TonelReader >> selectFrom: start to: end [
 	name := (start between: 1 and: currentSource size) & (end between: start and: currentSource size)
 		ifTrue: [currentSource copyFrom: start to: end]
 		ifFalse: ['a variable'].
-	^TonelError new signal: path, ':', currentLine printString, ': ', name, ' is undeclared'
+	^self refuse: path, ':', currentLine printString, ': ', name, ' is undeclared'
 ]
 
 { #category : 'compiler requestor' }
@@ -768,50 +835,51 @@ TonelReader >> readBackHolding: pairs [
 	 describe the shape the class has -- the writer took it from the
 	 class, so anything else is a writer fault -- or a reload would
 	 reshape the class rather than refresh it."
-	| type header methods name class compiled found |
-	self readComment.
-	self skipSeparators.
-	type := self readWord.
-	type isEmpty ifTrue: [^self fail: 'not a Tonel file'].
-	header := self readSton.
-	(type = 'Class' or: [type = 'Extension']) ifFalse: [^self fail: 'unknown Tonel type ', type].
-	name := header at: 'name' ifAbsent: [^self fail: 'a Tonel ', type, ' has no #name'].
-	class := Smalltalk at: name asSymbol ifAbsent: [^self fail: name, ' is not a class in this image'].
-	(type = 'Class' and: [(self header: header describesShapeOf: class) not])
-		ifTrue: [^self fail: 'the header does not describe the shape ', name, ' has'].
-	methods := self readMethods.
-	compiled := self compileAll: methods substituting: nil for: name asSymbol.
-	found := compiled collect: [:each | Array with: (each at: 1) with: (each at: 2)].
-	pairs do: [:pair |
-		(found includes: pair) ifFalse: [
-			^self fail: (pair at: 1) name, '>>', (pair at: 2), ' does not read back as it was written']].
-	found size = pairs size ifFalse: [
-		^self fail: 'read back ', found size printString, ' methods where ', pairs size printString, ' were written']
+	^self reading: [ | type header methods name class compiled found |
+		self readComment.
+		self skipSeparators.
+		type := self readWord.
+		type isEmpty ifTrue: [^self fail: 'not a Tonel file'].
+		header := self readSton.
+		(type = 'Class' or: [type = 'Extension']) ifFalse: [^self fail: 'unknown Tonel type ', type].
+		name := header at: 'name' ifAbsent: [^self fail: 'a Tonel ', type, ' has no #name'].
+		class := Smalltalk at: name asSymbol ifAbsent: [^self fail: name, ' is not a class in this image'].
+		(type = 'Class' and: [(self header: header describesShapeOf: class) not])
+			ifTrue: [^self fail: 'the header does not describe the shape ', name, ' has'].
+		methods := self readMethods.
+		compiled := self compileAll: methods substituting: nil for: name asSymbol.
+		found := compiled collect: [:each | Array with: (each at: 1) with: (each at: 2)].
+		pairs do: [:pair |
+			(found includes: pair) ifFalse: [
+				^self fail: (pair at: 1) name, '>>', (pair at: 2), ' does not read back as it was written']].
+		found size = pairs size ifFalse: [
+			^self fail: 'read back ', found size printString, ' methods where ', pairs size printString, ' were written']]
 ]
 
 { #category : 'loading' }
 TonelReader >> load [
 	"Read the whole file, then act on it.  Answer the class defined or
 	 extended, or nil for a Package.  The class comment says what is
-	 promised: every method compiles before any is installed or removed."
-	| comment type header methods name |
-	comment := self readComment.
-	self skipSeparators.
-	type := self readWord.
-	type isEmpty ifTrue: [^self fail: 'not a Tonel file'].
-	header := self readSton.
-	fileType := type.
-	fileComment := comment.
-	type = 'Package' ifTrue: [^nil].
-	(type = 'Class' or: [type = 'Extension']) ifFalse: [^self fail: 'unknown Tonel type ', type].
-	name := header at: 'name' ifAbsent: [^self fail: 'a Tonel ', type, ' has no #name'].
-	methods := self readMethods.
-	methodsRead := methods asArray.
-	methods do: [:each | (each at: 1) asSymbol = name asSymbol ifTrue: [categoriesRead add: (each at: 3)]].
-	type = 'Class'
-		ifTrue: [self loadClass: header comment: comment methods: methods]
-		ifFalse: [self loadExtension: name asSymbol methods: methods].
-	^definedClass
+	 promised: every method compiles before any is installed or removed;
+	 and a refusal nobody handles ends the load there, answering nil."
+	^self reading: [ | comment type header methods name |
+		comment := self readComment.
+		self skipSeparators.
+		type := self readWord.
+		type isEmpty ifTrue: [^self fail: 'not a Tonel file'].
+		header := self readSton.
+		fileType := type.
+		fileComment := comment.
+		type = 'Package' ifTrue: [^nil].
+		(type = 'Class' or: [type = 'Extension']) ifFalse: [^self fail: 'unknown Tonel type ', type].
+		name := header at: 'name' ifAbsent: [^self fail: 'a Tonel ', type, ' has no #name'].
+		methods := self readMethods.
+		methodsRead := methods asArray.
+		methods do: [:each | (each at: 1) asSymbol = name asSymbol ifTrue: [categoriesRead add: (each at: 3)]].
+		type = 'Class'
+			ifTrue: [self loadClass: header comment: comment methods: methods]
+			ifFalse: [self loadExtension: name asSymbol methods: methods].
+		definedClass]
 ]
 
 { #category : 'loading' }
