@@ -955,8 +955,12 @@
  *  Collection, Dictionary, String and Text, which count a conversion's
  *  levels; Text>>asJsonValue, its String; JSONArray>>detect:; and
  *  JSONParser>>characterAt:, the refusal of a stream of non-characters.
+ *
+ *  3626 -> 3627 with Bugs08 SCHED-1: Process>>signal:thenAnswer:, the body
+ *  of a frame spliced under an unwind block or a stop in progress, which
+ *  hands on what that frame returns.
  */
-#define LIB_METHODS             3626
+#define LIB_METHODS             3627
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3610,7 +3614,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3333150);
+    check_integer("(SourceFiles at: 1) contents size", 3334912);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15657,6 +15661,39 @@ test_bugs8m_vm(void)
 }
 
 /*
+ *  Bugs08, the low pass of group 2a: the scheduler and the interpreter.
+ *  Image-side, in-process doIts.
+ */
+static void
+test_bugs8l_2a(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  SCHED-1.  An exception sent to a process in the middle of a stop of
+     *  its own -- inside detach:thenDo:, past the primitive -- is raised
+     *  by a frame spliced under that frame, and the frame answered nil to
+     *  stopTakingFromSemaphore:thenDo: when the exception was resumed: the
+     *  loop that asks again on 5 and 6 took nil for a stop made, and
+     *  terminate returned with its victim alive.  It hands on what
+     *  detach:thenDo: returns now.  Here the stopper waits inside its
+     *  block, holding w (stopped where it was never resumed: 0), the
+     *  Warning is spliced in, and the block finishes.  Before: (nil
+     *  (warned ) ).
+     */
+    check_string("| w t gate r log | log := OrderedCollection new. gate := Semaphore new. "
+                 "w := [nil] newProcess. "
+                 "t := [r := [w stopTakingFromSemaphore: true thenDo: [:at | gate wait. false]] "
+                 "  on: Warning do: [:e | log add: #warned. e resume: nil]] fork. "
+                 "Processor yield. t signalException: Warning new. "
+                 "gate signal. Processor yield. "
+                 "^{r. log asArray} printString",
+                 "(0 (warned ) )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the LIB group.  Image-side, in-process doIts.  A check about
  *  time is a SHAPE under evaluate()'s twenty-million-bytecode budget, as
  *  test_bugs3_hashing explains: the old code cannot finish inside it and
@@ -19627,6 +19664,7 @@ main(void)
     test_bugs8n_vm();
     test_bugs8l_1a();
     test_bugs8m_vm();
+    test_bugs8l_2a();
     test_bugs8_lib();
     test_bugs8l_3b();
     test_bugs8m_lib();

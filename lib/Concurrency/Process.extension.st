@@ -858,20 +858,54 @@ Process >> signal: anException after: aContext waitingOn: where [
 	 finishUnwindBlock:waitingOn:, with a signal where that has a
 	 terminate.
 
-	 The frame answers nil to aContext's sender, which is right because
-	 every sender of runUnwindBlock -- ensure:'s normal path, unwindTo:,
-	 aboutToReturn:through:, runUnwindBlocksFrom: -- discards its answer.
-	 A handler that resumes the exception lets the frame return there; one
-	 that returns, retries or passes unwinds from the frame outwards, and
-	 the ensure: this block belongs to has already been disarmed.
-	 Answers whether I am to be resumed."
+	 The frame answers aContext's sender what aContext returned to it
+	 (Bugs08 SCHED-1).  It answered nil, which was right for
+	 runUnwindBlock -- ensure:'s normal path, unwindTo:,
+	 aboutToReturn:through: and runUnwindBlocksFrom: all discard its
+	 answer -- and wrong for the other kind of frame this is spliced
+	 under: a stop of my own in progress, detach:thenDo:, whose answer
+	 stopTakingFromSemaphore:thenDo: reads.  There a handler that resumed
+	 the exception -- a Warning's default action, `e resume:' -- had the
+	 frame answer nil for `where', the loop that asks again on 5 and 6
+	 ended as though the stop had been made, and terminate returned with
+	 its victim running on, signalException: having delivered nothing,
+	 suspend of a waiting process without its error.  And a stopper
+	 answers 5 precisely because a third process is stopping it, so it
+	 is parked for that stop at its next bytecode, inside detach:thenDo:
+	 past the primitive: the window was found whenever the third was a
+	 signalException: whose exception was resumed.  A resumed exception
+	 leaves the interrupted computation as it was, as
+	 signalFrameFor:over: has it, so the frame hands on what it is
+	 handed, whatever kind of frame aContext is.  How: see
+	 signal:thenAnswer:.  A handler that returns, retries or passes
+	 unwinds from the frame outwards, and the ensure: this block belongs
+	 to has already been disarmed.  Answers whether I am to be resumed."
 	| frame |
-	frame := [anException signal. nil] asContext.
+	frame := MethodContext
+		sender: aContext sender
+		receiver: self
+		method: (Process compiledMethodAt: #signal:thenAnswer:)
+		arguments: (Array with: anException with: nil).
+	"The second argument's slot is taken off the frame's stack, so that
+	 the return of aContext pushes its answer into it."
+	frame pop.
 	"Field one of any context is its sender."
-	frame instVarAt: 1 put: aContext sender.
 	aContext instVarAt: 1 put: frame.
 	where isInteger ifFalse: [self putBackIntoWaitOn: where].
 	^where ~= 0
+]
+
+{ #category : '*Concurrency' }
+Process >> signal: anException thenAnswer: anAnswer [
+	"Raise anException and, if a handler resumes it, answer anAnswer.
+	 Never sent: the body of the frame signal:after:waitingOn: splices
+	 between a frame and its sender, built with its stack holding only
+	 anException, so that the frame it is spliced under, returning, pushes
+	 its answer into anAnswer's slot -- the one way a frame can take a
+	 value that is not known when it is built, since a block's arguments
+	 come before its copied values and asContext stores those first."
+	anException signal.
+	^anAnswer
 ]
 
 { #category : '*Concurrency' }
