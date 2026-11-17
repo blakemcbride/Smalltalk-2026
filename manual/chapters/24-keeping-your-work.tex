@@ -130,7 +130,9 @@ against the old file. If it is started again without that save---a quit
 without saving, a server stopped---\ct{st2026} sees that the changes file is
 newer than the image, puts \ct{.old} back in its place and says so on the
 terminal, and the saved image goes on working with the file it was saved
-with. A condense prints nothing; the source it moves reads as before.
+with. An image that keeps its changes in memory---one started where its
+changes file cannot be written---condenses them in memory, and there is no
+file to keep. A condense prints nothing; the source it moves reads as before.
 
 An image run with \ct{-serve} is never saved, so the source of every
 service a run loads is appended to the changes file after the length the

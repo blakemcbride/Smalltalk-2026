@@ -3835,8 +3835,11 @@ test_browsing(void)
      *
      *  3425007 -> 3426250 with Bugs08 FILES-21: moveChangesTo: without
      *  the Transcript line.
+     *
+     *  3426250 -> 3427092 with Bugs08 FILES-20: condenseChanges condenses
+     *  changes kept in memory.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3426250);
+    check_integer("(SourceFiles at: 1) contents size", 3427092);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20726,6 +20729,34 @@ test_bugs8l_5b(void)
         keep = 1;
         printf("  FAIL FILES-21: a condense should print nothing (output"
                " in %s/out.txt and c21.txt)\n", dir);
+    }
+    ++st_test_checks;
+
+    /*
+     *  FILES-20.  An image keeping its changes in memory -- one built
+     *  without -o -- condenses them in memory: the stream is shorter, the
+     *  source of each method is its last, and a compile afterwards is
+     *  logged and read back.  Before: `Message not understood: file (sent
+     *  to a ReadWriteStream)'.
+     */
+    snprintf(expression, sizeof expression,
+        ST_TEST_TIMEOUT " 120 \"$ST2026\" -bootstrap -profile " PROFILE
+        " -eval \"| r c a b | Object subclass: #CzB instanceVariableNames:"
+        " '' classVariableNames: '' poolDictionaries: '' category: 'Probe'."
+        " c := Smalltalk at: #CzB. c compile: 'x ^1' classified: 'x'."
+        " c compile: 'x ^#second' classified: 'x'. c compile: 'y ^2'"
+        " classified: 'y'. a := (SourceFiles at: 2) contents size."
+        " r := [Smalltalk condenseChanges. #condensed] on: Error do: [:e |"
+        " e messageText]. b := (SourceFiles at: 2) contents size. c compile:"
+        " 'z ^3' classified: 'z'. {r. b < a. c sourceCodeAt: #x. c"
+        " sourceCodeAt: #y. c sourceCodeAt: #z. c new x} printString"
+        " displayNl. ^nil\"");
+    if (!bugs5_sys_output_has(dir, expression,
+            "(condensed true 'x ^#second' 'y ^2' 'z ^3' second )")) {
+        ++st_test_failures;
+        keep = 1;
+        printf("  FAIL FILES-20: changes in memory should condense in"
+               " memory (output in %s/out.txt)\n", dir);
     }
     ++st_test_checks;
 

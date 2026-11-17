@@ -809,13 +809,29 @@ SystemDictionary >> condenseChanges [
 	 The copy is made only while the two ids agree: a second condense
 	 before a save would otherwise replace the file the saved image needs
 	 with the first condense's.  snapshotAs:thenQuit: makes them agree
-	 again when it writes this image beside this changes file."
+	 again when it writes this image beside this changes file.
+
+	 And changes kept in memory are condensed in memory (Bugs08
+	 FILES-20).  An image built without -o, and one started where its
+	 changes file cannot be written (Bugs08 FILES-11), keeps them in a
+	 ReadWriteStream, and this asked that stream for its file and stopped
+	 with `Message not understood: file' -- refusing the one remedy for
+	 grown changes to a read-only server install.  The reachable source is
+	 written into a new stream, the methods renumbered into it as they are
+	 into a file, and the stream put in the old one's place; there is no
+	 file to replace, keep as `.old' or stamp, since nothing on disk
+	 points into a stream."
 
 	| old temp name stamps id |
 	"Under the source-file lock throughout: a compile writing to the old
 	 file while this copies it would be lost with it (Bugs5 FILES-2)."
 	LibraryLocks holdingSources: [
 		old := SourceFiles at: 2.
+		(old isKindOf: FileStream) ifFalse: [
+			temp := ReadWriteStream on: (String new: 4096).
+			Smalltalk allBehaviorsDo: [:class | class moveChangesTo: temp].
+			SourceFiles at: 2 put: temp.
+			^self].
 		name := old file fileName.
 		stamps := self changesFileStamps.
 		id := Time utcMicroseconds printString.
