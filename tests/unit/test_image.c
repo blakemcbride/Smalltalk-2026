@@ -1097,8 +1097,12 @@
  *
  *  3686 -> 3687 with Bugs08 FILES-7: SystemDictionary>>changesCopyFor:,
  *  which tells an image snapshotAs: writes which changes file is its.
+ *
+ *  3687 -> 3689 with Bugs08 FILES-8: ExternalStream>>nextNumber:put:,
+ *  which writes any Integer that fits, and nextSignedInteger, nil at the
+ *  end.
  */
-#define LIB_METHODS             3687
+#define LIB_METHODS             3689
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3770,8 +3774,11 @@ test_browsing(void)
      *
      *  3408047 -> 3410287 with Bugs08 FILES-7: snapshotAs: notes the copy
      *  a start of the image it writes has to open (changesCopyFor:).
+     *
+     *  3410287 -> 3411695 with Bugs08 FILES-8: nextNumber:put: and
+     *  nextSignedInteger in Files-Fixes.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3410287);
+    check_integer("(SourceFiles at: 1) contents size", 3411695);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20384,6 +20391,34 @@ test_bugs8l_5b(void)
              "(r copyFrom: 513 to: 555) asSet size. r last} printString",
              dir, dir, dir);
     check_string(expression, "(955 43 1 $L )");
+
+    /*
+     *  FILES-8.  nextNumber: 8 put: writes every non-negative integer
+     *  that fits in eight bytes, most significant first, and reads each
+     *  back; one too wide, or negative, is refused before a byte is
+     *  written.  nextSignedInteger answers nil at the end, as nextWord
+     *  does.  Before: five of the eight refused, `subscript is out of
+     *  bounds', the position 42, and false at the end.
+     */
+    snprintf(expression, sizeof expression,
+             "| s r v | r := OrderedCollection new. "
+             "v := #(1 65535 65536 1000000 16r7FFFFFFF 16rFFFFFFFF "
+             "16r0102030405060708 16rFFFFFFFFFFFFFFFF). "
+             "s := FileStream fileNamed: '%s/nn.bin'. s binary. "
+             "v do: [:x | r add: ([s nextNumber: 8 put: x. 'ok'] on: Error "
+             "do: [:e | e return: e messageText])]. r add: s position. "
+             "r add: ([s nextNumber: 2 put: 65536. 'ok'] on: Error do: "
+             "[:e | e return: e messageText]). "
+             "r add: ([s nextNumber: 4 put: -1. 'ok'] on: Error do: "
+             "[:e | e return: e messageText]). r add: s position. "
+             "s reset. r add: ((1 to: 8) collect: [:i | s nextNumber: 8]) "
+             "= v. s close. s := FileStream fileNamed: '%s/sw.bin'. "
+             "s binary. s nextNumber: 2 put: 65535; nextNumber: 1 put: 7. "
+             "s reset. r add: s nextSignedInteger; add: s nextSignedInteger. "
+             "s close. ^r asArray printString", dir, dir);
+    check_string(expression, "('ok' 'ok' 'ok' 'ok' 'ok' 'ok' 'ok' 'ok' 64 "
+                             "'number too big' 'number is negative' 64 true "
+                             "-1 nil )");
 
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
