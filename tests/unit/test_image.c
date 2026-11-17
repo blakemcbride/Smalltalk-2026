@@ -3961,8 +3961,12 @@ test_browsing(void)
      *
      *  3429805 -> 3432415 with Bugs08 KERNA-27: Behavior>>inheritsFrom: and the
      *  Interval walk in Floats.
+     *
+     *  3445167 -> 3445373 with Bugs08 DOCS-10: WeakArray's class comment
+     *  says which classes are ephemerons and that the Finalizer mourns
+     *  them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3445167);
+    check_integer("(SourceFiles at: 1) contents size", 3445373);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

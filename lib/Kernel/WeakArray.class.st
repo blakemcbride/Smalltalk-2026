@@ -11,8 +11,11 @@ This is what a registry of things-that-might-go is built on -- caches,
 dependents, and Pharo's WeakRegistry.  What it is NOT is an ephemeron: an
 ephemeron's key is weak while its value stays strong for as long as the key
 lives, and deciding that needs the marker to run to a fixed point rather
-than once.  That is a different collector, not a different flag, and the
-loader says so by name when a package asks for one.
+than once.  A class of #type 'ephemeron' is one, and the collector does
+that: FinalizationRegistryEntry in Kernel-Finalization is the library's,
+and pharo-weak's WeakKeyAssociation is another.  And where a dead slot here
+is simply nil when the sweep ends, a dead ephemeron is queued, and the
+Finalizer process sends it #mourn.
 "
 Class {
 	#name : 'WeakArray',
