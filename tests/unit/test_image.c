@@ -1128,8 +1128,11 @@
  *  stVarNames:classAssociation:noPattern:blueBook: and
  *  compileBlueBookSource:for:, and CompiledMethod>>agreesWith:, so
  *  recompiledFrom:in: asks the C compiler in both dialects.
+ *
+ *  3703 -> 3704 with Bugs08 FILES-21: ClassDescription>>moveChangesTo:,
+ *  which condenses a class without a line on the Transcript.
  */
-#define LIB_METHODS             3703
+#define LIB_METHODS             3704
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3829,8 +3832,11 @@ test_browsing(void)
      *
      *  3423205 -> 3425007 with Bugs08 GUI-9: the Blue Book compile in
      *  Compiler-Fixes and the second dialect in recompiledFrom:in:.
+     *
+     *  3425007 -> 3426250 with Bugs08 FILES-21: moveChangesTo: without
+     *  the Transcript line.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3425007);
+    check_integer("(SourceFiles at: 1) contents size", 3426250);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20695,6 +20701,31 @@ test_bugs8l_5b(void)
         keep = 1;
         printf("  FAIL FILES-16: a recovered method should keep its line"
                " ends (output in %s/out.txt)\n", dir);
+    }
+    ++st_test_checks;
+
+    /*
+     *  FILES-21.  condenseChanges under -serve writes nothing to standard
+     *  output, the server's log, and the source it moved still reads.
+     *  Before: `CzB>x' and `CzB>y', a line for each category moved.
+     */
+    snprintf(expression, sizeof expression,
+        "(cp %s/base.im %s/c21.im && : >%s/c21.im.changes && "
+        ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s/c21.im -workers 1"
+        " \"Object subclass: #CzB instanceVariableNames: ''"
+        " classVariableNames: '' poolDictionaries: '' category: 'Probe'."
+        " (Smalltalk at: #CzB) compile: 'x ^1' classified: 'x'; compile:"
+        " 'y ^2' classified: 'y'. Smalltalk condenseChanges. ((Smalltalk"
+        " at: #CzB) sourceCodeAt: #y) displayNl\" >%s/c21.txt 2>&1;"
+        " echo \"lines $(grep -c 'CzB>' %s/c21.txt)"
+        " $(grep -c '^y ^2$' %s/c21.txt)\")",
+        dir, dir, dir, dir, dir, dir, dir);
+    if (!(bugs8l_5b_image()
+          && bugs5_sys_output_has(dir, expression, "lines 0 1"))) {
+        ++st_test_failures;
+        keep = 1;
+        printf("  FAIL FILES-21: a condense should print nothing (output"
+               " in %s/out.txt and c21.txt)\n", dir);
     }
     ++st_test_checks;
 

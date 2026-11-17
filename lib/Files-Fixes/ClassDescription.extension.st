@@ -9,6 +9,9 @@ earlier file of the same name as it was (Bugs07 COMP-2).
 And the heading of each protocol a file-out writes is the category as a
 string literal, so a category with an apostrophe in it reads back
 (Bugs08 COMP-10).
+
+And moving a class's changes for condenseChanges shows nothing on the
+Transcript, which under -serve is the server's log (Bugs08 FILES-21).
 "
 Extension { #name : 'ClassDescription' }
 
@@ -68,4 +71,31 @@ ClassDescription >> printCategoryChunk: aString on: aFileStream [
 	aFileStream cr; cr; nextPut: $!.
 	aFileStream nextChunkPut:
 		self name , ' methodsFor: ' , aString asString storeString
+]
+
+{ #category : '*Files-Fixes' }
+ClassDescription >> moveChangesTo: newFile [
+	"Move the source of every method of mine whose source is in the
+	 changes file, and my comment if it is there, to newFile -- the part
+	 of condenseChanges each class does.
+
+	 1983's method, written out here rather than through
+	 fileOutChangedMessages:on:moveSource:toFile:, which shows a line,
+	 `CzB>x', on the Transcript for every category it writes.  That is a
+	 file out's progress, for somebody watching a desktop; in a condense it
+	 was a line for every category of every class with a method in the
+	 changes file, and under -serve the Transcript is standard output,
+	 which is the server's log (Bugs08 FILES-21).  A condense writes to
+	 the file it is asked to and says nothing."
+	| changes org sels |
+	self organization moveChangedCommentToFile: newFile numbered: 2.
+	changes := methodDict keys select: [:sel | (methodDict at: sel) fileIndex > 1].
+	changes isEmpty ifTrue: [^self].
+	(org := self organization) categories do: [:cat |
+		sels := (org listAtCategoryNamed: cat) select: [:sel | changes includes: sel].
+		sels isEmpty ifFalse: [
+			self printCategoryChunk: cat on: newFile.
+			sels do: [:sel |
+				self printMethodChunk: sel on: newFile moveSource: true toFile: 2].
+			newFile nextChunkPut: ' ']]
 ]
