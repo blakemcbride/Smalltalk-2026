@@ -1778,6 +1778,36 @@ om10_worker(st_worker *self, void *user)
     OM_decrease_ref(p);
 }
 
+/*
+ *  OM-14: four 4 MB Strings made and dropped on a worker, which then runs
+ *  its epoch a few times, as its interpreter would every 1,024 bytecodes;
+ *  how many of the four are free afterwards, before any collection.
+ */
+#define OM14_BIG    4u
+static unsigned om14_freed;
+
+static void
+om14_worker(st_worker *self, void *user)
+{
+    st_oop      big[OM14_BIG];
+    unsigned    i;
+
+    (void) self;
+    (void) user;
+    for (i = 0; i < OM14_BIG; ++i) {
+        big[i] = OM_instantiate_bytes(ST_CLASS_STRING, 4u << 20);
+        OM_increase_ref(big[i]);
+    }
+    for (i = 0; i < OM14_BIG; ++i)
+        OM_decrease_ref(big[i]);            /*  retired  */
+    for (i = 0; i < 8; ++i)
+        OM_epoch_step();
+    om14_freed = 0;
+    for (i = 0; i < OM14_BIG; ++i)
+        if (!OM_is_object(big[i]))
+            ++om14_freed;
+}
+
 /*  Set, or with NULL remove, an environment variable OM_init reads.  */
 static void
 set_env(const char *name, const char *value)
@@ -1929,6 +1959,20 @@ test_bugs8l_om(void)
         OM_decrease_ref(cls);
         (void) OM_collect();
     }
+
+    /*
+     *  OM-14.  A worker's retired objects were released only once the
+     *  epoch moved, and a worker tried to move it only once it had retired
+     *  32 objects: four dropped 4 MB Strings were four objects, and their
+     *  16 MB waited for more drops or the next collection.  The bytes count
+     *  now beside the objects.  Before: none of the four free.
+     */
+    printf("  Bugs08 OM-14: a few large retired objects are released\n");
+    om14_freed = 0;
+    CHECK_EQ_INT(WORKER_start(1, om14_worker, NULL), 0);
+    WORKER_stop();
+    CHECK_EQ_INT(om14_freed, OM14_BIG);
+    (void) OM_collect();
 }
 
 int

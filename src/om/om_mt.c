@@ -334,6 +334,18 @@ static st_atomic_uint   next_hash;
 #define PENDING_MAX         4096
 #define EPOCH_TICKS         1024u   /*  bytecodes between publications  */
 #define ADVANCE_SCAN_MIN    32      /*  do not scan the pool for nothing  */
+/*
+ *  ... unless what it holds is large (Bugs08 OM-14).  The minimum above
+ *  counts objects, and 31 dropped 16 MB Strings are 31 objects as surely
+ *  as 31 Points are: they stayed retired on that worker until it dropped
+ *  more, or until the next collection.  So the bytes held in its buckets
+ *  are counted beside the objects, and the advance is skipped only while
+ *  both are small.  A megabyte: thirty-two of the small objects the count
+ *  is meant for come to a few kilobytes, so the byte rule moves nothing
+ *  for them and acts only on a handful of large ones.  See
+ *  pending_bytes_now for why they are counted there and not in retire.
+ */
+#define ADVANCE_SCAN_BYTES  ((uint64_t) 1 << 20)
 
 static st_atomic_uint   st_om_epoch;
 static st_atomic_uint   worker_epoch[ST_MAX_WORKERS];
@@ -372,11 +384,29 @@ typedef struct {
     uint32_t    hash_next;
     uint32_t    hash_end;
     uint32_t    idx[MAGAZINE_MAX];
+    /*
+     *  The bytes the pending objects' bodies hold, by bucket, as far as
+     *  pending_summed of them, which pending_bytes_now has added up
+     *  (Bugs08 OM-14).
+     */
+    uint64_t    pending_bytes[EPOCH_BUCKETS];
+    uint32_t    pending_summed[EPOCH_BUCKETS];
 } om_magazine;
 
 #define HASH_BLOCK  4096
 
 static om_magazine  magazines[ST_MAX_WORKERS];
+
+/*  The bytes an object's body holds, as live_bytes counts them.  */
+static uint64_t
+body_bytes(const om_header *head)
+{
+    return (head->flags & ST_FMT_POINTERS)
+                ? (uint64_t) head->size * sizeof(st_oop)
+                : ((head->flags & ST_FMT_WORDS)
+                    ? (uint64_t) head->size * sizeof(uint16_t)
+                    : head->size);
+}
 
 /*  A worker's change in bytes held, published a megabyte at a time.  */
 static void
@@ -532,6 +562,10 @@ magazines_drain(void)
         magazines[i].pending_n[0] = 0;
         magazines[i].pending_n[1] = 0;
         magazines[i].pending_n[2] = 0;
+        memset(magazines[i].pending_bytes, 0,
+               sizeof magazines[i].pending_bytes);
+        memset(magazines[i].pending_summed, 0,
+               sizeof magazines[i].pending_summed);
     }
 }
 
@@ -551,6 +585,8 @@ bucket_release(om_magazine *mag, unsigned bucket)
     uint32_t    n = mag->pending_n[bucket];
 
     mag->pending_n[bucket] = 0;
+    mag->pending_bytes[bucket]  = 0;
+    mag->pending_summed[bucket] = 0;
     for (i = 0; i < n; ++i) {
         st_oop      p = (st_oop) mag->pending[bucket][i] << 1;
         om_header  *head = OM_table_get(mag->pending[bucket][i]);
@@ -592,6 +628,40 @@ retire(st_oop p)
 }
 
 /*
+ *  The bytes this worker's buckets hold, as far as anyone needs to know it
+ *  (Bugs08 OM-14).  Counted here, at the epoch step, and not in retire,
+ *  which runs for every object a worker drops: the number matters only
+ *  when few objects are pending, so the drop pays nothing for it.  And
+ *  only a bucket holding fewer than ADVANCE_SCAN_MIN is summed -- one
+ *  that holds more has made its case by count -- and only the entries
+ *  retired since the last look: at most 31 headers read per bucket for
+ *  as long as it is filled.  An entry freed since it was retired (a
+ *  resurrected object retired again elsewhere) counts nothing.
+ */
+static uint64_t
+pending_bytes_now(om_magazine *mag)
+{
+    uint64_t    total = 0;
+    unsigned    b;
+
+    for (b = 0; b < EPOCH_BUCKETS; ++b) {
+        if (mag->pending_n[b] < ADVANCE_SCAN_MIN) {
+            uint32_t    i;
+
+            for (i = mag->pending_summed[b]; i < mag->pending_n[b]; ++i) {
+                om_header  *head = OM_table_get(mag->pending[b][i]);
+
+                if (head && (head->flags & ST_FMT_FREE) == 0)
+                    mag->pending_bytes[b] += body_bytes(head);
+            }
+            mag->pending_summed[b] = mag->pending_n[b];
+        }
+        total += mag->pending_bytes[b];
+    }
+    return total;
+}
+
+/*
  *  Publish where this worker is, reclaim what that makes safe, and advance
  *  the epoch if everyone else has caught up.  Called from the interpreter
  *  every EPOCH_TICKS bytecodes -- often enough that buckets stay small,
@@ -623,7 +693,15 @@ OM_epoch_step(void)
      *  retired almost nothing, which is the case that would otherwise walk
      *  the pool on every tick for no benefit.
      */
-    if (mag->pending_n[g % EPOCH_BUCKETS] < ADVANCE_SCAN_MIN)
+    /*
+     *  Or retired few objects that hold little.  The bytes are counted over
+     *  all three buckets, not this epoch's alone: a large object retired at
+     *  epoch g is released on entering g + 2, and the advance from g + 1
+     *  has to be tried for it too, with nothing new retired since
+     *  (Bugs08 OM-14).
+     */
+    if (mag->pending_n[g % EPOCH_BUCKETS] < ADVANCE_SCAN_MIN
+     && pending_bytes_now(mag) < ADVANCE_SCAN_BYTES)
         return;
     /*
      *  Read again, sequentially consistent, so that this read and the
@@ -1986,11 +2064,7 @@ release_one(st_oop p)
                         (mag->n - MAGAZINE_REFILL) * sizeof mag->idx[0]);
                 mag->n -= MAGAZINE_REFILL;
             }
-            freed_bytes = (head->flags & ST_FMT_POINTERS)
-                            ? (uint64_t) head->size * sizeof(st_oop)
-                            : ((head->flags & ST_FMT_WORDS)
-                                ? (uint64_t) head->size * sizeof(uint16_t)
-                                : head->size);
+            freed_bytes = body_bytes(head);
             note_bytes(mag, -(int64_t) freed_bytes);
             mag->live_delta -= 1;
 
