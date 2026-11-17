@@ -26,6 +26,7 @@
 #include "st_sched.h"
 #include "interp.h"
 #include "st_port.h"
+#include "st_atomic.h"
 #include "font.h"
 
 #include <stdio.h>
@@ -145,9 +146,30 @@ GFX_damage_all(void)
 /*  ----------  Input queue  ----------  */
 
 /*
- *  A ring of Smalltalk event words.  Thread 0 fills it; the interpreter
- *  drains it through primitive 95.  Single producer, single consumer, which
- *  is what keeps it honest once those are different threads.
+ *  A ring of Smalltalk event words.  Thread 0 fills it -- the SDL pump, and
+ *  -inject between slices -- and the interpreter drains it through
+ *  primitive 95.
+ *
+ *  It is NOT single producer, single consumer, though it once said so, and
+ *  that is why a lock guards it rather than an atomic head and tail.  The
+ *  consumer writes the tail too: motion is held back in one slot (see
+ *  below) and every reader flushes that slot into the ring before it
+ *  looks, so whichever thread asks queues the held position.  With the two
+ *  ends on different threads, both would store the tail, both would test
+ *  and clear the held slot, and a word could be read before it was written
+ *  -- plain variables shared that way are a data race, which C11 leaves
+ *  undefined and the compiler may reorder or keep in a register (Bugs08
+ *  GUI-16).  In this build both ends are thread 0, under -run and -inject
+ *  alike; the lock is what keeps that from being the only thing that makes
+ *  the ring correct.
+ *
+ *  input_lock guards the ring, the held motion, the pointer's position,
+ *  the button state and the wheel's count: all of the input state a
+ *  producer writes and a consumer reads.  A spin lock, because it needs no
+ *  initialisation, every section under it is a few stores, and the two
+ *  ends never meet at the speed of a hand.  The semaphore is signalled
+ *  after it is let go (signal_input), so no other lock is ever taken
+ *  inside it.
  */
 #define EVENT_QUEUE_SIZE    1024
 
@@ -158,6 +180,22 @@ static int      mouse_x;
 static int      mouse_y;
 static int      button_state;
 static unsigned events_dropped;
+static st_atomic_int input_lock;
+
+static void
+input_enter(void)
+{
+    int free = 0;
+
+    while (!ST_cas_weak(&input_lock, &free, 1))
+        free = 0;
+}
+
+static void
+input_leave(void)
+{
+    ST_store_release(&input_lock, 0);
+}
 
 /*
  *  ST_INPUT_TRACE=1 prints both ends of this queue.
@@ -218,8 +256,9 @@ static int      pending_motion;
 static int      pending_x;
 static int      pending_y;
 
-static void
-queue_word(unsigned type, unsigned value)
+/*  Put a word in the ring.  Under input_lock; answers how many it queued.  */
+static int
+queue_word_locked(unsigned type, unsigned value)
 {
     unsigned    next = (event_tail + 1) % EVENT_QUEUE_SIZE;
 
@@ -232,28 +271,43 @@ queue_word(unsigned type, unsigned value)
                 (double) ST_time_monotonic_ns() / 1e9, event_type_name(type),
                 value, next == event_head ? " -- DROPPED, queue full" : "");
     if (next == event_head)
-        return;                 /*  full: drop, never overwrite  */
+        return 0;               /*  full: drop, never overwrite  */
     event_queue[event_tail] =
         (uint16_t) ((type << ST_EVENT_TYPE_SHIFT) | (value & ST_EVENT_VALUE_MASK));
     event_tail = next;
-
-    /*
-     *  The image's input process is waiting on this semaphore.  Signalling
-     *  asynchronously queues it for the next process-switch check rather
-     *  than switching underneath a half-executed bytecode.
-     */
-    SCHED_asynchronous_signal(SCHED_input_semaphore());
+    return 1;
 }
 
-/*  Put the held position into the stream, if there is one.  */
+/*
+ *  Tell the image about words queued, once each, with input_lock let go.
+ *
+ *  The image's input process is waiting on this semaphore.  Signalling
+ *  asynchronously queues it for the next process-switch check rather than
+ *  switching underneath a half-executed bytecode.  It takes the scheduler's
+ *  own lock, which is why it is not done under input_lock.
+ */
 static void
-flush_motion(void)
+signal_input(int words)
 {
+    while (words-- > 0)
+        SCHED_asynchronous_signal(SCHED_input_semaphore());
+}
+
+/*
+ *  Put the held position into the stream, if there is one.  Under
+ *  input_lock, which keeps the two words together and the slot taken once.
+ */
+static int
+flush_motion_locked(void)
+{
+    int queued;
+
     if (!pending_motion)
-        return;
+        return 0;
     pending_motion = 0;
-    queue_word(ST_EVENT_XLOCATION, (unsigned) pending_x);
-    queue_word(ST_EVENT_YLOCATION, (unsigned) pending_y);
+    queued  = queue_word_locked(ST_EVENT_XLOCATION, (unsigned) pending_x);
+    queued += queue_word_locked(ST_EVENT_YLOCATION, (unsigned) pending_y);
+    return queued;
 }
 
 /*
@@ -264,13 +318,15 @@ flush_motion(void)
 static void
 queue_motion(int x, int y)
 {
-    if (x == mouse_x && y == mouse_y)
-        return;
-    mouse_x        = x;
-    mouse_y        = y;
-    pending_x      = x;
-    pending_y      = y;
-    pending_motion = 1;
+    input_enter();
+    if (x != mouse_x || y != mouse_y) {
+        mouse_x        = x;
+        mouse_y        = y;
+        pending_x      = x;
+        pending_y      = y;
+        pending_motion = 1;
+    }
+    input_leave();
 }
 
 /*
@@ -280,8 +336,25 @@ queue_motion(int x, int y)
 static void
 queue_transition(unsigned type, unsigned value)
 {
-    flush_motion();
-    queue_word(type, value);
+    int queued;
+
+    input_enter();
+    queued  = flush_motion_locked();
+    queued += queue_word_locked(type, value);
+    input_leave();
+    signal_input(queued);
+}
+
+/*  A button's bit in button_state, set or cleared, under input_lock.  */
+static void
+set_button_bit(int bit, int down)
+{
+    input_enter();
+    if (down)
+        button_state |= 1 << bit;
+    else
+        button_state &= ~(1 << bit);
+    input_leave();
 }
 
 /*
@@ -298,7 +371,12 @@ queue_transition(unsigned type, unsigned value)
 unsigned
 GFX_events_dropped(void)
 {
-    return events_dropped;
+    unsigned    dropped;
+
+    input_enter();
+    dropped = events_dropped;
+    input_leave();
+    return dropped;
 }
 
 void
@@ -311,24 +389,39 @@ GFX_draw_counts(unsigned long *damages, unsigned long *presents)
 int
 GFX_event_pending(void)
 {
+    int queued;
+    int pending;
+
     /*
      *  The consumer flushes.  A held position has to be in the stream before
      *  the image is told whether the stream is empty, and doing it here
      *  covers the headless case too -- there is no pump to do it when no
      *  window was opened, and the test suites drive input that way.
      */
-    flush_motion();
-    return event_head != event_tail;
+    input_enter();
+    queued  = flush_motion_locked();
+    pending = event_head != event_tail;
+    input_leave();
+    signal_input(queued);
+    return pending;
 }
 
 int
 GFX_next_event_word(uint16_t *word)
 {
-    flush_motion();
-    if (event_head == event_tail)
+    int queued;
+
+    input_enter();
+    queued = flush_motion_locked();
+    if (event_head == event_tail) {
+        input_leave();
+        signal_input(queued);
         return 0;
+    }
     *word = event_queue[event_head];
     event_head = (event_head + 1) % EVENT_QUEUE_SIZE;
+    input_leave();
+    signal_input(queued);
     if (input_traced()) {
         unsigned    type = (unsigned) (*word >> ST_EVENT_TYPE_SHIFT);
 
@@ -343,24 +436,37 @@ GFX_next_event_word(uint16_t *word)
 int
 GFX_peek_event_word(unsigned i, uint16_t *word)
 {
-    flush_motion();
-    if (i >= (event_tail + EVENT_QUEUE_SIZE - event_head) % EVENT_QUEUE_SIZE)
-        return 0;
-    *word = event_queue[(event_head + i) % EVENT_QUEUE_SIZE];
-    return 1;
+    int queued;
+    int there;
+
+    input_enter();
+    queued = flush_motion_locked();
+    there  = i < (event_tail + EVENT_QUEUE_SIZE - event_head) % EVENT_QUEUE_SIZE;
+    if (there)
+        *word = event_queue[(event_head + i) % EVENT_QUEUE_SIZE];
+    input_leave();
+    signal_input(queued);
+    return there;
 }
 
 void
 GFX_mouse_point(int *x, int *y)
 {
+    input_enter();
     *x = mouse_x;
     *y = mouse_y;
+    input_leave();
 }
 
 int
 GFX_button_state(void)
 {
-    return button_state;
+    int state;
+
+    input_enter();
+    state = button_state;
+    input_leave();
+    return state;
 }
 
 /*
@@ -393,10 +499,14 @@ warp_locally(int x, int y)
         if (x >= form.width)    x = form.width - 1;
         if (y >= form.height)   y = form.height - 1;
     }
-    if (input_traced())
+    if (input_traced()) {
+        int mx, my;
+
+        GFX_mouse_point(&mx, &my);
         fprintf(stderr, "st2026: %8.3f warped to %d,%d%s\n",
                 (double) ST_time_monotonic_ns() / 1e9, x, y,
-                (x == mouse_x && y == mouse_y) ? " (already there)" : "");
+                (x == mx && y == my) ? " (already there)" : "");
+    }
     queue_motion(x, y);
 }
 
@@ -452,10 +562,7 @@ GFX_inject_button(unsigned code, int down)
 {
     if (code < KEYSET_BIT_FIRST || code > KEYSET_BIT_LAST)
         return;
-    if (down)
-        button_state |= 1 << (int) (code - KEYSET_BIT_FIRST);
-    else
-        button_state &= ~(1 << (int) (code - KEYSET_BIT_FIRST));
+    set_button_bit((int) (code - KEYSET_BIT_FIRST), down);
     queue_transition(down ? ST_EVENT_BISTATE_ON : ST_EVENT_BISTATE_OFF, code);
 }
 
@@ -508,15 +615,20 @@ static float    wheel_pending;
 void
 GFX_inject_wheel(int notches)
 {
+    input_enter();
     wheel_pending += (float) notches;
+    input_leave();
 }
 
 int
 GFX_wheel_take(void)
 {
-    int whole = (int) wheel_pending;        /*  toward zero, either sign  */
+    int whole;
 
+    input_enter();
+    whole = (int) wheel_pending;            /*  toward zero, either sign  */
     wheel_pending -= (float) whole;
+    input_leave();
     return whole;
 }
 
@@ -1460,8 +1572,7 @@ GFX_warp_pointer(int x, int y)
          *  the display, and the echo will arrive clamped too.
          */
         warp_echo_pending = 1;
-        warp_echo_x       = mouse_x;
-        warp_echo_y       = mouse_y;
+        GFX_mouse_point(&warp_echo_x, &warp_echo_y);
         SDL_WarpMouseInWindow(window, wx, wy);
     }
 }
@@ -2248,8 +2359,10 @@ GFX_pump(void)
          *  and let one sign mean one direction everywhere.
          */
         case SDL_EVENT_MOUSE_WHEEL:
+            input_enter();
             wheel_pending += (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
                            ? -event.wheel.y : event.wheel.y;
+            input_leave();
             break;
 
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -2258,10 +2371,7 @@ GFX_pump(void)
             int         down = (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
 
             handle_mouse_motion(event.button.x, event.button.y);
-            if (down)
-                button_state |= 1 << (int) (code - BUTTON_BLUE);
-            else
-                button_state &= ~(1 << (int) (code - BUTTON_BLUE));
+            set_button_bit((int) (code - BUTTON_BLUE), down);
             queue_transition(down ? ST_EVENT_BISTATE_ON : ST_EVENT_BISTATE_OFF,
                         code);
             break;

@@ -45,6 +45,8 @@
 #include "profile.h"
 #include "gfx.h"
 #include "st_sched.h"
+#include "st_port.h"
+#include "st_atomic.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -1140,6 +1142,130 @@ test_a_switch_at_the_end_of_a_slice_is_kept(void)
     }
 }
 
+/*
+ *  ----------  The input ring from two threads  ----------
+ *
+ *  Bugs08 GUI-16.  The ring of event words src/gfx/display.c keeps called
+ *  itself single producer, single consumer, with a plain head and tail --
+ *  but every reader flushes the held pointer position into the ring before
+ *  it looks, so the reader writes the tail too, and the held slot is
+ *  tested and cleared from both ends.  With the two ends on two threads
+ *  that loses and duplicates words.  Here a second thread is the producer,
+ *  as the SDL pump would be beside an interpreter elsewhere: a move and
+ *  then a press or a release, a hundred thousand times, kept fewer than
+ *  sixty-four transitions ahead of the reader so the ring never fills.
+ *  The reader must see every transition, alternately down and up, and only
+ *  positions the producer could have sent.  The image's input semaphore is
+ *  taken off for the run, because a word drained here behind the image's
+ *  back would leave it a signal for nothing.
+ */
+#define RING_TRANSITIONS    100000
+
+static st_atomic_int    ring_consumed;
+static st_atomic_int    ring_produced;
+static st_atomic_int    ring_abandoned;
+
+static void
+ring_producer(void *arg)
+{
+    int i;
+
+    (void) arg;
+    for (i = 0; i < RING_TRANSITIONS; ++i) {
+        int64_t deadline = ST_time_monotonic_ns() + 20000000000LL;
+
+        while (i - ST_load_acquire(&ring_consumed) >= 64) {
+            if (ST_time_monotonic_ns() > deadline) {
+                ST_store_release(&ring_abandoned, 1);
+                return;
+            }
+        }
+        GFX_inject_mouse(10 + i % 300, 10 + i % 200);
+        GFX_inject_button(RED, i % 2 == 0);
+        ST_store_release(&ring_produced, i + 1);
+    }
+}
+
+static void
+test_the_input_ring_takes_two_threads(void)
+{
+    st_oop      semaphore = SCHED_input_semaphore();
+    st_thread   producer;
+    unsigned    dropped = GFX_events_dropped();
+    int         transitions = 0, misordered = 0, strange = 0, step = 0;
+    int64_t     deadline;
+    uint16_t    word;
+
+    printf("---- the input ring, filled and drained from two threads ----\n");
+
+    OM_increase_ref(semaphore);
+    SCHED_set_input_semaphore(ST_NIL);
+    while (GFX_next_event_word(&word))
+        ;
+    ST_store_release(&ring_consumed, 0);
+    ST_store_release(&ring_produced, 0);
+    ST_store_release(&ring_abandoned, 0);
+    if (ST_thread_create(&producer, ring_producer, NULL) != 0) {
+        ++st_test_failures;
+        printf("  FAIL cannot start a producer thread\n");
+        SCHED_set_input_semaphore(semaphore);
+        OM_decrease_ref(semaphore);
+        return;
+    }
+    deadline = ST_time_monotonic_ns() + 60000000000LL;
+    while (transitions < RING_TRANSITIONS && !ST_load_acquire(&ring_abandoned)
+        && ST_time_monotonic_ns() < deadline) {
+        unsigned    type, value;
+
+        if (!GFX_next_event_word(&word))
+            continue;
+        type  = (unsigned) (word >> ST_EVENT_TYPE_SHIFT);
+        value = (unsigned) (word & ST_EVENT_VALUE_MASK);
+        /*
+         *  Exactly x, y, button for each transition, in that order and
+         *  with the values sent: every move is a new place and is flushed
+         *  once, by whichever end gets to it first.
+         */
+        if (step == 0) {
+            if (type != ST_EVENT_XLOCATION
+             || value != (unsigned) (10 + transitions % 300))
+                ++strange;
+            step = type == ST_EVENT_XLOCATION ? 1 : 0;
+        }  else if (step == 1) {
+            if (type != ST_EVENT_YLOCATION
+             || value != (unsigned) (10 + transitions % 200))
+                ++strange;
+            step = type == ST_EVENT_YLOCATION ? 2 : 0;
+        }  else  {
+            if (type != ST_EVENT_BISTATE_ON && type != ST_EVENT_BISTATE_OFF)
+                ++strange;
+            step = 0;
+        }
+        if (type == ST_EVENT_BISTATE_ON || type == ST_EVENT_BISTATE_OFF) {
+            if (value != RED
+             || (type == ST_EVENT_BISTATE_ON) != (transitions % 2 == 0))
+                ++misordered;
+            step = 0;
+            ST_store_release(&ring_consumed, ++transitions);
+        }
+    }
+    ST_store_release(&ring_consumed, RING_TRANSITIONS);    /*  release it  */
+    ST_thread_join(producer);
+    while (GFX_next_event_word(&word))
+        ;
+    SCHED_set_input_semaphore(semaphore);
+    OM_decrease_ref(semaphore);
+
+    CHECK_EQ_INT(transitions, RING_TRANSITIONS);
+    CHECK_EQ_INT(misordered, 0);
+    CHECK_EQ_INT(strange, 0);
+    CHECK_EQ_INT((int) (GFX_events_dropped() - dropped), 0);
+    if (transitions != RING_TRANSITIONS || misordered || strange)
+        printf("  %d of %d transitions read, %d out of order, %d strange "
+               "words, %d sent\n", transitions, RING_TRANSITIONS, misordered,
+               strange, ST_load_acquire(&ring_produced));
+}
+
 int
 main(void)
 {
@@ -1157,6 +1283,7 @@ main(void)
     if (!build_desktop())
         return ST_TEST_END();
 
+    test_the_input_ring_takes_two_threads();
     test_the_desktop_comes_up();
     test_the_menu_opens_and_holds();
     test_a_workspace_opens_where_it_was_framed();
