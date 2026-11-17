@@ -20,3 +20,29 @@ MessageNode >> store: expr from: encoder [
 		precedence: precedence
 		from: encoder
 ]
+
+{ #category : '*Compiler-Fixes' }
+MessageNode >> receiver: rcvr selector: selNode arguments: args precedence: p [
+	"decompile -- 1983's, with one difference: the node is a macro only
+	 when the Decompiler rebuilt it from jumps, which it marks by giving
+	 the selector node the code #macro (Decompiler>>jump:if:).  1983's
+	 took the macro index from the selector's NAME, so a method that
+	 really SENDS ifTrue:, ifFalse:, ifTrue:ifFalse:, and: or or: -- the
+	 compiler inlines them only when every argument is a literal block, and
+	 `^a and: b' or `found ifTrue: aBlock ifFalse: otherBlock' is an
+	 ordinary send of the method True and False define -- came back as a
+	 macro, and printIfOn:indent: and isReturningIf, which assume the
+	 arguments are the BlockNodes an inlined conditional has, sent isJust:
+	 and returns to a VariableNode.  The method had no decompiled text at
+	 all, and decompiled text is what sourceCodeForMethod:at: answers for a
+	 method with no source (Bugs08 COMP-1).  And a send of ifFalse: whose
+	 argument is a block with arguments printed as ifTrue:, which the
+	 macro printer chooses by the arms' shapes, not by the selector.  A
+	 real send prints as the keyword message it is."
+
+	self receiver: rcvr arguments: args precedence: p.
+	special := selNode code == #macro
+		ifTrue: [MacroSelectors indexOf: selNode key]
+		ifFalse: [0].
+	selector := selNode
+]

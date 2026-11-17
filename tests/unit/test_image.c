@@ -990,8 +990,12 @@
  *  3644 -> 3647 with Bugs08 INTERP-15: ContextPart>>primReturn: and
  *  >>primResume:, primitives 246 and 247 behind return: and resume:, which
  *  run the unwind blocks between first, and >>runUnwindBlocksAbove.
+ *
+ *  3647 -> 3648 with Bugs08 COMP-1: MessageNode>>receiver:selector:
+ *  arguments:precedence:, the Decompiler's constructor, which makes a
+ *  macro only of a node the Decompiler rebuilt from jumps.
  */
-#define LIB_METHODS             3647
+#define LIB_METHODS             3648
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3645,7 +3649,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3353096);
+    check_integer("(SourceFiles at: 1) contents size", 3354426);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15204,6 +15208,43 @@ test_bugs8c_comp(void)
 }
 
 /*
+ *  Bugs08, the compiler group's lows (worker 3a).  Image-side doIts, and
+ *  the command line through bugs7f_shell, as test_bugs8c_comp's; the C
+ *  compiler's own halves are test_bugs8l_3a in test_compiler.c.
+ */
+static void
+test_bugs8l_3a(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  COMP-1.  A send of ifTrue:ifFalse:, and: or or: whose argument is
+     *  not a literal block decompiles as the message it is, and ifFalse:
+     *  given a block with an argument stays ifFalse:; each text compiles
+     *  again and answers what the method did.  Before: decompiling m1 and
+     *  m3 raised `returns' and `isJust:' not understood, and m2 came back
+     *  as `ifTrue: [:t1 | t1]', which does not compile.
+     */
+    check_string("| cls r | "
+                 "cls := Object subclass: #Bugs8lDec instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "r := OrderedCollection new. "
+                 "#('m1 | t | t := [1]. ^3 > 2 ifTrue: t ifFalse: t' "
+                 "  'm2 ^3 > 2 ifFalse: [:x | x]' "
+                 "  'm3 | b | b := [true]. ^3 > 2 and: b' "
+                 "  'm4 ^3 > 2 or: false') do: [:s | | sel text | "
+                 "  sel := cls compile: s classified: 'probe' notifying: nil. "
+                 "  text := (cls decompile: sel) decompileString. "
+                 "  r add: (text includesSubstring: 'ifFalse: [:'). "
+                 "  cls compile: text classified: 'probe' notifying: nil. "
+                 "  r add: (cls new perform: sel)]. "
+                 "^r asArray printString",
+                 "(false 1 true nil false true false true )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the VM group's mediums: INTERP-13, KERNB-7, INTERP-14,
  *  KERNB-2, OM-1, OM-4.  Image-side doIts, as test_bugs8m_vm's.
  */
@@ -20306,6 +20347,7 @@ main(void)
     test_bugs7e_vm();
     test_bugs7f_kern();
     test_bugs8c_comp();
+    test_bugs8l_3a();
     test_bugs8n_vm();
     test_bugs8l_1a();
     test_bugs8m_vm();
