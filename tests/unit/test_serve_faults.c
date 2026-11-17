@@ -118,8 +118,14 @@ static const char *st2026;
  *  the run that was to resume it looked in the test directory and could
  *  not open it.  Names derived from one fixture (`.im', `.im.changes')
  *  are made with snprintf by their users rather than registered here.
+ *
+ *  And 256, not 160, for the same reason a third time: Bugs08 COMP-24's
+ *  check was the name past the end, and its image, its changes file and
+ *  its batch were written into the tree's root and left there.  So a
+ *  name with no room is now a failure that says so, rather than a
+ *  passing run that leaves files behind for the next table to find.
  */
-static struct { const char *name; char *path; } fixtures_made[160];
+static struct { const char *name; char *path; } fixtures_made[256];
 
 static const char *
 fixture(const char *name)
@@ -131,8 +137,14 @@ fixture(const char *name)
                 && fixtures_made[i].name; ++i)
         if (strcmp(fixtures_made[i].name, name) == 0)
             return fixtures_made[i].path;
-    if (i == sizeof fixtures_made / sizeof fixtures_made[0])
+    if (i == sizeof fixtures_made / sizeof fixtures_made[0]) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL fixture %s: the table of fixtures is full, so it is"
+               " made where the run started; make fixtures_made longer\n",
+               name);
         return name;
+    }
     n = strlen(st_test_dir()) + strlen(name) + 32;
     fixtures_made[i].path = (char *) malloc(n);
     if (!fixtures_made[i].path)
