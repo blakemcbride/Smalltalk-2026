@@ -941,8 +941,11 @@
  *  3612 -> 3614 with Bugs08 NET-18: RestServer>>exemptionKeyFor:method:,
  *  an exemption keyed by its class path's words, and RestServiceLoader
  *  class>>segmentsOf:, the words without a loader.
+ *
+ *  3614 -> 3615 with Bugs08 NET-23: HttpServer>>varyByOrigin:, Origin
+ *  added to the Vary a handler set rather than put in its place.
  */
-#define LIB_METHODS             3614
+#define LIB_METHODS             3615
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3596,7 +3599,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3320927);
+    check_integer("(SourceFiles at: 1) contents size", 3322004);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16600,6 +16603,31 @@ test_bugs8l_2b(void)
             printf("  skipped NET-22: no SQLITE3 driver\n");
         unlink(db);
     }
+
+    /*
+     *  NET-23.  The CORS step set `Vary: Origin' over whatever the handler
+     *  had put there, so a response that varied on Accept-Encoding said
+     *  only Origin whenever the request came from this host on another
+     *  port.  Origin is added to the list now, unless it is named already
+     *  or the list is `*'.  Through handle:, with no socket: the handler
+     *  sets the Vary its query names.  Before: ('Origin' 'Origin' 'Origin'
+     *  'Origin' 'Origin' 'Accept-Encoding' 'Accept-Encoding' ).
+     */
+    check_string("| srv crlf ask o | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "srv := HttpServer new. o := 'http://127.0.0.1:9999'. "
+                 "srv at: '/x' put: [:q | | r v | r := HttpResponse text: 'x'. "
+                 "  v := q parameterAt: 'v'. v notNil ifTrue: [r headerAt: 'Vary' put: v]. r]. "
+                 "ask := [:target :origin | (srv handle: (HttpRequest fromString: 'GET ', target, "
+                 "  ' HTTP/1.1', crlf, 'Host: 127.0.0.1:8080', crlf, "
+                 "  (origin isNil ifTrue: [''] ifFalse: ['Origin: ', origin, crlf]), crlf)) "
+                 "  headerAt: 'Vary']. "
+                 "^{ask value: '/x?v=Accept-Encoding' value: o. ask value: '/x?v=origin' value: o. "
+                 "  ask value: '/x?v=*' value: o. ask value: '/x?v=Accept,Accept-Language' value: o. "
+                 "  ask value: '/x' value: o. ask value: '/x?v=Accept-Encoding' value: nil. "
+                 "  ask value: '/x?v=Accept-Encoding' value: 'http://elsewhere.test:9999'} printString",
+                 "('Accept-Encoding, Origin' 'origin' '*' 'Accept,Accept-Language, Origin' "
+                 "'Origin' 'Accept-Encoding' 'Accept-Encoding' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

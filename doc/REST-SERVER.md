@@ -394,7 +394,8 @@ response says the origin is allowed. Kiss gets that from Tomcat's
 The rule here is fixed, not configured — Blake's, 2026-08-26: **the same
 host, on any port.** An `Origin` whose host equals the host of the request's
 own `Host` header (port stripped, case ignored) is allowed and echoed back in
-`Access-Control-Allow-Origin` — never `*` — with `Vary: Origin`; its
+`Access-Control-Allow-Origin` — never `*` — with `Origin` added to its
+`Vary` (to the handler's own list, when it set one); its
 preflight is answered 204 with `Allow-Methods: POST, GET, OPTIONS`, the
 headers it asked for, and a day's `Max-Age`, before any handler sees it. Any
 other host gets its response with no such header, which is what makes the

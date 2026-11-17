@@ -585,8 +585,33 @@ HttpServer >> allowsOrigin: aRequest [
 HttpServer >> allow: aResponse for: aRequest [
 	"The response, carrying the origin's permission when it has one."
 	(self allowsOrigin: aRequest) ifTrue: [
-		aResponse headerAt: 'Access-Control-Allow-Origin' put: aRequest origin;
-			headerAt: 'Vary' put: 'Origin'].
+		aResponse headerAt: 'Access-Control-Allow-Origin' put: aRequest origin.
+		self varyByOrigin: aResponse].
+	^aResponse
+]
+
+{ #category : 'origins' }
+HttpServer >> varyByOrigin: aResponse [
+	"Say in the response's Vary that it depends on the Origin, keeping
+	 whatever the handler said it depends on as well.
+
+	 ADDED TO, NOT REPLACED (Bugs08 NET-23).  Vary is a list of the request
+	 fields that chose the response (RFC 9110 section 12.5.5), and this
+	 put `Origin' in place of the handler's own: a response that varied on
+	 Accept-Encoding no longer said so whenever the request came from a
+	 page on this host at another port, and a cache that saw `Vary:
+	 Origin' alone could hand the stored variant to any request with that
+	 Origin, whatever its encoding.  A list that names Origin already, in
+	 any case, or is `*' -- varies on everything -- is left as it is."
+	| vary |
+	vary := aResponse headerAt: 'Vary'.
+	(vary isNil or: [vary trimmed isEmpty]) ifTrue: [
+		aResponse headerAt: 'Vary' put: 'Origin'.
+		^aResponse].
+	((vary substrings: ',') anySatisfy: [:each | | name |
+		name := each trimmed asLowercase.
+		name = '*' or: [name = 'origin']]) ifTrue: [^aResponse].
+	aResponse headerAt: 'Vary' put: vary, ', Origin'.
 	^aResponse
 ]
 
@@ -600,8 +625,9 @@ HttpServer >> preflightFor: aRequest [
 		ifFalse: [^HttpResponse error: 403 reason: 'origin not allowed: ', aRequest origin].
 	requested := aRequest headerAt: 'access-control-request-headers'.
 	response := HttpResponse status: 204.
-	response headerAt: 'Access-Control-Allow-Origin' put: aRequest origin;
-		headerAt: 'Vary' put: 'Origin';
+	response headerAt: 'Access-Control-Allow-Origin' put: aRequest origin.
+	self varyByOrigin: response.
+	response
 		headerAt: 'Access-Control-Allow-Methods' put: 'POST, GET, OPTIONS';
 		headerAt: 'Access-Control-Allow-Headers' put: (requested isNil ifTrue: ['Content-Type'] ifFalse: [requested]);
 		headerAt: 'Access-Control-Max-Age' put: '86400'.
