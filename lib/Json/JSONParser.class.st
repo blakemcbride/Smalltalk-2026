@@ -197,8 +197,9 @@ JSONParser class >> workPerCharacter [
 	 character, `1.5,' forty-five, `1e22,' fifty -- so a document built to
 	 spend all of it parses no slower than a list of prices does; and
 	 because at thirty-two a double printed in full, seventeen digits and
-	 an exponent, pays for itself at any negative exponent and at any
-	 positive one up to about 260.
+	 an exponent, pays for itself at any negative exponent, whatever its
+	 last digit (Bugs08 KERNA-3; see reduce:over:), and at any positive
+	 one up to about 260.
 
 	 Those costs were measured before nextNumber read a short whole
 	 number straight into a SmallInteger (Bugs08 NET-8); `12345,' costs
@@ -628,7 +629,7 @@ JSONParser >> reduce: anInteger over: k [
 	 numerator, or one not divisible by five -- each loop stops on its
 	 first test."
 
-	| n twos fives power extra denominator |
+	| n twos fives power shift denominator |
 	n := anInteger.
 	"Each division is paid for before it is done (Bugs07 NET-1; see
 	 spend:): a numerator of 5^300 with an exponent of -400 divides by
@@ -643,26 +644,34 @@ JSONParser >> reduce: anInteger over: k [
 	[fives < k and: [self spend: (self digitsIn: n) * 3. n \\ 5 = 0]] whileTrue: [
 		self spend: (self digitsIn: n) * 3.
 		n := n // 5. fives := fives + 1].
-	"2^(k - twos) * 5^(k - fives), as a power of ten from the table and
-	 whichever factor is left over -- and no factor at all when nothing is
-	 left over, which is the usual case: multiplying a power of ten by 1
-	 was half of what reading `1e-400' cost, since 1983 walks the whole of
-	 a large integer to multiply it by anything."
-	power := k - (twos max: fives).
-	"The digits of the factor: a power of five has seven for every ten in
-	 its exponent, a power of two three, and raisedTo: costs about one
-	 product of that size."
-	extra := (twos - fives) abs * (twos >= fives ifTrue: [7] ifFalse: [3]) // 10 + 1.
-	self spend: (twos = fives
+	"2^(k - twos) * 5^(k - fives), which is 10^(k - fives) -- 2 and 5 to
+	 the same power -- with the 2s made up by a shift: (fives - twos) of
+	 them more, or (twos - fives) fewer, and fewer is exact because twos
+	 is at most k.  So one power of ten from the table and a shift, or no
+	 shift at all in the usual case.
+
+	 It was the power of ten for the smaller of the two and a multiply by
+	 the other factor, 5 or 2 raised to the difference, and that multiply
+	 is a second walk of the whole large integer a byte at a time -- as
+	 dear as making the power of ten itself, where a shift is a fifth of
+	 it.  It was charged at what it cost, and so a double printed in full
+	 with an even last digit or a 5, `2.2250738585072014e-308', drew the
+	 allowance down by 78 units where the documentation says a double
+	 printed in full never draws it down, and one with an odd last digit
+	 added 253 to it: about 130 of the smallest normal double were
+	 refused, which half of all doubles below 1e-280 written with
+	 seventeen digits are like (Bugs08 KERNA-3).  The power of ten is
+	 charged as before, its digits, and the shift at half a unit for each
+	 digit of what it walks -- measured, shifting a 324-digit power of ten
+	 by a bit is about 70 microseconds where multiplying it by 5 is 300 or
+	 more."
+	power := k - fives.
+	shift := fives - twos.
+	self spend: (shift = 0
 		ifTrue: [power]
-		ifFalse: [power + (self costOfProduct: extra and: extra)
-			+ (self costOfProduct: power + 1 and: extra)]).
-	denominator := twos = fives
-		ifTrue: [JSONParser tenTo: power]
-		ifFalse: [
-			(JSONParser tenTo: power) * (twos > fives
-				ifTrue: [5 raisedTo: twos - fives]
-				ifFalse: [2 raisedTo: fives - twos])].
+		ifFalse: [power + (power + shift abs // 2) + 1]).
+	denominator := JSONParser tenTo: power.
+	shift = 0 ifFalse: [denominator := denominator bitShift: shift].
 	denominator = 1 ifTrue: [^n].
 	^Fraction coprimeNumerator: n denominator: denominator
 ]

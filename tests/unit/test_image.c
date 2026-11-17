@@ -3605,7 +3605,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3328095);
+    check_integer("(SourceFiles at: 1) contents size", 3328727);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16108,6 +16108,34 @@ test_bugs8l_3b(void)
                  "    = (JSONObject new at: 'n' put: 3.0; yourself) hash} printString",
                  "(1000 1000 1000 true true true true true )");
 
+
+    /*
+     *  KERNA-3.  A double printed in full pays for itself at any negative
+     *  exponent, say doc/JSON.md and the manual -- and one whose last
+     *  digit was even or a 5 did not: reduce:over: built its denominator
+     *  as a power of ten times 5 or 2, a second walk of a 324-digit
+     *  number, so `2.2250738585072014e-308' cost 78 units more than its
+     *  23 characters brought in and about 130 of them were refused, where
+     *  `...57e-308' added 253.  The denominator is the power of ten and a
+     *  shift now.  150 of the smallest normal double are read, one leaves
+     *  the allowance above where it started, and the values the shift
+     *  makes -- 2s left over, 5s left over, both, neither -- are exact.
+     *  Before: (refused 9922 ...).
+     */
+    check_string("| s | s := WriteStream on: String new. s nextPut: $[. "
+                 "150 timesRepeat: [s nextPutAll: '2.2250738585072014e-308,']. "
+                 "s nextPutAll: '0]'. "
+                 "^{[(JSONParser parse: s contents) size] on: JSONError do: [:e | #refused]. "
+                 "  ((JSONParser on: '[2.2250738585072014e-308]') parse; maxNumberWork) > 10000. "
+                 "  ((JSONParser on: '[2.2250738585072015e-308]') parse; maxNumberWork) > 10000. "
+                 "  (JSONParser parse: '2.2250738585072014e-308') "
+                 "    = (Fraction numerator: 22250738585072014 denominator: (10 raisedTo: 324)). "
+                 "  (JSONParser parse: '1.6384e-10') = (16384 / (10 raisedTo: 14)). "
+                 "  JSONParser parse: '1.25e-3'. JSONParser parse: '2.5e-3'. "
+                 "  JSONParser parse: '6.25e-2'. JSONParser parse: '12.5'. "
+                 "  JSONParser parse: '1.20'. JSONParser parse: '3.000e-2'. "
+                 "  JSONParser parse: '-0.75'} printString",
+                 "(151 true true true true (1/800) (1/400) (1/16) (25/2) (6/5) (3/100) (-3/4) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
