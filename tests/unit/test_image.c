@@ -3722,7 +3722,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3387012);
+    check_integer("(SourceFiles at: 1) contents size", 3388137);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20207,6 +20207,35 @@ test_bugs8l_5a(void)
                  "#bodyEnd] on: ZeroDivide do: [:e | (e resignalAs: non new) + "
                  "1]. ^{r. log asArray. r2. log2 asArray. r3} printString",
                  "(bodyEnd (42 ens ) bodyEnd (h 42 h 42 ) 8 )");
+
+    /*
+     *  KERNB-15.  An error from tearDown after the test (or its setUp)
+     *  raised an Error is the test's error, as one after a failure is the
+     *  failure's: nothing escapes TestResult>>runCase:, the suite runs on,
+     *  and the test is reported with its own error.  Here setUp fails and
+     *  tearDown sends close to nil, and a test raises and its tearDown
+     *  fails an assertion.  Before: 'assertion failed' -- the tearDown's
+     *  exception reached the handler around `suite run', and the run was
+     *  abandoned at the first of them.
+     */
+    check_string("| c r | c := TestCase subclass: #Bugs8l5aTd "
+                 "instanceVariableNames: 'file' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. c class compile: "
+                 "'shouldRunInAllTests ^false' classified: 'x'. c compile: "
+                 "'setUp testSelector == #testSetUpFails ifTrue: [self error: "
+                 "''no fixture'']. file := Object new' classified: 'x'. c "
+                 "compile: 'tearDown file isNil ifTrue: [^nil close]. "
+                 "testSelector == #testErrs ifTrue: [self assert: false]. file "
+                 ":= nil' classified: 'x'. c compile: 'testAPasses self "
+                 "assert: true' classified: 'x'. c compile: 'testErrs nil foo' "
+                 "classified: 'x'. c compile: 'testSetUpFails self assert: "
+                 "true' classified: 'x'. c compile: 'testZPasses self assert: "
+                 "true' classified: 'x'. r := [c suite run] on: Error do: [:e "
+                 "| e return: e messageText]. ^(r isString ifTrue: [r] "
+                 "ifFalse: [{r printString. (r errors collect: [:a | a value]) "
+                 "asArray}]) printString",
+                 "('4 run, 2 passed, 0 failed, 2 errors' ('Message not "
+                 "understood: foo (sent to a UndefinedObject)' 'no fixture' ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

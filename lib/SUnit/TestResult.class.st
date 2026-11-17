@@ -55,10 +55,24 @@ TestResult >> runCase: aTestCase [
 	 return, the return unwound through runCase's ensure:, tearDown
 	 raised, and the outer handler added the same test to errors -- two
 	 buckets for one test (Bugs6 KERNB-10).  An error from tearDown after
-	 a failure is the failure's; one after a pass is an error."
+	 a failure is the failure's; one after a pass is an error.
+
+	 And one after an ERROR is the error's, which needs a third handler
+	 (Bugs08 KERNB-15).  After a failure it is the Error handler that
+	 catches tearDown's error: the TestFailure handler's return unwinds
+	 through runCase's ensure:, and the Error handler is outside it, in
+	 service.  After an error it is the Error handler's own return that
+	 runs tearDown, and a handler is out of service while it runs, so
+	 tearDown's error -- setUp failed part way and tearDown sends close
+	 to the nil it left, the commonest fixture mistake there is -- found
+	 no handler here at all: it went to whoever was further out, and
+	 `[suite run] on: Error do:' abandoned the whole run at that test, or
+	 to nobody, and -tests reported it mid-run as unhandled and unwound
+	 every ensure: below it.  The outermost handler takes it, and the
+	 test's own error is the one reported."
 	| outcome text |
 	outcome := #passed.
-	[[aTestCase runCase]
+	[[[aTestCase runCase]
 		on: TestFailure
 		do: [:e |
 			outcome := #failed.
@@ -66,6 +80,14 @@ TestResult >> runCase: aTestCase [
 			e return]]
 		on: Error
 		do: [:e |
+			outcome == #passed ifTrue: [
+				outcome := #error.
+				text := e messageText ifNil: [e class name]].
+			e return]]
+		on: Error
+		do: [:e |
+			"Raised while the Error handler above was returning: its
+			 unwinding ran tearDown.  The outcome is set already."
 			outcome == #passed ifTrue: [
 				outcome := #error.
 				text := e messageText ifNil: [e class name]].
