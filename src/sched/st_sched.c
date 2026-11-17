@@ -3125,8 +3125,50 @@ ready_list_at(st_int priority)
     return OM_fetch_pointer((uint32_t) priority - 1, lists);
 }
 
-int
-SCHED_remove_ready_process(st_oop process)
+/*
+ *  Bugs08 SCHED-13.  Called with the list's lock held, once
+ *  remove_link_from_list has not found the process on the list its myList
+ *  names.  If myList still names that list, the process is on no chain
+ *  anybody can walk to: the list's links were rewritten from the image --
+ *  `s instVarAt: 1 put: nil' on the Semaphore it waits on, or the same on
+ *  a ready list -- and a signal, a yield or a detach that starts from
+ *  firstLink never reaches it again.  Nothing will ever change that, so
+ *  the detach that asked used to read the same myList, take the same
+ *  lock, fail the same walk and start again, for ever: `p terminate' of
+ *  such a waiter spun in C, its worker gone for good and with it every
+ *  collection the others waited on.  The process is taken to be on no
+ *  list -- what it is, as far as anybody can find -- and the caller goes
+ *  on to the hands, where a parked process on no list is "nowhere".  The
+ *  list keeps whatever its own fields say; its lastLink may still name
+ *  the process, and the next link added to an empty list writes both
+ *  ends.  Said once, like the refusals in SCHED_add_last_link: what made
+ *  the list lose the process was a bug or a reflective write elsewhere.
+ *  Answers 1 when myList was cleared.
+ */
+static int
+forget_a_list_that_lost_it(st_oop process, st_oop list)
+{
+    static int  told;
+
+    if (OM_fetch_pointer(ST_PROCESS_MY_LIST, process) != list)
+        return 0;               /*  it moved: the caller reads it again  */
+    OM_store_pointer(ST_PROCESS_MY_LIST, process, ST_NIL);
+    if (!told++)
+        fprintf(stderr, "st2026: a process was stopped while on a list "
+                        "whose links no longer reach it; it is taken as "
+                        "on none\n");
+    return 1;
+}
+
+/*
+ *  Take a process off the ready list it is on.  With `forget_if_lost',
+ *  for the detach primitive, a process its ready list no longer reaches
+ *  is taken off too, by clearing its myList (Bugs08 SCHED-13), and 0 is
+ *  answered as for one that moved; primitive 252 leaves such a process as
+ *  it is and answers false, as it always has.
+ */
+static int
+remove_ready_process(st_oop process, int forget_if_lost)
 {
     st_oop  priority;
     st_oop  list;
@@ -3135,8 +3177,15 @@ SCHED_remove_ready_process(st_oop process)
     if (!OM_is_present(process) || !OM_pointer_bit(process)
      || OM_fetch_word_length(process) <= ST_PROCESS_MY_LIST)
         return 0;
+    /*
+     *  The detach does not ask the priority either: the list is known by
+     *  identity, and a ready process whose priority field had been written
+     *  over with something not an integer was answered 0 here every time,
+     *  which the detach read as "it moved" and asked again, for ever --
+     *  the same spin as a list that lost it (Bugs08 SCHED-13).
+     */
     priority = OM_fetch_pointer(ST_PROCESS_PRIORITY, process);
-    if (!OM_is_int(priority))
+    if (!OM_is_int(priority) && !forget_if_lost)
         return 0;
 
     ready_lock_init();
@@ -3151,9 +3200,17 @@ SCHED_remove_ready_process(st_oop process)
      *  two disagree once priority: has been sent (Bugs6 SCHED-3).
      */
     removed = is_ready_list(list) && remove_link_from_list(process, list);
+    if (!removed && forget_if_lost && is_ready_list(list))
+        (void) forget_a_list_that_lost_it(process, list);
     ST_mutex_unlock(&ready_lock);
     (void) priority;
     return removed;
+}
+
+int
+SCHED_remove_ready_process(st_oop process)
+{
+    return remove_ready_process(process, 0);
 }
 
 /*
@@ -3916,11 +3973,13 @@ SCHED_primitive_detach(void)
             /*  A ready list is known by identity, not by the priority
              *  field, which may say another list (Bugs6 SCHED-3).  */
             if (is_ready_list(list)) {
-                if (SCHED_remove_ready_process(process)) {
+                if (remove_ready_process(process, 1)) {
                     where = seen_in_hands ? 1 : 2;
                     break;
                 }
-                continue;           /*  it moved between the read and the lock  */
+                /*  it moved between the read and the lock, or its list no
+                    longer reaches it and it is on none now (SCHED-13)  */
+                continue;
             }
             if (take == ST_FALSE) {
                 where = 4;
@@ -3939,6 +3998,14 @@ SCHED_primitive_detach(void)
                 stripe_lock(lock);
                 removed = OM_fetch_pointer(ST_PROCESS_MY_LIST, process) == list
                        && remove_link_from_list(process, list);
+                /*
+                 *  Not found where myList says, and not moved: the
+                 *  Semaphore's links no longer reach it, and walking them
+                 *  again would only fail again (Bugs08 SCHED-13).  On no
+                 *  list now; the next pass finds it in nobody's hands.
+                 */
+                if (!removed)
+                    (void) forget_a_list_that_lost_it(process, list);
                 stripe_unlock(lock);
                 if (!removed)
                     OM_decrease_ref(list);

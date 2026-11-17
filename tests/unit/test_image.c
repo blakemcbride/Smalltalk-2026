@@ -15419,6 +15419,48 @@ test_bugs8l_1a(void)
         }
     }
 
+    /*
+     *  SCHED-13.  Terminating a process whose list no longer reaches it --
+     *  the Semaphore it waits on, or its ready list, with firstLink written
+     *  over -- spun in C for ever: the detach found myList naming the
+     *  list, failed to find the process on it, and started again.  So did
+     *  one on a ready list whose priority field was not an integer.  Each
+     *  terminate completes now; the Semaphore goes on working.  In a
+     *  child, because the old behaviour never ends.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-sched13-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL SCHED-13: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -bootstrap -profile " PROFILE
+                " -eval \"| s p q r | r := OrderedCollection new."
+                " s := Semaphore new. p := [s wait] fork. Processor yield."
+                " s instVarAt: 1 put: nil. p terminate."
+                " r add: p suspendedContext; add: p suspendingList;"
+                " add: (s signal; wait; yourself) == s."
+                " q := [3 + 4] forkAt: 2."
+                " ((Processor instVarAt: 1) at: 2) instVarAt: 1 put: nil."
+                " q terminate. r add: q suspendedContext; add: q suspendingList."
+                " q := [3 + 4] forkAt: 2. q instVarAt: 3 put: nil. q terminate."
+                " r add: q suspendedContext."
+                " r asArray printString displayNl\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "(nil nil true nil nil nil )")) {
+                ++st_test_failures;
+                printf("  FAIL SCHED-13: a process its list no longer reaches"
+                       " should terminate\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
