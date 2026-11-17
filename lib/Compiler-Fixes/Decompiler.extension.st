@@ -250,9 +250,12 @@ Decompiler >> interpretNextInstructionFor: client [
 
 { #category : '*Compiler-Fixes' }
 Decompiler >> pushNewArray: operand [
-	"A brace array: the elements are on the stack.  It decompiles as the
-	 cascade Parser>>braceExpression builds for the same source,
-	 `(Array new: n) at: 1 put: a; ...; yourself'.
+	"A brace array: the elements are on the stack.  It decompiles as a
+	 BraceNode, which is the cascade Parser>>braceExpression builds for the
+	 same source, `(Array new: n) at: 1 put: a; ...; yourself', and prints
+	 as the braces: printed as the cascade, a method near the 63-literal
+	 limit or a jump's range decompiled to text that did not compile
+	 (Bugs08 COMP-15).
 
 	 Or a vector -- the operand's top bit clear -- made where an inlined
 	 block that declares temporaries its closures share begins: the
@@ -282,7 +285,10 @@ Decompiler >> pushNewArray: operand [
 	messages addLast: (constructor
 		codeCascadedMessage: (constructor codeAnySelector: #yourself)
 		arguments: #()).
-	stack addLast: (constructor codeCascade: receiver messages: messages asArray)
+	stack addLast: (BraceNode new
+		elements: elements
+		receiver: receiver
+		messages: messages asArray)
 ]
 
 { #category : '*Compiler-Fixes' }

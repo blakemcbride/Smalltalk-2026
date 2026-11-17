@@ -213,8 +213,11 @@
  *  and FinalizationRegistry and its ephemeron FinalizationRegistryEntry
  *  in lib/Kernel-Finalization, which a weak Announcements subscription
  *  is made of.
+ *
+ *  161 -> 162 with Bugs08 COMP-15: BraceNode in lib/Compiler-Fixes, the
+ *  cascade a brace array compiles to, printed as the braces.
  */
-#define LIB_CLASSES             161
+#define LIB_CLASSES             162
 /*
  *  This number is a ratchet and is meant to move: lib/ is where every
  *  divergence from the frozen 1983 sources lives, so it grows whenever a
@@ -997,8 +1000,13 @@
  *
  *  3648 -> 3649 with Bugs08 COMP-10: ClassDescription>>printCategoryChunk:
  *  on:, the protocol heading with the category as a string literal.
+ *
+ *  3649 -> 3654 with Bugs08 COMP-15: BraceNode's elements:receiver:
+ *  messages:, elements, printOn:indent: and printOn:indent:precedence:,
+ *  a brace array as the Decompiler reads it back, and the new the loader
+ *  gives it (see news_synthesized).
  */
-#define LIB_METHODS             3649
+#define LIB_METHODS             3654
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -1235,8 +1243,10 @@ build_once(void)
      *
      *  77 -> 78 with FinalizationRegistryEntry (Bugs08 BB-1), which does
      *  not either; WeakMessageSend and FinalizationRegistry define theirs.
+     *
+     *  78 -> 79 with BraceNode (Bugs08 COMP-15), which does not either.
      */
-    CHECK_EQ_INT(res.news_synthesized, 78);
+    CHECK_EQ_INT(res.news_synthesized, 79);
     built = 1;
     return 1;
 }
@@ -3657,7 +3667,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3355271);
+    check_integer("(SourceFiles at: 1) contents size", 3357548);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15534,6 +15544,29 @@ test_bugs8l_3a(void)
                  "r add: #(e:f) size; add: #(foo:bar:baz) first; add: #(e: f) size. "
                  "^r asArray printString",
                  "(refused refused refused refused refused 1 foo:bar:baz 2 )");
+
+    /*
+     *  COMP-15.  A brace array decompiles as the braces it was compiled
+     *  from, so a method near the 63-literal limit decompiles to text
+     *  that compiles again.  Before: `(Array new: 61) at: 1 put: 1000;
+     *  ...; yourself', two literals and an at:put: per element more, and
+     *  the recompile refused it as `more than 63 literals referenced'.
+     */
+    check_string("| cls src text r | "
+                 "cls := Object subclass: #Bugs8lBr instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "src := WriteStream on: String new. src nextPutAll: 'm ^{'. "
+                 "1000 to: 1059 do: [:i | src print: i; nextPutAll: '. ']. "
+                 "src nextPutAll: '1060} size'. "
+                 "cls compile: src contents classified: 'probe' notifying: nil. "
+                 "text := (cls decompile: #m) decompileString. "
+                 "cls compile: text classified: 'probe' notifying: nil. "
+                 "cls compile: 'n ^{3 + 4. {1}. #a -> 2}' classified: 'probe' notifying: nil. "
+                 "r := (cls decompile: #n) decompileString. "
+                 "^{cls new m. text includesSubstring: '^{1000. 1001. '. "
+                 "  text includesSubstring: 'Array'. "
+                 "  r includesSubstring: '^{3 + 4. {1}. #a -> 2}'} printString",
+                 "(61 true false true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
