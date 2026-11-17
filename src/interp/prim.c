@@ -1922,11 +1922,11 @@ primitive_copy_bits(void)
  *  already carries for #packages.  Two copies, and this is the second; if a
  *  third is ever wanted, that is the moment it belongs in src/port.
  *
- *  EVERY NAME IS UTF-8, AND GOES TO A -W CALL.  _wopen, GetFileAttributesW
- *  and the rest, through ST_wide_from_utf8, and listed names come back
- *  through ST_utf8_from_wide.  The narrow calls read a name in the ANSI
- *  code page, and the manifest that makes that UTF-8 is ignored before
- *  Windows 10 1903 (Bugs07 X-24; st_port.h).
+ *  EVERY NAME IS UTF-8, AND GOES TO A -W CALL.  CreateFileW,
+ *  GetFileAttributesW and the rest, through ST_wide_from_utf8, and listed
+ *  names come back through ST_utf8_from_wide.  The narrow calls read a
+ *  name in the ANSI code page, and the manifest that makes that UTF-8 is
+ *  ignored before Windows 10 1903 (Bugs07 X-24; st_port.h).
  */
 
 #define ST_OPEN_RDONLY      0
@@ -1942,10 +1942,62 @@ typedef struct {
     char               *name;       /*  the last one, as UTF-8; ours  */
 } st_dir;
 
+/*
+ *  The errno nearest a Win32 error, for the words the image raises with:
+ *  Win32 reports through GetLastError and leaves errno alone.
+ */
+static int
+win_errno(DWORD error)
+{
+    switch (error) {
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_INVALID_DRIVE:
+    case ERROR_BAD_NETPATH:         return ENOENT;
+    case ERROR_ACCESS_DENIED:
+    case ERROR_SHARING_VIOLATION:
+    case ERROR_LOCK_VIOLATION:
+    case ERROR_WRITE_PROTECT:       return EACCES;
+    case ERROR_FILE_EXISTS:
+    case ERROR_ALREADY_EXISTS:      return EEXIST;
+    case ERROR_DISK_FULL:
+    case ERROR_HANDLE_DISK_FULL:    return ENOSPC;
+    case ERROR_TOO_MANY_OPEN_FILES: return EMFILE;
+    case ERROR_FILENAME_EXCED_RANGE: return ENAMETOOLONG;
+    case ERROR_INVALID_NAME:        return EINVAL;
+    case ERROR_NOT_ENOUGH_MEMORY:
+    case ERROR_OUTOFMEMORY:         return ENOMEM;
+    default:                        return EIO;
+    }
+}
+
+/*
+ *  Open with delete sharing (Bugs08 FILES-6).
+ *
+ *  This was _wopen, and the CRT opens with FILE_SHARE_READ |
+ *  FILE_SHARE_WRITE and not FILE_SHARE_DELETE.  Windows renames or
+ *  deletes a file only when every handle open on it allows that, so a
+ *  file could not be renamed through its own stream -- `aStream file
+ *  rename:', the protocol chapter 14 of the manual documents -- nor
+ *  through any File of a file this process had open: the File List's
+ *  rename opens the file to get its File and failed every time, `cannot
+ *  be renamed ...: Permission denied', and `Disk removeKey:' of a file a
+ *  stream had open was refused where POSIX unlinks it.  The image is
+ *  written to POSIX's rule, that a name is not held by the descriptors
+ *  open on it, and CreateFileW with FILE_SHARE_DELETE is that rule here:
+ *  the handle goes to the CRT with _open_osfhandle, so everything after
+ *  the open is the descriptor it always was.  Not run on Windows; the
+ *  sharing rule is Win32's and the half is compiled with zig.
+ */
 static int
 st_file_open(const char *path, int mode)
 {
     wchar_t    *wpath = ST_wide_from_utf8(path);
+    HANDLE      h;
+    DWORD       access = GENERIC_READ | GENERIC_WRITE;
+    DWORD       disposition = OPEN_EXISTING;
+    DWORD       error;
+    int         flags = _O_RDWR | _O_BINARY;
     int         fd;
     int         saved;
 
@@ -1953,19 +2005,31 @@ st_file_open(const char *path, int mode)
         return -1;
     switch (mode) {
     case ST_OPEN_RDONLY:
-        fd = _wopen(wpath, _O_RDONLY | _O_BINARY);
+        access = GENERIC_READ;
+        flags  = _O_RDONLY | _O_BINARY;
         break;
     case ST_OPEN_RDWR:
-        fd = _wopen(wpath, _O_RDWR | _O_BINARY);
         break;
     default:
-        fd = _wopen(wpath, _O_RDWR | _O_CREAT | _O_BINARY,
-                    _S_IREAD | _S_IWRITE);
+        disposition = OPEN_ALWAYS;
         break;
     }
-    saved = errno;
+    h = CreateFileW(wpath, access,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL);
+    error = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
     free(wpath);
-    errno = saved;
+    if (h == INVALID_HANDLE_VALUE) {
+        errno = win_errno(error);
+        return -1;
+    }
+    fd = _open_osfhandle((intptr_t) h, flags);
+    if (fd < 0) {
+        saved = errno;
+        CloseHandle(h);
+        errno = saved;
+        return -1;
+    }
     return fd;
 }
 

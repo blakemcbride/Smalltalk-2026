@@ -20256,6 +20256,26 @@ test_bugs8l_5b(void)
     } else
         printf("  skipped FILES-5: no SQLITE3 driver\n");
 
+    /*
+     *  FILES-6.  A file is renamed through the File of a stream that has
+     *  it open, the stream goes on writing to it under its new name, and
+     *  a file a stream has open is removed.  POSIX has always done this;
+     *  on Windows the open now shares delete, which is what lets it (not
+     *  run there: on this side the check holds before and after).
+     */
+    snprintf(expression, sizeof expression,
+             "| s t r q | s := FileStream fileNamed: '%s/r1.txt'. "
+             "s nextPutAll: 'one'. r := [Disk rename: s file newName: "
+             "'%s/r2.txt'. 'renamed'] on: Error do: [:e | e return: "
+             "e messageText]. s nextPutAll: 'two'; close. "
+             "t := FileStream fileNamed: '%s/r3.txt'. t nextPutAll: 'x'. "
+             "q := [Disk removeKey: '%s/r3.txt'. 'removed'] on: Error do: "
+             "[:e | e return: e messageText]. t close. "
+             "^{r. Disk includesKey: '%s/r1.txt'. (FileStream "
+             "oldFileNamed: '%s/r2.txt') contentsOfEntireFile. q} "
+             "printString", dir, dir, dir, dir, dir, dir);
+    check_string(expression, "('renamed' false 'onetwo' 'removed' )");
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);
