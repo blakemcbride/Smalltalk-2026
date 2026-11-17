@@ -127,12 +127,15 @@ document usually arrives from somewhere else:
   refused when the allowance runs out. It starts at 10,000, and
   `maxNumberWork:` sets it. Ordinary numbers cost less than their characters
   bring in, and so does a double printed in full at any negative exponent and
-  any positive one up to about 260; what spends it is a short number with a
-  long exponent, `1e308` or `5e-324`, of which a document may hold a dozen or
-  more beyond what its other numbers pay for. No value changes: `1e400` is
-  still exactly ten to the four hundredth. `maxNumberWork` answers what a
-  parse left, so one allowance can span several documents; `RestDispatcher`
-  reads the fields of a multipart form that way, as one request.
+  any positive one up to about 260. What spends it is a short number with a
+  long exponent: a digit and an exponent from about `e62` or `e-160` on costs
+  more than it brings, and more the longer the exponent, so a document of
+  nothing else holds about 260 of `1e80` or 230 of `3e-200`, but about 30 of
+  `5e-324` and 20 of `1e308`, beyond what its other numbers pay for. No value
+  changes: `1e400` is still exactly ten to the four hundredth. `maxNumberWork`
+  answers what a parse left, so one allowance can span several documents;
+  `RestDispatcher` reads the fields of a multipart form that way, as one
+  request.
 
 The arithmetic under those digits is no longer one multiplication per digit
 either. A JSON number is one integer over one power of ten, so all three of its

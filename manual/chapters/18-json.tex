@@ -227,11 +227,13 @@ about a microsecond. Every character of a number adds 32 to it, every step
 of the arithmetic is charged before it is done, and the document is refused
 when the allowance runs out. It starts at 10,000. Ordinary numbers cost less
 than their characters bring in, and so does a double printed in full, at any
-negative exponent and at any positive one up to about 260; what spends the
-allowance is a short number with a long exponent, such as \ct{1e308} or
-\ct{5e-324}, of which a document may hold a dozen or more beyond what its
-other numbers pay for. No value is read differently: \ct{1e400} is exactly
-ten to the four hundredth.
+negative exponent and at any positive one up to about 260. What spends the
+allowance is a short number with a long exponent: a digit and an exponent
+from about \ct{e62} or \ct{e-160} on costs more than it brings, and more
+the longer the exponent, so a document of nothing else holds about 260 of
+\ct{1e80} or 230 of \ct{3e-200}, but about 30 of \ct{5e-324} and 20 of
+\ct{1e308}, beyond what its other numbers pay for. No value is read
+differently: \ct{1e400} is exactly ten to the four hundredth.
 
 Three of the four can be raised deliberately:
 
