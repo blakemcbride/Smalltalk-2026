@@ -31,21 +31,65 @@ TestCase class >> selector: aSymbol [
 
 { #category : 'accessing' }
 TestCase class >> testSelectors [
-	"Every selector beginning with test, in a fixed order.
+	"Every selector of my own that begins with test and takes no argument,
+	 in a fixed order -- Pharo's isTestSelector.  A `test...:' helper is
+	 not a test: performed as one it could only fail on its arguments.
 
 	 Sorted, so that a suite runs the same way twice.  A method dictionary
 	 is a hash table and iterating one gives whatever order the hashes
 	 happened to produce, which is not something a test report should
 	 depend on."
-	^(self selectors select: [:each | each beginsWith: 'test']) asSortedCollection asArray
+	^(self selectors select: [:each | (each beginsWith: 'test') and: [each numArgs = 0]])
+		asSortedCollection asArray
+]
+
+{ #category : 'accessing' }
+TestCase class >> allTestSelectors [
+	"My test selectors and every superclass's below TestCase, each once,
+	 sorted: what a class that inherits its superclasses' tests runs."
+	| all class |
+	all := Set new.
+	class := self.
+	[class notNil and: [class ~~ TestCase]] whileTrue: [
+		all addAll: class testSelectors.
+		class := class superclass].
+	^all asSortedCollection asArray
+]
+
+{ #category : 'testing' }
+TestCase class >> shouldInheritSelectors [
+	"Whether my suite runs my superclasses' tests as well as my own.
+
+	 Pharo's rule, which the suites ported from Pharo are written
+	 against: yes when my superclass is abstract -- it defines the tests
+	 and leaves the fixture to me, as CollectionRootTest leaves
+	 `collection' to SetTest, BagTest and DictionaryTest -- or when I have
+	 no tests of my own, so that I can only be meant to run inherited
+	 ones; no for a subclass of a concrete test class that adds tests,
+	 which would otherwise run its superclass's twice.  A class whose
+	 point is to run another class's tests against a different subject
+	 -- IdentitySetTest, SmallDictionaryTest, WeakKeyDictionaryTest --
+	 overrides this to answer true.
+
+	 This was not asked at all (Bugs08 KERNB-3): suite built from my own
+	 selectors only, so an abstract class's tests ran nowhere --
+	 shouldRunInAllTests leaves the abstract class itself out -- and
+	 every override that answered true was ignored."
+	^self ~~ TestCase
+		and: [self superclass isAbstract or: [self testSelectors isEmpty]]
 ]
 
 { #category : 'instance creation' }
 TestCase class >> suite [
+	"A suite of one test per test selector: my own, and my superclasses'
+	 too when shouldInheritSelectors says so."
 	| suite |
 	suite := TestSuite new.
 	suite name: self name.
-	self testSelectors do: [:each | suite addTest: (self selector: each)].
+	(self shouldInheritSelectors
+		ifTrue: [self allTestSelectors]
+		ifFalse: [self testSelectors])
+			do: [:each | suite addTest: (self selector: each)].
 	^suite
 ]
 

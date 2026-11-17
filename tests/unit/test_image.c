@@ -867,10 +867,18 @@
  *  class-side news, one for each package class whose inherited new
  *  already sent initialize.
  *
+ *  3534 -> 3536 with Bugs08 COMP-9: Scanner>>scanFieldNames: and
+ *  isFieldName:, reading a definition's names as the closure compiler
+ *  reads identifiers.
+ *
  *  3536 -> 3545 with Bugs08 KERNB-16: MessageSpy's seven methods and
  *  its synthesized new, and MessageTally>>close in lib/System.
+ *
+ *  3545 -> 3547 with Bugs08 KERNB-3: TestCase class>>allTestSelectors and
+ *  shouldInheritSelectors, so a suite runs its superclasses' tests when
+ *  Pharo's rule says it should.
  */
-#define LIB_METHODS             3545
+#define LIB_METHODS             3547
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3521,7 +3529,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3263843);
+    check_integer("(SourceFiles at: 1) contents size", 3265642);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -14832,6 +14840,39 @@ test_bugs8c_comp(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  KERNB-3.  A class's suite holds its superclasses' tests when
+     *  shouldInheritSelectors says so, as Pharo's does: a concrete class
+     *  under an abstract one runs the abstract one's tests, a class with
+     *  no tests of its own runs its superclass's, a subclass of a concrete
+     *  class that adds tests runs only those, and an override answering
+     *  true is obeyed.  A `test...:' helper is no test.
+     *  Before: ((testTwo ) (testThree ) () (testFour )
+     *  (testHelper: testOne )).
+     */
+    check_string("| def abs conc sub empty forced r | "
+                 "def := [:name :sup | sup subclass: name instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8c-Tests']. "
+                 "abs := def value: #Bugs8cAbsTest value: TestCase. "
+                 "conc := def value: #Bugs8cConcTest value: abs. "
+                 "sub := def value: #Bugs8cSubTest value: conc. "
+                 "empty := def value: #Bugs8cEmptyTest value: conc. "
+                 "forced := def value: #Bugs8cForcedTest value: conc. "
+                 "abs class compile: 'isAbstract ^self name == #Bugs8cAbsTest' classified: 'x' notifying: nil. "
+                 "abs compile: 'testOne self assert: true' classified: 'x' notifying: nil. "
+                 "abs compile: 'testHelper: x self assert: x' classified: 'x' notifying: nil. "
+                 "conc compile: 'testTwo self assert: true' classified: 'x' notifying: nil. "
+                 "sub compile: 'testThree self assert: true' classified: 'x' notifying: nil. "
+                 "forced compile: 'testFour self assert: true' classified: 'x' notifying: nil. "
+                 "forced class compile: 'shouldInheritSelectors ^true' classified: 'x' notifying: nil. "
+                 "r := {conc. sub. empty. forced} "
+                 "  collect: [:k | (k suite tests collect: [:t | t testSelector]) asArray]. "
+                 "r := r asArray , {abs testSelectors asArray}. "
+                 "{forced. empty. sub. conc. abs} do: [:k | k removeFromSystem]. "
+                 "^r printString",
+                 "((testOne testTwo ) (testThree ) (testOne testTwo ) "
+                 "(testFour testOne testTwo ) (testOne ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

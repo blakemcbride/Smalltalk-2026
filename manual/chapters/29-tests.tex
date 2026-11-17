@@ -58,6 +58,30 @@ fails, the first tells you what the value actually was.
 starts from the same state. A fresh instance of the test class is made for
 each test method, so instance variables cannot leak between tests.
 
+\subsection{Tests a subclass inherits}
+
+A test is a method of the test class whose name begins with \ct{test} and
+which takes no argument; \ct{testWith: x} is a helper and is never run. A
+class's suite holds its own tests, and its superclasses' as well when
+\ct{shouldInheritSelectors} answers true, which by default it does when the
+superclass is abstract or the class has no tests of its own. So an abstract
+class can hold the tests and leave the fixture to its subclasses:
+
+\begin{st}
+AccountTest class >> isAbstract
+    ^self == AccountTest
+
+AccountTest subclass: #SavingsAccountTest ...
+
+SavingsAccountTest >> setUp
+    account := SavingsAccount new
+\end{st}
+
+\ct{SavingsAccountTest suite} runs the three tests above on a savings
+account; \ct{AccountTest} itself is left out of \ct{TestCase allTests}. A
+class that adds tests below a concrete one runs only its own unless it
+overrides \ct{shouldInheritSelectors} to answer true.
+
 \subsection{Running them}
 
 From the command line, over a whole profile:
@@ -168,8 +192,8 @@ and holds the scores against \ct{tests/profiles.expected}:
 st2026                  576  576
 pharo-announcements     607  607
 pharo-time              1200 1200
-pharo-weak              1108 1108
-pharo-collections       1033 1033
+pharo-weak              3236 3072
+pharo-collections       2314 2199
 \end{plain}
 
 The numbers are whatever the last recorded run scored, and the file is the
@@ -183,7 +207,9 @@ Two numbers per row, because they need not be equal. A test that cannot pass
 here is recorded failing rather than removed or excluded, with the reason
 written in the profile it belongs to, and recording it keeps the ratchet
 working in both directions: a second failure makes the passing number fall.
-In the table above every row passes all it runs.
+In the table above the last two rows run tests Pharo's collection classes
+inherit from their superclasses' suites, some of which ask for Pharo
+messages this system does not have yet.
 
 Both directions fail:
 

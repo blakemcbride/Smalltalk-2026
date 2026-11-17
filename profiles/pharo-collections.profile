@@ -55,13 +55,25 @@ than a test to excuse:
   excludes it: this profile is running PHARO's, and two definitions of one
   class is an error rather than a merge.
 
-469 of 469 pass.
+testOtherDictionaryEquality passes.
 
 The package's own tests are loaded here too, Collections-Abstract-Tests
 (CollectionRootTest and its kin, which they root on) and
 Collections-Unordered-Tests, so the profile proves both that the st2026
 suites pass against Pharo's collections and that Pharo's collections pass
 their own.  The recorded score is in tests/profiles.expected.
+
+Not every one of their own passes.  A suite runs its superclasses' tests
+where Pharo's runs them -- below an abstract superclass, or when a class
+asks to, as IdentitySetTest, SmallDictionaryTest and their kin ask so as to
+run the whole of SetTest or DictionaryTest on another class -- and 115 of
+those fail, each on a Pharo message the substituted collections do not have
+yet: detect:ifFound: and detect:ifFound:ifNone:, isEmptyOrNil, copyWithAll:,
+copyWithoutFirst:, copyWithoutFirstOccurrenceOf:, asMultilineString,
+Dictionary class protocolNames, `,' between two dictionaries, a
+SmallDictionary's union:, and SortedCollection>>addNoSort:.  They are
+recorded failing rather than excluded, so the passing number rises as each
+message arrives and nothing has to be put back.
 "
 Profile {
 	#name     : 'pharo-collections',

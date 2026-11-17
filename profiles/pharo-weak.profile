@@ -82,8 +82,19 @@ runs once per BYTECODE, so the finalization process gets the processor before
 nothing about the test is wrong; they disagree about where a preemption lands.
 So lib/Collections-Weak-Compat-Tests, loaded last, has the test asserting what
 a weak dictionary promises: the keys gone once collected, the size adjusted
-once they are mourned.  Every test in the profile passes; tests/profiles.expected
-has the count.
+once they are mourned.
+
+The tests the weak dictionary classes inherit run here too, because those
+classes ask for them: WeakKeyDictionaryTest and its kin exist to run the
+whole of DictionaryTest on a weak dictionary.  164 of the inherited tests
+fail, every one but one on a Pharo message the substituted collections do
+not have yet -- the list is in tests/profiles.expected, and it is
+pharo-collections' list, since the tests are the same ones.  The one is
+WeakIdentityValueDictionaryTest>>testReturnedAssociationsAreRight, which
+looks a string literal up by identity and expects a method's two 'test's to
+be one object, as Pharo's compiler makes them and this one does not.  They
+are recorded failing rather than excluded; tests/profiles.expected has the
+count.
 "
 Profile {
 	#name     : 'pharo-weak',

@@ -14,8 +14,9 @@
 # protecting, and the next regression silently spends it.  Edit the line in
 # the same commit that earns it.
 #
-# All five profiles are at 100%.  Two of them reach their score with
-# something excluded and each says so in its own text:
+# Three of the five profiles are at 100%; pharo-weak and pharo-collections
+# record the tests KERNB-3 found failing, below.  Two of them reach their
+# score with something excluded and each says so in its own text:
 # pharo-announcements excludes WeakAnnouncerTest, and pharo-weak excludes a
 # handful of classes it has no provider for.  pharo-weak no longer excludes the
 # four Dictionary tests -- see the tail of this file.
@@ -346,9 +347,32 @@
 # limit: on SQL Server is TOP without an ORDER BY and OFFSET ... FETCH with
 # one (ordered by the first column after a UNION), and Oracle's FETCH FIRST.
 #
+# Bugs08 KERNB-3 moved two rows and not the others, by more than any change
+# before it.  A suite now runs its superclasses' tests when Pharo's
+# shouldInheritSelectors says it should: a concrete test class under an
+# abstract one, a class with no tests of its own, and every class that
+# overrides it to answer true.  Before, a suite held its own class's
+# selectors and nothing else, so the tests written in CollectionRootTest's
+# abstract descendants ran nowhere, and IdentitySetTest, SmallDictionaryTest
+# and the weak dictionary tests -- which exist to run their superclass's
+# tests on another class -- ran only their own handful.  pharo-collections
+# runs 1281 more and pharo-weak 2128 more; st2026, pharo-announcements and
+# pharo-time have no such classes.
+#
+# 115 of them in pharo-collections and 164 in pharo-weak do not pass, and are
+# recorded failing rather than excluded.  Every one is a Pharo message the
+# substituted collections do not have yet: detect:ifFound: and
+# detect:ifFound:ifNone:, isEmptyOrNil, copyWithAll:, copyWithoutFirst:,
+# copyWithoutFirstOccurrenceOf:, asMultilineString, Dictionary class
+# protocolNames, `,' between two dictionaries, keysAndValuesDo: sent to a Set
+# by a SmallDictionary's union:, and SortedCollection>>addNoSort: -- except
+# WeakIdentityValueDictionaryTest>>testReturnedAssociationsAreRight, which
+# looks a string literal up by identity and expects the method's two 'test's
+# to be one object, as Pharo's compiler makes them and this one does not.
+#
 # profile               run  passed
 st2026                  576  576
 pharo-announcements     607  607
 pharo-time              1200 1200
-pharo-weak              1108 1108
-pharo-collections       1033 1033
+pharo-weak              3236 3072
+pharo-collections       2314 2199
