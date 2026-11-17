@@ -151,7 +151,8 @@ usage(const char *argv0)
            "for\n");
     printf("        -tests            with -bootstrap: run every SUnit test "
            "and exit non-zero\n"
-           "                          if any did not pass\n");
+           "                          if any did not pass or an error went "
+           "unhandled\n");
     printf("        -doctests <f.st>  with -bootstrap: run the \"expr >>> "
            "value\" examples in\n"
            "                          that file's method comments\n");
@@ -3087,6 +3088,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
          */
         uint64_t    saved_budget = evaluate_budget;
         st_oop      passed;
+        unsigned    unhandled;
 
         /*
          *  A whole suite is not an expression, and the runaway guard has to
@@ -3109,9 +3111,30 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
             "| r | r := TestCase allTests run. r report. ^r hasPassed",
             err, sizeof err);
         evaluate_budget = saved_budget;
+        unhandled = st_vm.unhandled_errors;
 
         if (passed == ST_OOP_INVALID) {
             fprintf(stderr, "st2026: %s\n", err);
+            return 1;
+        }
+        /*
+         *  And an Error nobody handled anywhere in the run is a failed run,
+         *  as it is a failed -eval (Bugs3 B58), whatever the summary says
+         *  (Bugs08 KERNB-4).  TestResult's handlers are on the stack of the
+         *  process running the test; a TestFailure or an error on a process
+         *  the test forked finds none there, is reported as unhandled in
+         *  the middle of the output, and ends that process, and the test,
+         *  which returned normally, was counted as passed: `578 run, 578
+         *  passed' and status 0, with the failure one line among hundreds.
+         *  Counted by the VM, as -eval's are, for this evaluation; under
+         *  -bootstrap there is one interpreter, so every process the tests
+         *  forked counts.  The summary is left as it is -- which test a
+         *  forked process belonged to is not something the count knows.
+         */
+        if (unhandled) {
+            fprintf(stderr, "st2026: %u error%s went unhandled while "
+                            "running the tests\n",
+                    unhandled, unhandled == 1 ? "" : "s");
             return 1;
         }
         if (passed != ST_TRUE)

@@ -40,6 +40,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #ifdef ST_HAVE_SDL3
 #include <SDL3/SDL_keycode.h>     /*  the keycodes test_bugs7d_gui sends  */
@@ -20076,6 +20077,92 @@ test_bugs8s_sched(void)
 }
 
 /*
+ *  Bugs08 KERNB-4: -tests over a profile of the kernel, SUnit and one
+ *  package of two tests whose forked processes fail -- an assertion and
+ *  a doesNotUnderstand.  Written into a scratch directory, the profile
+ *  naming this tree's own by absolute path, so that the run is the seven
+ *  seconds those packages take rather than the half minute of every
+ *  suite in st2026.  Answers whether the run exited 1 with the line that
+ *  says why.
+ */
+static int
+bugs8l_5a_forked_failures_fail_the_run(void)
+{
+    static const char *const test_class =
+        "Class {\n\t#name : 'KbForkTest',\n\t#superclass : 'TestCase',\n"
+        "\t#category : 'KbProbe5a'\n}\n\n"
+        "{ #category : 'tests' }\nKbForkTest >> testForkedFailure [\n"
+        "\t| s |\n\ts := Semaphore new.\n"
+        "\t[[self assert: 1 equals: 2] ensure: [s signal]] fork.\n\ts wait\n]\n\n"
+        "{ #category : 'tests' }\nKbForkTest >> testForkedError [\n"
+        "\t| s |\n\ts := Semaphore new.\n"
+        "\t[[nil foo] ensure: [s signal]] fork.\n\ts wait\n]\n";
+    static const char *const packages[] = {
+        "Kernel", "Kernel-Exceptions", "Kernel-Protocol", "Kernel-Methods",
+        "Kernel-Pragmas", "Kernel-Reshape", "Collections-Protocol",
+        "Streams-Protocol", "Strings-Protocol", "System", "Concurrency",
+        "SUnit"
+    };
+    char        dir[] = "/tmp/st2026-bugs8l-5a-XXXXXX";
+    char        root[1024];
+    char        path[1400];
+    char        command[4096];
+    char        text[4096];
+    FILE       *f;
+    size_t      i;
+    size_t      n;
+    int         status;
+    int         ok = 0;
+
+    if (!mkdtemp(dir))
+        return 0;
+    if (!getcwd(root, sizeof root))
+        goto done;
+    snprintf(path, sizeof path, "%s/sut", dir);
+    if (mkdir(path, 0700) != 0)
+        goto done;
+    snprintf(path, sizeof path, "%s/sut/package.st", dir);
+    if (!(f = fopen(path, "w")))
+        goto done;
+    fputs("Package { #name : 'KbProbe5a' }\n", f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/sut/KbForkTest.class.st", dir);
+    if (!(f = fopen(path, "w")))
+        goto done;
+    fputs(test_class, f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/kb.profile", dir);
+    if (!(f = fopen(path, "w")))
+        goto done;
+    fprintf(f, "Profile {\n\t#name : 'kb5a',\n\t#requires : [ '%s/profiles/bluebook' ],\n"
+               "\t#dialect : 'closures',\n\t#supersede : [ 'SharedQueue' ],\n"
+               "\t#packages : [ ", root);
+    for (i = 0; i < sizeof packages / sizeof packages[0]; ++i)
+        fprintf(f, "'%s/lib/%s', ", root, packages[i]);
+    fprintf(f, "'%s/sut' ]\n}\n", dir);
+    fclose(f);
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile %s/kb.profile"
+             " -tests >%s/out.txt 2>&1", dir, dir);
+    status = system(command);
+    snprintf(path, sizeof path, "%s/out.txt", dir);
+    if (!(f = fopen(path, "r")))
+        goto done;
+    n = fread(text, 1, sizeof text - 1, f);
+    text[n] = '\0';
+    fclose(f);
+    ok = status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 1
+      && strstr(text, "2 run, 2 passed")
+      && strstr(text, "st2026: 2 errors went unhandled while running the tests");
+    if (!ok)
+        printf("  -tests answered status %d and printed:\n%s\n", status, text);
+done:
+    snprintf(command, sizeof command, "rm -rf %s", dir);
+    (void) system(command);
+    return ok;
+}
+
+/*
  *  Bugs08, group 5a's low-mediums and lows: kernel B -- class definition
  *  and redefinition, SUnit, exceptions, Monitor.  Image-side, in-process
  *  doIts, one worker.
@@ -20257,6 +20344,19 @@ test_bugs8l_5a(void)
                  "instVarAt: 1. o class name. Smalltalk includesKey: "
                  "#Bugs8l5aZq. t testSelector} printString",
                  "(5 'AnObsoleteBugs8l5aZq' false testOne )");
+
+    /*
+     *  KERNB-4.  A run of -tests in which a test's forked process failed
+     *  an assertion or raised exits 1, and says why after the summary.
+     *  Before: status 0 under `2 run, 2 passed', the two reports lost in
+     *  the middle of the output.
+     */
+    ++st_test_checks;
+    if (!bugs8l_5a_forked_failures_fail_the_run()) {
+        ++st_test_failures;
+        printf("  FAIL KERNB-4: -tests whose forked processes failed should "
+               "exit 1 and say how many errors went unhandled\n");
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

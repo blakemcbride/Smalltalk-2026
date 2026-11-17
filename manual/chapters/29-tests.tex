@@ -95,7 +95,13 @@ From the command line, over a whole profile:
 \end{plain}
 
 It exits non-zero if anything did not pass, so it drops straight into a
-build script. In the image:
+build script---and if an error went unhandled anywhere in the run, which is
+what an assertion that fails on a process a test forked does: the test's
+handlers are on the test's own process, so the failure is reported as an
+unhandled error, the test counts as passed, and the run ends with
+\ct{st2026: 1 error went unhandled while running the tests}. A test that
+forks work should collect what the forked process found and assert on its
+own process. In the image:
 
 \begin{st}
 AccountTest run

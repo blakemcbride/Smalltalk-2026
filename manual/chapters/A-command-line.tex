@@ -59,7 +59,7 @@
 \ctp{\ \ -o image} & write the image (needs \ctp{OM=mt})\\
 \ctp{\ \ -eval expr} & evaluate and print\\
 \ctp{\ \ -startup expr} & what a saved image evaluates when it resumes\\
-\ctp{\ \ -tests} & run every SUnit test; exit non-zero if any failed\\
+\ctp{\ \ -tests} & run every SUnit test; exit non-zero if any failed or an error went unhandled\\
 \ctp{\ \ -doctests f.st} & run the \ctp{expr >>> value} examples in a file\\
 \midrule
 \ctp{-run <image> [n]} & run the image, opening a window. \ctp{n} is a bytecode limit, not a worker count\\
@@ -88,7 +88,8 @@ Zero when the thing asked for was done, and when nothing was asked for:
 \ct{-version}, \ct{-help} and a bare \ct{./st2026} print and succeed.
 
 One when the work was attempted and failed---an image that cannot be opened,
-a bootstrap that will not compile, \ct{-tests} with a test that did not pass,
+a bootstrap that will not compile, \ct{-tests} with a test that did not pass
+or an error nobody handled,
 an \ct{-eval} whose expression ended in an unhandled error or that the
 scheduler had to stop because every process was blocked.
 
