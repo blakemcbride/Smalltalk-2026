@@ -1012,8 +1012,12 @@
  *
  *  3657 -> 3658 with Bugs08 COMP-20: ClassDescription>>kindOfSubclass,
  *  which names weakSubclass: and ephemeronSubclass:.
+ *
+ *  3658 -> 3660 with Bugs08 COMP-21: MethodNode>>printPrimitiveOn: and
+ *  Encoder>>namedPrimitiveDescriptor, a named primitive decompiled as the
+ *  form it was written in.
  */
-#define LIB_METHODS             3658
+#define LIB_METHODS             3660
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3674,7 +3678,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3362566);
+    check_integer("(SourceFiles at: 1) contents size", 3365545);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15707,6 +15711,45 @@ test_bugs8l_4a(void)
                  "^{ms size. (ms at: 1) at: 5. (ms at: 1000) at: 5. "
                  "  ms last at: 5} printString",
                  "(2000 2 1001 2001 )");
+
+    /*
+     *  COMP-21.  Four pragmas survive the system's own round trips: a
+     *  keyword of more than 63 characters is kept whole; `<foo: #+ >'
+     *  formats to text that compiles; `<primitive: 60 error: ec>' formats
+     *  to itself and compiles to primitive 60 (formatted from the text,
+     *  as the Browser formats it: this harness keeps no source, so
+     *  sourceCodeAt: would answer the decompiled text); a named primitive
+     *  decompiles to `<primitive: 'f' module: 'm'>', which compiles to its
+     *  descriptor again.  Before: pragmaAt: the keyword was nil, the two
+     *  formatted texts were refused (`unexpected token', and `error: #ec'
+     *  is not a name), and the decompiled `<primitive: 117>' compiled to
+     *  a method with no literals.
+     */
+    check_string("| c r f m | r := OrderedCollection new. "
+                 "c := Object subclass: #Bugs8lPg instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "c compile: 'p27 <aVeryLongPragmaKeywordThatGoesOnAndOn: 1 "
+                 "  andThenSomeMoreKeywordParts: 2 more: 3> ^27' classified: 'x'. "
+                 "r add: ((c compiledMethodAt: #p27) pragmaAt: "
+                 "  #aVeryLongPragmaKeywordThatGoesOnAndOn:andThenSomeMoreKeywordParts:more:)"
+                 "  notNil. "
+                 "f := (Compiler new format: 'p11 <foo: #+ > ^11' in: c "
+                 "  notifying: nil) asString. "
+                 "r add: ([c compile: f classified: 'x'. "
+                 "  (c compiledMethodAt: #p11) pragmas first arguments first] "
+                 "  on: SyntaxErrorNotification do: [:e | e messageText]). "
+                 "f := (Compiler new format: 'p19 <primitive: 60 error: ec> ^ec' "
+                 "  in: c notifying: nil) asString. "
+                 "r add: (f includesSubstring: '<primitive: 60 error: ec>'). "
+                 "r add: ([c compile: f classified: 'x'. "
+                 "  (c compiledMethodAt: #p19) primitive] "
+                 "  on: SyntaxErrorNotification do: [:e | e messageText]). "
+                 "c compile: 'p20 <primitive: ''f'' module: ''m''> ^20' classified: 'x'. "
+                 "c compile: (c decompile: #p20) asString classified: 'x'. "
+                 "m := c compiledMethodAt: #p20. "
+                 "r add: m primitive; add: (m numLiterals > 0 ifTrue: [m literalAt: 1]). "
+                 "c removeFromSystem. ^r asArray printString",
+                 "(true + true 60 117 ('m' 'f' 0 0 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -271,9 +271,17 @@ typedef struct {
     /*
      *  Pragmas the method declared, other than the two primitive forms,
      *  which mean something to the compiler rather than to the image.
+     *
+     *  The keyword is as long as parse_pragma's selector, which refuses
+     *  one that will not fit.  It was 64 bytes and copied with "%.63s", so
+     *  a keyword of 64 characters or more was kept cut -- `pragmaAt:' with
+     *  the real keyword answered nil, the Pragma's selector had fewer
+     *  parts than arguments, and the decompiled text did not compile --
+     *  without a word, where the seventeenth pragma is refused by name
+     *  (Bugs08 COMP-21).
      */
     struct {
-        char        keyword[64];
+        char        keyword[256];
         st_oop      args[MAX_PRAGMA_ARGS];
         unsigned    argc;
     }           pragmas[MAX_PRAGMAS];
@@ -2495,7 +2503,7 @@ apply_pragma(st_compiler *c, const char *selector,
         unsigned    slot = c->pragma_count++;
 
         snprintf(c->pragmas[slot].keyword, sizeof c->pragmas[slot].keyword,
-                 "%.63s", selector);
+                 "%s", selector);
         c->pragmas[slot].argc = (argc < MAX_PRAGMA_ARGS) ? argc
                                                          : MAX_PRAGMA_ARGS;
         for (i = 0; i < c->pragmas[slot].argc; ++i)

@@ -121,6 +121,22 @@ Encoder >> pragmaSpecs [
 ]
 
 { #category : '*Compiler-Fixes' }
+Encoder >> namedPrimitiveDescriptor [
+	"My first literal when it is a named primitive's descriptor -- an
+	 Array of the module's name, the function's name and two Integers,
+	 which is where the C compiler puts it for `<primitive: ''f'' module:
+	 ''m''>' -- or nil.  For MethodNode>>printPrimitiveOn: (Bugs08
+	 COMP-21)."
+	| first |
+	literalStream position = 0 ifTrue: [^nil].
+	first := literalStream contents first.
+	((first isMemberOf: Array) and: [first size = 4
+		and: [(first at: 1) isString and: [(first at: 2) isString]]])
+			ifFalse: [^nil].
+	^first
+]
+
+{ #category : '*Compiler-Fixes' }
 Encoder >> declareUndeclared: name [
 	"1983's, with the store into Undeclared under the globals lock, like
 	 the one in Compiler class>>compileSource:for:noPattern:declaringUndeclared:

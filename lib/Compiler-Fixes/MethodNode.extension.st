@@ -34,9 +34,10 @@ MethodNode >> printOn: aStream [
 		aStream nextPutAll: '| '.
 		temporaries do: [:s | aStream nextPutAll: s key. aStream space].
 		aStream nextPut: $|].
-	primitive > 0 ifTrue: [
+	(primitive > 0 and: [(encoder pragmaSpecs anySatisfy: [:spec |
+			(spec at: 1) == #primitive:error:]) not]) ifTrue: [
 		aStream crtab: 1.
-		aStream nextPutAll: '<primitive: '; print: primitive; nextPutAll: '>'].
+		self printPrimitiveOn: aStream].
 	encoder pragmaSpecs do: [:spec |
 		aStream crtab: 1.
 		self printPragma: spec on: aStream].
@@ -45,19 +46,55 @@ MethodNode >> printOn: aStream [
 ]
 
 { #category : '*Compiler-Fixes' }
+MethodNode >> printPrimitiveOn: aStream [
+	"`<primitive: n>', or for a named primitive the form it was written
+	 in, `<primitive: ''f'' module: ''m''>'.
+
+	 A named primitive is primitive 117 with its descriptor -- module,
+	 function and two words of the VM's scratch -- as the method's first
+	 literal, and the C compiler keeps no pragma for it.  So a decompiled
+	 method, whose text is what sourceCodeAt: answers when the method has
+	 no source pointer, said `<primitive: 117>', which compiles to
+	 primitive 117 with no descriptor: a primitive that names nothing
+	 (Bugs08 COMP-21)."
+	| descriptor |
+	descriptor := primitive = 117 ifTrue: [encoder namedPrimitiveDescriptor].
+	descriptor isNil ifTrue: [
+		^aStream nextPutAll: '<primitive: '; print: primitive; nextPutAll: '>'].
+	aStream
+		nextPutAll: '<primitive: '; print: (descriptor at: 2);
+		nextPutAll: ' module: '; print: (descriptor at: 1);
+		nextPutAll: '>'
+]
+
+{ #category : '*Compiler-Fixes' }
 MethodNode >> printPragma: spec on: aStream [
 	"One pragma as Parser>>pragma read it: an Array of the keyword Symbol
-	 and its arguments.  `<test>' is a one-element Array."
+	 and its arguments.  `<test>' is a one-element Array.
 
-	| keywords |
+	 Two things so that the text compiles to the same pragma again
+	 (Bugs08 COMP-21).  The name of primitive:error:'s temporary is a
+	 name, and printed as one: it was printed as the Symbol the Parser
+	 read it as, `error: #ec', which compiles to an ordinary pragma and
+	 no primitive.  And an argument whose text ends in a binary
+	 character, `#+', is followed by a space: `#+>' is one Symbol to the
+	 lexer, so `<foo: #+>' did not compile."
+	| keywords text |
 	aStream nextPut: $<.
 	spec size = 1
 		ifTrue: [aStream nextPutAll: (spec at: 1)]
 		ifFalse: [
 			keywords := (spec at: 1) keywords.
-			1 to: keywords size do: [:i |
+			1 to: keywords size do: [:i | | arg |
 				i > 1 ifTrue: [aStream space].
 				aStream nextPutAll: (keywords at: i); space.
-				LiteralNode print: (spec at: i + 1) on: aStream]].
+				arg := WriteStream on: (String new: 16).
+				((spec at: 1) == #primitive:error: and: [i = 2])
+					ifTrue: [arg nextPutAll: (spec at: i + 1)]
+					ifFalse: [LiteralNode print: (spec at: i + 1) on: arg].
+				text := arg contents.
+				aStream nextPutAll: text].
+			(text notEmpty and: ['+-*/~<>=&|@%,?!\' includes: text last])
+				ifTrue: [aStream space]].
 	aStream nextPut: $>
 ]

@@ -257,14 +257,28 @@ Parser >> pragmasInto: aCollection [
 	 Everything else is added to aCollection as an Array whose first element
 	 is the keyword Symbol and whose rest are its arguments -- the shape
 	 AdditionalMethodState holds and the same one the C bootstrap compiler
-	 builds."
+	 builds.
+
+	 Pharo's `<primitive: 60 error: ec>' is the primitive and declares a
+	 temporary, as the C compiler reads it (Bugs08 COMP-21): its number is
+	 answered, ec is bound as a temporary of the method, and the spec is
+	 kept as well, so that MethodNode>>printOn: prints it as it was
+	 written.  It was an ordinary pragma whose second argument was the
+	 Symbol #ec: format printed `error: #ec', which compiles to no
+	 primitive, and `^ec' in the body was a new global in Undeclared."
 	| primitiveNumber spec |
 	primitiveNumber := 0.
 	[(spec := self pragma) notNil] whileTrue: [
 		(spec size = 2
 			and: [(spec at: 1) == #primitive: and: [(spec at: 2) isInteger]])
 				ifTrue: [primitiveNumber := spec at: 2]
-				ifFalse: [aCollection addLast: spec]].
+				ifFalse: [
+					(spec size = 3 and: [(spec at: 1) == #primitive:error:
+						and: [(spec at: 2) isInteger and: [(spec at: 3) isSymbol]]])
+							ifTrue: [
+								primitiveNumber := spec at: 2.
+								encoder bindTemp: (spec at: 3) asString].
+					aCollection addLast: spec]].
 	^primitiveNumber
 ]
 
