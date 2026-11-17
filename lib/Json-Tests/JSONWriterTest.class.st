@@ -253,6 +253,35 @@ JSONWriterTest >> testAValueThatContainsItselfIsRefused [
 	self should: [object asJsonString] raise: JSONError
 ]
 
+{ #category : 'tests - refusals' }
+JSONWriterTest >> testTheWriterRefusesWhatTheParserWouldRefuse [
+	"The writer's 512 levels are the parser's, the empty innermost
+	 container counted as the parser counts it.  An empty one was written
+	 without being entered, so 512 arrays around [] -- 513 levels -- were
+	 written and the parser refused to read them back (Bugs08 DOCS-6).
+	 511 around an empty one is 512 levels, written and read back; 512
+	 around one is refused, an array inside arrays and an object inside
+	 objects alike."
+
+	| arrays objects text |
+	arrays := [:times | | v |
+		v := JSONArray new.
+		times timesRepeat: [v := JSONArray new add: v; yourself].
+		v].
+	objects := [:times | | v |
+		v := JSONObject new.
+		times timesRepeat: [v := JSONObject new at: 'a' put: v; yourself].
+		v].
+	text := (arrays value: 511) asJsonString.
+	self assert: text size equals: 1024.
+	self assert: (JSONParser parse: text) asJsonString equals: text.
+	self should: [(arrays value: 512) asJsonString] raise: JSONError.
+	text := (objects value: 511) asJsonString.
+	self assert: text size equals: 511 * 6 + 2.
+	self assert: (JSONParser parse: text) asJsonString equals: text.
+	self should: [(objects value: 512) asJsonString] raise: JSONError
+]
+
 { #category : 'tests - streams' }
 JSONWriterTest >> testWritingStraightOntoAStream [
 	"For the document too large to want a String of first."

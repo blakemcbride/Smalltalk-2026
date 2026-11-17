@@ -392,9 +392,14 @@
 # database-live is not a row, and the entries since the one that put it at
 # 585 moved it with the rest without saying so: it is 618 at Bugs08 DOCS-7.
 #
+# lib/Json-Tests adds one with Bugs08 DOCS-6: the writer refuses 512 levels
+# around an empty array or object, which the parser refuses to read, and
+# writes 511, which it reads.  Every profile loads Json-Tests, so every row
+# moved by one.
+#
 # profile               run  passed
-st2026                  578  578
-pharo-announcements     643  643
-pharo-time              1202 1202
-pharo-weak              3238 3238
-pharo-collections       2316 2316
+st2026                  579  579
+pharo-announcements     644  644
+pharo-time              1203 1203
+pharo-weak              3239 3239
+pharo-collections       2317 2317

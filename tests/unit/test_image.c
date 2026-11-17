@@ -1176,8 +1176,11 @@
  *  locationOf:, fieldList, fieldIndex, fieldValue and acceptText:from:,
  *  which give each temporary shared through a vector a field of its
  *  own.
+ *
+ *  3738 -> 3739 with Bugs08 DOCS-6:
+ *  JSONWriterTest>>testTheWriterRefusesWhatTheParserWouldRefuse.
  */
-#define LIB_METHODS             3738
+#define LIB_METHODS             3739
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3446,8 +3449,11 @@ test_sunit(void)
      *
      *  576 -> 578 with Bugs08 TESTS-1's two in CryptoTest: HMAC keys of 63,
      *  64 and 65 bytes and a 64-character PBKDF2 password.
+     *
+     *  578 -> 579 with Bugs08 DOCS-6's one in JSONWriterTest: 511 levels
+     *  around an empty container written and read back, 512 refused.
      */
-    check_integer("TestCase allTests tests size", 578);
+    check_integer("TestCase allTests tests size", 579);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -3985,8 +3991,11 @@ test_browsing(void)
      *
      *  3452754 -> 3454218 with Bugs08 FIXES-2: File>>readOrAdd: fills
      *  out the last page before extending the file.
+     *
+     *  3454218 -> 3455967 with Bugs08 DOCS-6: JSONWriter enters an empty
+     *  container too, and its test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3454218);
+    check_integer("(SourceFiles at: 1) contents size", 3455967);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

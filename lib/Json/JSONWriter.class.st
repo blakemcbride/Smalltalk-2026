@@ -122,10 +122,12 @@ JSONWriter >> writeValue: aValue [
 
 { #category : 'private' }
 JSONWriter >> writeObject: anObject [
+	"Entered before the empty case, which is a level too: see enter."
+
 	| first |
-	anObject isEmpty ifTrue: [^stream nextPutAll: '{}'].
-	stream nextPut: ${.
 	self enter.
+	anObject isEmpty ifTrue: [self leave. ^stream nextPutAll: '{}'].
+	stream nextPut: ${.
 	first := true.
 	anObject keysAndValuesDo: [:name :value |
 		first ifFalse: [stream nextPut: $,].
@@ -142,10 +144,12 @@ JSONWriter >> writeObject: anObject [
 
 { #category : 'private' }
 JSONWriter >> writeArray: anArray [
+	"Entered before the empty case, which is a level too: see enter."
+
 	| first |
-	anArray isEmpty ifTrue: [^stream nextPutAll: '[]'].
-	stream nextPut: $[.
 	self enter.
+	anArray isEmpty ifTrue: [self leave. ^stream nextPutAll: '[]'].
+	stream nextPut: $[.
 	first := true.
 	anArray do: [:value |
 		first ifFalse: [stream nextPut: $,].
@@ -511,9 +515,16 @@ JSONWriter >> enter [
 	 it do a second job: a JSONObject put inside itself is written forever,
 	 and forever here means allocating contexts on the heap until the machine
 	 stops rather than overflowing a stack somebody would notice.  Nothing a
-	 document can contain reaches 512 -- JSONParser refuses to READ deeper
-	 than that -- so anything that gets here was built in the image, and a
-	 structure built in the image that is 512 deep is a cycle."
+	 document can contain goes past 512 -- JSONParser refuses to READ
+	 deeper than that -- so anything that gets here was built in the
+	 image, and a structure built in the image that is deeper is a cycle.
+
+	 THE SAME 512 AS THE PARSER'S, which counts every open bracket, the
+	 empty innermost one included.  An empty container was written here
+	 without being entered, so this guard was one level looser than the
+	 parser's: 512 arrays around [] -- 513 levels -- were written, and
+	 the same system refused to read them back (Bugs08 DOCS-6).  Both
+	 writeObject: and writeArray: enter before they look at the size."
 
 	level := level + 1.
 	level > 512 ifTrue: [
