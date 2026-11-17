@@ -16442,6 +16442,66 @@ test_bugs8l_3b(void)
         }
     }
 
+    /*
+     *  KERNA-6, under profiles/pharo-time.  DateAndTime's constructors
+     *  turn a year, month and day into a Julian day number with quo:,
+     *  which truncates where Fliegel and Van Flandern's formula needs the
+     *  floor once `year + 4800' is negative: every date before 1 March
+     *  4801 BC came out a day or more early, and asDate, midnight and
+     *  fromString: of an instant's own printString with it.  The day
+     *  numbers here are the proleptic Gregorian ones Python's arithmetic
+     *  gives; the sweep makes the first and last day of every month of
+     *  every 251st year from the year -12000 to 2100 and counts the instants
+     *  whose year, month, day, day number (against the other textbook
+     *  formula), fromString: of the printString and asDate yyyymmdd do
+     *  not all agree.  Before: '-5000-02-28...', -4800-02-29 printing as
+     *  -4800-03-01, and 428 of the 1,368 in the sweep.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-k6-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL KERNA-6: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/pharo-time.profile -eval \"| z at bad n jdn |"
+                " z := Duration zero. bad := 0. n := 0."
+                " at := [:y :m :d | DateAndTime year: y month: m day: d"
+                " hour: 6 minute: 0 second: 0 offset: z]."
+                " jdn := [:y :m :d | | a yy mm | a := 14 - m // 12. yy := y + 4800 - a."
+                " mm := m + (12 * a) - 3. d + (153 * mm + 2 // 5) + (365 * yy)"
+                " + (yy // 4) - (yy // 100) + (yy // 400) - 32045]."
+                " -12000 to: 2100 by: 251 do: [:y | 1 to: 12 do: [:m |"
+                " {1. Month daysInMonth: m forYear: y} do: [:d | | t p |"
+                " t := at value: y value: m value: d. p := t printString. n := n + 1."
+                " (t year = y and: [t month = m and: [t dayOfMonth = d"
+                " and: [t julianDayNumber = (jdn value: y value: m value: d)"
+                " and: [(DateAndTime fromString: p) = t"
+                " and: [t asDate yyyymmdd = (p copyFrom: 1 to: (p indexOf: (Character value: 84)) - 1)]]]]])"
+                " ifFalse: [bad := bad + 1]]]]."
+                " ^{(at value: -5000 value: 3 value: 1) printString."
+                " (at value: -4800 value: 2 value: 29) printString."
+                " (at value: -10000 value: 6 value: 15) printString."
+                " (at value: -5000 value: 3 value: 1) julianDayNumber."
+                " (at value: -4800 value: 2 value: 29) julianDayNumber."
+                " (at value: -10000 value: 6 value: 15) julianDayNumber."
+                " (at value: -4713 value: 11 value: 24) julianDayNumber. n. bad} printString\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "('-5000-03-01T06:00:00+00:00' '-4800-02-29T06:00:00+00:00' "
+                    "'-10000-06-15T06:00:00+00:00' -105093 -32045 -1931199 0 1368 0 )")) {
+                ++st_test_failures;
+                printf("  FAIL KERNA-6: pharo-time's DateAndTime should make the"
+                       " day it is given before 4801 BC\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
