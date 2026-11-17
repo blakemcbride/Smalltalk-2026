@@ -121,3 +121,29 @@ Class >> removeClassVarName: aString [
 							, classOrMeta name]]].
 	classPool removeKey: aSymbol
 ]
+
+{ #category : '*Kernel-Reshape' }
+Class >> obsolete [
+	"Change the receiver to an obsolete class by changing its name to
+	 have the prefix AnObsolete.
+
+	 1983's without its first step, which set every field of every
+	 instance to nil.  That was reference counting's housekeeping -- an
+	 instance cut loose from a class being thrown away could otherwise
+	 hold a cycle the counts never freed -- and a tracing collector needs
+	 none of it.  What it did here was wipe live objects: a class taken
+	 out by removeFromSystem left an object that held 5 answering nil,
+	 and whatever still held one of them -- a cache, a running process,
+	 a test result -- held an object whose state was gone; a TestCase of
+	 a removed class reported itself as `AnObsoleteX>>(no test)', its
+	 selector one of the fields wiped (Bugs08 KERNB-27).  A reshape
+	 obsoletes the old class too, after its instances have moved, and an
+	 instance another worker made while the reshape ran stays one of the
+	 old class's: it was wiped the same way.  The instances keep their
+	 fields now, as in Pharo; only their class is obsolete."
+	('AnObsolete*' match: name) ifFalse:
+		[name := 'AnObsolete' , name].
+	classPool := Dictionary new.
+	self class obsolete.
+	super obsolete
+]

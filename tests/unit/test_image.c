@@ -1057,8 +1057,11 @@
  *  3672 -> 3674 with Bugs08 KERNB-19: Class>>copy, whose class pool holds
  *  the class's own Associations, and Class>>removeClassVarName:, which
  *  asks the installed class's subclasses when the receiver is its copy.
+ *
+ *  3674 -> 3675 with Bugs08 KERNB-27: Class>>obsolete, which leaves the
+ *  instances' fields as they are.
  */
-#define LIB_METHODS             3674
+#define LIB_METHODS             3675
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3722,7 +3725,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3388137);
+    check_integer("(SourceFiles at: 1) contents size", 3389331);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20236,6 +20239,24 @@ test_bugs8l_5a(void)
                  "asArray}]) printString",
                  "('4 run, 2 passed, 0 failed, 2 errors' ('Message not "
                  "understood: foo (sent to a UndefinedObject)' 'no fixture' ) )");
+
+    /*
+     *  KERNB-27.  The instances of a class taken out by removeFromSystem
+     *  keep their fields; only their class is obsolete.  A TestCase of a
+     *  removed class keeps its selector.  Before: (nil
+     *  'AnObsoleteBugs8l5aZq' false nil ) -- Class>>obsolete set every
+     *  field of every instance to nil.
+     */
+    check_string("| c o t | c := Object subclass: #Bugs8l5aZq "
+                 "instanceVariableNames: 'a' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a'. o := c new. o "
+                 "instVarAt: 1 put: 5. t := (TestCase subclass: #Bugs8l5aZt "
+                 "instanceVariableNames: '' classVariableNames: '' "
+                 "poolDictionaries: '' category: 'Bugs8l5a') selector: "
+                 "#testOne. c removeFromSystem. t class removeFromSystem. ^{o "
+                 "instVarAt: 1. o class name. Smalltalk includesKey: "
+                 "#Bugs8l5aZq. t testSelector} printString",
+                 "(5 'AnObsoleteBugs8l5aZq' false testOne )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
