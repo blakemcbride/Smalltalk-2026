@@ -3242,8 +3242,7 @@ rewind_to(st_compiler *c, const compiler_mark *m)
 }
 
 /*
- *  The selector that follows a literal block, found by LOOKING rather than
- *  by parsing.
+ *  Whether a message is inlined, found by LOOKING rather than by parsing.
  *
  *  "[cond] whileTrue: [body]" has to be compiled inlined -- a jump back,
  *  no BlockContext -- and "[cond] value" has to be compiled as a real
@@ -3261,68 +3260,164 @@ rewind_to(st_compiler *c, const compiler_mark *m)
  *  same speculative parse it cannot resolve the names it is about to throw
  *  away, and fails a method it would have compiled.
  *
- *  So no block is parsed twice under two readings any more.  The lexer
- *  scans to the matching bracket -- it already knows what a comment, a
- *  string and a $] are -- and answers the selector after it.  Nothing in
- *  the compiler is touched, so there is nothing to give back.
+ *  So no block is parsed twice under two readings.  The lexer scans to the
+ *  matching bracket -- it already knows what a comment, a string and a $]
+ *  are -- and the tokens after it settle the question.  Nothing in the
+ *  compiler is touched, so there is nothing to give back.
+ *
+ *  And it is the WHOLE message that is looked at.  A literal block after
+ *  a keyword is the argument only when nothing continues it: `c ifTrue:
+ *  [1] ifFalse: [2] yourself' sends ifTrue:ifFalse: with the argument `[2]
+ *  yourself', an expression, in 1983's Parser and in Pharo alike, and `c
+ *  ifTrue: [1] foo: 2' is the message ifTrue:foo:.  The decision was taken
+ *  from the token after the keyword alone, so the block was inlined and
+ *  the rest left standing -- `unexpected yourself after the end of the
+ *  method' -- and the Decompiler writes exactly that text for a method
+ *  compiled from `whileTrue: ([...] yourself)', which then did not compile
+ *  again (Bugs08 COMP-2).
  */
-static void
-selector_after_block(st_compiler *c, char *out, size_t out_len,
-                     int *argument_is_block)
-{
-    st_lexer_state  saved;
-    st_token        saved_token = c->token;
-    st_token        tok;
-    int             depth;
 
-    out[0] = '\0';
-    if (argument_is_block)
-        *argument_is_block = 0;
-    LEX_save(c->lx, &saved);
-    /*  c->token is the opening bracket; the lexer sits just past it.  */
-    depth = 1;
+/*  A token that goes on with the operand before it: a unary or binary send. */
+static int
+continues_operand(const st_token *tok)
+{
+    return tok->kind == ST_TOK_IDENTIFIER || tok->kind == ST_TOK_BINARY
+        || tok->kind == ST_TOK_BAR;
+}
+
+/*
+ *  `first' has just been read from the lexer.  If it opens a literal block
+ *  without arguments, read past the matching bracket, put the token after
+ *  it in *after and answer 1; anything else answers 0.  The caller saves
+ *  and restores the lexer around it.
+ */
+static int
+skip_literal_block(st_lexer *lx, const st_token *first, st_token *after)
+{
+    st_token    tok;
+    int         depth = 1;
+
+    if (first->kind != ST_TOK_LBRACKET || !LEX_next(lx, &tok)
+     || tok.kind == ST_TOK_COLON)
+        return 0;
     for (;;) {
-        if (!LEX_next(c->lx, &tok) || tok.kind == ST_TOK_END
-         || tok.kind == ST_TOK_ERROR)
-            break;
+        if (tok.kind == ST_TOK_END || tok.kind == ST_TOK_ERROR)
+            return 0;
         if (tok.kind == ST_TOK_LBRACKET)
             ++depth;
-        else if (tok.kind == ST_TOK_RBRACKET) {
-            if (--depth == 0) {
-                if (LEX_next(c->lx, &tok)
-                 && (tok.kind == ST_TOK_KEYWORD
-                  || tok.kind == ST_TOK_IDENTIFIER)) {
-                    snprintf(out, out_len, "%s", tok.text);
-                    /*
-                     *  And whether ITS argument is a literal block too,
-                     *  which is what decides whether the whole form can be
-                     *  inlined -- "cond ifTrue: [a] ifFalse: aBlock" is an
-                     *  ordinary send, not a malformed conditional.
-                     */
-                    if (argument_is_block && LEX_next(c->lx, &tok)) {
-                        *argument_is_block = tok.kind == ST_TOK_LBRACKET;
-                        /*
-                         *  And a block with arguments is not one the loop
-                         *  can inline -- it needs a frame of its own -- so
-                         *  it is not "a block" here.  `whileTrue: [:x |
-                         *  ...]' used to be tried inlined, abandoned once
-                         *  the body was reached, and the abandoned reading
-                         *  of the test block had already recorded what its
-                         *  inner blocks captured; the real reading then
-                         *  failed with "a shared name's vector is not in
-                         *  scope" (Bugs6 COMP-6).
-                         */
-                        if (*argument_is_block && LEX_next(c->lx, &tok)
-                         && tok.kind == ST_TOK_COLON)
-                            *argument_is_block = 0;
-                    }
-                }
-                break;
-            }
+        else if (tok.kind == ST_TOK_RBRACKET && --depth == 0)
+            break;
+        if (!LEX_next(lx, &tok))
+            return 0;
+    }
+    (void) LEX_next(lx, after);         /*  ST_TOK_END at the end  */
+    return 1;
+}
+
+/*
+ *  Is the keyword message that begins at the current token one the
+ *  compiler inlines?  Its whole selector is ifTrue:, ifFalse:,
+ *  ifTrue:ifFalse:, ifFalse:ifTrue:, and: or or:, and every argument is a
+ *  literal block without arguments that is the whole argument.  Anything
+ *  else -- `ifTrue: [a] ifFalse: aBlock', `and: [b] yourself', `ifTrue:
+ *  [a] foo: 2' -- is an ordinary send of the message written.  A cascade
+ *  may follow: `c ifTrue: [1] ifFalse: [2]; yourself' is c yourself.
+ */
+static int
+keyword_message_inlines(st_compiler *c)
+{
+    static const char *const forms[] = {
+        "ifTrue:", "ifFalse:", "ifTrue:ifFalse:", "ifFalse:ifTrue:",
+        "and:", "or:"
+    };
+    st_lexer_state  saved;
+    st_token        part = c->token;
+    st_token        argument;
+    char            selector[64];
+    size_t          n = 0;
+    int             whole = 0;
+    unsigned        i;
+
+    /*  c->token is the first keyword; the lexer sits just past it.  */
+    LEX_save(c->lx, &saved);
+    for (;;) {
+        size_t  length = strlen(part.text);
+
+        if (n + length >= sizeof selector)
+            break;                      /*  longer than any of the six  */
+        memcpy(selector + n, part.text, length + 1);
+        n += length;
+        if (!LEX_next(c->lx, &argument)
+         || !skip_literal_block(c->lx, &argument, &part)
+         || continues_operand(&part))
+            break;
+        if (part.kind != ST_TOK_KEYWORD) {
+            whole = 1;
+            break;
         }
     }
     LEX_restore(c->lx, &saved);
-    c->token = saved_token;
+    if (!whole)
+        return 0;
+    for (i = 0; i < sizeof forms / sizeof forms[0]; ++i) {
+        if (strcmp(selector, forms[i]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/*
+ *  Is the literal block at the current token the test of a loop the
+ *  compiler inlines?  `[...] whileTrue: [...]' (or whileFalse:) whose body
+ *  is a literal block without arguments and the whole argument, and the
+ *  whole message -- not whileTrue:foo:, and not the first message of a
+ *  cascade, which goes to the block itself -- or `[...] whileTrue' (or
+ *  whileFalse) with no cascade after it.  The unary loop may be followed
+ *  by more messages, sent to its value: `[...] whileTrue isNil' is `nil
+ *  isNil'.  "[cond] whileTrue: aBlock" is a perfectly ordinary message
+ *  send -- BlockClosure implements it -- and refusing it was this compiler
+ *  mistaking its own optimisation for a rule of the language.
+ *
+ *  The four selectors exactly, not anything that begins with them:
+ *  `whileTrueish' and `whileTrueDo:' are ordinary sends, and trying them
+ *  inlined parsed the test block under a reading that was then thrown
+ *  away, with its capture facts kept and its undeclared names put into
+ *  Undeclared (Bugs6 COMP-6).  And a block with arguments is not one a
+ *  loop can inline -- it needs a frame of its own: `whileTrue: [:x | ...]'
+ *  used to be tried inlined, abandoned once the body was reached, and the
+ *  abandoned reading of the test block had already recorded what its inner
+ *  blocks captured, so the real reading failed with "a shared name's
+ *  vector is not in scope" (Bugs6 COMP-6 again).
+ */
+static int
+loop_inlines(st_compiler *c)
+{
+    st_lexer_state  saved;
+    st_token        selector;
+    st_token        token;
+    st_token        after;
+    int             answer = 0;
+
+    /*  c->token is the test's bracket; the lexer sits just past it.  */
+    LEX_save(c->lx, &saved);
+    if (skip_literal_block(c->lx, &c->token, &selector)) {
+        if (selector.kind == ST_TOK_IDENTIFIER
+         && (strcmp(selector.text, "whileTrue") == 0
+          || strcmp(selector.text, "whileFalse") == 0)) {
+            (void) LEX_next(c->lx, &token);
+            answer = token.kind != ST_TOK_SEMICOLON;
+        }  else if (selector.kind == ST_TOK_KEYWORD
+                && (strcmp(selector.text, "whileTrue:") == 0
+                 || strcmp(selector.text, "whileFalse:") == 0)) {
+            (void) LEX_next(c->lx, &token);
+            answer = skip_literal_block(c->lx, &token, &after)
+                  && !continues_operand(&after)
+                  && after.kind != ST_TOK_KEYWORD
+                  && after.kind != ST_TOK_SEMICOLON;
+        }
+    }
+    LEX_restore(c->lx, &saved);
+    return answer;
 }
 
 /*
@@ -3507,26 +3602,15 @@ compile_inline_conditional(st_compiler *c, const char *first)
         jump_on_false = 0;
     else
         return 0;
-    if (!at_inlinable_block(c))
-        return 0;
-
     /*
-     *  Whether the form can be inlined is settled BEFORE anything is
-     *  emitted, by looking past the first arm.  A second arm that is not a
+     *  Whether the form can be inlined was settled BEFORE anything is
+     *  emitted, by keyword_message_inlines.  A second arm that is not a
      *  literal block -- "ifTrue: [a] ifFalse: aBlock" -- makes the whole
      *  thing an ordinary send, and finding that out halfway through leaves
      *  a jump and an arm already emitted with nowhere to put them.
      */
-    {
-        char    next[64] = "";
-        int     second_is_block = 0;
-
-        selector_after_block(c, next, sizeof next, &second_is_block);
-        if (((jump_on_false && strcmp(next, "ifFalse:") == 0)
-          || (!jump_on_false && strcmp(next, "ifTrue:") == 0))
-         && !second_is_block)
-            return 0;
-    }
+    if (!at_inlinable_block(c))
+        return 0;
 
     branch = emit_jump_placeholder(c,
                     jump_on_false ? JUMP_IF_FALSE : JUMP_IF_TRUE);
@@ -3807,21 +3891,30 @@ compile_keyword_message(st_compiler *c, int receiver_is_super)
     start = c->token.offset;
 
     /*
-     *  The inlined forms, tried before building a send.  Each rewinds if the
-     *  shape is not the one it handles -- an argument that is not a literal
-     *  block, say -- and the ordinary keyword loop below picks it up.
+     *  The inlined forms, tried before building a send when the look-ahead
+     *  has seen that the whole message is one of them; see
+     *  keyword_message_inlines.  Each still rewinds if the shape is not the
+     *  one it handles, and the ordinary keyword loop below picks it up.
      */
-    if (!receiver_is_super) {
+    if (!receiver_is_super && keyword_message_inlines(c)) {
         compiler_mark   here;
         char            first[64];
 
         snprintf(first, sizeof first, "%.63s", c->token.text);
         mark(c, &here);
         advance(c);
-        if (compile_inline_conditional(c, first))
+        /*
+         *  The receiver mark is set as a send's is, so that a cascade can
+         *  follow: it goes to the receiver of the conditional, which the
+         *  cascade duplicates before the jump consumes it (Bugs08 COMP-2).
+         *  It was left wherever it was, and `c ifTrue: [1] ifFalse: [2];
+         *  yourself' was `unexpected token'.
+         */
+        if (compile_inline_conditional(c, first)
+         || compile_inline_and_or(c, first)) {
+            c->receiver_mark = receiver;
             return;
-        if (compile_inline_and_or(c, first))
-            return;
+        }
         rewind_to(c, &here);
     }
 
@@ -4017,49 +4110,21 @@ compile_expression_body(st_compiler *c)
          *  and that is only known once the block has been read past.
          */
         mark(c, &before_receiver);
-        if (at_inlinable_block(c)) {
-            char    next[256];
-            int     body_is_block = 0;
-
-            selector_after_block(c, next, sizeof next, &body_is_block);
+        /*
+         *  A loop is inlined only when its whole shape says so; see
+         *  loop_inlines.  An inlined unary loop goes on to the messages
+         *  after it, sent to its value, as any receiver does: they were
+         *  left standing, and `[...] whileTrue isNil' was `unexpected isNil
+         *  after the end of the method' (Bugs08 COMP-2).
+         */
+        if (!(at_inlinable_block(c) && loop_inlines(c)
+              && compile_inline_while(c))) {
             /*
-             *  A loop is inlined only when its body is a literal block as
-             *  well.  "[cond] whileTrue: aBlock" is a perfectly ordinary
-             *  message send -- BlockClosure implements it -- and refusing
-             *  it was this compiler mistaking its own optimisation for a
-             *  rule of the language.
+             *  Not a loop, or one compile_inline_while gave up on: what
+             *  the attempt emitted is given back, and the receiver is read
+             *  the ordinary way.
              */
-            /*
-             *  The four selectors exactly, not anything that begins with
-             *  them: `whileTrueish' and `whileTrueDo:' are ordinary sends,
-             *  and trying them inlined parsed the test block under a
-             *  reading that was then thrown away, with its capture facts
-             *  kept and its undeclared names put into Undeclared (Bugs6
-             *  COMP-6).  Nothing is parsed twice under two readings now:
-             *  the decision is made from the tokens alone.
-             *
-             *  A body block -- a literal block without arguments -- is
-             *  required only by the keyword forms.  "[...] whileTrue"
-             *  takes no argument at all, so asking whether ITS argument is
-             *  a literal block asks about the token after the loop and
-             *  answers about someone else.
-             */
-            if (strcmp(next, "whileTrue") == 0
-             || strcmp(next, "whileFalse") == 0
-             || ((strcmp(next, "whileTrue:") == 0
-               || strcmp(next, "whileFalse:") == 0) && body_is_block)) {
-                if (compile_inline_while(c))
-                    return;
-                /*
-                 *  It looked like a loop and was not one -- the body was
-                 *  not a literal block.  Nothing has been kept, because
-                 *  compile_inline_while rewinds its own attempt, so this
-                 *  falls through to the ordinary reading.
-                 */
-                rewind_to(c, &before_receiver);
-            }
-            compile_primary(c, &v);
-        }  else  {
+            rewind_to(c, &before_receiver);
             compile_primary(c, &v);
         }
         /*

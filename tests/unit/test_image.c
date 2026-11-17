@@ -15367,6 +15367,36 @@ test_bugs8l_3a(void)
         }
     }
 
+    /*
+     *  COMP-2.  A literal block followed by a unary message is an
+     *  expression, not the argument an inlined form takes, so the message
+     *  is sent; an inlined conditional may be cascaded on and an inlined
+     *  unary loop continued; and the Decompiler's text for a loop whose
+     *  body is `[...] yourself' compiles again.  Before: each line was a
+     *  syntax error -- `unexpected yourself after the end of the method',
+     *  `expected )', `unexpected isNil', `unexpected token', `unexpected
+     *  foo:', `unexpected or:' -- and so was the decompiled method.
+     */
+    check_string("| i j r cls text | r := OrderedCollection new. "
+                 "r add: ((3 > 2) ifTrue: [1] ifFalse: [2] yourself). "
+                 "r add: (3 > 2 and: [true] yourself). "
+                 "i := 0. [i < 3] whileTrue: [i := i + 1] yourself. r add: i. "
+                 "j := 0. r add: ([j := j + 1. j < 3] whileTrue isNil); add: j. "
+                 "r add: ((3 > 2) ifTrue: [1] ifFalse: [2]; yourself). "
+                 "r add: ([(3 > 2) ifTrue: [1] foo: 2] "
+                 "  on: MessageNotUnderstood do: [:e | e return: e message selector]). "
+                 "r add: ([(3 > 2) and: [true] or: [false]] "
+                 "  on: MessageNotUnderstood do: [:e | e return: e message selector]). "
+                 "cls := Object subclass: #Bugs8lLoop instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'm | i | i := 0. [i < 3] whileTrue: ([i := i + 1] yourself). ^i' "
+                 "  classified: 'probe' notifying: nil. "
+                 "text := (cls decompile: #m) decompileString. cls removeSelector: #m. "
+                 "cls compile: text classified: 'probe' notifying: nil. "
+                 "r add: cls new m. "
+                 "^r asArray printString",
+                 "(1 true 3 true 3 true ifTrue:foo: and:or: 3 )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

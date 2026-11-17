@@ -1271,6 +1271,52 @@ test_bugs8l_3a(void)
                    137, 118, 200, 164, 3, 104, 16, 125,
                    137, 118, 200, 164, 3, 104, 16, 125, 202, 124);
     }
+
+    /*
+     *  COMP-2.  A literal block after a keyword is inlined only when it is
+     *  the whole argument and the whole message is one the compiler
+     *  inlines; otherwise the message is sent, as 1983's Parser and Pharo
+     *  read it.  And an inlined form may be cascaded on, and a unary loop
+     *  continued.  Each of these was refused: `unexpected yourself after
+     *  the end of the method', `expected )', `unexpected token',
+     *  `unexpected foo:', `unexpected or:', `unexpected isNil'.
+     */
+    {
+        static const char *const shapes[] = {
+            "foo: c ^c ifTrue: [1] ifFalse: [2] yourself",
+            "foo: c ^(c and: [true] yourself)",
+            "foo | i | i := 0. [i < 3] whileTrue: [i := i + 1] yourself. ^i",
+            "foo | i | i := 0. [i := i + 1. i < 3] whileTrue isNil",
+            "foo: c ^c ifTrue: [1] ifFalse: [2]; yourself",
+            "foo: c ^c ifTrue: [1] foo: 2",
+            "foo: c ^c and: [1] or: [2]",
+            "foo | i | i := 0. ^[i := i + 1. i < 3] whileTrue; yourself",
+            "foo | i | i := 0. ^[i < 3] whileTrue: [i := i + 1]; yourself",
+            "foo: c ^c ifTrue: [1] ifFalse: [2] + 3"
+        };
+        unsigned    i;
+
+        for (i = 0; i < sizeof shapes / sizeof shapes[0]; ++i) {
+            if (!compiles_as(shapes[i], ST_DIALECT_CLOSURES)
+             || !compiles_as(shapes[i], ST_DIALECT_BLUE_BOOK)) {
+                printf("  refused: %s\n", shapes[i]);
+                CHECK(0);
+            }
+        }
+        /*
+         *  `ifTrue: [1] ifFalse: [2] yourself' is a real send: the receiver,
+         *  two real blocks -- the second sent yourself -- and
+         *  ifTrue:ifFalse:.  Not a jump in it.
+         */
+        CHECK_CODE("foo: c ^c ifTrue: [1] ifFalse: [2] yourself",
+                   "a block that is not the whole argument is not inlined",
+                   16, 137, 117, 200, 164, 2, 118, 125,
+                   137, 117, 200, 164, 2, 119, 125, 208, 241, 124);
+        /*  And the plain form is inlined, as it always was: two jumps.  */
+        CHECK_CODE("foo: c ^c ifTrue: [1] ifFalse: [2]",
+                   "the whole argument is still inlined",
+                   16, 172, 3, 118, 164, 1, 119, 124);
+    }
 }
 
 int
