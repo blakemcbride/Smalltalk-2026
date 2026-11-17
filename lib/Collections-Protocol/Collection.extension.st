@@ -444,6 +444,15 @@ Collection >> copyWithout: anObject [
 ]
 
 { #category : '*Collections-Protocol' }
+Collection >> sequenceForIndexing [
+	"Me, for a method about to index me element by element with at:.  A
+	 LinkedList answers an Array of its links instead, because its at:
+	 walks the chain from the head and indexing it costs the square of
+	 its size (Bugs08 KERNA-25)."
+	^self
+]
+
+{ #category : '*Collections-Protocol' }
 Collection >> , aCollection [
 	"My elements followed by that collection's.
 

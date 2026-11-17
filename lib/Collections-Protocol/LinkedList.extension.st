@@ -195,6 +195,33 @@ LinkedList >> , aCollection [
 ]
 
 { #category : '*Collections-Protocol' }
+LinkedList >> copyWith: newElement [
+	"An OrderedCollection of my links then newElement; see collect:.
+	 SequenceableCollection's makes `self species new: self size + 1',
+	 which no LinkedList has, and died with `a primitive has failed'
+	 (Bugs08 KERNA-25)."
+	^self asOrderedCollection addLast: newElement; yourself
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> with: aCollection collect: aBlock [
+	"An OrderedCollection of aBlock's answers for my links and
+	 aCollection's elements in step; see collect:.  The inherited method
+	 fills a collection of my species with the answers, and a block that
+	 answers my own links -- `[:a :b | a]' -- tried to add each to a second
+	 list: `that Link is already in a list' (Bugs08 KERNA-25)."
+	^self asOrderedCollection with: aCollection collect: aBlock
+]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> sequenceForIndexing [
+	"My links in an Array: at: on me walks the chain from its head, so a
+	 method that indexes another collection element by element reads a
+	 LinkedList through this once instead (Bugs08 KERNA-25)."
+	^self asArray
+]
+
+{ #category : '*Collections-Protocol' }
 LinkedList >> asArray [
 	"My links in an Array, walked once.
 

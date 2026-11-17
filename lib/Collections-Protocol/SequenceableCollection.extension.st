@@ -71,14 +71,28 @@ SequenceableCollection >> with: aCollection collect: aBlock [
 	 self size' directly is what raised `attempt to index non-existent
 	 element' for every OrderedCollection receiver -- the same fault as
 	 sorted: and fixed in the same place (Bugs4 DOCS-1)."
-	| answers |
+	| answers other |
 	aCollection size = self size
 		ifFalse: [^self error: 'collections are not the same size'].
+	other := aCollection sequenceForIndexing.
 	answers := Array new: self size.
 	1 to: self size do: [:i |
 		answers at: i put: (aBlock value: (self at: i)
-		                           value: (aCollection at: i))].
+		                           value: (other at: i))].
 	^self speciesFilledWith: answers
+]
+
+{ #category : '*Collections-Protocol' }
+SequenceableCollection >> with: aSequenceableCollection do: aBlock [
+	"Evaluate aBlock with each of my elements and the element of
+	 aSequenceableCollection in the same place.  1983's, reading the
+	 other collection through sequenceForIndexing: its ReadStream reads by
+	 at:, and a LinkedList's at: walks from the head, so `anArray with:
+	 aLinkedList do:' cost the square of the size (Bugs08 KERNA-25)."
+	| otherCollection |
+	self size ~= aSequenceableCollection size ifTrue: [^self errorNoMatch].
+	otherCollection := ReadStream on: aSequenceableCollection sequenceForIndexing.
+	self do: [:each | aBlock value: each value: otherCollection next]
 ]
 
 { #category : '*Collections-Protocol' }
@@ -702,7 +716,7 @@ SequenceableCollection >> , aSequenceableCollection [
 					, ' to a ' , self class name , ': it is not a collection'].
 	^self copyReplaceFrom: self size + 1
 		to: self size
-		with: aSequenceableCollection
+		with: aSequenceableCollection sequenceForIndexing
 ]
 
 { #category : '*Collections-Protocol' }

@@ -1158,8 +1158,12 @@
  *
  *  3704 -> 3705 with Bugs08 KERNA-24: Float>>//, exact by a number no Float
  *  can stand for.
+ *
+ *  3705 -> 3710 with Bugs08 KERNA-25: LinkedList>>copyWith:, with:collect:
+ *  and sequenceForIndexing, Collection>>sequenceForIndexing, and
+ *  SequenceableCollection>>with:do:, which reads its argument through it.
  */
-#define LIB_METHODS             3721
+#define LIB_METHODS             3726
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3948,8 +3952,11 @@ test_browsing(void)
      *  and the Decompiler's jump sense.
      *
      *  3426868 -> 3427890 with Bugs08 KERNA-24: Float>>//.
+     *
+     *  3427890 -> 3429805 with Bugs08 KERNA-25: the LinkedList methods and
+     *  sequenceForIndexing.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3440642);
+    check_integer("(SourceFiles at: 1) contents size", 3442557);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -19404,6 +19411,24 @@ test_bugs8l_7(void)
                  "-5.0 // b negated. (-5.0 // (1 / b)) = (-5 * b). "
                  "7.5 // 2. -7.5 // 2} printString",
                  "(-1 0 true -1 0 true 3 -4 )");
+
+    /*
+     *  KERNA-25.  A LinkedList's copyWith:, with:collect:, and a
+     *  LinkedList as the argument of , and with:do:.  Before:
+     *  `a primitive has failed', `that Link is already in a list', and
+     *  the last two walked the list from its head for every element --
+     *  twenty thousand links do not finish inside this harness's budget.
+     */
+    check_string("| l | l := LinkedList new. 3 timesRepeat: [l add: Link new]. "
+                 "^{(l copyWith: 5) size. (l copyWith: 5) last. "
+                 "(l with: #(1 2 3) collect: [:x :y | y]) asArray. "
+                 "(l with: #(1 2 3) collect: [:x :y | x]) asArray = l asArray. "
+                 "(#(1 2 3) , l) size. (#(1 2 3) , l) last == l last} printString",
+                 "(4 5 (1 2 3 ) true 6 true )");
+    check_integer("| big n | big := LinkedList new. "
+                  "20000 timesRepeat: [big add: Link new]. n := 0. "
+                  "(Array new: 20000) with: big do: [:x :y | n := n + 1]. "
+                  "^((Array new: 20000) , big) size + n", 60000);
 
     /*
      *  TESTS-5.  A doIt that runs out of this harness's budget inside a
