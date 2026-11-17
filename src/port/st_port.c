@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <ctype.h>
 
 #ifdef ST_WINDOWS
 #include <io.h>         /*  _commit and _fileno, for ST_file_sync  */
@@ -1276,3 +1277,29 @@ ST_utf8_arguments(int argc, char **argv)
 }
 
 #endif
+
+/*
+ *  ----------  The environment  ----------
+ */
+int
+ST_env_number(const char *name, unsigned long long most,
+              unsigned long long *out)
+{
+    const char         *text = getenv(name);
+    char               *end;
+    unsigned long long  value;
+
+    if (!text || !*text)
+        return 0;
+    /*  strtoull skips white space and takes a sign, and negates a minus in
+     *  unsigned arithmetic: `-5' would be a very large number.  A number
+     *  here starts with a digit.  */
+    if (!isdigit((unsigned char) text[0]))
+        return -1;
+    errno = 0;
+    value = strtoull(text, &end, 10);
+    if (errno != 0 || *end != '\0' || value > most)
+        return -1;
+    *out = value;
+    return 1;
+}

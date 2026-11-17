@@ -307,6 +307,18 @@ char   *ST_utf8_from_wide(const wchar_t *text);
 int     ST_path_kind(const char *path, int64_t *size);
 char  **ST_utf8_arguments(int argc, char **argv);
 
+/*
+ *  A number a person set in the environment: 0 when the variable is unset
+ *  or empty, 1 with *out set when it is a whole decimal number from 0 to
+ *  `most', and -1 when it is anything else -- `abc', `1e5', `200k', `-5',
+ *  `12 ', a number past `most'.  strtoul alone read `abc' as 0 and `1e5'
+ *  as 1 and said nothing, so a limit written the way people write limits
+ *  turned a guard off or into nonsense (Bugs08 DOCS-4).  The caller says
+ *  what it used instead; this only answers whether there was a number.
+ */
+int     ST_env_number(const char *name, unsigned long long most,
+                      unsigned long long *out);
+
 #ifdef __cplusplus
 }
 #endif

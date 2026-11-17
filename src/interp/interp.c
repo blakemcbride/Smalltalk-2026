@@ -2002,6 +2002,26 @@ ST_report_backtrace(void)
 #define ST_DEFAULT_MAX_CALL_DEPTH   200000
 
 /*
+ *  And the lowest it may be moved to.
+ *
+ *  Telling the image is itself a stack: the error is raised, its handler
+ *  searched for and run, and an unhandled one reported, all from frames
+ *  the ceiling counts -- and so is everything a process does before its
+ *  program starts, a -serve startup's evaluate: or the bootstrap's own
+ *  class initializers.  A ceiling below that is not a tighter guard but a
+ *  broken system, and the environment let anyone set one: `=1e5' was read
+ *  as 1 (Bugs08 DOCS-4).  Measured with the documented runaway,
+ *  `[[:b | b value: b] value: [:b | b value: b]] on: RecursionDepthExceeded
+ *  do: [...]', on 2026-11-17: under -serve it is caught at 30 frames and
+ *  above, at 25 it is raised again inside its own handling, and at 5 the
+ *  process raised it for a minute without end; under -bootstrap -eval a
+ *  ceiling of 25 or less stops the library being organised at all.  A
+ *  hundred is that thirty with room, and nothing that means to recurse
+ *  is anywhere near it.
+ */
+#define ST_MIN_MAX_CALL_DEPTH       100
+
+/*
  *  Read once, from any worker, and atomic because `any worker' means every
  *  worker may be the one that reads it.  -1 is `not yet'; the value each of
  *  them would compute is the same, so a race is harmless in fact and is
@@ -2009,22 +2029,48 @@ ST_report_backtrace(void)
  */
 static st_atomic_int    st_max_call_depth = -1;
 
+/*
+ *  What the environment asks for, said once when it is not what is used.
+ *
+ *  strtol with no end pointer read `abc', `off' and `unlimited' as 0,
+ *  which is the documented way to turn the check OFF, and `1e5' as a
+ *  ceiling of 1 -- the one guard against a runaway taking the process,
+ *  gone or broken by a value written the way people write limits, and
+ *  nothing said (Bugs08 DOCS-4).  A value that is not a whole number of
+ *  frames is now refused with a line naming it and the default is used;
+ *  one under ST_MIN_MAX_CALL_DEPTH is that floor, also said.  0 is still
+ *  off.
+ *
+ *  Any worker may be the first to ask, so the value is published with a
+ *  compare-and-swap and only the worker that publishes it speaks: two
+ *  first readers compute the same answer and one line is printed.
+ */
 static int
 max_call_depth(void)
 {
     int known = ST_load_relaxed(&st_max_call_depth);
 
     if (known < 0) {
-        const char *text = getenv("ST_MAX_CALL_DEPTH");
+        unsigned long long  wanted = 0;
+        int                 kind;
+        int                 unset = -1;
+        const char         *say = NULL;
 
+        kind  = ST_env_number("ST_MAX_CALL_DEPTH", INT_MAX, &wanted);
         known = ST_DEFAULT_MAX_CALL_DEPTH;
-        if (text && *text) {
-            long    wanted = strtol(text, NULL, 10);
-
-            if (wanted >= 0 && wanted <= INT_MAX)
-                known = (int) wanted;
+        if (kind < 0) {
+            say = "is not a whole number of frames";
+        } else if (kind > 0 && wanted > 0 && wanted < ST_MIN_MAX_CALL_DEPTH) {
+            known = ST_MIN_MAX_CALL_DEPTH;
+            say = "is below the fewest frames the system needs to raise"
+                  " RecursionDepthExceeded";
+        } else if (kind > 0) {
+            known = (int) wanted;
         }
-        ST_store_relaxed(&st_max_call_depth, known);
+        if (ST_cas_strong(&st_max_call_depth, &unset, known) && say)
+            fprintf(stderr, "st2026: ST_MAX_CALL_DEPTH=%s %s; using %d\n",
+                    getenv("ST_MAX_CALL_DEPTH"), say, known);
+        known = ST_load_relaxed(&st_max_call_depth);
     }
     return known;
 }

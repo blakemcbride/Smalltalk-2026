@@ -122,6 +122,10 @@ For \ct{-inject}, semicolon-separated:
 
 \section{Environment}
 
+A number is a whole decimal number: \ct{1e6}, \ct{200k} and \ct{off} are not
+numbers, and a variable set to one is named on standard error and its default
+used instead. A number under its floor is said there too.
+
 \begin{center}
 \small
 \begin{tabular}{@{}lp{0.56\textwidth}@{}}
@@ -141,10 +145,14 @@ For \ct{-inject}, semicolon-separated:
 \ctp{ST\_ERROR\_BACKTRACE=1} & print the sender chain under every error
   reported on standard error\\
 \ctp{ST\_MAX\_OBJECTS} & the object table's ceiling in entries; the default is
-  67{,}108{,}864 and the table grows to it as needed\\
+  67{,}108{,}864 and the table grows to it as needed. The floor is
+  262{,}144, what the image needs to start, and a lower number is the
+  floor\\
 \ctp{ST\_MAX\_CALL\_DEPTH} & how many frames deep a stack may get before
   \ctp{RecursionDepthExceeded} is signalled. 200{,}000 by default, and
-  \ctp{0} turns the check off---see \S\ref{sec:runaway}\\
+  \ctp{0} turns the check off. The floor is 100, the fewest the system
+  needs to raise the error itself, and a lower number is the
+  floor---see \S\ref{sec:runaway}\\
 \ctp{ST\_STOP\_GRACE\_SECONDS} & how long \ctp{-serve} waits, after a
   \ct{SIGINT} or \ct{SIGTERM} the image asked to hear about, for the image to
   quit before it stops the workers itself: 0 to 3600 seconds, thirty by

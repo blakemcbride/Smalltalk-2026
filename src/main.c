@@ -171,8 +171,9 @@ usage(const char *argv0)
     printf("\n");
     printf("  ST_MAX_CALL_DEPTH     frames a stack may reach before\n"
            "                        RecursionDepthExceeded: 200000; 0 is no "
-           "limit\n");
-    printf("  ST_MAX_OBJECTS        the object table's ceiling: 67108864\n");
+           "limit, 100 the least\n");
+    printf("  ST_MAX_OBJECTS        the object table's ceiling: 67108864; "
+           "262144 the least\n");
     printf("  ST_STOP_GRACE_SECONDS how long -serve waits, once a signal has "
            "asked the\n"
            "                        image to stop, for it to quit: 0 to 3600, "

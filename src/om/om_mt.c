@@ -47,10 +47,17 @@ static void         release_tables(void);
  *  The ceiling, read once from the environment.
  *
  *  Called from OM_init rather than from a constructor so that a test can set
- *  it and re-init.  A value below TABLE_CEILING_FLOOR is ignored: a ceiling
- *  under what the bootstrap itself needs would fail one of its allocations,
- *  and the message would then be about a method rather than about the
- *  setting.
+ *  it and re-init.  A value below TABLE_CEILING_FLOOR is the floor: a
+ *  ceiling under what the bootstrap itself needs would fail one of its
+ *  allocations, and the message would then be about a method rather than
+ *  about the setting.  It was ignored, which put the sixty-four million
+ *  default in its place -- asking for a TIGHTER ceiling than the floor gave
+ *  the loosest there is -- and strtoul read `1e6' as 1 and `300000x' as
+ *  300,000, with nothing said (Bugs08 DOCS-4).  A value under the floor is
+ *  raised to it and one that is not a whole number is refused, each with
+ *  a line saying what is used -- once, though a run inits the object
+ *  memory more than once (-serve does it twice), and on the main thread
+ *  before any worker exists.
  *
  *  The floor used to be the table's STARTING size, four million, and that
  *  was the wrong number.  A ceiling of one, two or three million was not
@@ -91,14 +98,26 @@ read_forced_collection(void)
 static void
 read_table_ceiling(void)
 {
-    const char *text = getenv("ST_MAX_OBJECTS");
+    static int          said;
+    unsigned long long  wanted = 0;
+    int                 kind = ST_env_number("ST_MAX_OBJECTS", UINT32_MAX,
+                                             &wanted);
 
     st_om_table_max = ST_OM_MAX_OBJECTS_CEILING;
-    if (text && *text) {
-        unsigned long   wanted = strtoul(text, NULL, 10);
-
-        if (wanted >= TABLE_CEILING_FLOOR && wanted <= UINT32_MAX)
-            st_om_table_max = (uint32_t) wanted;
+    if (kind < 0) {
+        if (!said++)
+            fprintf(stderr, "st2026: ST_MAX_OBJECTS=%s is not a whole number"
+                            " of objects up to %lu; using %u\n",
+                    getenv("ST_MAX_OBJECTS"), (unsigned long) UINT32_MAX,
+                    st_om_table_max);
+    } else if (kind > 0 && wanted < TABLE_CEILING_FLOOR) {
+        st_om_table_max = TABLE_CEILING_FLOOR;
+        if (!said++)
+            fprintf(stderr, "st2026: ST_MAX_OBJECTS=%llu is below the floor"
+                            " of %u objects; using %u\n",
+                    wanted, TABLE_CEILING_FLOOR, st_om_table_max);
+    } else if (kind > 0) {
+        st_om_table_max = (uint32_t) wanted;
     }
 }
 st_atomic_uint   st_om_table_limit;

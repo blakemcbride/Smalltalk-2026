@@ -23817,6 +23817,120 @@ test_bugs7f_sched(void)
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
+/*
+ *  Bugs08, the low pass of group 6b: the command line and the
+ *  environment.  Shell checks, each a run of the binary this build made.
+ */
+static void
+test_bugs8l_6b(void)
+{
+    /*
+     *  DOCS-4.  ST_MAX_CALL_DEPTH and ST_MAX_OBJECTS were read with no end
+     *  pointer: `abc' was 0, which turns the recursion guard off, `1e5'
+     *  was a ceiling of 1, under which the runaway's own error raised in
+     *  its handling, and an object ceiling under the floor, or `1e6', was
+     *  thrown away for the 64M default -- each with nothing said.  Now a
+     *  value that is not a whole number is named on standard error and
+     *  the default used, and one under its floor is the floor, also
+     *  named: 100 frames, 262,144 objects.  One image, its startup the
+     *  file named first after it; the runaway is caught at each ceiling
+     *  and a million and a half one-slot Arrays meet OutOfMemory under
+     *  the object floor.  ST_MAX_OBJECTS is held to a million in the
+     *  depth runs so that a guard turned off is an OutOfMemory and not a
+     *  machine's memory.  Before: abc ran until it was killed, 1e5 printed
+     *  RecursionDepthExceeded and MessageNotUnderstood reports and no
+     *  `caught', 7 a hundred thousand reports in a loop, and the object
+     *  runs `no OutOfMemory at 1500000 objects', nothing said for any.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs8l-6b-XXXXXX";
+        char        command[4096];
+        char        path[512];
+        FILE       *f;
+        unsigned    i;
+        static const char *const depth[][3] = {
+            { "abc",    "ST_MAX_CALL_DEPTH=abc is not a whole number of"
+                        " frames; using 200000", "abc" },
+            { "1e5",    "ST_MAX_CALL_DEPTH=1e5 is not a whole number of"
+                        " frames; using 200000", "1e5" },
+            { "7",      "ST_MAX_CALL_DEPTH=7 is below the fewest frames the"
+                        " system needs to raise RecursionDepthExceeded;"
+                        " using 100", "a sub-floor value" },
+        };
+        static const char *const objects[][3] = {
+            { "1e6",    "ST_MAX_OBJECTS=1e6 is not a whole number of objects"
+                        " up to 4294967295; using 67108864", "no OutOfMemory" },
+            { "100000", "ST_MAX_OBJECTS=100000 is below the floor of 262144"
+                        " objects; using 262144", "OutOfMemory at " },
+        };
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL DOCS-4: cannot make a scratch directory\n");
+            return;
+        }
+        snprintf(path, sizeof path, "%s/depth.st", dir);
+        f = fopen(path, "w");
+        if (f) {
+            fputs("| r | r := [[:b | b value: b] value: [:b | b value: b]]\n"
+                  "  on: RecursionDepthExceeded do: [:e | 'caught'].\n"
+                  "(r, ' ', (3 + 4) printString) displayNl. Smalltalk quit\n",
+                  f);
+            fclose(f);
+        }
+        snprintf(path, sizeof path, "%s/objects.st", dir);
+        f = fopen(path, "w");
+        if (f) {
+            fputs("| a r | a := OrderedCollection new.\n"
+                  "r := [1 to: 1500000 do: [:i | a add: (Array new: 1)].\n"
+                  "  'no OutOfMemory'] on: OutOfMemory do: [:e |\n"
+                  "  e return: 'OutOfMemory at ', a size printString].\n"
+                  "a := nil. r displayNl. Smalltalk quit\n", f);
+            fclose(f);
+        }
+        snprintf(command, sizeof command,
+            "\"$ST2026\" -bootstrap -profile " PROFILE " -startup"
+            " \"Compiler evaluate: (FileStream oldFileNamed: Smalltalk"
+            " arguments first) contentsOfEntireFile\" -o %s/d.im", dir);
+        (void) bugs5_sys_output_has(dir, command, "");
+        snprintf(path, sizeof path, "%s/d.im", dir);
+        if (access(path, R_OK) != 0) {
+            ++st_test_failures;
+            printf("  FAIL DOCS-4: the image could not be built\n");
+        }
+        for (i = 0; i < sizeof depth / sizeof depth[0]; ++i) {
+            ++st_test_checks;
+            snprintf(command, sizeof command,
+                "ST_MAX_CALL_DEPTH=%s ST_MAX_OBJECTS=1048576 " ST_TEST_TIMEOUT
+                " -k 2 60 \"$ST2026\" -serve %s/d.im -workers 1 %s/depth.st",
+                depth[i][0], dir, dir);
+            if (!bugs5_sys_output_has(dir, command, depth[i][1])
+             || !bugs8n_output_has(dir, "\ncaught 7\n")) {
+                ++st_test_failures;
+                printf("  FAIL DOCS-4: ST_MAX_CALL_DEPTH, %s, should be said"
+                       " and the runaway caught\n", depth[i][2]);
+            }
+        }
+        for (i = 0; i < sizeof objects / sizeof objects[0]; ++i) {
+            ++st_test_checks;
+            snprintf(command, sizeof command,
+                "ST_MAX_OBJECTS=%s " ST_TEST_TIMEOUT " -k 2 120 \"$ST2026\""
+                " -serve %s/d.im -workers 1 %s/objects.st",
+                objects[i][0], dir, dir);
+            if (!bugs5_sys_output_has(dir, command, objects[i][1])
+             || !bugs8n_output_has(dir, objects[i][2])) {
+                ++st_test_failures;
+                printf("  FAIL DOCS-4: ST_MAX_OBJECTS=%s should be said and"
+                       " %s\n", objects[i][0],
+                       i == 0 ? "the default kept" : "the floor used");
+            }
+        }
+        snprintf(command, sizeof command, "rm -rf %s", dir);
+        (void) system(command);
+    }
+}
+
 int
 main(void)
 {
@@ -23993,6 +24107,7 @@ main(void)
     test_bugs8l_5b();
     test_bugs8s_sched();
     test_bugs8l_5a();
+    test_bugs8l_6b();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

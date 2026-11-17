@@ -140,7 +140,9 @@ and `printString` of a structure that contains itself.
 
 There is still a ceiling, now a variable rather than a constant: sixteen times
 the starting size, and `ST_MAX_OBJECTS` in the environment moves it, down to a
-floor of 262144; a ceiling below the starting size starts the table there. A ceiling
+floor of 262144 — a lower number is the floor, and a value that is not a whole
+decimal number (`1e6`, `-5`) is named on standard error and the default kept;
+a ceiling below the starting size starts the table there. A ceiling
 is wanted — growing until `malloc` says no means a runaway takes the machine
 rather than the image, and on a server that is other people's processes.
 The whole range is reserved when the object memory starts — twelve bytes of
@@ -503,11 +505,13 @@ frames down and caught at the top takes 82 ms, and a million frames down 853 ms.
 -- but that was a guard in `context_is_live` giving up after 100,000 hops and
 turning every handler's return into a fresh error; Bugs2 removed it.) A runaway
 recursion never reaches the table's end: past `ST_MAX_CALL_DEPTH` frames
-(200,000 by default) the interpreter signals `RecursionDepthExceeded` instead,
-in about a tenth of a second. `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where
-the interpreter stops rather than signals -- stays only as a backstop for a
-stack nothing could walk, and with the depth check on, no stack gets near it
-(Bugs07 X-17).
+(200,000 by default, and never fewer than 100, the least at which the system
+can still raise and handle the error itself; a value that is not a whole
+number is named on standard error and the default kept) the interpreter
+signals `RecursionDepthExceeded` instead, in about a tenth of a second.
+`ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
+than signals -- stays only as a backstop for a stack nothing could walk, and
+with the depth check on, no stack gets near it (Bugs07 X-17).
 
 ---
 
