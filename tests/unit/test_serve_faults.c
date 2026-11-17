@@ -3570,17 +3570,30 @@ bugs7c_sched(void)
      *  the resumed image within those three seconds, and a fresh Delay
      *  there works.  Saved without quitting, so that the run that wrote
      *  the file goes through postSnapshot: as well and still answers.
+     *
+     *  AccessProtect is given back: free within a second of the Delay's
+     *  return, where a lock left held stays taken.  Not read at the
+     *  instant the wait returns: a Delay resumed on time leaves wait
+     *  without taking the lock, and the timing process that resumed it
+     *  is still in its section on the other worker, finishing the pass,
+     *  when the idle worker's bell (Bugs08 SCHED-9) has the waiter running
+     *  -- a read there was 0 after 1,900 of 2,000 one-millisecond waits,
+     *  and 194 to 470 before the bell, each free again within the same
+     *  millisecond.  The one read was 0 in one run of two.
      */
     snprintf(text, sizeof text,
-        "| s t0 |\n"
+        "| s t0 t1 ap |\n"
         "s := Semaphore new.\n"
         "[(Delay forMilliseconds: 3000) wait. s signal] fork.\n"
         "(Delay forMilliseconds: 100) wait.\n"
         "(Smalltalk snapshotAs: '%s' thenQuit: false) ifTrue: [^'saved'].\n"
         "t0 := Time millisecondClockValue. s wait.\n"
         "(Delay forMilliseconds: 20) wait.\n"
-        "^{'resumed'. (Time millisecondClockValue - t0) < 3200. "
-        "(Delay classPool at: #AccessProtect) instVarAt: 3}\n", snap);
+        "t1 := Time millisecondClockValue.\n"
+        "ap := Delay classPool at: #AccessProtect.\n"
+        "[(ap instVarAt: 3) = 1 or: [Time millisecondClockValue - t1 > 1000]]\n"
+        "    whileFalse: [Processor yield].\n"
+        "^{'resumed'. t1 - t0 < 3200. ap instVarAt: 3}\n", snap);
     snprintf(image, sizeof image, "%s.im", snap);
     snprintf(changes, sizeof changes, "%s.changes", snap);
     unlink(image);
