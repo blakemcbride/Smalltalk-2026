@@ -1469,6 +1469,46 @@ collect_for_bytes(void)
     OM_mourn_wake();
 }
 
+/*
+ *  A collection for a refused allocation, once however many are refused
+ *  together (Bugs08 OM-5).
+ *
+ *  When the free chain runs dry at the threshold, every worker whose
+ *  magazine empties in the next few microseconds finds the same dry chain,
+ *  and each asked for a whole collection of its own; the safepoint served
+ *  them one after another, and each, on getting it, walked the whole table
+ *  to free the handful of objects made since the one before had released
+ *  -- eight allocating processes on eight workers ran 28 to 35 collections
+ *  of which 22 to 30 freed fewer than a thousand objects, stopping the
+ *  world four times as long as the productive ones needed.  So the caller
+ *  says which collection it had seen when it was refused, and with the
+ *  world stopped a collection somebody else has made since is not made
+ *  again: the caller retries its allocation either way, which is what the
+ *  code after it always did.  The count is read where the refusal was
+ *  found, and no collection can finish between the two -- the refused
+ *  thread is a running worker, and a safepoint waits for it to park.
+ *  Smalltalk garbageCollect, the image writer and the test oracle collect
+ *  unconditionally, through OM_collect.
+ */
+static st_atomic_uint   collections_run;    /*  st_om_collections, shared  */
+
+static uint32_t
+collect_unless_since(void *user)
+{
+    uint32_t    seen = *(const uint32_t *) user;
+
+    if ((uint32_t) ST_load_relaxed(&collections_run) != seen)
+        return 0;
+    return collect_at_safepoint(NULL);
+}
+
+static void
+collect_unless_collected(uint32_t seen)
+{
+    (void) WORKER_at_safepoint(collect_unless_since, &seen);
+    OM_mourn_wake();
+}
+
 static st_oop
 instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
             size_t bytes)
@@ -1534,8 +1574,10 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
          *  NOTHING because the first already did -- and gives up, with the
          *  memory it needed sitting there free.  What the collection
          *  freed is not the question; whether the retry succeeds is.
+         *  And not a second collection if another thread's has finished
+         *  since this one was refused (Bugs08 OM-5).
          */
-        (void) OM_collect();
+        collect_unless_collected((uint32_t) ST_load_relaxed(&collections_run));
         head = (om_header *) calloc(1, sizeof *head + bytes);
         if (!head)
             return ST_OOP_INVALID;
@@ -1607,6 +1649,8 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
          *  table lock across that deadlocks against any worker that reaches
          *  its safepoint by way of an allocation.
          */
+        uint32_t    seen = (uint32_t) ST_load_relaxed(&collections_run);
+
         ST_mutex_unlock(&table_lock);
         /*
          *  Again: collect, then retry regardless of what it freed.  This
@@ -1615,9 +1659,12 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
          *  entries free", once in a dozen runs of the scaling benchmark
          *  with thirty-one workers, which is exactly the shape of two
          *  collections racing.  One worker's entire share of the work
-         *  vanished and the answer came out short.
+         *  vanished and the answer came out short.  Unless a collection
+         *  has finished since the table was found full: the herd of
+         *  workers that found it full together collects once (Bugs08
+         *  OM-5).
          */
-        (void) OM_collect();
+        collect_unless_collected(seen);
         ST_mutex_lock(&table_lock);
         /*
          *  Past the ceiling with no lift of its own, what the retry finds
@@ -3371,6 +3418,7 @@ collect_at_safepoint(void *unused)
         mark_capacity = want;
     }
     ++st_om_collections;
+    ST_store_relaxed(&collections_run, st_om_collections);
     /*
      *  Then, before anything reads the table or the counts: fold in every
      *  worker's deltas and hand back every magazine.  Every worker is

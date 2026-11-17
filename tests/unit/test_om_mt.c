@@ -1707,6 +1707,62 @@ om3_collects_with_the_heap_full(void)
 }
 #endif
 
+/*
+ *  Bugs08 OM-5.  Eight workers making one-object cycles find the free
+ *  chain dry at the threshold within microseconds of each other, and each
+ *  asked for a whole collection of its own: the first freed the 128K
+ *  entries and the rest, served one after another, walked the table to
+ *  free the few made since.  A collection that finds another finished
+ *  since its caller was refused is not made, so every collection frees
+ *  about a threshold's worth.
+ */
+#define OM5_WORKERS     8u
+#define OM5_EACH        400000u
+
+static void
+om5_worker(st_worker *self, void *user)
+{
+    uint32_t    i;
+
+    (void) self;
+    (void) user;
+    for (i = 0; i < OM5_EACH; ++i) {
+        st_oop  p;
+
+        WORKER_poll();
+        OM_epoch_step();
+        p = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+        if (OM_is_object(p))
+            OM_store_pointer(0, p, p);
+    }
+}
+
+static void
+om5_one_collection_per_crossing(void)
+{
+    uint32_t    collections;
+    uint32_t    freed;
+
+    printf("  Bugs08 OM-5: a herd of refused workers collects once\n");
+    (void) OM_collect();                /*  from a known start  */
+    collections = st_om_collections;
+    freed       = st_om_reclaimed;
+    CHECK_EQ_INT(WORKER_start(OM5_WORKERS, om5_worker, NULL), 0);
+    WORKER_stop();
+    collections = st_om_collections - collections;
+    freed       = st_om_reclaimed - freed;
+    printf("    %u workers, %u cycles: %u collections freeing %u, %u a"
+           " collection\n", OM5_WORKERS, OM5_WORKERS * OM5_EACH, collections,
+           freed, collections ? freed / collections : 0);
+    CHECK(collections > 0);
+    /*
+     *  A threshold's worth is 128K entries less what is alive (a few
+     *  thousand here); one collection in two for nothing halves it.
+     */
+    CHECK(collections > 0 && freed / collections > 100000u);
+    (void) OM_collect();
+}
+
 /*  Set, or with NULL remove, an environment variable OM_init reads.  */
 static void
 set_env(const char *name, const char *value)
@@ -1816,6 +1872,7 @@ test_bugs8l_om(void)
 #ifdef OM3_ADDRESS_SPACE_TEST
     om3_collects_with_the_heap_full();
 #endif
+    om5_one_collection_per_crossing();
 }
 
 int
