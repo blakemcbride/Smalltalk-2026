@@ -7188,6 +7188,94 @@ bugs8_interp7(void)
                    "process and not the pool");
 }
 
+/*
+ *  Bugs08 COMP-24: the audit's restart loop, in miniature.  An image run
+ *  with -serve is never saved, and each start's first request for a
+ *  service loads its Tonel file and appends its source to the changes
+ *  file: the file grew by the back end's size on every start, until it
+ *  passed the 4194304 bytes a source position can reach and every service
+ *  failed to compile, for good.  Now a start cuts the file back to the
+ *  length it had when the image was saved, keeping what it cut as
+ *  `<changes>.unsaved'.  Three starts of a private image each serve
+ *  Adder through a RestServer and the image's own Socket and find its
+ *  source; the changes file is as long after each start as after the
+ *  first, and `.unsaved' holds one start's worth.  Before: 731, 1462 and
+ *  2193 bytes, and no `.unsaved'.
+ */
+static void
+bugs8l_comp24(void)
+{
+    static char out[65536];
+    const char *image = fixture("bugs8l-c24.im");
+    const char *batch = fixture("bugs8l-c24-batch.st");
+    char        changes[1024];
+    char        unsaved[1100];
+    char        command[2048];
+    struct stat st;
+    long long   built;
+    long long   after[3];
+    long long   kept;
+    int         k;
+
+    snprintf(changes, sizeof changes, "%s.changes", image);
+    snprintf(unsaved, sizeof unsaved, "%s.unsaved", changes);
+    unlink(changes);
+    unlink(unsaved);
+    snprintf(command, sizeof command,
+             "%s -bootstrap -profile profiles/st2026.profile "
+             "-startup \"$(cat %s)\" -o %s 2>&1", st2026, STARTUP, image);
+    run(command, out, sizeof out);
+    built = stat(changes, &st) == 0 ? (long long) st.st_size : -1;
+    if (write_file(batch,
+            "| crlf server sock body buf n reply | "
+            "crlf := String with: (Character value: 13) with: (Character value: 10). "
+            "server := RestServer new port: 0; bindAddress: '127.0.0.1'; "
+            "backendDirectory: 'tests/rest-backend'; requireAuthentication: false; "
+            "name: 'comp24'; yourself. server start. "
+            "body := '{\"_class\":\"services.Adder\",\"_method\":\"addNumbers\","
+            "\"num1\":3,\"num2\":4}'. "
+            "sock := Socket connectTo: '127.0.0.1' port: server port. "
+            "sock send: 'POST /rest HTTP/1.1', crlf, 'Host: x', crlf, "
+            "'Content-Type: application/json', crlf, 'Content-Length: ', "
+            "body size printString, crlf, 'Connection: close', crlf, crlf, body. "
+            "buf := String new: 4000. n := sock receiveInto: buf timeout: 20000. "
+            "sock close. server stop. "
+            "reply := n isNil ifTrue: [''] ifFalse: [buf copyFrom: 1 to: n]. "
+            "'served ', ((reply indexOfSubCollection: '\"num3\":7' startingAt: 1)"
+            " > 0) printString\n"
+            "'source ', ((((Smalltalk at: #Adder) sourceCodeAt: #addNumbers) "
+            "asString indexOfSubCollection: 'num1' startingAt: 1) > 0) printString\n")
+        != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL COMP-24: cannot write the batch\n");
+        return;
+    }
+    for (k = 0; k < 3; ++k) {
+        snprintf(command, sizeof command,
+                 ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s -serve %s -workers 2"
+                 " \"$(cat %s)\" 2>&1", st2026, image, batch);
+        run(command, out, sizeof out);
+        expect(out, "==> 'served true'", "COMP-24 the service answers");
+        expect(out, "==> 'source true'", "COMP-24 with its source");
+        if (k > 0)
+            expect(out, "bytes compiled since the image was",
+                   "COMP-24 the cut is said");
+        after[k] = stat(changes, &st) == 0 ? (long long) st.st_size : -1;
+    }
+    kept = stat(unsaved, &st) == 0 ? (long long) st.st_size : -1;
+    ++st_test_checks;
+    if (built < 0 || after[0] <= built || after[1] != after[0]
+     || after[2] != after[0] || kept != after[0] - built) {
+        ++st_test_failures;
+        printf("  FAIL COMP-24: the changes file was %lld bytes built and "
+               "%lld, %lld, %lld after three starts, and .unsaved %lld; "
+               "want each start's the same and .unsaved one start's\n",
+               built, after[0], after[1], after[2], kept);
+    }
+    unlink(unsaved);
+}
+
 int
 main(void)
 {
@@ -7890,6 +7978,7 @@ main(void)
     bugs8_om16();
     bugs8_sched9();
     bugs8_interp7();
+    bugs8l_comp24();
 
     unlink(IMAGE);
     unlink(BATCH);

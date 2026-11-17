@@ -54,6 +54,15 @@ extern int  ST_changes_lock_fd;
 int     ST_replace_changes_file(const char *from, const char *to);
 
 /*
+ *  What primitive 97 calls just before it writes the image, every other
+ *  worker parked: the driver's note of what it has to know, at a later
+ *  start, about the moment the image was saved -- the length of the
+ *  changes file, which a -serve start cuts the file back to (src/main.c,
+ *  note_changes_length; Bugs08 COMP-24).  NULL when nobody has set it.
+ */
+extern void (*ST_before_snapshot)(void);
+
+/*
  *  Run the primitive implied by a special-selector bytecode (176 to 207).
  *  Returns 1 if it answered, in which case no send takes place.
  */

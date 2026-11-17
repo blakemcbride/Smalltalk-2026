@@ -668,7 +668,12 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 the file a start of it will open is this image's own changes file:
 	 the image on disk and the file agree again, which is what lets
 	 condenseChanges keep the file as `.old' once more (Bugs08
-	 FILES-15)."
+	 FILES-15).
+
+	 And ChangesFileStamps is made three long first, so that primitive 97
+	 has somewhere to note how long the changes file is as it writes the
+	 image: a -serve start cuts the file back to that length (Bugs08
+	 COMP-24; see changesFileStamps)."
 	| justSnapped imageFile finalizer socket clocks held |
 	Cursor execute show.
 	self logChange: '''----SNAPSHOT----'''.
@@ -680,6 +685,7 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	Transcript cr; show: 'Snapshot at: ', Time dateAndTimeNow printString.
 	clocks := Delay snapshotClocks.
 	held := Array new: 1.
+	self changesFileStamps.
 	[Delay preSnapshot: held.
 	 Cursor wait show.
 	 "Name the file for primitive 97, which is how beSnapshotFile and
@@ -828,9 +834,21 @@ SystemDictionary >> changesFileStamps [
 	 the id of the condense that wrote the changes file the methods point
 	 into, and the id the image on disk was saved with -- each nil for a
 	 file no condense wrote.  See condenseChanges (Bugs08 FILES-15); the
-	 VM reads the first at start-up and sets the second to it."
-	^self at: #ChangesFileStamps
-		ifAbsent: [self at: #ChangesFileStamps put: (Array new: 2)]
+	 VM reads the first at start-up and sets the second to it.
+
+	 And third, the length of the changes file when the image on disk was
+	 written, or nil: the VM notes it as it writes the image, and a -serve
+	 start cuts the file back to it, keeping what it cuts as
+	 `<changes>.unsaved' (src/main.c, cut_back_the_changes_file; Bugs08
+	 COMP-24).  An Array of two, from an image saved before there was a
+	 third, is lengthened here, which is why snapshotAs:thenQuit: asks."
+	| stamps longer |
+	stamps := self at: #ChangesFileStamps ifAbsent: [nil].
+	stamps isNil ifTrue: [^self at: #ChangesFileStamps put: (Array new: 3)].
+	stamps size >= 3 ifTrue: [^stamps].
+	longer := Array new: 3.
+	1 to: stamps size do: [:i | longer at: i put: (stamps at: i)].
+	^self at: #ChangesFileStamps put: longer
 ]
 
 { #category : '*System-Snapshot' }

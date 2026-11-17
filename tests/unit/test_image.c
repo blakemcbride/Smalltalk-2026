@@ -3750,7 +3750,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3403350);
+    check_integer("(SourceFiles at: 1) contents size", 3404252);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -6853,8 +6853,11 @@ test_bugs3_hashing(void)
  *  remembered.  So this drives the real binary the way a person does --
  *  build an image with one method compiled into it, run it once compiling
  *  a second, run it AGAIN from the same image compiling a third -- and
- *  reads the changes file back: all three records must be there.  Before
- *  the fix the second session wrote over the first's record.
+ *  reads the changes file back: the first and third records must be
+ *  there, and the second in <changes>.unsaved, where the third session's
+ *  start moved what was written since the image was saved (Bugs08
+ *  COMP-24; main.c, cut_back_the_changes_file).  Before the fix the
+ *  second session wrote over the first's record.
  *
  *  The sessions run under -serve with a startup that evaluates the
  *  argument, which exits when the expression has been evaluated; -run
@@ -6872,11 +6875,14 @@ check_changes_file_survives_a_restart(void)
     char        dir[] = "/tmp/st2026-bugs3-b20-XXXXXX";
     char        image[256];
     char        changes[256];
+    char        unsaved[300];
     char        command[2048];
     char       *text;
+    char       *cut;
     long        length;
     FILE       *f;
     int         ok;
+    int         pass;
 
     ++st_test_checks;
     if (access(st_test_binary(), X_OK) != 0) {
@@ -6894,6 +6900,7 @@ check_changes_file_survives_a_restart(void)
     }
     snprintf(image, sizeof image, "%s/b20.im", dir);
     snprintf(changes, sizeof changes, "%s/b20.im.changes", dir);
+    snprintf(unsaved, sizeof unsaved, "%s.unsaved", changes);
     snprintf(command, sizeof command,
              "\"$ST2026\" -bootstrap -profile " PROFILE " -startup \"%s\""
              " -eval \"Object compile: 'zzBootA ^ 42' classified: 'b20'\""
@@ -6912,6 +6919,7 @@ check_changes_file_survives_a_restart(void)
         (void) system(command);
     }
     text = NULL;
+    cut = NULL;
     length = 0;
     f = ok ? fopen(changes, "rb") : NULL;
     if (f) {
@@ -6923,15 +6931,30 @@ check_changes_file_survives_a_restart(void)
         }
         fclose(f);
     }
-    if (!text || !strstr(text, "zzBootA ^ 42") || !strstr(text, "zzBootB ^ 43")
-     || !strstr(text, "zzBootC ^ 44")) {
+    f = ok ? fopen(unsaved, "rb") : NULL;
+    if (f) {
+        if (fseek(f, 0, SEEK_END) == 0 && (length = ftell(f)) > 0
+         && fseek(f, 0, SEEK_SET) == 0
+         && (cut = malloc((size_t) length + 1)) != NULL) {
+            length = (long) fread(cut, 1, (size_t) length, f);
+            cut[length] = '\0';
+        }
+        fclose(f);
+    }
+    pass = text && strstr(text, "zzBootA ^ 42") && strstr(text, "zzBootC ^ 44")
+        && cut && strstr(cut, "zzBootB ^ 43");
+    if (!pass) {
         ++st_test_failures;
-        printf("  FAIL the changes file of a restarted image should hold all"
-               " three methods; it holds:\n%s\n", text ? text : "(nothing)");
+        printf("  FAIL the changes file of a restarted image should hold the"
+               " saved method and the last session's, and .unsaved the one"
+               " before; they hold:\n%s\n--\n%s\n", text ? text : "(nothing)",
+               cut ? cut : "(nothing)");
     }
     free(text);
+    free(cut);
     unlink(image);
     unlink(changes);
+    unlink(unsaved);
     rmdir(dir);
 }
 
@@ -16024,27 +16047,33 @@ test_bugs8l_4a(void)
             }
 
             /*
-             *  COMP-24.  A served image whose changes file has passed 3.5
-             *  MB says so as it starts, and what to do; one well short of
-             *  it says nothing.  Before: nothing, until the file passed
-             *  4194304 and every service failed to compile, on every
-             *  start.
+             *  COMP-24.  A served image whose changes file had passed 3.5
+             *  MB when it was saved says so as it starts, and what to do;
+             *  one well short of it says nothing.  The long one is a file
+             *  already there when -o wrote the image, which keeps it, so
+             *  that its length is the length saved with the image: a -serve
+             *  start cuts away what was appended after the save (see
+             *  test_serve_faults).  Before: nothing, until the file passed
+             *  4194304 and every service failed to compile, on every start.
              */
             snprintf(command, sizeof command,
                      "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
+                     " -startup 'Smalltalk quitPrimitive' -o %s/q.im"
+                     " >/dev/null 2>&1; "
+                     "echo quiet=$(\"$ST2026\" -serve %s/q.im -workers 1 2>&1"
+                     " | grep -c 4194304); "
+                     "head -c 3700000 /dev/zero | tr '\\0' ' ' >%s/s.im.changes; "
+                     "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
                      " -startup 'Smalltalk quitPrimitive' -o %s/s.im"
                      " >/dev/null 2>&1; "
-                     "echo quiet=$(\"$ST2026\" -serve %s/s.im -workers 1 2>&1"
-                     " | grep -c 4194304); "
-                     "head -c 3700000 /dev/zero | tr '\\0' ' ' >>%s/s.im.changes; "
                      "\"$ST2026\" -serve %s/s.im -workers 1 2>&1",
-                     cwd, dir, dir, dir, dir);
+                     cwd, dir, dir, dir, cwd, dir, dir);
             bugs7f_shell(dir, command, text, sizeof text);
             bugs7f_expect(text, "quiet=0",
                           "COMP-24 a short changes file is quiet");
             bugs7f_expect(text, "s.im.changes is 3700000 bytes",
                           "COMP-24 a nearly full changes file is named");
-            bugs7f_expect(text, "Smalltalk condenseChanges",
+            bugs7f_expect(text, "Smalltalk\nst2026: condenseChanges",
                           "COMP-24 and the remedy given");
 
             snprintf(command, sizeof command, "rm -rf '%s'", dir);

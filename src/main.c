@@ -60,6 +60,7 @@ static uint64_t evaluate_budget = EVAL_BYTECODE_BUDGET;
 #include <math.h>
 #include <string.h>
 #include <stdarg.h>
+#include <limits.h>
 #include <errno.h>
 #ifndef ST_WINDOWS
 #include <signal.h>
@@ -962,6 +963,175 @@ put_back_the_changes_file(const char *image_path)
                 "st2026: methods changed before the condense may show the\n"
                 "st2026: wrong source.\n",
                 path);
+}
+
+/*
+ *  A -serve start cuts the changes file back to the length it had when the
+ *  image was saved, and keeps what it cut as `<changes>.unsaved' (Bugs08
+ *  COMP-24).
+ *
+ *  An image run with -serve is never saved, so each start begins from the
+ *  same image and loads the same Tonel services on their first requests,
+ *  and the reader appends each one's source to the changes file -- after
+ *  everything the starts before it appended, sources that no image points
+ *  at.  Nothing took them out: the file grew by the size of the back end
+ *  on every start, and once it passed the 4194304 bytes a method's source
+ *  position can reach, every compile was refused and every service failed
+ *  to load, on every start, for good -- eleven starts for a 400 KB back
+ *  end.
+ *
+ *  So the length of the changes file is noted in the image as the image is
+ *  written: the third element of the global ChangesFileStamps, set by
+ *  note_changes_length below, which primitive 97 calls with every other
+ *  worker parked and -o calls before it writes.  Here, with the image
+ *  loaded and before anything runs, a file longer than that has had
+ *  appended to it what runs since the save compiled and did not save --
+ *  the starts of this server, or a -run that quit without saving.  None of
+ *  it is anything this image points into.  It is moved to
+ *  `<changes>.unsaved', which holds the last run's and replaces the run
+ *  before's, so that the record of last resort for a change made in a
+ *  served image survives one restart; and the file is cut back.
+ *
+ *  Only when the file is the one the image was saved with: when a condense
+ *  after the save left it with another condense's id and no `.old' to put
+ *  back (put_back_the_changes_file), the noted length is of another file,
+ *  and nothing is cut.  Not when the file cannot be written, which
+ *  keep_changes_in_memory_if_unwritable, next, deals with.  Not for an
+ *  image saved before there was a third element, which notes nothing.
+ *  Not for -run: there the image is saved, and the tail is the run's own.
+ *  The cut is a copy of the head put in the file's place by the replace
+ *  that carries this process's lock onto it, as put_back_the_changes_file
+ *  puts `.old' back, so a failure part way leaves the file as it was.
+ */
+static void
+note_changes_length(void)
+{
+    st_oop  stamps = image_global("ChangesFileStamps");
+    st_oop  files = image_global("SourceFiles");
+    st_oop  page;
+    st_oop  file;
+    st_oop  name;
+    char    path[1024];
+    int64_t size = -1;
+
+    if (!is_instance(stamps) || !OM_pointer_bit(stamps)
+     || OM_fetch_word_length(stamps) < 3)
+        return;
+    /*
+     *  The file the image names, by the chain name_changes_file_after
+     *  follows.  A changes stream that is not a file (an image built
+     *  without -o, or one whose file could not be written) notes nil: there
+     *  is nothing on disk to cut.
+     */
+    if (is_instance(files) && OM_pointer_bit(files)
+     && OM_fetch_word_length(files) >= 2
+     && fetch_named(OM_fetch_pointer(1, files), "page", &page)
+     && fetch_named(page, "file", &file)
+     && fetch_named(file, "fileName", &name)
+     && is_instance(name) && !OM_pointer_bit(name)) {
+        OM_string_of(name, path, sizeof path);
+        size = file_size_of(path);
+    }
+    OM_store_pointer(2, stamps,
+                     size >= 0 ? OM_int_oop((st_int) size) : ST_NIL);
+}
+
+/*  Copy bytes start to end of one file into another, made anew.  */
+static int
+copy_range(const char *from, const char *to, int64_t start, int64_t end)
+{
+    static char buffer[65536];
+    FILE       *in;
+    FILE       *out;
+    int64_t     left = end - start;
+    int         failed = 0;
+
+    if (start < 0 || start > LONG_MAX || left < 0)
+        return -1;
+    in = ST_fopen(from, "rb");
+    if (!in)
+        return -1;
+    out = fseek(in, (long) start, SEEK_SET) == 0 ? ST_fopen(to, "wb") : NULL;
+    if (!out) {
+        int saved = errno;
+
+        fclose(in);
+        errno = saved;
+        return -1;
+    }
+    while (left > 0) {
+        size_t  want = left < (int64_t) sizeof buffer
+                           ? (size_t) left : sizeof buffer;
+        size_t  n = fread(buffer, 1, want, in);
+
+        if (n == 0 || fwrite(buffer, 1, n, out) != n) {
+            failed = 1;
+            break;
+        }
+        left -= (int64_t) n;
+    }
+    if (fclose(out) != 0)
+        failed = 1;
+    fclose(in);
+    return failed ? -1 : 0;
+}
+
+static void
+cut_back_the_changes_file(const char *image_path)
+{
+    st_oop  stamps = image_global("ChangesFileStamps");
+    st_oop  noted;
+    st_oop  id;
+    int64_t saved;
+    int64_t size;
+    char    path[1024];
+    char    unsaved[1040];
+    char    cutting[1040];
+    char    want[64];
+    char    have[64];
+    FILE   *f;
+
+    if (changes_file_of(image_path, path, sizeof path) <= 0
+     || !is_instance(stamps) || !OM_pointer_bit(stamps)
+     || OM_fetch_word_length(stamps) < 3)
+        return;
+    noted = OM_fetch_pointer(2, stamps);
+    if (!OM_is_int(noted) || OM_int_value(noted) < 0)
+        return;
+    saved = (int64_t) OM_int_value(noted);
+    size = file_size_of(path);
+    if (size <= saved)
+        return;
+    want[0] = '\0';
+    id = OM_fetch_pointer(0, stamps);
+    if (is_instance(id) && !OM_pointer_bit(id))
+        OM_string_of(id, want, sizeof want);
+    condensed_id_of(path, have, sizeof have);
+    if (strcmp(have, want) != 0)
+        return;                 /*  not the file the image was saved with  */
+    f = ST_fopen(path, "ab");
+    if (!f)
+        return;                 /*  see keep_changes_in_memory_if_unwritable  */
+    fclose(f);
+    snprintf(unsaved, sizeof unsaved, "%s.unsaved", path);
+    snprintf(cutting, sizeof cutting, "%s.cutting", path);
+    if (copy_range(path, unsaved, saved, size) != 0
+     || copy_range(path, cutting, 0, saved) != 0
+     || ST_replace_changes_file(cutting, path) != 0) {
+        int reason = errno;
+
+        (void) ST_remove(cutting);
+        fprintf(stderr,
+                "st2026: %s cannot be cut back to the %lld bytes\n"
+                "st2026: the image was saved with (%s), and goes on growing.\n",
+                path, (long long) saved, strerror(reason));
+        return;
+    }
+    fprintf(stderr,
+            "st2026: %s: the %lld bytes compiled since the image was\n"
+            "st2026: saved are moved to %s, and the file is cut\n"
+            "st2026: back to the %lld bytes it was saved with.\n",
+            path, (long long) (size - saved), unsaved, (long long) saved);
 }
 
 /*
@@ -1938,17 +2108,13 @@ watch_the_stop(void)
  *  A word on standard error when a served image's changes file is near the
  *  4194304 bytes a method's source position can reach (Bugs08 COMP-24).
  *
- *  A -serve run never saves its image, so each start begins from the same
- *  image, loads the same service files on their first requests, and
- *  appends their sources to the changes file after everything the starts
- *  before it appended -- sources no image points at.  Nothing takes them
- *  out, and once the file passes the limit every compile is refused: every
- *  service fails to load, on every start, for good, and the refusal
- *  named only "source file 2".  Keeping a served image's sources out of
- *  the file -- cutting it back at start to its length at the save, or
- *  pointing a Tonel-loaded method into its Tonel file -- is a larger
- *  change than this; this says, while there is still room, what is
- *  happening and what to do about it, as the refusal in
+ *  cut_back_the_changes_file, above, takes away what the starts of a
+ *  served image append; what is left is the file the image was saved
+ *  with, which can itself be near the limit, and each start appends its
+ *  services to it.  Past the limit every compile is refused, so every
+ *  service fails to load, on every start, and the refusal named only
+ *  "source file 2".  This says so while there is still room, and what to
+ *  do about it, as the refusal in
  *  CompiledMethod>>checkSourcePosition:inFile: now does at the limit.
  */
 #define CHANGES_NEARLY_FULL     (3584LL * 1024)     /*  3.5 MB of 4  */
@@ -1967,11 +2133,9 @@ warn_if_changes_nearly_full(const char *image_path)
     fprintf(stderr,
             "st2026: %s is %lld bytes; a method's source must start before\n"
             "st2026: byte 4194304, and past it nothing compiles -- not even\n"
-            "st2026: a service loading for its first request.  -serve never\n"
-            "st2026: saves the image, so every start adds the sources of\n"
-            "st2026: the services it loads again.  Build the image again,\n"
-            "st2026: or open it with -run, send Smalltalk condenseChanges,\n"
-            "st2026: and save it.\n",
+            "st2026: a service loading for its first request.  Build the\n"
+            "st2026: image again, or open it with -run, send Smalltalk\n"
+            "st2026: condenseChanges, and save it.\n",
             path, (long long) size);
 }
 
@@ -2015,6 +2179,7 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
     }
     keep_the_changes_file();
     put_back_the_changes_file(path);
+    cut_back_the_changes_file(path);
     keep_changes_in_memory_if_unwritable(path);
     warn_if_changes_nearly_full(path);
     SCHED_reset();
@@ -3231,6 +3396,17 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
             == ST_OOP_INVALID)
             fprintf(stderr, "st2026: could not close the image's files before "
                             "saving: %s\n", err);
+        /*
+         *  And the length of the changes file goes into the image, as a
+         *  snapshot from inside it notes it, for a -serve start to cut the
+         *  file back to (Bugs08 COMP-24; see cut_back_the_changes_file).
+         *  Asked for by a send, which makes the global three long; a
+         *  profile without the System package has nothing to note it in.
+         */
+        (void) evaluate("(Smalltalk respondsTo: #changesFileStamps) "
+                        "ifTrue: [Smalltalk changesFileStamps]",
+                        err, sizeof err);
+        note_changes_length();
         if (OM_image_save(out_path, err, sizeof err) != 0) {
             fprintf(stderr, "st2026: %s\n", err);
             return 1;
@@ -3722,6 +3898,11 @@ main(int argc, char **argv)
      *  it arrived as `?' (Bugs07 X-24).  Elsewhere this is argv.
      */
     argv = ST_utf8_arguments(argc, argv);
+    /*
+     *  What a snapshot from inside the image notes before it writes
+     *  (Bugs08 COMP-24; see cut_back_the_changes_file).
+     */
+    ST_before_snapshot = note_changes_length;
     for (i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "--help")) {
             usage(argv[0]);

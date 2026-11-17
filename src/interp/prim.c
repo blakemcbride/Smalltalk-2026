@@ -4084,6 +4084,9 @@ primitive_directory_command(void)
  */
 static char     snapshot_path[ST_PATH_BUFFER];
 
+/*  See prim.h.  */
+void          (*ST_before_snapshot)(void) = NULL;
+
 static int
 primitive_be_snapshot_file(void)
 {
@@ -4214,6 +4217,13 @@ primitive_snapshot(void)
                         "the processes being stopped\n", snapshot_path);
         return 0;
     }
+    /*
+     *  And the driver notes what it needs to know of the save, with
+     *  nothing running that could append to the changes file in between
+     *  (Bugs08 COMP-24; see prim.h).
+     */
+    if (ST_before_snapshot)
+        ST_before_snapshot();
     if (OM_image_save(snapshot_path, err, sizeof err) != 0) {
         SCHED_unpublish_holds();
         SCHED_thaw();

@@ -601,7 +601,10 @@ The changes file beside the image cannot be written, so \ct{st2026} says so
 once on standard error and keeps the source of what the run compiles---each
 service read from its file, a method accepted---in memory instead, with
 everything the changes file already held. A service's source is its file,
-so nothing is lost when the server stops.
+so nothing is lost when the server stops. Where the file can be written, each
+start cuts it back to the length the image was saved with and keeps what it
+cut as \ct{<changes>.unsaved}, so a server restarted every day does not fill
+it with the same services' source; Chapter~\ref{ch:keeping} says more.
 
 \begin{stnote}
 The startup is baked in at bootstrap and not given to \ct{-serve}, because

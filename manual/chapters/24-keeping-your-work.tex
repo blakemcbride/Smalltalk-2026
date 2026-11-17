@@ -130,13 +130,19 @@ newer than the image, puts \ct{.old} back in its place and says so on the
 terminal, and the saved image goes on working with the file it was saved
 with.
 
-An image run with \ct{-serve} is never saved, so each start appends the
-source of every service it loads to the changes file again, after what the
-starts before it appended, and nothing takes it out. When the file passes
-three and a half megabytes, \ct{-serve} says so as it starts. Build the image
-again, or open it with \ct{-run}, send \ct{Smalltalk condenseChanges} and save
-it, before the file reaches four: past that nothing compiles, and a service
-is compiled when its first request arrives.
+An image run with \ct{-serve} is never saved, so the source of every
+service a run loads is appended to the changes file after the length the
+image was saved with, where no start of the image will look. Each start of
+\ct{-serve} cuts the file back to that length and says so, and moves what it
+cut to \ct{<changes>.unsaved}, which holds the last run's in place of the one
+before. So does anything a \ct{-run} of the image compiled and did not save:
+save before serving what you want to keep, and keep a service's source in the
+Tonel file it is loaded from. When the file the image was saved with has
+passed three and a half megabytes, \ct{-serve} says that too as it starts.
+Build the image again, or open it with \ct{-run}, send
+\ct{Smalltalk condenseChanges} and save it, before the file reaches four: past
+that nothing compiles, and a service is compiled when its first request
+arrives.
 
 \section{Filing out}
 
