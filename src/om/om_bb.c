@@ -257,6 +257,25 @@ release_gap(unsigned segment, uint32_t from, uint32_t to)
 }
 
 /*
+ *  Give a dead object's chunk to the free lists.
+ *
+ *  An object loaded across the end of its segment (see
+ *  OM_rebuild_free_lists) gives back only the part inside it: a free chunk
+ *  lives on one segment's lists, and the location of what is left after an
+ *  allocation from it is sixteen bits, which would wrap to the bottom of
+ *  the segment.  The words past the end are free all the same, and the next
+ *  sweep that makes the lists again finds them.
+ */
+static void
+release_object_chunk(unsigned segment, uint16_t location, uint32_t total)
+{
+    if ((uint32_t) location + total > ST_SEGMENT_WORDS)
+        total = ST_SEGMENT_WORDS - location;
+    if (total >= 2)
+        free_chunk_add(segment, location, total);
+}
+
+/*
  *  Rebuild the free lists and the object-table free chain from the loaded
  *  image.  Sorting live objects by address per segment turns the gaps
  *  between them into the free chunks.
@@ -282,6 +301,7 @@ OM_rebuild_free_lists(void)
     uint32_t    entry;
     unsigned    segment;
     uint32_t    i;
+    uint32_t    carried = 0;        /*  where the last chunk ended  */
 
     memset(free_lists, 0, sizeof free_lists);
     ot_free_head = ST_OOP_INVALID;
@@ -312,10 +332,25 @@ OM_rebuild_free_lists(void)
      *  that begins at 0 gives up its first word.  A chunk also needs two
      *  words to hold its own size and link, so anything smaller is simply
      *  left stranded -- the Blue Book does the same.
+     *
+     *  A chunk may run on past the end of its segment.  The Xerox object
+     *  space is one flat run of words, and the 1983 image has three objects
+     *  that cross a boundary: an Array at segment 0, location 65529, ten
+     *  words long; a WordArray in segment 1 and a String in segment 2.
+     *  Each segment's walk began at location 0 as though nothing could
+     *  reach into it from below, so the words those three hold past the
+     *  boundary were handed to the free lists as the gap before the next
+     *  segment's first object -- and the size and link of a free chunk were
+     *  written over them as the image loaded: the Array's last two
+     *  elements, a word of the WordArray and two of the String's
+     *  characters came out of the loader different from the file, and the
+     *  chunk was there for the next allocation to put an object on top of
+     *  the rest.  So the walk carries the end of the last chunk from one
+     *  segment into the next and starts that segment's free space there.
      */
     for (segment = 0; segment < ST_HEAP_SEGMENTS; ++segment) {
         uint32_t    base = (uint32_t) segment << 16;
-        uint32_t    next_free = 0;
+        uint32_t    next_free = carried > base ? carried - base : 0;
 
         for (i = 0; i < count; ++i) {
             uint32_t    addr = starts[i];
@@ -328,6 +363,7 @@ OM_rebuild_free_lists(void)
         }
         /*  Everything past the last object in this segment is free.  */
         release_gap(segment, next_free, ST_SEGMENT_WORDS);
+        carried = base + next_free;
     }
     free(starts);
     return 0;
@@ -493,7 +529,8 @@ OM_collect(void)
 
         if (OM_free_bit(p) || OM_count_bits(p) != 0 || marked[entry >> 1])
             continue;
-        free_chunk_add(OM_segment_bits(p), OM_location(p), OM_size_bits(p));
+        release_object_chunk(OM_segment_bits(p), OM_location(p),
+                             OM_size_bits(p));
         OM_set_free_bit(p, 1);
         OM_set_location(p, ot_free_head);
         ot_free_head = p;
@@ -828,5 +865,5 @@ OM_deallocate(st_oop p)
     OM_set_count_bits(p, 0);
     OM_set_location(p, ot_free_head);
     ot_free_head = p;
-    free_chunk_add(segment, location, total);
+    release_object_chunk(segment, location, total);
 }

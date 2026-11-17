@@ -113,6 +113,78 @@ test_image_loads(void)
 }
 
 /*
+ *  ----------  Objects that cross a segment boundary  ----------
+ *
+ *  The Xerox object space is one flat run of words, and three objects in
+ *  the 1983 image run on past the end of their segment: an Array of eight
+ *  at segment 0, location 65529, a WordArray in segment 1 and a String in
+ *  segment 2.  The sweep that made the free lists started each segment at
+ *  location 0 and handed the words they hold past the boundary to the
+ *  lists, writing a free chunk's size and link over them as the image
+ *  loaded -- five words of the three came out of the loader different
+ *  from the file.  Every live object's words are compared with the file
+ *  here, which is the plainest statement of what a loader is for.
+ */
+static uint32_t
+read_file_words(uint16_t *dst, uint32_t n)
+{
+    FILE           *f = fopen(IMAGE_PATH, "rb");
+    unsigned char   b[2];
+    uint32_t        i;
+
+    if (!f)
+        return 0;
+    if (fseek(f, 512, SEEK_SET) != 0) {
+        fclose(f);
+        return 0;
+    }
+    for (i = 0; i < n && fread(b, 1, 2, f) == 2; ++i)
+        dst[i] = (uint16_t) ((b[0] << 8) | b[1]);
+    fclose(f);
+    return i;
+}
+
+static void
+test_loaded_words_match_file(void)
+{
+    uint32_t    n = st_om_image_object_words;
+    uint16_t   *file = (uint16_t *) malloc(n * sizeof *file);
+    uint32_t    entry;
+    uint32_t    crossing = 0;
+    uint32_t    differ = 0;
+
+    CHECK(file != NULL);
+    if (!file)
+        return;
+    CHECK_EQ_INT(read_file_words(file, n), n);
+    for (entry = 2; entry < st_om_image_ot_words; entry += 2) {
+        st_oop      p = (st_oop) entry;
+        uint32_t    addr;
+        uint32_t    size;
+        uint32_t    i;
+
+        if (OM_free_bit(p))
+            continue;
+        addr = OM_chunk_addr(p);
+        size = OM_size_bits(p);
+        if (OM_location(p) + size > ST_SEGMENT_WORDS)
+            ++crossing;
+        for (i = 0; i < size && addr + i < n; ++i)
+            if (st_om_words[addr + i] != file[addr + i]) {
+                if (differ < 5)
+                    printf("  object %u word %u: %04x in memory, %04x in "
+                           "the file\n", (unsigned) p, i,
+                           st_om_words[addr + i], file[addr + i]);
+                ++differ;
+            }
+    }
+    free(file);
+    printf("  %u objects cross a segment boundary\n", crossing);
+    CHECK_EQ_INT(crossing, 3);
+    CHECK_EQ_INT(differ, 0);
+}
+
+/*
  *  The guaranteed class pointers must name the classes the Blue Book says
  *  they do.  This is an independent check on the instance-variable layout
  *  and on Symbol decoding.
@@ -618,6 +690,37 @@ test_bugs7f_om(void)
     OM_decrease_ref(sem);
 }
 
+/*
+ *  The other half of a crossing object: releasing one.  A free chunk lives
+ *  on one segment's lists, and the location of what an allocation leaves
+ *  of it is sixteen bits, so the ten-word Array at segment 0, location
+ *  65529, freed whole, was a chunk that an eight-word request split with
+ *  its remainder at location 65537 -- which is location 1, nil's class
+ *  word, overwritten with a free chunk's size.  Only the seven words inside
+ *  the segment are given back now.  Last of all, because the Array's holder
+ *  is left pointing at a freed entry.
+ */
+static void
+test_crossing_object_release(void)
+{
+    st_oop      crossing = 9650;
+    st_oop      nil_class = OM_fetch_class(ST_NIL);
+    uint32_t    before;
+    st_oop      a;
+
+    CHECK(OM_is_object(crossing));
+    CHECK_EQ_INT(OM_location(crossing) + OM_size_bits(crossing), 65539);
+    if (!OM_is_object(crossing))
+        return;
+    before = OM_core_left();
+    OM_deallocate(crossing);
+    CHECK_EQ_INT(OM_core_left() - before, 7);
+    a = OM_instantiate_pointers(ST_CLASS_ARRAY, 6);
+    CHECK(OM_is_object(a));
+    CHECK(OM_location(a) + OM_size_bits(a) <= ST_SEGMENT_WORDS);
+    CHECK_EQ_INT(OM_fetch_class(ST_NIL), nil_class);
+}
+
 int
 main(void)
 {
@@ -634,6 +737,7 @@ main(void)
     }
 
     test_image_loads();
+    test_loaded_words_match_file();
     test_guaranteed_class_names();
     test_refcount_histogram();
     test_class_oops();
@@ -642,6 +746,7 @@ main(void)
     test_allocation();
     test_allocation_churn();
     test_bugs7f_om();
+    test_crossing_object_release();
 
     status = ST_TEST_END();
     OM_shutdown();
