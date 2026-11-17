@@ -245,6 +245,40 @@ ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 ]
 
 { #category : '*Kernel-Methods-Fixes' }
+ContextPart >> send: selector to: rcvr with: args super: superFlag [
+	"Simulate the send of selector to rcvr with args, from the class above
+	 my method's when superFlag.  1983's, with its end changed: when no
+	 class has the selector, the interpreter sends rcvr doesNotUnderstand:
+	 with a Message, inside the running process, where an `on:
+	 MessageNotUnderstood do:' handles it and a class's own
+	 doesNotUnderstand: -- a proxy, a forwarding wrapper -- answers it.
+	 1983 raised `Simulated message ... not understood' in the process
+	 doing the simulating instead, outside the simulation, so neither
+	 could be run or stepped (Bugs08 INTERP-3).  The doesNotUnderstand: is
+	 simulated now, looked up from the class the failed lookup started
+	 at, as the interpreter does it; only doesNotUnderstand: itself not
+	 understood is the simulator's own error, as it is the interpreter's."
+	| class meth val |
+	class := superFlag
+		ifTrue: [(self method literalAt: self method numLiterals) value superclass]
+		ifFalse: [rcvr class].
+	[class == nil] whileFalse: [
+		(class includesSelector: selector) ifTrue: [
+			meth := class compiledMethodAt: selector.
+			val := self tryPrimitiveFor: meth receiver: rcvr args: args.
+			val == #primitiveFail ifFalse: [^val].
+			^self activateMethod: meth withArgs: args receiver: rcvr class: class].
+		class := class superclass].
+	selector == #doesNotUnderstand: ifTrue: [
+		^self error: 'Simulated message doesNotUnderstand: not understood'].
+	^self
+		send: #doesNotUnderstand:
+		to: rcvr
+		with: (Array with: (Message selector: selector arguments: args))
+		super: superFlag
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
 ContextPart >> tryPrimitiveFor: method receiver: receiver args: arguments [
 	"Simulate a primitive method, method for the receiver and arguments
 	 given as arguments to this message.  Answer resuming the context if

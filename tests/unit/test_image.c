@@ -978,8 +978,12 @@
  *
  *  3640 -> 3641 with Bugs08 KERNA-13: Date class>>notAYear:, the refusal
  *  of a year that is not a whole number.
+ *
+ *  3641 -> 3642 with Bugs08 INTERP-3: ContextPart>>send:to:with:super:,
+ *  1983's with a simulated doesNotUnderstand: where it raised its own
+ *  error.
  */
-#define LIB_METHODS             3641
+#define LIB_METHODS             3642
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3633,7 +3637,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3347475);
+    check_integer("(SourceFiles at: 1) contents size", 3349066);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15923,6 +15927,19 @@ test_bugs8l_2a(void)
                  "do: [:e | e return: {e receiver. e message selector. "
                  "e message arguments}]) printString",
                  "(3 'zork:' (4 ) )");
+
+    /*
+     *  INTERP-3.  The simulator, finding no method, raised its own Error
+     *  in the process doing the simulating, where the interpreter sends
+     *  doesNotUnderstand: inside the running process.  It simulates the
+     *  doesNotUnderstand: now, so a handler for MessageNotUnderstood in
+     *  the simulated block takes it, as when the block is run.  Before:
+     *  'Simulated message zork: not understood'.
+     */
+    check_string("^([ContextPart runSimulated: [[nil zork: 3] "
+                 "on: MessageNotUnderstood do: [:ex | ex return: 5]]] "
+                 "on: Error do: [:e | e return: e messageText]) printString",
+                 "5");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
