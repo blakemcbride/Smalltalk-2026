@@ -916,8 +916,12 @@
  *
  *  3601 -> 3602 with Bugs08 NET-12: HttpRequest>>isToken:, the method
  *  checked as RFC 9110 writes it.
+ *
+ *  3602 -> 3603 with Bugs08 NET-13: HttpStaticFileHandler>>
+ *  redirectToDirectory:, the 301 for a directory asked for without its
+ *  slash.
  */
-#define LIB_METHODS             3602
+#define LIB_METHODS             3603
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3571,7 +3575,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3300778);
+    check_integer("(SourceFiles at: 1) contents size", 3302882);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17144,6 +17148,50 @@ test_bugs8l_1b(void)
                  "busy close]. ^{r. t0 < 2500. n isNil ifTrue: [nil] ifFalse: [buf "
                  "copyFrom: 1 to: n]} printString",
                  "(0 true 'HTTP/1.1 200 OK' )");
+
+    /*
+     *  NET-13.  A directory asked for without its slash was answered 200
+     *  with its index.html, so the page's relative links resolved one
+     *  level too high; a file asked for with a slash after it was served
+     *  as the file.  Now the first is 301 to the path with its slash, the
+     *  query kept (an absolute-form target redirected by its path, and
+     *  `//sub' to /sub/, not to the host sub), and the second is 404.
+     *  Before: nine times (200 nil ).
+     */
+    {
+        const char *root = st_test_path("bugs8l-net13");
+        char        path[1024];
+        char        expression[2048];
+        FILE       *f;
+
+        mkdir(root, 0755);
+        snprintf(path, sizeof path, "%s/sub", root);
+        mkdir(path, 0755);
+        snprintf(path, sizeof path, "%s/sub/index.html", root);
+        if ((f = fopen(path, "w")) != NULL) {
+            fputs("<p>sub</p>", f);
+            fclose(f);
+        }
+        snprintf(path, sizeof path, "%s/hello.txt", root);
+        if ((f = fopen(path, "w")) != NULL) {
+            fputs("hello world", f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "| h crlf run | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "h := HttpStaticFileHandler on: '%s'. "
+                 "run := [:t | | r | r := h handle: (HttpRequest fromString: 'GET ', t, "
+                 "  ' HTTP/1.1', crlf, 'Host: x', crlf, crlf). {r status. r headerAt: 'Location'}]. "
+                 "^{run value: '/sub'. run value: '/sub?a=1'. run value: '/sub/'. "
+                 "run value: '/hello.txt'. run value: '/hello.txt/'. run value: '/hello.txt///'. "
+                 "run value: 'http://x/sub?b=2'. run value: '//sub'. "
+                 "run value: 'http://x//sub'} printString", root);
+        check_string(expression,
+                     "((301 '/sub/' ) (301 '/sub/?a=1' ) (200 nil ) (200 nil ) "
+                     "(404 nil ) (404 nil ) (301 '/sub/?b=2' ) (301 '/sub/' ) "
+                     "(301 '/sub/' ) )");
+    }
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

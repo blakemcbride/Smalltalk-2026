@@ -308,8 +308,10 @@ answered with `100 Continue` once the declared length is accepted (413 at once
 when it is not, any other expectation 417), so curl and libcurl do not wait
 a second before each large upload, keep-alive with an idle
 timeout, multipart/form-data, and files under a document root for every path
-no handler claims — `..` refused, a directory answering its `index.html`,
-the content type by extension. Every reading is bounded: a line over 8,192
+no handler claims — `..` refused, a directory answering its `index.html`
+(asked for without its trailing slash, a 301 to the path with it, so the
+page's relative links resolve under it; a file asked for with a slash
+after it is 404), the content type by extension. Every reading is bounded: a line over 8,192
 bytes, more than a hundred headers, a body over the limit (64 MB by default)
 are refused before they are read — a `Content-Length` with more digits than
 the limit is 413 by its digit count, before it is converted; a request not complete 120 seconds after

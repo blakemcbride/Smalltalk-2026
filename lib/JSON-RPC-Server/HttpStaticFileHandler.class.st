@@ -67,7 +67,23 @@ HttpStaticFileHandler >> handle: aRequest [
 	relative := self safeRelativePathFor: aRequest path.
 	relative isNil ifTrue: [^HttpResponse error: 403 reason: 'forbidden'].
 	full := relative isEmpty ifTrue: [documentRoot] ifFalse: [documentRoot, '/', relative].
-	(self isDirectory: full) ifTrue: [full := full, '/index.html'].
+	"A DIRECTORY IS ASKED FOR WITH ITS SLASH, and a file without one
+	 (Bugs08 NET-13).  `/sub' was answered 200 with sub/index.html, and a
+	 browser resolves that page's relative links against `/', not `/sub/':
+	 its scripts, styles and images were 404s, or the root's files of the
+	 same names.  Apache, nginx and Tomcat's default servlet -- what this
+	 handler stands in for -- answer 301 to the path with its slash, and
+	 so does this, the query kept.  The other way round, `/hello.txt/' was
+	 a second name for /hello.txt, since the empty segments were dropped,
+	 which a cache or an access rule keyed on the path takes for a
+	 different resource; a file named with a slash after it is 404."
+	(self isDirectory: full)
+		ifTrue: [
+			(aRequest path endsWith: '/') ifFalse: [^self redirectToDirectory: aRequest].
+			full := full, '/index.html']
+		ifFalse: [
+			(aRequest path endsWith: '/')
+				ifTrue: [^HttpResponse notFound: 'not found: ', aRequest path]].
 	(self isFile: full) ifFalse: [^HttpResponse notFound: 'not found: ', aRequest path].
 	(self isWithinDocumentRoot: full) ifFalse: [^HttpResponse error: 403 reason: 'forbidden'].
 	"The body is read for a HEAD too, and thrown away by the connection.
@@ -96,6 +112,33 @@ HttpStaticFileHandler >> handle: aRequest [
 			self reportOnStandardError: 'static: ', full, ' could not be read: ',
 				e class name, ': ', (e messageText ifNil: ['no reason given']).
 			HttpResponse notFound: 'not found: ', aRequest path]
+]
+
+{ #category : 'private' }
+HttpStaticFileHandler >> redirectToDirectory: aRequest [
+	"301 to the directory aRequest names, with the slash it was asked for
+	 without -- see handle:.  The Location is the target as it was sent,
+	 still encoded, so it names what the client asked for and nothing this
+	 server decoded: the path of an absolute-form target, then the slash,
+	 then the query.  Its leading slashes are made one: `//sub' is a
+	 directory here, the empty segment dropped, and `//sub/' as a
+	 Location is the HOST sub to a browser -- a redirect off this site
+	 to whatever a link names."
+	| raw q location |
+	raw := aRequest target.
+	(raw beginsWith: '/') ifFalse: [ | i |
+		i := (raw indexOf: $:) + 3.
+		[i <= raw size and: [('/?' includes: (raw at: i)) not]] whileTrue: [i := i + 1].
+		raw := raw copyFrom: i to: raw size.
+		(raw isEmpty or: [raw first ~= $/]) ifTrue: [raw := '/', raw]].
+	[raw size > 1 and: [(raw at: 2) = $/]] whileTrue: [raw := raw copyFrom: 2 to: raw size].
+	q := raw indexOf: $?.
+	location := q = 0
+		ifTrue: [raw, '/']
+		ifFalse: [(raw copyFrom: 1 to: q - 1), '/', (raw copyFrom: q to: raw size)].
+	^(HttpResponse status: 301 body: 'moved to ', location contentType: 'text/plain')
+		headerAt: 'Location' put: location;
+		yourself
 ]
 
 { #category : 'private' }
