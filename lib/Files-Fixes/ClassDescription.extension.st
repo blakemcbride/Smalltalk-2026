@@ -5,6 +5,10 @@ Both of these are the 1983 methods with `Disk file:' replaced by
 `Disk textFile:'.  See TextFileStream for why.  And both write through
 FileDirectory>>replaceTextFile:using:, so that one stopped partway leaves an
 earlier file of the same name as it was (Bugs07 COMP-2).
+
+And the heading of each protocol a file-out writes is the category as a
+string literal, so a category with an apostrophe in it reads back
+(Bugs08 COMP-10).
 "
 Extension { #name : 'ClassDescription' }
 
@@ -46,4 +50,22 @@ ClassDescription >> logOrganizationChange [
 			self name, ' organization changeFromString: ',
 				self organization printString storeString.
 		file cr; readOnly]
+]
+
+{ #category : '*Files-Fixes' }
+ClassDescription >> printCategoryChunk: aString on: aFileStream [
+	"print category definition on aFileStream -- 1983's, with the category
+	 written as a string literal, which is how the class's own category
+	 (definition) and MethodDefinitionChange>>fileOutHeaderOn: already write
+	 theirs.  1983's pasted it between two apostrophes, so a category that
+	 holds one -- Tonel and compile:classified: take any string -- went out
+	 as `Fo methodsFor: 'don't use'', an unterminated string: the class's
+	 file-out could not be filed in (fileIn stopped at that chunk, after
+	 the class definition, so the class came back with none of its
+	 methods), and every accept in the category wrote the same header into
+	 the changes file (Bugs08 COMP-10)."
+
+	aFileStream cr; cr; nextPut: $!.
+	aFileStream nextChunkPut:
+		self name , ' methodsFor: ' , aString asString storeString
 ]

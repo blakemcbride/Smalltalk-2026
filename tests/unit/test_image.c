@@ -994,8 +994,11 @@
  *  3647 -> 3648 with Bugs08 COMP-1: MessageNode>>receiver:selector:
  *  arguments:precedence:, the Decompiler's constructor, which makes a
  *  macro only of a node the Decompiler rebuilt from jumps.
+ *
+ *  3648 -> 3649 with Bugs08 COMP-10: ClassDescription>>printCategoryChunk:
+ *  on:, the protocol heading with the category as a string literal.
  */
-#define LIB_METHODS             3648
+#define LIB_METHODS             3649
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3649,7 +3652,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3354426);
+    check_integer("(SourceFiles at: 1) contents size", 3355271);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15267,6 +15270,23 @@ test_bugs8l_3a(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  COMP-10.  A protocol heading in a file-out is the category as a
+     *  string literal, so a category with an apostrophe in it files back
+     *  in.  Before: the heading was `methodsFor: 'don't use'', and the
+     *  file-in stopped at it with `unterminated string'.
+     */
+    check_string("| cls s | "
+                 "cls := Object subclass: #Bugs8lFo instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'a ^1' classified: 'don''t use' notifying: nil. "
+                 "cls compile: 'b ^2' classified: 'fine' notifying: nil. "
+                 "s := ReadWriteStream on: String new. "
+                 "cls fileOutOn: s. cls removeFromSystem. s reset. s fileIn. "
+                 "cls := Smalltalk at: #Bugs8lFo. "
+                 "^{cls new a. cls organization categories asArray. cls category} printString",
+                 "(1 (don't use fine ) Bugs8l )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
