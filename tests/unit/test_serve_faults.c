@@ -7072,6 +7072,48 @@ bugs8_om16(void)
     }
 }
 
+/*
+ *  Bugs08 SCHED-9.  A worker with nothing to run slept a tenth of a
+ *  millisecond and looked again, for as long as nothing came: eight idle
+ *  workers woke about 9,800 times a second each and spent 12% of a core
+ *  on a pool with nothing to do.  They wait on a bell now, rung by
+ *  whatever makes work for them, and back off while nothing does.
+ *  Counted as the voluntary context switches of the whole server run --
+ *  eight workers with every process asleep on a three-second Delay --
+ *  from this process's children's usage, which the run adds to when it
+ *  is reaped.  Before: about 235,000; now about a thousand.
+ */
+static void
+bugs8_sched9(void)
+{
+    static char     out[65536];
+    struct rusage   before;
+    struct rusage   after;
+    long            switches;
+    int             status;
+
+    getrusage(RUSAGE_CHILDREN, &before);
+    status = serve("(Delay forSeconds: 3) wait\n3 + 4\n", 8, out, sizeof out);
+    getrusage(RUSAGE_CHILDREN, &after);
+    switches = after.ru_nvcsw - before.ru_nvcsw;
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL SCHED-9: could not run the server\n");
+        return;
+    }
+    printf("  SCHED-9: eight idle workers for three seconds made %ld "
+           "voluntary switches\n", switches);
+    expect(out, "3 + 4 ==> 7", "Bugs08 SCHED-9 the pool answered after "
+                               "its idle wait");
+    ++st_test_checks;
+    if (switches > 30000) {
+        ++st_test_failures;
+        printf("  FAIL Bugs08 SCHED-9: %ld voluntary switches, want 30,000 "
+               "or fewer\n", switches);
+    }
+}
+
 int
 main(void)
 {
@@ -7772,6 +7814,7 @@ main(void)
     bugs8_om13();
     bugs8_om1();
     bugs8_om16();
+    bugs8_sched9();
 
     unlink(IMAGE);
     unlink(BATCH);

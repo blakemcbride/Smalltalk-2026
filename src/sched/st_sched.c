@@ -142,7 +142,15 @@ SCHED_async_init(void)
  *  and lets its interpreter loop fall out, which is how the pool winds
  *  down without anybody being interrupted mid-object.
  */
+/*
+ *  Not rung on the idle workers' bell (Bugs08 SCHED-9), because the bell
+ *  is a mutex and this is called from the signal handler: an idle worker
+ *  waiting on it sees the stop when its wait times out, within
+ *  IDLE_WAIT_LONGEST_NS.
+ */
 static st_atomic_int    stop_requested;
+
+static void ring_the_bell(int everyone);        /*  the idle workers' bell  */
 
 void
 SCHED_request_stop(void)
@@ -1803,6 +1811,7 @@ SCHED_sleep(st_oop process)
      */
     land(process);
     ST_mutex_unlock(&ready_lock);
+    ring_the_bell(0);                   /*  an idle worker can run it  */
 }
 
 /*
@@ -1996,6 +2005,127 @@ idle_sleep(void)
 }
 
 /*
+ *  The idle workers' bell (Bugs08 SCHED-9).
+ *
+ *  A worker with nothing to run slept a tenth of a millisecond, looked at
+ *  the asynchronous queue and the ready lists, and slept again, for as
+ *  long as nothing came: about 9,800 wakes a second, each taking the
+ *  timer's lock and the ready lock that every busy worker takes too.
+ *  Eight idle workers spent 12% of a core with every process asleep on a
+ *  Delay or parked in accept, and the default pool of four workers a CPU
+ *  -- sized on the promise that a worker with nothing to do costs a
+ *  parked thread and nothing else -- spent most of a core on a server
+ *  with no requests.
+ *
+ *  So an idle worker waits on a condition variable instead, and whatever
+ *  makes work for it rings: a process landing on a ready list
+ *  (SCHED_sleep, and the requeue of primitive 237), a signal queued from
+ *  another thread (async_enqueue -- the timer, the network I/O thread,
+ *  the finalizer's wake), a thaw.  Not a stop: SCHED_request_stop is
+ *  called from a signal handler, which must not take a lock.  The wait is
+ *  timed, and the time doubles from the tenth of a millisecond it was,
+ *  while each look finds nothing, to IDLE_WAIT_LONGEST_NS: the backstop
+ *  for a stop and for a maker of work this list has missed, and the pace
+ *  at which an idle worker still polls the safepoint and the timer.  The fine slice is
+ *  kept where the looks themselves are the point -- every worker idle
+ *  with nothing outstanding, the hundred confirmations of a deadlock --
+ *  and where an idle hook has to be run often, the window system's pump.
+ *
+ *  A ring is not lost between a look and the wait.  `bell_rung' is read
+ *  before each look and compared under the lock before waiting, so a ring
+ *  after the look stops the wait; and a listener is counted before its
+ *  first look, so a maker of work that publishes after the look sees the
+ *  count and rings.  For the ready lists the ready lock orders the two;
+ *  the asynchronous queue's count is read without a lock, so both sides
+ *  fence there (ring_the_bell's callers, and the idle loops before they
+ *  drain).
+ */
+#define IDLE_WAIT_LONGEST_NS    INT64_C(20000000)       /*  20 ms  */
+
+static st_mutex         bell_lock;
+static st_cond          bell;
+static st_atomic_int    bell_ready;                     /*  see once_begin  */
+static st_atomic_uint   bell_rung;
+static st_atomic_int    bell_listeners;
+
+static void
+bell_init(void)
+{
+    if (once_begin(&bell_ready)) {
+        ST_mutex_init(&bell_lock);
+        ST_cond_init(&bell);
+        once_end(&bell_ready);
+    }
+}
+
+/*
+ *  Wake one listening worker, or all of them.  Costs one load when
+ *  nobody is listening, which is the busy pool's case.
+ */
+static void
+ring_the_bell(int everyone)
+{
+    if (ST_load_seq(&bell_listeners) == 0)
+        return;
+    bell_init();
+    ST_mutex_lock(&bell_lock);
+    ST_fetch_add_relaxed(&bell_rung, 1u);
+    if (everyone)
+        ST_cond_broadcast(&bell);
+    else
+        ST_cond_signal(&bell);
+    ST_mutex_unlock(&bell_lock);
+}
+
+/*  Counted in before the first look, out after the last; see above.  */
+static void
+bell_listen(int delta)
+{
+    if (delta > 0)
+        ST_fetch_add_acq_rel(&bell_listeners, 1);
+    else
+        ST_fetch_sub_acq_rel(&bell_listeners, 1);
+}
+
+/*
+ *  Wait up to `ns', parked as idle_sleep is, unless the bell has rung
+ *  since `seen' was read.
+ */
+static void
+idle_wait(int64_t ns, unsigned seen)
+{
+    bell_init();
+#ifdef ST_OM_MT
+    WORKER_enter_native();
+#endif
+    ST_mutex_lock(&bell_lock);
+    if (ST_load_relaxed(&bell_rung) == seen)
+        (void) ST_cond_timedwait(&bell, &bell_lock, ns);
+    ST_mutex_unlock(&bell_lock);
+#ifdef ST_OM_MT
+    WORKER_leave_native();
+#endif
+}
+
+/*  The next wait after a look that found nothing: twice as long, to the
+ *  longest.  */
+static int64_t
+longer_wait(int64_t ns)
+{
+    return ns >= IDLE_WAIT_LONGEST_NS / 2 ? IDLE_WAIT_LONGEST_NS : ns * 2;
+}
+
+/*  The bell's count, read before a look.  */
+static unsigned
+bell_heard(void)
+{
+    unsigned    seen = ST_load_seq(&bell_rung);
+
+    ST_fence_seq();                     /*  before the look; see above  */
+    return seen;
+}
+
+/*
  *  How many workers are sitting in the wait below with nothing to run.
  *
  *  This is the honest test for deadlock, and a timeout is not.  A worker
@@ -2159,11 +2289,17 @@ SCHED_suspend_active(void)
         unsigned    slice;
 
         unsigned    all_idle = 0;
+        int64_t     wait_ns  = IDLE_WAIT_SLICE_NS;
+        unsigned    seen;
 
+        bell_listen(1);
+        seen = bell_heard();
         ST_fetch_add_relaxed(&idle_workers, 1);
         st_vm.idling        = 1;
         st_vm.idle_since_ns = ST_time_monotonic_ns();
         for (slice = 0; slice < idle_wait_slices(); ++slice) {
+            int     fine = idle_hook != NULL;
+
             if (SCHED_stop_requested())
                 break;
             /*
@@ -2197,6 +2333,7 @@ SCHED_suspend_active(void)
                 all_idle = 0;
                 slice    = 0;
             }  else if (ST_load_seq(&idle_workers) >= (int) WORKER_count()) {
+                fine = 1;               /*  the looks are the point  */
                 if (++all_idle >= ALL_IDLE_CONFIRMATIONS)
                     break;
             }  else {
@@ -2215,7 +2352,11 @@ SCHED_suspend_active(void)
             WORKER_poll();
             if (idle_hook)
                 idle_hook();
-            idle_sleep();
+            if (fine)
+                wait_ns = IDLE_WAIT_SLICE_NS;
+            idle_wait(wait_ns, seen);
+            seen = bell_heard();
+            wait_ns = longer_wait(wait_ns); /*  nothing yet: look less often  */
             drain_async_signals();
             /*
              *  The drain above can NOMINATE rather than enqueue.  A signal
@@ -2245,31 +2386,49 @@ SCHED_suspend_active(void)
         }
         st_vm.idling = 0;
         ST_fetch_sub_relaxed(&idle_workers, 1);
+        bell_listen(-1);
     }
 
     /*
      *  A delay outstanding is not a deadlock, it is a wait -- and with one
      *  worker the loop above does not run at all, so this is the only place
-     *  that notices.  Sleep in slices rather than on the timer's condvar:
-     *  this thread must keep polling safepoints, and a thread asleep on
-     *  another subsystem's condvar is a thread the collector waits for.
+     *  that notices.  Waited out on the idle workers' bell, which the timer
+     *  and the I/O thread ring when they queue a signal, rather than on the
+     *  timer's condvar: this thread must keep polling safepoints, and a
+     *  thread asleep on another subsystem's condvar is a thread the
+     *  collector waits for.  The bell's wait is timed and parked, as the
+     *  slices it replaces were (Bugs08 SCHED-9; see the bell).
      */
-    while (next == ST_NIL && !new_process_waiting && waits_pending()
-        && !SCHED_stop_requested()) {
-        WORKER_poll();
-        if (idle_hook)
-            idle_hook();
-        idle_sleep();
-        drain_async_signals();
-        /*
-         *  And only if that drain did not NOMINATE.  A drain that did has
-         *  already chosen what runs next, and taking a second process off
-         *  a ready list here is taking one this function is then going to
-         *  have nowhere to put -- see the requeue below, which is what
-         *  catches it when it happens anyway.
-         */
-        if (!new_process_waiting)
-            next = SCHED_wake_highest_priority();
+    if (next == ST_NIL && !new_process_waiting && waits_pending()
+     && !SCHED_stop_requested()) {
+        int64_t     wait_ns = IDLE_WAIT_SLICE_NS;
+        unsigned    seen;
+
+        bell_listen(1);
+        seen = bell_heard();
+        do {
+            WORKER_poll();
+            if (idle_hook) {
+                idle_hook();
+                idle_sleep();           /*  the pump's pace, as it was  */
+            }  else  {
+                idle_wait(wait_ns, seen);
+                wait_ns = longer_wait(wait_ns);
+            }
+            seen = bell_heard();
+            drain_async_signals();
+            /*
+             *  And only if that drain did not NOMINATE.  A drain that did
+             *  has already chosen what runs next, and taking a second
+             *  process off a ready list here is taking one this function
+             *  is then going to have nowhere to put -- see the requeue
+             *  below, which is what catches it when it happens anyway.
+             */
+            if (!new_process_waiting)
+                next = SCHED_wake_highest_priority();
+        } while (next == ST_NIL && !new_process_waiting && waits_pending()
+              && !SCHED_stop_requested());
+        bell_listen(-1);
     }
     if (next == ST_NIL && !new_process_waiting) {
         /*  One last look: the timer may have fired as the loop gave up.  */
@@ -2468,8 +2627,8 @@ effective_active_process(void)
  *  one's is asked to look (its row's `look'), and at its next bytecode
  *  boundary it puts its process back on its ready list and takes the
  *  highest, if that still outranks it (take_a_look).  Nobody is asked
- *  while a worker is idle: an idle worker takes the process in its next
- *  tenth of a millisecond, which is what it was waiting for.  Only on a
+ *  while a worker is idle: SCHED_sleep rings the idle workers' bell, and
+ *  an idle worker takes the process, which is what it was waiting for.  Only on a
  *  wake -- a resume or a signal -- since that is when a process becomes
  *  ready behind running work; a yield or a wait looks at the lists itself.
  */
@@ -2660,6 +2819,16 @@ async_enqueue(st_oop semaphore, int take_count)
          */
     }
     ST_mutex_unlock(&async_lock);
+    /*
+     *  An idle worker drains it.  The fence orders the count's store
+     *  before the bell's listener count is read, against the idle loop's
+     *  fence between counting itself in and reading the queue's count
+     *  without the lock (see the bell).
+     */
+    if (queued) {
+        ST_fence_seq();
+        ring_the_bell(0);
+    }
     return queued;
 }
 
@@ -3323,6 +3492,8 @@ SCHED_primitive_set_priority(void)
     } else
         OM_store_pointer(ST_PROCESS_PRIORITY, process, priority);
     ST_mutex_unlock(&ready_lock);
+    if (requeued)
+        ring_the_bell(0);               /*  see SCHED_sleep  */
     /*
      *  A running process that changes its own priority -- `Processor
      *  activeProcess priority: Processor userBackgroundPriority', the
@@ -4315,6 +4486,7 @@ void
 SCHED_thaw(void)
 {
     ST_store_seq(&frozen, 0);
+    ring_the_bell(1);           /*  what was made ready while frozen  */
 }
 
 int
