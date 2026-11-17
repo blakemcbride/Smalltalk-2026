@@ -51,7 +51,9 @@
 \ctp{-version} & version and build configuration\\
 \ctp{-help} & the option list\\
 \midrule
-\ctp{-bootstrap <a.st...>} & build an image from source\\
+\ctp{-bootstrap <a.st...>} & build an image from source. A file or
+  directory named here is compiled as closures when a profile in the same
+  run is, and in the Blue Book dialect otherwise\\
 \ctp{\ \ -profile p} & use a profile\\
 \ctp{\ \ -manifest f} & use a 1983-style manifest\\
 \ctp{\ \ -o image} & write the image (needs \ctp{OM=mt})\\

@@ -15772,6 +15772,57 @@ test_bugs8l_4a(void)
                  "c removeFromSystem. ^r asArray printString",
                  "(true + true 60 117 ('m' 'f' 0 0 ) )");
 
+    /*
+     *  COMP-26, from the binary.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l4a-XXXXXX";
+        char    path[600];
+        char    cwd[400];
+        char    command[2048];
+        char    text[16384];
+        FILE   *f;
+
+        if (!getcwd(cwd, sizeof cwd))
+            cwd[0] = '\0';
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL bugs8l 4a: no temporary directory\n");
+        }  else  {
+            /*
+             *  COMP-26.  A file named on the -bootstrap line beside a
+             *  closure profile is compiled as closures, in either order:
+             *  its loop's blocks each keep their own i, and its block is
+             *  a BlockClosure, as the same expression's are in -eval.
+             *  Before: `(([] in Dl class>>loop ...) BlockContext (1 2 3 ) )'
+             *  both ways round.
+             */
+            snprintf(path, sizeof path, "%s/Dl.class.st", dir);
+            f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "Class { #name : 'Dl', #superclass : 'Object',"
+                           " #category : 'Dl' }\n\n"
+                           "Dl class >> loop [ ^((1 to: 3) collect: [:i | [i]])"
+                           " collect: [:b | b value] ]\n\n"
+                           "Dl class >> kind [ ^[3] class name ]\n");
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
+                     " %s -eval \"{Dl loop. Dl kind}\" 2>&1 | tail -1; "
+                     "\"$ST2026\" -bootstrap %s -profile %s/profiles/st2026.profile"
+                     " -eval \"{Dl loop. Dl kind}\" 2>&1 | tail -1",
+                     cwd, path, path, cwd);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "((1 2 3 ) BlockClosure )\n((1 2 3 ) BlockClosure )",
+                          "COMP-26 a file beside a closure profile is closures");
+
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

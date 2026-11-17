@@ -119,8 +119,9 @@ usage(const char *argv0)
     printf("  -version              print version and build configuration\n");
     printf("  -bootstrap <a.st...> [-profile p] [-manifest f] [-o image]\n");
     printf("                       [-eval expr] [-startup expr]\n");
-    printf("                        build an image from source; -startup is\n");
-    printf("                        what a saved image evaluates when it\n");
+    printf("                        build an image from source, a file named\n");
+    printf("                        here in the profile's dialect; -startup\n");
+    printf("                        is what a saved image evaluates when it\n");
     printf("                        resumes\n");
     printf("  -run <image> [n]      run the image, opening a window\n");
     printf("  -serve <image> [-workers n] [args...]\n");
@@ -3426,6 +3427,13 @@ typedef struct {
     unsigned    capacity;
 } dialect_list;
 
+/*
+ *  The dialect of a path named on the -bootstrap command line itself, a
+ *  file or a directory: the one the image settles on, decided once every
+ *  argument has been read (Bugs08 COMP-26).  Never a real dialect.
+ */
+#define DIALECT_OF_THE_IMAGE    (-1)
+
 static int
 dialect_list_add(dialect_list *l, int dialect)
 {
@@ -3805,7 +3813,7 @@ main(int argc, char **argv)
                     for (k = 0; k < tree.count; ++k) {
                         if (!path_list_add(&sources, tree.items[k])
                          || !dialect_list_add(&dialects,
-                                               ST_DIALECT_BLUE_BOOK)) {
+                                               DIALECT_OF_THE_IMAGE)) {
                             fprintf(stderr, "st2026: out of memory\n");
                             SRC_names_free(&tree);
                             path_list_free(&sources);
@@ -3815,7 +3823,7 @@ main(int argc, char **argv)
                     SRC_names_free(&tree);
                 }  else if (!path_list_add(&sources, argv[j])
                          || !dialect_list_add(&dialects,
-                                               ST_DIALECT_BLUE_BOOK)) {
+                                               DIALECT_OF_THE_IMAGE)) {
                     fprintf(stderr, "st2026: out of memory\n");
                     path_list_free(&sources);
                     return 1;
@@ -3860,6 +3868,16 @@ main(int argc, char **argv)
              *  Blue Book, which is what -manifest and profiles/bluebook are
              *  for; there is no switch, because a switch that disagrees with
              *  the image only builds one that cannot run its own doits.
+             *
+             *  A file or directory named on the command line itself is in
+             *  that dialect too.  It was always the Blue Book, wherever
+             *  -profile stood, so a closure profile and a file beside it
+             *  made one image in two languages: the file's blocks were
+             *  BlockContexts and its loops shared one variable, while
+             *  -eval in the same run, and every doit after, was closures
+             *  (Bugs08 COMP-26).  With no profile that asks for closures it
+             *  is still the Blue Book, which is what `-bootstrap sources/'
+             *  builds.
              */
             {
                 unsigned    k;
@@ -3870,6 +3888,9 @@ main(int argc, char **argv)
                         break;
                     }
                 }
+                for (k = 0; k < dialects.count; ++k)
+                    if (dialects.items[k] == DIALECT_OF_THE_IMAGE)
+                        dialects.items[k] = eval_dialect;
             }
             status = do_bootstrap((const char *const *) sources.items,
                                   dialects.items, sources.count, out_path,
