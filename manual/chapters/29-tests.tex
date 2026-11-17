@@ -175,6 +175,11 @@ comment may hold several examples: each ends at the statement end after its
 expected value, so an
 example may be written with a period after it, and the next may follow on
 the same line or the next.
+An apostrophe in a comment's words, as in \emph{it's}, does not hide
+the examples after it. Everything in front of an example's \ct{>>>}, back
+to the start of the comment or to the end of the example before it, is its
+expression, so words that explain a method go in a comment of their own,
+before the one that holds its examples.
 
 \begin{stnote}
 The file being scanned need not be part of the image. \ct{-doctests} reads

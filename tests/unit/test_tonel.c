@@ -904,6 +904,56 @@ test_bugs7f_comp(void)
     }
 }
 
+/*
+ *  Bugs08, the lows of Tonel, the bootstrap, profiles and doctests (worker
+ *  4a): the C readers' halves.  The image's are test_bugs8l_4a in
+ *  test_image.c.
+ */
+static void
+test_bugs8l_4a(void)
+{
+    char            path[512];
+    char            error[512];
+    st_doctest_list examples;
+
+    /*
+     *  COMP-22.  An apostrophe in a comment's prose -- "it's" -- does not
+     *  hide the examples after it: all three are found, the one after the
+     *  prose of the first comment and both of the second.  Before: one was
+     *  found, the two after an apostrophe were not there at all, and
+     *  -doctests passed the file.
+     */
+    if (write_text("Dq.class.st",
+            "Class { #name : 'Dq', #superclass : 'Object', #category : 'Dq' }\n"
+            "\n{ #category : 'x' }\nDq >> a [\n"
+            "\t\"The sum; it's commutative.\n\t3 + 4 >>> 8\"\n\t^1\n]\n"
+            "\n{ #category : 'x' }\nDq >> b [\n"
+            "\t\"3 + 4 >>> 7.\n\tNote that it's the same either way.\n"
+            "\t4 + 3 >>> 8\"\n\t^2\n]\n"
+            "\n{ #category : 'x' }\nDq >> c [\n"
+            "\t\"('a>>>b' , 'it''s') size >>> 11\"\n\t^3\n]\n",
+            path, sizeof path)) {
+        memset(&examples, 0, sizeof examples);
+        error[0] = '\0';
+        CHECK(DOCTEST_scan(path, &examples, error, sizeof error));
+        CHECK_EQ_INT((int) examples.count, 4);
+        if (examples.count == 4) {
+            CHECK_EQ_STR(examples.items[0].expected, "8");
+            CHECK_EQ_INT((int) examples.items[0].line, 6);
+            CHECK_EQ_STR(examples.items[1].expression, "3 + 4");
+            CHECK_EQ_STR(examples.items[1].expected, "7");
+            CHECK_EQ_STR(examples.items[2].expected, "8");
+            CHECK_EQ_INT((int) examples.items[2].line, 14);
+            /*  A string in an example is still a string.  */
+            CHECK_EQ_STR(examples.items[3].expression,
+                         "('a>>>b' , 'it''s') size");
+            CHECK_EQ_STR(examples.items[3].expected, "11");
+        }
+        DOCTEST_free(&examples);
+        remove(path);
+    }
+}
+
 int
 main(void)
 {
@@ -920,6 +970,7 @@ main(void)
     test_a_byte_order_mark_is_skipped();
     test_profiles();
     test_bugs7f_comp();
+    test_bugs8l_4a();
 
     return ST_TEST_END();
 }

@@ -118,7 +118,7 @@ line_end_at(const char *p)
 
 /*
  *  Step over a string or character literal starting at P, or over one
- *  character of anything else.  The three scanners below share it so that
+ *  character of anything else.  The scanners below share it so that
  *  none of them reads a quote, a period or a separator that is inside a
  *  literal as the real thing.
  */
@@ -142,16 +142,51 @@ skip_literal(char *p)
 }
 
 /*
+ *  skip_literal for text that may be prose rather than Smalltalk: a quote
+ *  opens a string only when the string closes on the same line, and
+ *  otherwise is one character like any other.
+ *
+ *  The text before an example's `>>>' is the comment's prose as often as
+ *  it is the expression, and prose is full of apostrophes -- "it's",
+ *  "don't", "the receiver's".  Read as Smalltalk, one of them opened a
+ *  string that ran to the next apostrophe or to the end of the comment,
+ *  and every `>>>' in that stretch was inside it: the examples after
+ *  "it's" were not wrong or broken, they were not there, and the counts
+ *  and the exit status said nothing (Bugs08 COMP-22).  A string in an
+ *  example's expression closes on its own line, so this still steps over
+ *  `('a>>>b' size)'; only a string whose text runs over a line end, and
+ *  holds a `>>>', is read differently, and that is not an example anyone
+ *  writes.  The expected value, which may be a string over several lines,
+ *  is still read by skip_literal (statement_end).
+ */
+static char *
+skip_literal_in_prose(char *p)
+{
+    char   *q;
+
+    if (*p != '\'')
+        return skip_literal(p);
+    for (q = p + 1; *q && *q != '\r' && *q != '\n'; ++q) {
+        if (*q == '\'' && q[1] == '\'')
+            ++q;
+        else if (*q == '\'')
+            return q + 1;
+    }
+    return p + 1;
+}
+
+/*
  *  The first separator at or after P that is outside a string or a
  *  character literal, or NULL.  `('a>>>b' size) >>> 5' was split inside
- *  the string (Bugs6 COMP-3).
+ *  the string (Bugs6 COMP-3).  What lies before a separator may be prose,
+ *  so a string has to close on its line to count as one.
  */
 static char *
 find_separator(char *p)
 {
     while (*p) {
         if (*p == '\'' || *p == '$') {
-            p = skip_literal(p);
+            p = skip_literal_in_prose(p);
             continue;
         }
         if (p[0] == '>' && p[1] == '>' && p[2] == '>')
