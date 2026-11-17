@@ -19194,6 +19194,13 @@ test_bugs8m_lib(void)
         check_string(expression,
                      "((true true ) (true ) (true true true true true true false ) (false true ) "
                      "'refused' false (false false ) )");
+        /*
+         *  And the package goes with the check, as COMP-1's does: the
+         *  suites leave nothing of a run that finished in the build's
+         *  test directory (Bugs08 DOCS-3).
+         */
+        snprintf(sub, sizeof sub, "rm -rf %s", dir);
+        (void) system(sub);
     }
 
     /*

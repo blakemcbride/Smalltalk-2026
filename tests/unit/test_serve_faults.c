@@ -155,17 +155,31 @@ fixture(const char *name)
     return fixtures_made[i].path;
 }
 
+/*
+ *  With the changes file's two companions: `.unsaved', what a -serve
+ *  start cuts back to the length the image was saved with, and `.old',
+ *  the file a condense replaced.  Both are written beside an image's
+ *  changes by the system under test, and both stayed in the build's test
+ *  directory after a run that passed (Bugs08 DOCS-3).
+ */
 static void
 fixtures_remove(void)
 {
-    char    changes[1024];
+    static const char *const companions[] = {
+        ".changes", ".changes.unsaved", ".changes.old"
+    };
+    char    path[1024];
     size_t  i;
+    size_t  j;
 
     for (i = 0; i < sizeof fixtures_made / sizeof fixtures_made[0]
                 && fixtures_made[i].name; ++i) {
         unlink(fixtures_made[i].path);
-        snprintf(changes, sizeof changes, "%s.changes", fixtures_made[i].path);
-        unlink(changes);
+        for (j = 0; j < sizeof companions / sizeof companions[0]; ++j) {
+            snprintf(path, sizeof path, "%s%s", fixtures_made[i].path,
+                     companions[j]);
+            unlink(path);
+        }
     }
 }
 
