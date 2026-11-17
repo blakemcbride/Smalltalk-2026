@@ -156,8 +156,24 @@ DeferredStop >> hasGivenUp [
 { #category : 'testing' }
 DeferredStop >> isPending: anException [
 	"Whether anException is still waiting to be raised at the section's
-	 end."
-	^exceptions notNil and: [exceptions identityIncludes: anException]
+	 end.
+
+	 The one reader that runs with the process live (Bugs08 SCHED-3):
+	 signalException: polls this from the signaller while the process
+	 finishes its section on another worker, and the process, leaving
+	 it, takes the collection and stores nil (raiseAfter:, value).  It
+	 read the variable twice, with a send between, and when the nil fell
+	 between the two the signaller -- a watchdog delivering a timeout --
+	 got `identityIncludes:' not understood by nil out of
+	 signalException:, for an exception that had been delivered.  So it
+	 is read once.  The collection read is a collection to the end: it
+	 is grown only with the process stopped, and what the process may do
+	 to it meanwhile -- dropThoseLeftBy: taking out, in place, what
+	 another exception's unwind leaves behind -- changes the answer, as
+	 it should, and cannot make it an error."
+	| held |
+	held := exceptions.
+	^held notNil and: [held identityIncludes: anException]
 ]
 
 { #category : 'requesting' }

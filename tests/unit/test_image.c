@@ -3614,7 +3614,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3334912);
+    check_integer("(SourceFiles at: 1) contents size", 3335779);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15689,6 +15689,30 @@ test_bugs8l_2a(void)
                  "gate signal. Processor yield. "
                  "^{r. log asArray} printString",
                  "(0 (warned ) )");
+
+    /*
+     *  SCHED-3.  DeferredStop>>isPending: is polled by signalException:
+     *  from the signaller while the process finishes its section on
+     *  another worker, and the process, leaving, stores nil: it read the
+     *  variable twice with a send between, and a nil between the two was
+     *  `identityIncludes:' not understood, raised in the signaller.  Here
+     *  the collection's own notNil -- the send between -- stores the nil.
+     *  Before: ('Message not understood: identityIncludes: (sent to a
+     *  UndefinedObject)' false false ).
+     */
+    check_string("| cls stop coll e | "
+                 "cls := OrderedCollection subclass: #Bugs8lPendingRace "
+                 "  instanceVariableNames: 'stop' classVariableNames: '' "
+                 "  poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'stop: s stop := s' classified: 'probe' notifying: nil. "
+                 "cls compile: 'notNil stop instVarAt: 5 put: nil. ^true' "
+                 "  classified: 'probe' notifying: nil. "
+                 "stop := DeferredStop basicNew. coll := cls new. "
+                 "coll add: (e := Warning new). coll stop: stop. "
+                 "stop instVarAt: 5 put: coll. "
+                 "^{[stop isPending: e] on: Error do: [:x | x messageText]. "
+                 "  stop isPending: e. stop isPending: Warning new} printString",
+                 "(true false false )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
