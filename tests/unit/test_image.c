@@ -20849,6 +20849,49 @@ test_bugs8l_5b(void)
                                  "'refused' false 'real' )");
     }
 
+    /*
+     *  FILES-9, the long-path item.  An image path of 1,016 bytes, one too
+     *  long to name `<path>.changes' in the 1,024 bytes a changes file's
+     *  name has, is refused at -o and at load, and nothing is made.
+     *  Before: -o built the image with its changes file's name cut short,
+     *  and a load named no changes file at all.
+     */
+    {
+        char    path[1100];
+        size_t  len;
+        int     ok = 1;
+
+        snprintf(path, sizeof path, "%s", dir);
+        while (ok && strlen(path) < 800) {
+            len = strlen(path);
+            snprintf(path + len, sizeof path - len, "/%0200d", 0);
+            ok = mkdir(path, 0755) == 0;
+        }
+        len = strlen(path);
+        if (ok && len < 1016 - 5) {
+            path[len++] = '/';
+            while (len < 1016 - 3)
+                path[len++] = 'p';
+            memcpy(path + len, ".im", 4);
+            snprintf(expression, sizeof expression,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s;"
+                " echo \"o $?\"; " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s"
+                " -workers 1 nil; echo \"serve $?\"; ls %s* 2>/dev/null | wc -l)",
+                path, path, path);
+            ok = bugs5_sys_output_has(dir, expression,
+                     "an image path may be 1015 bytes at most")
+              && bugs8n_output_has(dir, "o 1")
+              && bugs8n_output_has(dir, "serve 1");
+        }
+        ++st_test_checks;
+        if (!ok) {
+            ++st_test_failures;
+            keep = 1;
+            printf("  FAIL FILES-9: an image path too long for its changes"
+                   " file should be refused (output in %s/out.txt)\n", dir);
+        }
+    }
+
     if (!keep) {
         snprintf(command, sizeof command, "rm -rf '%s'", dir);
         (void) system(command);

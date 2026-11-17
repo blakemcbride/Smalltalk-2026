@@ -57,7 +57,9 @@
   run is, and in the Blue Book dialect otherwise\\
 \ctp{\ \ -profile p} & use a profile\\
 \ctp{\ \ -manifest f} & use a 1983-style manifest\\
-\ctp{\ \ -o image} & write the image (needs \ctp{OM=mt})\\
+\ctp{\ \ -o image} & write the image (needs \ctp{OM=mt}). Its path may be
+  1,015 bytes at most, so that its changes file can be named beside it; a
+  longer one is refused, here and when the image is loaded\\
 \ctp{\ \ -eval expr} & evaluate and print\\
 \ctp{\ \ -startup expr} & what a saved image evaluates when it resumes\\
 \ctp{\ \ -tests} & run every SUnit test; exit non-zero if any failed or an error went unhandled\\

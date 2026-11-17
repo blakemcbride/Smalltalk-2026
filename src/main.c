@@ -226,11 +226,45 @@ static int  name_changes_file_after(const char *image_path);
 static int  changes_file_of(const char *image_path, char *out,
                             size_t out_len);
 
+/*
+ *  How long the name of a changes file may be, `.changes' and all -- the
+ *  buffers that hold one, here and in the bootstrap.
+ */
+#define CHANGES_NAME_MAX    1024
+
+/*
+ *  An image path too long to name a changes file beside it is refused,
+ *  at -o and at load (Bugs08 FILES-9, the long-path item).  The name was
+ *  built with snprintf into 1024 bytes and the answer not looked at: -o
+ *  to a 1,027-byte path left a changes file called `ap' beside `app.im',
+ *  and to a path of exactly 1,023 bytes the changes file WAS the image --
+ *  `(SourceFiles at: 2) name' its path, and the first compile refused
+ *  because the image is past four megabytes, where a smaller one would
+ *  have had method source appended to it.  And a load of such a path
+ *  could name nothing, took no lock, and kept whatever name the image
+ *  came with.  Paths that long are rare; truncating one is never right.
+ */
+static int
+refuse_long_image_path(const char *path)
+{
+    size_t  most = CHANGES_NAME_MAX - sizeof ".changes";
+
+    if (strlen(path) <= most)
+        return 0;
+    fprintf(stderr,
+            "st2026: %s: the path is too long to name a changes file beside"
+            " it; an image path may be %u bytes at most\n",
+            path, (unsigned) most);
+    return 1;
+}
+
 static int
 load(const char *path)
 {
     char    err[256];
 
+    if (refuse_long_image_path(path))
+        return -1;
     if (OM_init() != 0) {
         fprintf(stderr, "st2026: cannot allocate object memory\n");
         return -1;
@@ -3108,7 +3142,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
         int                 status;
 
         if (out_path) {
-            char    changes[1024];
+            char    changes[CHANGES_NAME_MAX];
 
             snprintf(changes, sizeof changes, "%s.changes", out_path);
             /*
@@ -4112,6 +4146,11 @@ main(int argc, char **argv)
                 }
                 if (!strcmp(argv[j], "-o") && j + 1 < argc) {
                     out_path = argv[++j];
+                    if (refuse_long_image_path(out_path)) {
+                        path_list_free(&sources);
+                        free(dialects.items);
+                        return 1;
+                    }
                 }  else if (!strcmp(argv[j], "-eval") && j + 1 < argc) {
                     expression = argv[++j];
                 }  else if (!strcmp(argv[j], "-startup") && j + 1 < argc) {
