@@ -461,6 +461,25 @@ OrderedCollection >> at: anInteger put: anObject [
 ]
 
 { #category : '*Collections-Protocol' }
+OrderedCollection >> errorNoSuchElement [
+	"An index that is not one of mine: raised as SubscriptOutOfBounds, in
+	 1983's words.
+
+	 at: and at:put: check the index against firstIndex and lastIndex
+	 themselves and come here; they never reach Object>>
+	 errorSubscriptBounds:, through which every other indexed access in
+	 the image raises SubscriptOutOfBounds.  So `[items at: n] on:
+	 SubscriptOutOfBounds do: [...]' -- the class the manual lists for a
+	 bad index -- caught it for an Array or a String and let it through
+	 as a plain Error for an OrderedCollection or a SortedCollection,
+	 the collections most code indexes (Bugs08 KERNB-9).  Pharo raises
+	 SubscriptOutOfBounds for both.  The text is 1983's; the class is
+	 what a handler names, and it is still an Error."
+	^SubscriptOutOfBounds new signal:
+		'attempt to index non-existent element in an ordered collection'
+]
+
+{ #category : '*Collections-Protocol' }
 OrderedCollection >> do: aBlock [
 	"Over my elements, first to last, with the last fixed when the walk
 	 begins.  1983 compared its index against lastIndex at every step, so

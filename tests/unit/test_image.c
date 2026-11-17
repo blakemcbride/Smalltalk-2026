@@ -1061,8 +1061,11 @@
  *
  *  3674 -> 3675 with Bugs08 KERNB-27: Class>>obsolete, which leaves the
  *  instances' fields as they are.
+ *
+ *  3675 -> 3676 with Bugs08 KERNB-9: OrderedCollection>>
+ *  errorNoSuchElement, which raises SubscriptOutOfBounds.
  */
-#define LIB_METHODS             3675
+#define LIB_METHODS             3676
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3726,7 +3729,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3389331);
+    check_integer("(SourceFiles at: 1) contents size", 3390188);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20357,6 +20360,22 @@ test_bugs8l_5a(void)
         printf("  FAIL KERNB-4: -tests whose forked processes failed should "
                "exit 1 and say how many errors went unhandled\n");
     }
+
+    /*
+     *  KERNB-9.  An index out of range on an OrderedCollection or a
+     *  SortedCollection raises SubscriptOutOfBounds, as on an Array, in
+     *  1983's words.  Before: (caught plainError plainError plainError
+     *  ...) -- errorNoSuchElement was `self error:'.
+     */
+    check_string("| t | t := [:blk | [[blk value] on: SubscriptOutOfBounds do: "
+                 "[:e | #caught]] on: Error do: [:e | #plainError]]. ^{t "
+                 "value: [#(1 2) at: 5]. t value: [OrderedCollection new at: "
+                 "1]. t value: [(OrderedCollection new add: 3; yourself) at: 0 "
+                 "put: 1]. t value: [(SortedCollection withAll: #(3 1 2)) at: "
+                 "4]. [OrderedCollection new at: 1] on: Error do: [:e | e "
+                 "messageText]} printString",
+                 "(caught caught caught caught 'attempt to index non-existent "
+                 "element in an ordered collection' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
