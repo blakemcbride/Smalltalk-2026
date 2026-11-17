@@ -454,12 +454,28 @@ Exception >> resignalAs: replacementException [
 	 replacement's handler resumes, the resumption goes where the ORIGINAL
 	 signal was sent, since that is the send still waiting for an answer.
 
-	 Named in doc/PLAN-PHARO.md and missing until Bugs4 PROC-7."
-	| ctx |
+	 Named in doc/PLAN-PHARO.md and missing until Bugs4 PROC-7.
+
+	 And if nobody handles the replacement, its default action's value
+	 goes where an unhandled signal's goes: back to the original signal,
+	 as its value, when the replacement is resumable -- as pass does, and
+	 for the same reason.  signalFrom: hands an unhandled exception's
+	 default action back to its sender, which here is this method, and
+	 this answered it to the handler block, whose on:do: then returned it:
+	 `e resignalAs: Warning new' reported the Warning and then abandoned
+	 the protected block it is a Warning to let go on (Bugs08 KERNB-22).
+	 Resumed instead, through the replacement, whose signalContext is the
+	 original signal's: the handler's frames are unwound and its on:do:
+	 put back into service, as a resumption from a handler leaves them.
+	 Not resumable, the value is answered here, as it always was."
+	| ctx value |
 	ctx := signalContext.
 	ctx isNil ifTrue: [ctx := thisContext sender].
 	replacementException signalContext: ctx.
-	^replacementException signalFrom: ctx
+	value := replacementException signalFrom: ctx.
+	replacementException isResumable
+		ifTrue: [^replacementException resume: value].
+	^value
 ]
 
 { #category : 'copying' }

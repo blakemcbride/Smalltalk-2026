@@ -3722,7 +3722,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3386077);
+    check_integer("(SourceFiles at: 1) contents size", 3387012);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -20179,6 +20179,34 @@ test_bugs8l_5a(void)
                  "(b subclasses collect: [:c | c == a]) asArray. a superclass "
                  "== b} printString",
                  "(refused refused 0 false (true ) true )");
+
+    /*
+     *  KERNB-22.  resignalAs: a resumable replacement nobody handles
+     *  carries on from the original signal with the default action's
+     *  value, as pass does, and the handler that resignalled is back in
+     *  service for the next signal; a replacement that is not resumable
+     *  answers its default action's value in the handler, as before.
+     *  Before: (42 (ens ) 42 (h ) 8 ) -- the on:do: answered the default
+     *  action's value and the protected block was abandoned.
+     */
+    check_string("| res non log r log2 r2 r3 | res := Exception subclass: "
+                 "#Bugs8l5aRes instanceVariableNames: '' classVariableNames: "
+                 "'' poolDictionaries: '' category: 'Bugs8l5a'. res compile: "
+                 "'isResumable ^true' classified: 'x'. res compile: "
+                 "'defaultAction ^42' classified: 'x'. non := Exception "
+                 "subclass: #Bugs8l5aNonRes instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: "
+                 "'Bugs8l5a'. non compile: 'defaultAction ^7' classified: 'x'. "
+                 "log := OrderedCollection new. r := [[log add: (ZeroDivide "
+                 "new signal: 'z'). #bodyEnd] ensure: [log add: #ens]] on: "
+                 "ZeroDivide do: [:e | e resignalAs: res new]. log2 := "
+                 "OrderedCollection new. r2 := [log2 add: (ZeroDivide new "
+                 "signal: 'z'). log2 add: (ZeroDivide new signal: 'z2'). "
+                 "#bodyEnd] on: ZeroDivide do: [:e | log2 add: #h. e "
+                 "resignalAs: res new]. r3 := [ZeroDivide new signal: 'z'. "
+                 "#bodyEnd] on: ZeroDivide do: [:e | (e resignalAs: non new) + "
+                 "1]. ^{r. log asArray. r2. log2 asArray. r3} printString",
+                 "(bodyEnd (42 ens ) bodyEnd (h 42 h 42 ) 8 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

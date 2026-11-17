@@ -67,7 +67,9 @@ is the interesting part of exception handling; catching is the easy part.
 \ctp{e outer} & run the enclosing handler and, if it resumes, carry on
   here with its value\\
 \ctp{e resignalAs: another} & look again from the point of the signal, for
-  \ctp{another} instead of this one\\
+  \ctp{another} instead of this one; with no handler for it, its default
+  action runs, and a resumable \ctp{another} then carries on from the signal
+  with that action's value\\
 \ctp{e signal} & re-signal this exception\\
 \bottomrule
 \end{tabular}
