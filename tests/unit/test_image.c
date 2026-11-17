@@ -19263,6 +19263,57 @@ test_bugs8l_2b(void)
 }
 
 /*
+ *  Bugs08, the findings entered while the lows were fixed (group 7): what
+ *  the fix workers met on the way, fixed after their groups closed.
+ */
+static void
+test_bugs8l_7(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  KERNA-26, under profiles/pharo-time.  Pharo's ExtendedDatePrinter
+     *  padded the year to four characters sign included, so a Date in 16
+     *  BC printed as `5 March -016'; the sign and four digits now, as
+     *  yyyymmdd and DateAndTime write it, and each reads back.  Before:
+     *  '5 March -016', '31 December -001'.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-k26-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL KERNA-26: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/pharo-time.profile -eval \"| ds |"
+                " ds := {Date year: -16 month: 3 day: 5. Date year: -1 month: 12 day: 31."
+                " Date year: 0 month: 1 day: 1. Date year: 16 month: 3 day: 5."
+                " Date year: -12345 month: 1 day: 2}."
+                " ^{ds collect: [:d | d printString]."
+                " ds collect: [:d | (Date readFrom: (ReadStream on: d printString)) = d]."
+                " (Date year: -16 month: 3 day: 5) mmddyyyy}"
+                " printString\"");
+            if (!bugs5_sys_output_has(dir, command,
+                    "(('5 March -0016' '31 December -0001' '1 January 0000' "
+                    "'5 March 0016' '2 January -12345' ) "
+                    "(true true true true true ) '3/5/-0016' )")) {
+                ++st_test_failures;
+                printf("  FAIL KERNA-26: pharo-time should print a BC year as a"
+                       " sign and four digits, and read it back\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Whether the output bugs5_sys_output_has last left in `dir' contains
  *  `want' -- a second question about one run, without running it again.
  */
@@ -23395,6 +23446,7 @@ main(void)
     test_bugs8l_3b();
     test_bugs8m_lib();
     test_bugs8l_2b();
+    test_bugs8l_7();
     test_bugs8n_lib();
     test_bugs8l_1b();
     test_bugs8l_5b();
