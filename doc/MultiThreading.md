@@ -405,6 +405,15 @@ collector, not a mark-and-sweep of a separate bit:
 The count is therefore *rebuilt*, which is why the root walk is the definition
 of liveness and a C-held reference is not.
 
+The collection's working arrays — the mark stack, the list of ephemerons met,
+and a mark byte per entry — are kept from one collection to the next and
+grown only when the table's limit passes them, because the collection asked
+for when `malloc` has said no is the one that most needs to run: with the
+limit where the last collection left it, it allocates nothing. When they do
+have to grow they are had before anything else, so a collection that cannot
+have them changes nothing — every worker's retirement buckets go on freeing by
+epoch — and prints `a collection could not run` on stderr (Bugs08 OM-3).
+
 The roots are:
 
 - the guaranteed object pointers (`nil` through `cannotInterpret`),

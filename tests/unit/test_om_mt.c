@@ -1602,20 +1602,111 @@ test_bugs8_om4(void)
     (void) OM_collect();
 }
 
+#if defined(__linux__) && !(defined(__SANITIZE_THREAD__) \
+ || defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) \
+ && (__has_feature(thread_sanitizer) || __has_feature(address_sanitizer))))
+#define OM3_ADDRESS_SPACE_TEST  1
+#include <unistd.h>
+
+/*  The process's address space in bytes, what RLIMIT_AS is held to.  */
+static size_t
+address_space_in_use(void)
+{
+    FILE           *f = fopen("/proc/self/statm", "r");
+    unsigned long   pages = 0;
+
+    if (!f)
+        return 0;
+    if (fscanf(f, "%lu", &pages) != 1)
+        pages = 0;
+    fclose(f);
+    return (size_t) pages * (size_t) sysconf(_SC_PAGESIZE);
+}
+
 /*
- *  Bugs08, the object memory's lows (group 1a).
- *
- *  OM-2.  A handled OutOfMemory leaves what its handler kept above the
- *  ceiling, and the limit with it, which is an ordinary resting state;
- *  the snapshot wrote that limit and the loader grew the table only as
- *  far as the ceiling, so the VM refused the image it had just written:
- *  `cannot grow the object table to 1048667' under ST_MAX_OBJECTS=1048576.
- *  Here the limit is pushed past 300,000 with one object kept at the top,
- *  saved, and loaded under a ceiling of 262,144: it loads, the survivor
- *  is there, and the ceiling is still 262,144.  A limit past even the
- *  reservation (the ceiling and its sixteen lifts) is refused with a
- *  message naming ST_MAX_OBJECTS.
+ *  Bugs08 OM-3.  Address space held 64 MB over what the process has, the
+ *  table's limit above 300,000 so that the collector's arrays are megabytes
+ *  (they were malloc'd at every collection), and filled with 1 MB bodies
+ *  each held by a three-slot Array that names itself, until an allocation
+ *  is refused.  Then dropped: cyclic garbage, which only a collection
+ *  frees.  The collection could not have its arrays, answered 0, and the
+ *  next 1 MB allocation was refused with sixty of them dead.  Kept from
+ *  the collection before, the arrays need nothing, the cycles are freed,
+ *  and the allocation is served.
  */
+static void
+om3_collects_with_the_heap_full(void)
+{
+    struct rlimit   was;
+    struct rlimit   tight;
+    st_oop          big;
+    st_oop          top = ST_NIL;
+    st_oop          body;
+    uint32_t        held = 0;
+    uint32_t        before;
+    uint32_t        i;
+    size_t          used;
+
+    printf("  Bugs08 OM-3: a collection runs with the C heap full\n");
+    root_object = OM_instantiate_pointers(ST_CLASS_ARRAY, 2);
+    OM_increase_ref(root_object);
+    OM_set_root_provider(provide_root);
+    big = OM_instantiate_pointers(ST_CLASS_ARRAY, 300000);
+    OM_store_pointer(0, root_object, big);
+    for (i = 0; i < 300000u; ++i) {
+        top = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+        OM_store_pointer(i, big, top);
+    }
+    OM_store_pointer(1, root_object, top);      /*  the limit stays up  */
+    OM_store_pointer(0, root_object, ST_NIL);
+    (void) OM_collect();
+    CHECK(st_om_table_limit > 300000u);
+
+    used = address_space_in_use();
+    CHECK(used > 0);
+    CHECK_EQ_INT(getrlimit(RLIMIT_AS, &was), 0);
+    tight = was;
+    tight.rlim_cur = (rlim_t) (used + ((size_t) 64 << 20));
+    if (used == 0 || (was.rlim_cur != RLIM_INFINITY
+                       && was.rlim_cur < tight.rlim_cur)
+     || setrlimit(RLIMIT_AS, &tight) != 0) {
+        printf("    (no address-space limit to work under; skipped)\n");
+    } else {
+        for (;;) {
+            st_oop  holder = OM_instantiate_pointers(ST_CLASS_ARRAY, 3);
+
+            if (!OM_is_object(holder))
+                break;
+            OM_store_pointer(0, holder, holder);
+            OM_store_pointer(1, holder, OM_fetch_pointer(0, root_object));
+            OM_store_pointer(0, root_object, holder);
+            body = OM_instantiate_bytes(ST_CLASS_STRING, 1u << 20);
+            if (!OM_is_object(body))
+                break;
+            OM_store_pointer(2, holder, body);
+            ++held;
+        }
+        OM_store_pointer(0, root_object, ST_NIL);   /*  all cycles now  */
+        before = st_om_collections;
+        (void) OM_collect();
+        body = OM_instantiate_bytes(ST_CLASS_STRING, 1u << 20);
+        CHECK_EQ_INT(setrlimit(RLIMIT_AS, &was), 0);
+        printf("    %u bodies of 1 MB filled the address space; dropped,"
+               " %u collection(s) ran, and one more 1 MB body was %s\n",
+               held, st_om_collections - before,
+               OM_is_object(body) ? "served" : "refused");
+        CHECK(held >= 8);
+        CHECK(st_om_collections > before);
+        CHECK(OM_is_object(body));
+    }
+    OM_set_root_provider(NULL);
+    OM_store_pointer(0, root_object, ST_NIL);
+    OM_store_pointer(1, root_object, ST_NIL);
+    OM_decrease_ref(root_object);
+    (void) OM_collect();
+}
+#endif
+
 /*  Set, or with NULL remove, an environment variable OM_init reads.  */
 static void
 set_env(const char *name, const char *value)
@@ -1630,6 +1721,20 @@ set_env(const char *name, const char *value)
 #endif
 }
 
+/*
+ *  Bugs08, the object memory's lows (group 1a).
+ *
+ *  OM-2.  A handled OutOfMemory leaves what its handler kept above the
+ *  ceiling, and the limit with it, which is an ordinary resting state;
+ *  the snapshot wrote that limit and the loader grew the table only as
+ *  far as the ceiling, so the VM refused the image it had just written:
+ *  `cannot grow the object table to 1048667' under ST_MAX_OBJECTS=1048576.
+ *  Here the limit is pushed past 300,000 with one object kept at the top,
+ *  saved, and loaded under a ceiling of 262,144: it loads, the survivor
+ *  is there, and the ceiling is still 262,144.  A limit past even the
+ *  reservation (the ceiling and its sixteen lifts) is refused with a
+ *  message naming ST_MAX_OBJECTS.
+ */
 static void
 test_bugs8l_om(void)
 {
@@ -1707,6 +1812,10 @@ test_bugs8l_om(void)
     OM_store_pointer(0, root_object, ST_NIL);
     OM_decrease_ref(root_object);
     (void) OM_collect();
+
+#ifdef OM3_ADDRESS_SPACE_TEST
+    om3_collects_with_the_heap_full();
+#endif
 }
 
 int

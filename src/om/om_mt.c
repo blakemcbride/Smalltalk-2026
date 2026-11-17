@@ -820,6 +820,7 @@ OM_init(void)
 }
 
 static void reserve_reset(void);           /*  with the reserve, below  */
+static void collector_arrays_free(void);   /*  with the collector, below  */
 
 void
 OM_shutdown(void)
@@ -834,6 +835,7 @@ OM_shutdown(void)
     }
     release_tables();
     st_om_table_size  = 0;
+    collector_arrays_free();
     reserve_reset();
     ST_store_seq(&st_om_table_limit, 0);
     free_head         = FREE_END;
@@ -2928,6 +2930,115 @@ static uint8_t         *marked;
 static st_oop          *pending;
 static uint32_t         pending_top;
 
+/*
+ *  How many entries the three arrays above have room for.  mark_capacity
+ *  is the part of that one collection uses, the limit and one.
+ *
+ *  Bugs08 OM-3.  The arrays were malloc'd afresh at every collection and
+ *  freed at its end -- seventeen bytes an entry, 2.2 MB at the booted
+ *  image's limit and 1.1 GB of address space at a limit of 64 million --
+ *  and a collection that could not have them answered 0 and said nothing.
+ *  The one moment a collection is asked for because memory has run out is
+ *  the moment those cannot be had either, and it was worse than a
+ *  collection skipped: the arrays came after magazines_drain, which
+ *  forgets every worker's retirement buckets on the promise that the
+ *  sweep about to run frees what was in them.  No sweep ran.  Objects
+ *  whose counts had already reached zero -- the very memory the program
+ *  had dropped to make room -- were in no bucket and on no chain, only a
+ *  collection could free them, and no collection could start until they
+ *  were freed: with 460 MB dropped, a 4 MB ByteArray failed for the rest
+ *  of the run (under `ulimit -v', a Windows commit limit, an
+ *  address-space-limited container -- wherever malloc answers NULL rather
+ *  than the process being killed).
+ *
+ *  So the arrays are kept from one collection to the next and grown only
+ *  when the limit passes them: a collection asked for at exhaustion, with
+ *  the limit where the last one left it, allocates nothing.  When they do
+ *  have to grow, they are had BEFORE the buckets are touched, and a
+ *  collection that cannot have them leaves everything as it was -- the
+ *  buckets go on freeing by epoch, which is memory coming back that the
+ *  next try can use -- and says so on stderr.  What keeping them costs is
+ *  the pages one collection touched -- a byte an entry up to the limit for
+ *  the marks, eight bytes for each object the walk held at once on its
+ *  stack -- which the next collection touches again; room far past what
+ *  the limit needs is handed back when the limit comes down.
+ */
+static uint32_t         collector_room;
+static int              collector_refused;     /*  said once a run of it  */
+
+/*  Give the arrays back: OM_shutdown, and a shrink that cannot realloc.  */
+static void
+collector_arrays_free(void)
+{
+    free(mark_stack);
+    free(pending);
+    free(marked);
+    mark_stack     = NULL;
+    pending        = NULL;
+    marked         = NULL;
+    collector_room = 0;
+    mark_capacity  = 0;
+}
+
+/*
+ *  Room for `want' entries in all three, or 0 with what there was kept.
+ *  A quarter over what is wanted when they grow, so that a limit creeping
+ *  up allocation by allocation does not reallocate at every collection;
+ *  shrunk once they hold more than four times what is wanted.
+ */
+static int
+collector_arrays_cover(uint32_t want)
+{
+    uint64_t    room;
+    st_oop     *s;
+    st_oop     *e;
+    uint8_t    *m;
+
+    if (want <= collector_room) {
+        if (collector_room / 4u <= want || collector_room <= GC_THRESHOLD_FLOOR)
+            return 1;
+        /*
+         *  A shrink, by realloc, which keeps the old block when it cannot
+         *  move -- these must never be lost on the way down.
+         */
+        room = (uint64_t) want + want / 4u;
+        s = (st_oop *) realloc(mark_stack, (size_t) room * sizeof *s);
+        if (s)
+            mark_stack = s;
+        e = (st_oop *) realloc(pending, (size_t) room * sizeof *e);
+        if (e)
+            pending = e;
+        m = (uint8_t *) realloc(marked, (size_t) room);
+        if (m)
+            marked = m;
+        if (s && e && m)
+            collector_room = (uint32_t) room;
+        return 1;
+    }
+    /*
+     *  Growing, the old ones go first: they cannot serve this collection,
+     *  and what they held is room for the new.
+     */
+    collector_arrays_free();
+    room = (uint64_t) want + want / 4u;
+    if (room > (uint64_t) UINT32_MAX)
+        room = UINT32_MAX;
+    s = (st_oop *) malloc((size_t) room * sizeof *s);
+    e = (st_oop *) malloc((size_t) room * sizeof *e);
+    m = (uint8_t *) malloc((size_t) room);
+    if (!s || !e || !m) {
+        free(s);
+        free(e);
+        free(m);
+        return 0;
+    }
+    mark_stack     = s;
+    pending        = e;
+    marked         = m;
+    collector_room = (uint32_t) room;
+    return 1;
+}
+
 void
 OM_set_root_provider(om_root_provider provider)
 {
@@ -3236,9 +3347,32 @@ collect_at_safepoint(void *unused)
     int         report = getenv("ST_COLLECT_LOG") != NULL;
 
     (void) unused;
+    /*
+     *  The working arrays before anything else, and above all before the
+     *  magazines are drained: a collection that cannot have them must
+     *  leave the retirement buckets to free by epoch, not forget them
+     *  (Bugs08 OM-3; see collector_room).  The drain does not move the
+     *  limit, so the size taken here is the size the walk needs.
+     */
+    {
+        uint32_t    want = (uint32_t) ST_load_relaxed(&st_om_table_limit) + 1;
+
+        if (!collector_arrays_cover(want)) {
+            if (!collector_refused)
+                fprintf(stderr, "st2026: a collection could not run: no memory"
+                                " for its mark arrays (%u entries, %llu"
+                                " bytes); objects dropped in cycles are not"
+                                " reclaimed until it can\n", want,
+                        (unsigned long long) want * (2u * sizeof (st_oop) + 1u));
+            collector_refused = 1;
+            return 0;
+        }
+        collector_refused = 0;
+        mark_capacity = want;
+    }
     ++st_om_collections;
     /*
-     *  First, before anything reads the table or the counts: fold in every
+     *  Then, before anything reads the table or the counts: fold in every
      *  worker's deltas and hand back every magazine.  Every worker is
      *  parked, which is the only moment this is safe -- and the only moment
      *  it is correct, because the rebuild at the end of this function
@@ -3247,19 +3381,7 @@ collect_at_safepoint(void *unused)
     magazines_drain();
     if (report)
         t0 = ST_time_monotonic_ns();
-    mark_capacity = (uint32_t) ST_load_relaxed(&st_om_table_limit) + 1;
-    mark_stack = (st_oop *) malloc((size_t) mark_capacity * sizeof *mark_stack);
-    pending    = (st_oop *) malloc((size_t) mark_capacity * sizeof *pending);
-    marked     = (uint8_t *) calloc(mark_capacity, sizeof *marked);
-    if (!mark_stack || !pending || !marked) {
-        free(mark_stack);
-        free(pending);
-        free(marked);
-        mark_stack = NULL;
-        pending    = NULL;
-        marked     = NULL;
-        return 0;
-    }
+    memset(marked, 0, mark_capacity);
     mark_top    = 0;
     pending_top = 0;
 
@@ -3491,12 +3613,7 @@ collect_at_safepoint(void *unused)
         OM_rearm_table_reserve();
     }
 
-    free(mark_stack);
-    free(pending);
-    free(marked);
-    mark_stack = NULL;
-    pending    = NULL;
-    marked     = NULL;
+    /*  The three arrays are kept for the next collection (OM-3).  */
     st_om_reclaimed += reclaimed;
     /*
      *  And the pages the C allocator is holding for nothing, back to the
