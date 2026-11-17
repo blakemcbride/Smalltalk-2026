@@ -897,8 +897,11 @@
  *  SortedCollection>>addNoSort:, Object's and UndefinedObject's
  *  isEmptyOrNil, and ClassDescription's protocolNames and
  *  selectorsInProtocol:.
+ *
+ *  3594 -> 3595 with Bugs08 NET-4: Socket>>send:timeout:deadline:, so a
+ *  SocketStream's deadline bounds what it writes as well as what it reads.
  */
-#define LIB_METHODS             3594
+#define LIB_METHODS             3595
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3552,7 +3555,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3283314);
+    check_integer("(SourceFiles at: 1) contents size", 3286139);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16757,6 +16760,36 @@ test_bugs8l_1b(void)
                  "ok := Socket connectTo: '127.0.0.1' port: l localPort timeout: 1000. "
                  "r := r, {ok isOpen}. ok close. l close. ^r printString",
                  "(0 0 true )");
+
+    /*
+     *  NET-4.  HttpClient's readTimeout: and totalTimeout: bounded only
+     *  the reads, so a POST whose body is larger than the socket buffers,
+     *  to a peer that accepted and stopped reading, parked the caller for
+     *  ever.  48 MB to a peer that takes nothing is a TimedOut for the
+     *  per-progress bound (readTimeout, 1 s); to a peer that takes 256 KB
+     *  every tenth of a second -- never idle, and twenty seconds at that
+     *  rate -- a TimedOut for the deadline (totalTimeout, 3 s).  Each must
+     *  come in under six seconds.  Before: neither answered in eight.
+     */
+    check_string("| body buf l held stop run | "
+                 "body := String new: 48000000. buf := String new: 262144. "
+                 "run := [:drip | | t0 done r w | "
+                 "  l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 4. "
+                 "  stop := false. held := nil. "
+                 "  [[held := l accept. [stop] whileFalse: [(Delay forMilliseconds: 100) wait. "
+                 "    drip ifTrue: [held receiveInto: buf timeout: 10]]] on: Error do: [:e | nil]] fork. "
+                 "  done := Semaphore new. r := 'no answer'. t0 := Time millisecondClockValue. "
+                 "  [r := [(HttpClient new readTimeout: 1000; totalTimeout: 3000; "
+                 "    post: 'http://127.0.0.1:', l localPort printString, '/' body: body "
+                 "    contentType: 'text/plain') status] on: TimedOut do: [:e | e messageText]. "
+                 "   done signal] fork. "
+                 "  w := [(Delay forSeconds: 8) wait. done signal] fork. "
+                 "  done wait. w terminate. stop := true. "
+                 "  (Delay forMilliseconds: 150) wait. held notNil ifTrue: [held close]. l close. "
+                 "  {r. (Time millisecondClockValue - t0) < 6000}]. "
+                 "^{run value: false. run value: true} printString",
+                 "(('the peer took nothing for 1000 ms' true ) "
+                 "('the peer had not taken everything sent before its deadline' true ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

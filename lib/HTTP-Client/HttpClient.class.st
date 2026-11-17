@@ -53,11 +53,12 @@ THERE ARE THREE TIMEOUTS, because one is not enough.  connectTimeout:
 bounds the connection itself: without it a route that black-holes packets
 parked the process for the operating system's own patience, which is about
 two minutes, and readTimeout: never got a chance to apply because nothing
-had been read (Bugs4 NET-8).  readTimeout: bounds one read.  totalTimeout:
-bounds the whole exchange, and exists because a server that answers is
-never idle: one byte every five seconds meets a thirty-second read timeout
-for ever, and the only other limit is the 64 MB body cap.  Its default is
-ten times readTimeout:.
+had been read (Bugs4 NET-8).  readTimeout: bounds one read, and how long
+the peer may go without taking any of the request.  totalTimeout: bounds
+the whole exchange, the request sent and the reply read, and exists because
+a server that answers is never idle: one byte every five seconds meets a
+thirty-second read timeout for ever, and the only other limit is the 64 MB
+body cap.  Its default is ten times readTimeout:.
 
 WHAT IS SENT IS WHAT THE CALLER WROTE.  A CR, an LF or a NUL in a header
 value, in a header name, in the method or in the request target is an
@@ -113,7 +114,8 @@ HttpClient >> initialize [
 
 { #category : 'configuration' }
 HttpClient >> readTimeout: milliseconds [
-	"How long to wait for any part of the reply before raising TimedOut."
+	"How long to wait for any part of the reply, or for the peer to take
+	 any of the request, before raising TimedOut."
 	readTimeout := milliseconds
 ]
 
@@ -137,8 +139,9 @@ HttpClient >> connectTimeout [
 
 { #category : 'configuration' }
 HttpClient >> totalTimeout: millisecondsOrNil [
-	"How long the whole reply may take, handshake to last byte.  nil, the
-	 default, means ten times readTimeout: -- see totalTimeout."
+	"How long the whole exchange may take, the request sent and the reply
+	 read to its last byte.  nil, the default, means ten times
+	 readTimeout: -- see totalTimeout."
 	totalTimeout := millisecondsOrNil
 ]
 
@@ -301,6 +304,12 @@ HttpClient >> request: aMethod url: aUrlString body: aStringOrNil contentType: a
 	  url isSecure ifTrue: [socket startTls: url host timeout: readTimeout].
 	  stream := SocketStream on: socket.
 	  stream readTimeout: readTimeout.
+	  "The request is bounded as the reply is (Bugs08 NET-4): a peer that
+	   stops taking it for readTimeout is a TimedOut, and so is one that
+	   has not taken it all, and answered, by totalTimeout.  Only the
+	   reads were, and a body larger than the socket buffers sent to a
+	   peer that accepted and stopped reading parked the caller for ever."
+	  stream writeTimeout: readTimeout.
 	  total isNil ifFalse: [stream deadlineIn: total].
 	  self write: aMethod url: url body: aStringOrNil contentType: aTypeOrNil on: stream.
 	  aBlock value: (HttpClientResponse readFrom: stream maxBodyBytes: maxBodyBytes method: aMethod)]

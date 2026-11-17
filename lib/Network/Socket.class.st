@@ -620,24 +620,57 @@ Socket >> send: aString timeout: milliseconds [
 	 the process that answered it, and the body it was sending, were held
 	 for the life of the server (Bugs5 NET-1).  A peer that reads slowly
 	 but does read is not cut off; one that stops is."
-	| start answer deadline |
+	^self send: aString timeout: milliseconds deadline: nil
+]
+
+{ #category : 'writing' }
+Socket >> send: aString timeout: millisecondsOrNil deadline: aClockValueOrNil [
+	"As send:timeout:, and also raise TimedOut if the send still has to
+	 wait once the millisecond clock has passed aClockValueOrNil, however
+	 steadily the peer has been taking bytes.  Either may be nil, for no
+	 such bound.
+
+	 TWO BOUNDS, for the reason SocketStream keeps two on its reads.  The
+	 per-progress one stops a peer that takes nothing; it does not stop a
+	 peer that takes a byte every few seconds, which an HTTP client's
+	 totalTimeout -- `handshake to last byte' -- is there to stop, and a
+	 request body is part of the exchange that bound promises (Bugs08
+	 NET-4).  The deadline is looked at only when the kernel's buffer is
+	 full and the send must wait: what the buffer takes at once costs no
+	 waiting, so a short reply written just after a deadline -- an error
+	 a server answers at the end of a slow request -- still goes."
+	| start answer progress |
 	start := 1.
-	deadline := Time millisecondClockValue + milliseconds.
+	progress := millisecondsOrNil isNil
+		ifTrue: [nil]
+		ifFalse: [Time millisecondClockValue + millisecondsOrNil].
 	[start <= aString size] whileTrue: [
 		self checkOpen.
 		answer := self class primCommand: 6 with: handle with: aString with: start.
 		(answer == false or: [answer == -1 or: [answer == -2]])
-			ifTrue: [ | left |
-				left := deadline - Time millisecondClockValue.
-				left <= 0 ifTrue: [
+			ifTrue: [ | now left |
+				now := Time millisecondClockValue.
+				left := progress isNil ifTrue: [nil] ifFalse: [progress - now].
+				(left notNil and: [left <= 0]) ifTrue: [
 					^(TimedOut new) tag: self;
-						signal: 'the peer took nothing for ', milliseconds printString, ' ms'].
-				answer == -1
-					ifTrue: [self waitReadableTimeout: left]
-					ifFalse: [self waitWritableTimeout: left]]
+						signal: 'the peer took nothing for ', millisecondsOrNil printString, ' ms'].
+				aClockValueOrNil isNil ifFalse: [
+					aClockValueOrNil - now <= 0 ifTrue: [
+						^(TimedOut new) tag: self;
+							signal: 'the peer had not taken everything sent before its deadline'].
+					left := left isNil
+						ifTrue: [aClockValueOrNil - now]
+						ifFalse: [left min: aClockValueOrNil - now]].
+				left isNil
+					ifTrue: [self waitOn: answer default: 2]
+					ifFalse: [
+						answer == -1
+							ifTrue: [self waitReadableTimeout: left]
+							ifFalse: [self waitWritableTimeout: left]]]
 			ifFalse: [
 				start := start + (self class check: answer).
-				deadline := Time millisecondClockValue + milliseconds]]
+				millisecondsOrNil isNil ifFalse: [
+					progress := Time millisecondClockValue + millisecondsOrNil]]]
 ]
 
 { #category : 'tls' }

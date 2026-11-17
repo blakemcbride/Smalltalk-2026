@@ -23,11 +23,13 @@ process that waits for ever holds the socket and its buffers for ever.  When
 the time runs out the read raises TimedOut, and the connection is the caller's
 to close.
 
-deadlineIn: bounds the whole of what is left to read, which is a different
-question: a peer sending one byte every five seconds is never idle, so it
-meets a thirty-second read timeout for ever.  Both are optional and both
-raise TimedOut, and every read here goes through fill, which is where the
-two are compared.
+deadlineIn: bounds the whole of what is left to read and to write, which is a
+different question: a peer sending one byte every five seconds is never idle,
+so it meets a thirty-second read timeout for ever.  Both are optional and
+both raise TimedOut, and every read here goes through fill, which is where
+the two are compared.  writeTimeout: bounds how long a write may go without
+the peer taking any of it, and every write goes through sendRaw:, which
+honours the deadline too.
 "
 Class {
 	#name : 'SocketStream',
@@ -76,15 +78,22 @@ SocketStream >> writeTimeout: millisecondsOrNil [
 
 { #category : 'private' }
 SocketStream >> sendRaw: aString [
-	writeTimeout isNil
+	"Every write goes out here, bounded by writeTimeout: and by the
+	 deadline deadlineIn: set.  The deadline bounded only the reads, so an
+	 HTTP client's totalTimeout -- `handshake to last byte' -- never
+	 applied to the request it was sending: a peer that accepted and then
+	 stopped taking a large body held the caller for ever, whatever the
+	 two timeouts said (Bugs08 NET-4).  See Socket>>send:timeout:deadline:
+	 for why the deadline is looked at only while a send waits."
+	(writeTimeout isNil and: [deadline isNil])
 		ifTrue: [socket send: aString]
-		ifFalse: [socket send: aString timeout: writeTimeout]
+		ifFalse: [socket send: aString timeout: writeTimeout deadline: deadline]
 ]
 
 { #category : 'accessing' }
 SocketStream >> deadlineIn: millisecondsOrNil [
-	"How long everything still to be read from this stream may take,
-	 counted from now; nil for no such limit.
+	"How long everything still to be read from this stream, or written to
+	 it, may take, counted from now; nil for no such limit.
 
 	 SEPARATE FROM readTimeout:, and both are needed.  readTimeout: bounds
 	 one read, which bounds a peer that says NOTHING -- and a peer that

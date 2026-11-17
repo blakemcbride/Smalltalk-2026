@@ -24,10 +24,13 @@ An `HttpClientResponse`: `status`, `isSuccess` (200–299), `headerAt:` by
 name in any case, `body` as a String of bytes, `json` as a `JSONObject`,
 and `bodyStream`, the body as it arrives. A 404 is a reply, not an error —
 the caller reads `status`. What *is* an error: a host that cannot be
-reached or refuses (`NetError`, with the system's words), a reply that
-takes longer than `readTimeout:` — thirty seconds unless told —
-(`TimedOut`), a reply that is not HTTP (`NetError`), and a certificate
-that does not check out (`NetError`, with OpenSSL's words — below).
+reached or refuses (`NetError`, with the system's words), a peer that
+goes longer than `readTimeout:` — thirty seconds unless told — without
+sending any of the reply or taking any of the request, or that has not
+finished the whole exchange in `totalTimeout:` — ten times that unless
+told — (`TimedOut`), a reply that is not HTTP (`NetError`), and a
+certificate that does not check out (`NetError`, with OpenSSL's words —
+below).
 
 ## TLS
 

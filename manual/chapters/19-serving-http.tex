@@ -605,7 +605,9 @@ HttpClient new readTimeout: 60000; headerAt: 'Authorization' put: token; get: ur
 The reply is an \ct{HttpClientResponse}: \ct{status}, \ct{isSuccess},
 \ct{headerAt:}, \ct{body}, \ct{json}. A 404 is a reply and not an error;
 a host that refuses is a \ct{NetError}; a reply that takes longer than the
-timeout---thirty seconds unless told---is a \ct{TimedOut}, and so is a host
+timeout---thirty seconds unless told---is a \ct{TimedOut}, and so is a peer
+that stops taking the request for as long, or a whole exchange that outlasts
+\ct{totalTimeout:}, ten times the timeout unless told; and so is a host
 that answers nothing at all, since \ct{connectTimeout:} bounds the
 connection itself and defaults to the same thirty seconds rather than to
 the operating system's several minutes. An \ct{https}
