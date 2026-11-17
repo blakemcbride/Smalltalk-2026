@@ -3138,6 +3138,12 @@ print_answer(st_oop value)
  */
 static char bootstrap_changes_made[1024];
 
+/*
+ *  The changes file already at the path, which the one the bootstrap made
+ *  replaces once the image is written (Bugs08 FILES-25); see do_bootstrap.
+ */
+static char bootstrap_changes_replaces[1024];
+
 static void
 unmake_unused_bootstrap_changes(void)
 {
@@ -3242,11 +3248,27 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
              *  is taken away at exit unless the image was written; one that
              *  was there already is left as it was found.
              */
-            if (!file_is_there(changes)) {
-                snprintf(bootstrap_changes_made, sizeof bootstrap_changes_made,
-                         "%s", changes);
-                atexit(unmake_unused_bootstrap_changes);
+            /*
+             *  Nor is a changes file that was there already the new
+             *  image's.  Kept, it was the start of the new image's own: the
+             *  build appended after it, and a change list or a recovery
+             *  offered the work of the image that used to be at the path as
+             *  this one's (Bugs08 FILES-25).  It cannot simply go either,
+             *  since a build that stops leaves that image as it was, and it
+             *  needs its changes.  So the build writes one of its own
+             *  beside it, `<changes>.new', which takes the old one's place
+             *  once the image is written; loaded, the image names its
+             *  changes file after itself again (name_changes_file_after).
+             */
+            if (file_is_there(changes)) {
+                snprintf(bootstrap_changes_replaces,
+                         sizeof bootstrap_changes_replaces, "%s", changes);
+                snprintf(changes, sizeof changes, "%s.changes.new", out_path);
+                (void) ST_remove(changes);  /*  a stopped build's  */
             }
+            snprintf(bootstrap_changes_made, sizeof bootstrap_changes_made,
+                     "%s", changes);
+            atexit(unmake_unused_bootstrap_changes);
             BOOT_set_changes_file(changes);
         }
         /*
@@ -3687,6 +3709,27 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
         if (OM_image_save(out_path, err, sizeof err) != 0) {
             fprintf(stderr, "st2026: %s\n", err);
             return 1;
+        }
+        if (bootstrap_changes_replaces[0]) {
+            /*
+             *  An image that never wrote its changes file has none yet,
+             *  and an empty one goes in the old one's place all the same.
+             */
+            if (!file_is_there(bootstrap_changes_made)) {
+                FILE   *made = fopen(bootstrap_changes_made, "wb");
+
+                if (made)
+                    fclose(made);
+            }
+            if (ST_file_replace(bootstrap_changes_made,
+                                bootstrap_changes_replaces) != 0) {
+                fprintf(stderr, "st2026: wrote %s, but cannot put %s in place"
+                                " of %s: %s\n", out_path,
+                        bootstrap_changes_made, bootstrap_changes_replaces,
+                        strerror(errno));
+                bootstrap_changes_made[0] = '\0';
+                return 1;
+            }
         }
         bootstrap_changes_made[0] = '\0';     /*  the image's now  */
         fprintf(stderr, "st2026: wrote %s\n", out_path);

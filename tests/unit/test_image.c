@@ -16304,12 +16304,14 @@ test_bugs8l_4a(void)
             /*
              *  COMP-24.  A served image whose changes file had passed 3.5
              *  MB when it was saved says so as it starts, and what to do;
-             *  one well short of it says nothing.  The long one is a file
-             *  already there when -o wrote the image, which keeps it, so
-             *  that its length is the length saved with the image: a -serve
-             *  start cuts away what was appended after the save (see
-             *  test_serve_faults).  Before: nothing, until the file passed
-             *  4194304 and every service failed to compile, on every start.
+             *  one well short of it says nothing.  The long one is grown by
+             *  the build's own -eval, which runs before the image is saved,
+             *  so that its length is the length saved with the image: a
+             *  -serve start cuts away what was appended after the save (see
+             *  test_serve_faults), and a changes file already at the path
+             *  is replaced by the build's own (Bugs08 FILES-25).  Before:
+             *  nothing, until the file passed 4194304 and every service
+             *  failed to compile, on every start.
              */
             snprintf(command, sizeof command,
                      "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
@@ -16317,12 +16319,13 @@ test_bugs8l_4a(void)
                      " >/dev/null 2>&1; "
                      "echo quiet=$(\"$ST2026\" -serve %s/q.im -workers 1 2>&1"
                      " | grep -c 4194304); "
-                     "head -c 3700000 /dev/zero | tr '\\0' ' ' >%s/s.im.changes; "
                      "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
                      " -startup 'Smalltalk quitPrimitive' -o %s/s.im"
+                     " -eval '(SourceFiles at: 2) setToEnd; nextPutAll:"
+                     " (String new: 3700000 withAll: $ ); flush'"
                      " >/dev/null 2>&1; "
                      "\"$ST2026\" -serve %s/s.im -workers 1 2>&1",
-                     cwd, dir, dir, dir, cwd, dir, dir);
+                     cwd, dir, dir, cwd, dir, dir);
             bugs7f_shell(dir, command, text, sizeof text);
             bugs7f_expect(text, "quiet=0",
                           "COMP-24 a short changes file is quiet");
@@ -19492,6 +19495,50 @@ test_bugs8l_7(void)
                 ++st_test_failures;
                 printf("  FAIL OM-18: the finalization process should have run"
                        " and its Semaphore be refused to become:\n");
+            }
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
+    /*
+     *  FILES-25, from the binary.  A changes file already at the path an
+     *  image is bootstrapped to is replaced by the new image's own once the
+     *  image is written, and kept as it was when the build stops first.
+     *  Before: the build that wrote x.im left OLDJUNK at the front of
+     *  x.im.changes, and the new image appended after it.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs8l-files25-XXXXXX";
+        char    command[4096];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL FILES-25: cannot make a scratch directory\n");
+        } else {
+            /*  In one group: the harness sends the output of what it is
+             *  given to out.txt, which for a list is the last command's.  */
+            snprintf(command, sizeof command,
+                "(printf OLDJUNK >'%s/x.im.changes';"
+                " " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/st2026.profile -o '%s/x.im' -startup '1 +'"
+                " >/dev/null 2>&1; echo \"stopped rc=$?\"; cat '%s/x.im.changes';"
+                " echo; ls '%s' | grep -v out.txt | tr '\\n' ' '; echo;"
+                " " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/st2026.profile -o '%s/x.im' >/dev/null 2>&1;"
+                " echo \"wrote rc=$?\"; grep -c OLDJUNK '%s/x.im.changes';"
+                " ls '%s' | grep -v out.txt | tr '\\n' ' '; echo;"
+                " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -census '%s/x.im'"
+                " >/dev/null 2>&1; echo \"census rc=$?\")",
+                dir, dir, dir, dir, dir, dir, dir, dir);
+            if (!bugs5_sys_output_has(dir, command,
+                    "stopped rc=1\nOLDJUNK\nx.im.changes \n"
+                    "wrote rc=0\n0\nx.im x.im.changes \ncensus rc=0\n")) {
+                ++st_test_failures;
+                printf("  FAIL FILES-25: the new image should have a changes"
+                       " file of its own, and a stopped build leave the old"
+                       " one\n");
             }
             snprintf(command, sizeof command, "rm -rf '%s'", dir);
             (void) system(command);
