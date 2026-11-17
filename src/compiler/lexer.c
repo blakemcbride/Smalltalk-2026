@@ -543,16 +543,38 @@ scan_number(st_lexer *lx, st_token *out, int negative)
                     ++lx->pos;
                 }
                 if (!at_end(lx) && isdigit((unsigned char) lx->source[lx->pos])) {
+                    /*
+                     *  Every digit is read, and the exponent stops growing
+                     *  at a bound no double's power can reach -- 2 to the
+                     *  100,000th is past DBL_MAX, and 36 to the -100,000th
+                     *  is far below the smallest double -- so that the
+                     *  overflow test below sees it and an underflow is
+                     *  zero.  It was accumulated in an int with no bound,
+                     *  so a ten-digit exponent wrapped modulo 2^32 to
+                     *  whatever was left: `2r1e4294967297' was the Float
+                     *  2.0 and `2r1e-4294967295' 2.0, silently, where
+                     *  `1e4294967297' is refused and `1e-4294967295' is
+                     *  0.0 (Bugs08 COMP-5).
+                     */
                     while (!at_end(lx)
                         && isdigit((unsigned char) lx->source[lx->pos])) {
-                        exponent = exponent * 10
-                                 + (lx->source[lx->pos] - '0');
+                        if (exponent < 100000)
+                            exponent = exponent * 10
+                                     + (lx->source[lx->pos] - '0');
                         ++lx->pos;
                     }
                     if (exp_negative)
                         exponent = -exponent;
-                    out->real = (whole + fraction) * pow((double) radix,
-                                                         (double) exponent);
+                    /*
+                     *  A zero mantissa is zero whatever the power: 0 times
+                     *  an infinite power is NaN, and `2r0e3000' compiled
+                     *  to a method that answered NaN.
+                     */
+                    if (whole + fraction == 0.0)
+                        out->real = 0.0;
+                    else
+                        out->real = (whole + fraction)
+                                  * pow((double) radix, (double) exponent);
                     /*
                      *  The same refusal the decimal path makes below, for
                      *  the same reason: `2r1e3000' compiled to a method

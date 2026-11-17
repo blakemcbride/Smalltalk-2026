@@ -1317,6 +1317,39 @@ test_bugs8l_3a(void)
                    "the whole argument is still inlined",
                    16, 172, 3, 118, 164, 1, 119, 124);
     }
+
+    /*
+     *  COMP-5.  A radix number's exponent is read whole, so one too big
+     *  for a double is refused and one too small is zero, as the decimal
+     *  path reads them; and a zero mantissa is zero at any power.  The
+     *  exponent wrapped modulo 2^32: `2r1e4294967297' was 2.0 and
+     *  `2r1e-4294967295' 2.0, and `2r0e3000' was NaN.
+     */
+    {
+        st_lexer   *lx;
+        st_token    t;
+
+        lx = LEX_open("2r1e4294967297");
+        LEX_next(lx, &t);
+        CHECK_EQ_INT(t.kind, ST_TOK_ERROR);
+        LEX_close(lx);
+        lx = LEX_open("2r1e-4294967295");
+        LEX_next(lx, &t);
+        CHECK_EQ_INT(t.kind, ST_TOK_FLOAT);
+        CHECK(t.real == 0.0);
+        LEX_close(lx);
+        lx = LEX_open("2r0e3000");
+        LEX_next(lx, &t);
+        CHECK_EQ_INT(t.kind, ST_TOK_FLOAT);
+        CHECK(t.real == 0.0);
+        LEX_close(lx);
+        /*  And an ordinary one is what it was: 1.5 times 8 squared.  */
+        lx = LEX_open("8r1.4e2");
+        LEX_next(lx, &t);
+        CHECK_EQ_INT(t.kind, ST_TOK_FLOAT);
+        CHECK(t.real == 96.0);
+        LEX_close(lx);
+    }
 }
 
 int

@@ -15432,6 +15432,17 @@ test_bugs8l_3a(void)
         }
     }
 
+    /*
+     *  COMP-5.  A radix Float's exponent is read whole: too big is
+     *  refused and too small is zero, as for a decimal one, and a zero
+     *  mantissa is zero at any power.  Before: (2.0 2.0 nan refused ),
+     *  the exponent wrapped modulo 2^32 and 0 times infinity NaN.
+     */
+    check_string("^({'2r1e4294967297'. '2r1e-4294967295'. '2r0e3000'. '2r1.1e99999999999'} "
+                 "  collect: [:s | [Compiler evaluate: s] on: Error do: [:e | #refused]]) "
+                 "  printString",
+                 "(refused 0.0 0.0 refused )");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
