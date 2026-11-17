@@ -1933,6 +1933,47 @@ watch_the_stop(void)
     }
 }
 
+/*
+ *  A word on standard error when a served image's changes file is near the
+ *  4194304 bytes a method's source position can reach (Bugs08 COMP-24).
+ *
+ *  A -serve run never saves its image, so each start begins from the same
+ *  image, loads the same service files on their first requests, and
+ *  appends their sources to the changes file after everything the starts
+ *  before it appended -- sources no image points at.  Nothing takes them
+ *  out, and once the file passes the limit every compile is refused: every
+ *  service fails to load, on every start, for good, and the refusal
+ *  named only "source file 2".  Keeping a served image's sources out of
+ *  the file -- cutting it back at start to its length at the save, or
+ *  pointing a Tonel-loaded method into its Tonel file -- is a larger
+ *  change than this; this says, while there is still room, what is
+ *  happening and what to do about it, as the refusal in
+ *  CompiledMethod>>checkSourcePosition:inFile: now does at the limit.
+ */
+#define CHANGES_NEARLY_FULL     (3584LL * 1024)     /*  3.5 MB of 4  */
+
+static void
+warn_if_changes_nearly_full(const char *image_path)
+{
+    char        path[1024];
+    int64_t     size;
+
+    if (changes_file_of(image_path, path, sizeof path) <= 0)
+        return;
+    size = file_size_of(path);
+    if (size < CHANGES_NEARLY_FULL)
+        return;
+    fprintf(stderr,
+            "st2026: %s is %lld bytes; a method's source must start before\n"
+            "st2026: byte 4194304, and past it nothing compiles -- not even\n"
+            "st2026: a service loading for its first request.  -serve never\n"
+            "st2026: saves the image, so every start adds the sources of\n"
+            "st2026: the services it loads again.  Build the image again,\n"
+            "st2026: or open it with -run, send Smalltalk condenseChanges,\n"
+            "st2026: and save it.\n",
+            path, (long long) size);
+}
+
 static int
 do_serve(const char *path, unsigned workers, int argc, char **argv)
 {
@@ -1974,6 +2015,7 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
     keep_the_changes_file();
     put_back_the_changes_file(path);
     keep_changes_in_memory_if_unwritable(path);
+    warn_if_changes_nearly_full(path);
     SCHED_reset();
     if (ST_net_init() != 0)
         return 1;

@@ -130,6 +130,14 @@ newer than the image, puts \ct{.old} back in its place and says so on the
 terminal, and the saved image goes on working with the file it was saved
 with.
 
+An image run with \ct{-serve} is never saved, so each start appends the
+source of every service it loads to the changes file again, after what the
+starts before it appended, and nothing takes it out. When the file passes
+three and a half megabytes, \ct{-serve} says so as it starts. Build the image
+again, or open it with \ct{-run}, send \ct{Smalltalk condenseChanges} and save
+it, before the file reaches four: past that nothing compiles, and a service
+is compiled when its first request arrives.
+
 \section{Filing out}
 
 \ct{file out} appears on the category, class and message menus in the Browser.

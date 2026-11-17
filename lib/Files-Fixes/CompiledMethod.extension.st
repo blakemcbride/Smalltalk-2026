@@ -82,13 +82,21 @@ CompiledMethod >> checkSourcePosition: position inFile: fileIndex [
 	 changes file, and the method -- installed by the compile before
 	 putSource: was reached -- stayed in its class with a trailer of
 	 0 0 0: it ran, and asking for its source raised `subscript is out
-	 of bounds' (Bugs5 FILES-3)."
+	 of bounds' (Bugs5 FILES-3).
+
+	 The refusal says how to make room as well as that there is none.  An
+	 image run with -serve is never saved, so each start appends again the
+	 sources of the services it loads, and the file fills without anyone
+	 saving anything; the message named only `source file 2' (Bugs08
+	 COMP-24)."
 	(position bitShift: -22) > 0 ifTrue:
 		[^Error new signal: 'the source file is full: a method''s source',
 			' position is stored in 22 bits, and ', position printString,
 			' needs more.  Source file ', fileIndex printString,
 			' has passed 4194304 bytes; nothing further can be compiled',
-			' into it, and what is already in it is still readable.']
+			' into it, and what is already in it is still readable.',
+			'  Smalltalk condenseChanges and a save make room; an image',
+			' served with -serve is never saved, so build it again.']
 ]
 
 { #category : '*Files-Fixes' }

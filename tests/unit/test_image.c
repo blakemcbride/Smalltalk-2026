@@ -3718,7 +3718,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3380432);
+    check_integer("(SourceFiles at: 1) contents size", 3380850);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15888,7 +15888,7 @@ test_bugs8l_4a(void)
     }
 
     /*
-     *  COMP-26 and COMP-27/31, from the binary.
+     *  COMP-26, COMP-27/31 and COMP-24, from the binary.
      */
     {
         char    dir[] = "/tmp/st2026-bugs8l4a-XXXXXX";
@@ -15990,6 +15990,31 @@ test_bugs8l_4a(void)
                                   "COMP-27 undeclared counts");
                 }
             }
+
+            /*
+             *  COMP-24.  A served image whose changes file has passed 3.5
+             *  MB says so as it starts, and what to do; one well short of
+             *  it says nothing.  Before: nothing, until the file passed
+             *  4194304 and every service failed to compile, on every
+             *  start.
+             */
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile %s/profiles/st2026.profile"
+                     " -startup 'Smalltalk quitPrimitive' -o %s/s.im"
+                     " >/dev/null 2>&1; "
+                     "echo quiet=$(\"$ST2026\" -serve %s/s.im -workers 1 2>&1"
+                     " | grep -c 4194304); "
+                     "head -c 3700000 /dev/zero | tr '\\0' ' ' >>%s/s.im.changes; "
+                     "\"$ST2026\" -serve %s/s.im -workers 1 2>&1",
+                     cwd, dir, dir, dir, dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "quiet=0",
+                          "COMP-24 a short changes file is quiet");
+            bugs7f_expect(text, "s.im.changes is 3700000 bytes",
+                          "COMP-24 a nearly full changes file is named");
+            bugs7f_expect(text, "Smalltalk condenseChanges",
+                          "COMP-24 and the remedy given");
+
             snprintf(command, sizeof command, "rm -rf '%s'", dir);
             (void) system(command);
         }
