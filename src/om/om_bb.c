@@ -357,6 +357,17 @@ OM_rebuild_free_lists(void)
 
             if (addr < base || addr >= base + ST_SEGMENT_WORDS)
                 continue;
+            /*
+             *  A chunk that starts inside the one before it: two objects
+             *  sharing words, which no sweep can make free space of
+             *  (Bugs08 BB-5).  Only a damaged image has one -- an object
+             *  table of odd length made thirteen thousand of them at
+             *  location 0, on top of nil.
+             */
+            if (addr < base + next_free) {
+                free(starts);
+                return OM_REBUILD_OVERLAP;
+            }
             if (addr > base + next_free)
                 release_gap(segment, next_free, addr - base);
             next_free = addr - base + st_om_words[addr];

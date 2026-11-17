@@ -113,6 +113,136 @@ test_image_loads(void)
 }
 
 /*
+ *  ----------  Images the loader must refuse  ----------
+ *
+ *  Bugs08 BB-5.  The loader refused only a table too long for the memory
+ *  and checked only nil, true, false and nil's class.  An object table of
+ *  odd length was taken and its unused tail freed from the wrong word,
+ *  which made thirteen thousand live objects at location 0 and in time a
+ *  free list that was a cycle; an entry past the object space, or whose
+ *  size word was 0, or whose chunk lay on another's, was taken as it
+ *  stood.  Each is made here from the 1983 image by changing a word or
+ *  two, and each must be refused with a reason.  First of all, because
+ *  each leaves the memory as the refused load did, and test_image_loads
+ *  starts it again.
+ */
+enum { BAD_ODD_TABLE, BAD_PAST_SPACE, BAD_EMPTY_SIZE, BAD_OVERLAP };
+
+static unsigned char *
+read_whole(const char *path, long *size)
+{
+    FILE           *f = fopen(path, "rb");
+    unsigned char  *b = NULL;
+
+    if (!f)
+        return NULL;
+    if (fseek(f, 0, SEEK_END) == 0 && (*size = ftell(f)) > 0
+     && fseek(f, 0, SEEK_SET) == 0 && (b = malloc((size_t) *size + 2)) != NULL
+     && fread(b, 1, (size_t) *size, f) != (size_t) *size) {
+        free(b);
+        b = NULL;
+    }
+    fclose(f);
+    return b;
+}
+
+static unsigned
+be16(const unsigned char *p)
+{
+    return (unsigned) ((p[0] << 8) | p[1]);
+}
+
+static void
+put_be16(unsigned char *p, unsigned v)
+{
+    p[0] = (unsigned char) (v >> 8);
+    p[1] = (unsigned char) v;
+}
+
+/*  Load the 1983 image with one fault made in it; 0 if it loaded.  */
+static int
+load_damaged(int kind, char *err, size_t errlen)
+{
+    long            size = 0;
+    unsigned char  *b = read_whole(IMAGE_PATH, &size);
+    unsigned long   ot_words;
+    unsigned char  *ot;
+    unsigned long   a = 0;
+    unsigned long   z = 0;
+    unsigned long   e;
+    char            path[] = "/tmp/st2026-bb5-XXXXXX";
+    int             fd;
+    FILE           *f;
+    int             rc;
+
+    snprintf(err, errlen, "could not make the image");
+    if (!b)
+        return 0;
+    ot_words = ((unsigned long) b[4] << 24) | ((unsigned long) b[5] << 16)
+             | ((unsigned long) b[6] << 8) | b[7];
+    ot = b + size - (long) ot_words * 2;
+    /*  Two live entries in one segment, the second after the first.  */
+    for (e = 1000; e + 1 < ot_words; e += 2) {
+        if ((be16(ot + e * 2) >> 5) & 1)
+            continue;
+        if (!a)
+            a = e;
+        else if ((be16(ot + e * 2) & 15) == (be16(ot + a * 2) & 15)
+              && be16(ot + (e + 1) * 2) > be16(ot + (a + 1) * 2)) {
+            z = e;
+            break;
+        }
+    }
+    switch (kind) {
+    case BAD_ODD_TABLE:             /*  one more table word, as zero  */
+        put_be16(b + 4, (unsigned) ((ot_words + 1) >> 16));
+        put_be16(b + 6, (unsigned) ((ot_words + 1) & 0xFFFF));
+        b[size] = b[size + 1] = 0;
+        size += 2;
+        break;
+    case BAD_PAST_SPACE:            /*  segment 15, far past the space  */
+        put_be16(ot + a * 2, (be16(ot + a * 2) & ~15u) | 15u);
+        break;
+    case BAD_EMPTY_SIZE:            /*  a size word of 0  */
+        put_be16(b + 512 + (((be16(ot + a * 2) & 15ul) << 16)
+                            + be16(ot + (a + 1) * 2)) * 2, 0);
+        break;
+    case BAD_OVERLAP:               /*  the second on top of the first  */
+        put_be16(ot + (z + 1) * 2, be16(ot + (a + 1) * 2));
+        break;
+    }
+    fd = mkstemp(path);
+    f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+    if (!f || fwrite(b, 1, (size_t) size, f) != (size_t) size) {
+        if (f)
+            fclose(f);
+        free(b);
+        remove(path);
+        return 0;
+    }
+    fclose(f);
+    free(b);
+    rc = OM_init() == 0 ? OM_image_load(path, err, errlen) : -1;
+    remove(path);
+    return rc == 0;
+}
+
+static void
+test_damaged_images_refused(void)
+{
+    char    err[256];
+
+    CHECK(!load_damaged(BAD_ODD_TABLE, err, sizeof err));
+    CHECK(strstr(err, "not a whole number of two-word entries") != NULL);
+    CHECK(!load_damaged(BAD_PAST_SPACE, err, sizeof err));
+    CHECK(strstr(err, "past the 258880 words of object space") != NULL);
+    CHECK(!load_damaged(BAD_EMPTY_SIZE, err, sizeof err));
+    CHECK(strstr(err, "claims 0 words") != NULL);
+    CHECK(!load_damaged(BAD_OVERLAP, err, sizeof err));
+    CHECK(strstr(err, "chunks overlap") != NULL);
+}
+
+/*
  *  ----------  Objects that cross a segment boundary  ----------
  *
  *  The Xerox object space is one flat run of words, and three objects in
@@ -736,6 +866,7 @@ main(void)
         return ST_TEST_END();
     }
 
+    test_damaged_images_refused();
     test_image_loads();
     test_loaded_words_match_file();
     test_guaranteed_class_names();

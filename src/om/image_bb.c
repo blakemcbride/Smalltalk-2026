@@ -92,6 +92,53 @@ read_be_u32(FILE *f, uint32_t *out)
     return 0;
 }
 
+/*
+ *  Every live entry against the object space it was loaded with.
+ *
+ *  Three objects -- nil, true, false -- and nil's class were all the loader
+ *  looked at (Bugs08 BB-5); an entry whose chunk lay past the object space,
+ *  or was too short to hold its own header, was taken as it stood, and
+ *  each is a fault somewhere else later: a size word of 0 reads as an
+ *  object 65,534 words long.  The 64-bit loader checks every entry (Bugs07
+ *  OM-6); this checks what can be checked of one entry alone, and the sweep
+ *  that makes the free lists refuses two chunks that overlap.
+ *
+ *  Not checked, because the 1983 image has both: an object at location 0,
+ *  which nil is, and an object that runs on past the end of its segment,
+ *  which three are (see OM_rebuild_free_lists).
+ */
+static int
+check_entries(const char *path, uint32_t object_words, uint32_t ot_words,
+              char *errbuf, size_t errlen)
+{
+    uint32_t    entry;
+
+    for (entry = 2; entry < ot_words; entry += 2) {
+        st_oop      p = (st_oop) entry;
+        uint32_t    addr;
+        uint32_t    size;
+
+        if (OM_free_bit(p))
+            continue;
+        addr = OM_chunk_addr(p);
+        if (addr + ST_HEADER_SIZE > object_words) {
+            fail(errbuf, errlen, "%s: object %u is at word %u, past the %u "
+                                 "words of object space",
+                 path, (unsigned) p, addr, object_words);
+            return -1;
+        }
+        size = st_om_words[addr];
+        if (size < ST_HEADER_SIZE || addr + size > object_words) {
+            fail(errbuf, errlen, "%s: object %u at word %u claims %u words, "
+                                 "which do not fit the %u words of object "
+                                 "space", path, (unsigned) p, addr, size,
+                 object_words);
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int
 OM_image_load(const char *path, char *errbuf, size_t errlen)
 {
@@ -126,6 +173,23 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
     if (ot_words == 0 || ot_words > ST_OT_WORDS) {
         fail(errbuf, errlen, "%s: object table of %u words does not fit %u",
              path, ot_words, (unsigned) ST_OT_WORDS);
+        fclose(f);
+        return -1;
+    }
+    /*
+     *  An entry is two words, so a table of odd length is not a table
+     *  (Bugs08 BB-5).  It was taken, and the loop below that frees the
+     *  unused tail then started on the wrong word: it set the free bit of
+     *  every LOCATION word from there on and left every entry as calloc
+     *  made it, free bit clear -- thirteen thousand live objects at
+     *  segment 0, location 0, on top of nil.  The sweep threaded chunks
+     *  round them, the collector freed them onto location 0, which is the
+     *  free lists' terminator, and a list became a cycle that OM_core_left
+     *  walked for ever, ignoring SIGTERM.
+     */
+    if (ot_words & 1) {
+        fail(errbuf, errlen, "%s: object table of %u words is not a whole "
+                             "number of two-word entries", path, ot_words);
         fclose(f);
         return -1;
     }
@@ -197,7 +261,16 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
         fail(errbuf, errlen, "%s: class of nil is not a live object", path);
         return -1;
     }
-    if (OM_rebuild_free_lists() != 0) {
+    if (check_entries(path, object_words, ot_words, errbuf, errlen) != 0)
+        return -1;
+    switch (OM_rebuild_free_lists()) {
+    case 0:
+        break;
+    case OM_REBUILD_OVERLAP:
+        fail(errbuf, errlen, "%s: two objects' chunks overlap in the object "
+                             "space", path);
+        return -1;
+    default:
         fail(errbuf, errlen, "%s: cannot build free lists", path);
         return -1;
     }
