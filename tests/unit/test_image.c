@@ -17004,6 +17004,29 @@ test_bugs8l_4b(void)
         "pharo-collections should have Pharo's WeakArray, and WeakSet and"
         " WeakIdentitySet on it");
 
+    /*
+     *  KERNA-15, under profiles/pharo-time.  Pharo's Date inherits
+     *  Timespan>>=, so it is = to the one-day Timespan that starts where
+     *  it does, both ways; but it kept lib/Kernel-Protocol's `asSeconds
+     *  hash', which the Timespan does not share, so a Set holding the Date
+     *  did not find the Timespan and a Dictionary kept both.  It has
+     *  Timespan>>hash now.  The check asks the pair, and that five
+     *  thousand consecutive days still hash to five thousand values.
+     *  Before: (true true false false 2 1 5000 5000 ).
+     */
+    bugs8l_4b_profile_check("KERNA-15", "pharo-time",
+        "| d t s | d := Date year: 2000 month: 1 day: 1."
+        " t := Timespan starting: d start duration: 1 day."
+        " s := Set new. 1 to: 20 do: [:i | s add: d + i days]. s add: d."
+        " ^ {d = t. t = d. d hash = t hash. s includes: t."
+        " (Dictionary new at: d put: 1; at: t put: 2; yourself) size."
+        " (Bag new add: d; add: t; yourself) occurrencesOf: d."
+        " ((1 to: 5000) collect: [:i | Date fromDays: i]) asSet size."
+        " ((1 to: 5000) collect: [:i | (Date fromDays: i) hash]) asSet size} printString",
+        "(true true true true 1 2 5000 5000 )",
+        "under pharo-time a Date and the one-day Timespan it equals should"
+        " hash alike");
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

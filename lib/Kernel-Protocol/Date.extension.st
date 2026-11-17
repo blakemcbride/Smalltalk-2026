@@ -19,8 +19,11 @@ is cheaper: profiles/pharo-time supersedes Date with Pharo's, whose
 instance variables are a start and a duration and which has no `year' or
 `day' of its own, and an extension that names those compiles there against
 nothing -- DateTest>>testComparing found `nil * 512'.  asSeconds is protocol
-both Dates answer, and Pharo's Timespan>>= compares the start it is
-computed from, so the hash is lawful for either.
+both Dates answer, so this compiles on either; but it is not Pharo's Date's
+hash.  That Date inherits Timespan>>=, which makes it equal to the one-day
+Timespan starting where it does, and a hash the Timespan does not share
+broke the law for that pair, so lib/Chronology-Compat, loaded after this
+package, gives it Timespan>>hash back (Bugs08 KERNA-15).
 
 A Date read from text, and one refusal for text that is not one.
 

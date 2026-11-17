@@ -19,6 +19,27 @@ check what the built image answers before writing a shim for it.
 Extension { #name : 'Date' }
 
 { #category : '*Chronology-Compat' }
+Date >> hash [
+	"Timespan's: the start's hash plus the duration's.
+
+	 lib/Kernel-Protocol gives 1983's Date `asSeconds hash' (Bugs3 B33), and
+	 a #supersede keeps every extension file, so Pharo's Date had that one
+	 too.  Pharo's Date has no = of its own; it inherits Timespan>>=, which
+	 compares the species -- Timespan, for a Date -- the start and the
+	 duration, so a Date is = to the one-day Timespan that starts where it
+	 does, both ways.  With a hash of its own that the Timespan does not
+	 share, equal objects hashed differently: a Set holding the Date did
+	 not find the Timespan and a Dictionary kept both as two keys (Bugs08
+	 KERNA-15).  The hash that goes with Timespan>>= is Timespan>>hash, which
+	 is what Pharo's Date inherits; this package is loaded after
+	 Kernel-Protocol, so this method is the one Pharo's Date keeps, and
+	 1983's Date in the base profile keeps B33's.  Consecutive days still
+	 spread: a start's hash is DateAndTime>>hash, whose day number goes
+	 through hashMultiply."
+	^super hash
+]
+
+{ #category : '*Chronology-Compat' }
 Date class >> leapYear: yearInteger [
 	"1 if it is a leap year, 0 if it is not.
 
