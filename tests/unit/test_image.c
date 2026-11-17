@@ -3802,8 +3802,12 @@ test_browsing(void)
      *
      *  3416326 -> 3418182 with Bugs08 GUI-11: String>>oldRunEncoded in
      *  lib/Graphics-Fixes.
+     *
+     *  3418182 -> 3418714 with Bugs08 GUI-3:
+     *  ParagraphEditor>>indexOfLineEndAt: takes a space for a wrap only
+     *  on a line another follows.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3418182);
+    check_integer("(SourceFiles at: 1) contents size", 3418714);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17128,6 +17132,31 @@ test_bugs8l_6a(void)
                  "    in: (Form extent: 4@4) rule: Form over) extent]. "
                  "  e value: [((Form extent: 0@5) rotateBy: 2) extent]} printString",
                  "(5@0 0@7 1 0@3 0@5 )");
+
+    /*
+     *  GUI-3.  End -- ParagraphEditor>>indexOfLineEndAt: -- took a space
+     *  ending ANY line for the space the line wrapped at and put the caret
+     *  before it, so at the end of `ab ' End stepped the caret back one
+     *  and what was typed next landed in front of the space.  The last
+     *  line of a text did not wrap; End goes after its space now, and
+     *  still before the space of a line that did wrap.  Answered for every
+     *  caret position of `ab ', `ab<cr>', and 30 a's, a space, 30 b's and
+     *  a space in a 300-pixel paragraph (lines 1-31, 32-58, 59-62).
+     *  Before: ((3 3 3 3 ) (3 3 3 4 ) (31 59 62 ) ).
+     */
+    check_string("| ends t p | "
+                 "ends := [:par | | e | e := ParagraphEditor newParagraph: par. "
+                 "  (1 to: par text size + 1) collect: [:i | e indexOfLineEndAt: i]]. "
+                 "t := [:str | Text fromString: str]. "
+                 "p := Paragraph withText: (t value: (String new: 30 withAll: $a), ' ', "
+                 "  (String new: 30 withAll: $b), ' ') style: TextStyle default "
+                 "  compositionRectangle: (0@0 extent: 300@400) "
+                 "  clippingRectangle: (0@0 extent: 300@400). "
+                 "^{ends value: (Paragraph withText: (t value: 'ab ')). "
+                 "  ends value: (Paragraph withText: (t value: (String with: $a with: $b "
+                 "    with: Character cr))). "
+                 "  (ends value: p) asSet asSortedCollection asArray} printString",
+                 "((4 4 4 4 ) (3 3 3 4 ) (31 59 63 ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

@@ -226,6 +226,14 @@ ParagraphEditor >> indexOfLineEndAt: index [
 	 of a word with no space to wrap at, ends on a character the user can see,
 	 and the caret goes after it.
 
+	 A space ends a WRAPPED line only when a line follows it.  The last line
+	 of the text ran out of text, whatever its last character is, so a space
+	 there is one the user typed, as visible a place to stand after as any
+	 letter: taking it for a wrap put the caret before it, so End at the end
+	 of `ab ' stepped the caret one character LEFT and the next key typed
+	 went in front of the space (Bugs08 GUI-3).  A line that does not end the
+	 text broke somewhere, and a space it ends on is where.
+
 	 The empty line a final carriage return opens is the fourth kind and has
 	 no interval at all -- see indexOfLineStartAt:, which guards it the same
 	 way and for the same reason."
@@ -237,7 +245,7 @@ ParagraphEditor >> indexOfLineEndAt: index [
 		ifTrue: [^index].
 	last := (paragraph lineAt: (paragraph lineIndexOfCharacterIndex: index)) last.
 	there := (text at: last) asCharacter.
-	(there = Character cr or: [there = Character space])
-		ifTrue: [^last].
+	there = Character cr ifTrue: [^last].
+	(there = Character space and: [last < text size]) ifTrue: [^last].
 	^last + 1
 ]
