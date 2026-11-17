@@ -319,6 +319,15 @@ char  **ST_utf8_arguments(int argc, char **argv);
 int     ST_env_number(const char *name, unsigned long long most,
                       unsigned long long *out);
 
+/*
+ *  Whether an on/off switch in the environment is on: set to anything but
+ *  nothing or `0'.  Every trace and log switch tested whether the variable
+ *  was there at all, so the way a script turns one off -- ST_EVAL_TRACE=0,
+ *  or ST_GC_LOG= to clear it -- turned it on: ST_EVAL_TRACE=0 printed the
+ *  bytecode trace (Bugs08 DOCS-8).  Every switch is read through this.
+ */
+int     ST_env_switch(const char *name);
+
 #ifdef __cplusplus
 }
 #endif

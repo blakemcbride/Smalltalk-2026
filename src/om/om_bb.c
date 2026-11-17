@@ -8,6 +8,7 @@
 #include "om_bb.h"
 #include "om.h"              /*  the VM-state slots, for OM_collect  */
 #include "st_atomic.h"
+#include "st_port.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -563,7 +564,7 @@ OM_collect(void)
     mark_stack = NULL;
     marked     = NULL;
     st_om_reclaimed += reclaimed;
-    if (getenv("ST_GC_LOG"))
+    if (ST_env_switch("ST_GC_LOG"))
         fprintf(stderr, "  gc #%u reclaimed %u; %u words %u entries free\n",
                 st_om_collections, reclaimed, OM_core_left(), OM_oops_left());
     return reclaimed;

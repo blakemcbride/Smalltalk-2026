@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include "interp.h"
 #include "census.h"
+#include "st_port.h"
 
 #include <string.h>
 #include <limits.h>
@@ -314,7 +315,7 @@ blit_logging(void)
     static int  state = -1;
 
     if (state < 0)
-        state = getenv("ST_BLIT_LOG") != NULL;
+        state = ST_env_switch("ST_BLIT_LOG");
     return state;
 }
 

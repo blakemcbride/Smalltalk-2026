@@ -1417,7 +1417,7 @@ primitive_report_on_standard_error(void)
          *  expected failure -- the first pass of the class initializers is
          *  full of them -- should not print a page each.
          */
-        if (getenv("ST_ERROR_BACKTRACE"))
+        if (ST_env_switch("ST_ERROR_BACKTRACE"))
             ST_report_backtrace();
         fflush(stderr);
     }

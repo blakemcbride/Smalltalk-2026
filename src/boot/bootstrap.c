@@ -16,6 +16,7 @@
 #include "gfx.h"
 #include "font.h"
 #include "st_sched.h"
+#include "st_port.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -4376,7 +4377,7 @@ boot_build_locked(const char *const *paths, const int *dialects,
         boot_fail("no class definitions found");
         return -1;
     }
-    if (getenv("ST_BOOT_LOG")) {
+    if (ST_env_switch("ST_BOOT_LOG")) {
         unsigned    k;
 
         fprintf(stderr, "  %u class definitions:\n", class_count);
@@ -4402,7 +4403,7 @@ boot_build_locked(const char *const *paths, const int *dialects,
     if (!finish_fixed_objects())
         return -1;
 
-    if (getenv("ST_BOOT_LOG")) {
+    if (ST_env_switch("ST_BOOT_LOG")) {
         unsigned    k;
 
         fprintf(stderr, "  %u globals defined\n", global_count);
@@ -5317,7 +5318,7 @@ install_system_dictionary(void)
     for (i = 0; i < global_count; ++i) {
         arg = OM_fetch_pointer(i, globals_values);
         if (OM_is_present(arg)) {
-            if (getenv("ST_GLOBAL_LOG")) {
+            if (ST_env_switch("ST_GLOBAL_LOG")) {
                 char    cname[64];
 
                 char    kname[64];
@@ -5337,7 +5338,7 @@ install_system_dictionary(void)
      *  The reserved pointer must end up naming the real dictionary, so the
      *  two identities are exchanged rather than the contents copied.
      */
-    if (getenv("ST_BOOT_LOG"))
+    if (ST_env_switch("ST_BOOT_LOG"))
         fprintf(stderr, "  Smalltalk: %u globals into a %u-slot dictionary\n",
                 global_count, (unsigned) OM_fetch_word_length(dict));
     OM_swap_identities_at_boot(ST_SMALLTALK, dict);
@@ -5345,7 +5346,7 @@ install_system_dictionary(void)
     smalltalk = ST_SMALLTALK;
     system_dictionary_installed = 1;
     define_global("Smalltalk", ST_SMALLTALK);
-    if (getenv("ST_BOOT_LOG")) {
+    if (ST_env_switch("ST_BOOT_LOG")) {
         char name[64];
 
         OM_class_name_of(OM_fetch_class(ST_SMALLTALK), name, sizeof name);
@@ -6542,7 +6543,7 @@ install_shared_pools(void)
         }
         ST_hold_leave(&held);
     }
-    if (getenv("ST_BOOT_LOG"))
+    if (ST_env_switch("ST_BOOT_LOG"))
         fprintf(stderr, "  pools: %u class%s recorded sharing one\n",
                 recorded, recorded == 1 ? "" : "es");
 }
@@ -7422,7 +7423,7 @@ install_pools(void)
         return 1;               /*  a kernel without Dictionary: nothing to do */
     new_with = lookup_in_chain(OM_fetch_class(dict_class), "new:");
     add_to   = lookup_in_chain(dict_class, "add:");
-    if (getenv("ST_BOOT_LOG"))
+    if (ST_env_switch("ST_BOOT_LOG"))
         fprintf(stderr, "  pools: %u bindings, new:=%d add:=%d\n",
                 pool_binding_count, (int) OM_is_present(new_with),
                 (int) OM_is_present(add_to));
@@ -7456,7 +7457,7 @@ install_pools(void)
         if (run_method_with(add_to, pool, &arg, 1, 2000000))
             ++k;
     }
-    if (getenv("ST_BOOT_LOG"))
+    if (ST_env_switch("ST_BOOT_LOG"))
         fprintf(stderr, "  pools: %u of %u bindings added\n", k,
                 pool_binding_count);
     return 1;
@@ -7561,7 +7562,7 @@ run_class_initializers(st_boot_init_report *out)
         ++out->defined;
         if (skip_initializer(c->name, &why)) {
             ++out->skipped;
-            if (getenv("ST_BOOT_LOG"))
+            if (ST_env_switch("ST_BOOT_LOG"))
                 fprintf(stderr, "  %s class>>initialize skipped: %s\n",
                         c->name, why);
             continue;

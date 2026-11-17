@@ -1303,3 +1303,11 @@ ST_env_number(const char *name, unsigned long long most,
     *out = value;
     return 1;
 }
+
+int
+ST_env_switch(const char *name)
+{
+    const char *text = getenv(name);
+
+    return text != NULL && text[0] != '\0' && strcmp(text, "0") != 0;
+}

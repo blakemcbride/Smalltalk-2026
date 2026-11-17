@@ -2801,7 +2801,7 @@ do_return(st_oop result, st_oop to_context, int from_block)
      */
     if (sender == ST_NIL || !OM_is_object(sender)) {
         /*  The bottom of the world: keep the answer and stop.  */
-        if (getenv("ST_BOTTOM_LOG")) {
+        if (ST_env_switch("ST_BOTTOM_LOG")) {
             fprintf(stderr, "st2026: returned off the bottom at cycle %llu\n",
                     (unsigned long long) st_vm.cycle);
             ST_report_backtrace();
@@ -3886,7 +3886,7 @@ send_does_not_understand(st_oop receiver, st_oop selector, st_oop lookup_class)
                                   "in the image understands doesNotUnderstand: "
                                   "or cannotInterpret: either",
                  buf, n ? name : "(not a symbol)");
-        if (getenv("ST_LOOKUP_LOG")) {
+        if (ST_env_switch("ST_LOOKUP_LOG")) {
             st_oop      cls = OM_fetch_class(receiver);
             char        cname[64];
             unsigned    hops = 0;

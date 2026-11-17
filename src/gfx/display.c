@@ -213,7 +213,7 @@ input_traced(void)
     static int  answer = -1;
 
     if (answer < 0)
-        answer = getenv("ST_INPUT_TRACE") != NULL;
+        answer = ST_env_switch("ST_INPUT_TRACE");
     return answer;
 }
 
@@ -1111,7 +1111,7 @@ retitle_if_tracing(void)
     char        title[512];
     gfx_form    form;
 
-    if (!window || !getenv("ST_DISPLAY_TRACE"))
+    if (!window || !ST_env_switch("ST_DISPLAY_TRACE"))
         return;
     if (!GFX_form_from_oop(display_form, &form))
         return;
@@ -1725,7 +1725,7 @@ GFX_set_cursor(st_oop form)
     if (sdl_cursor)
         SDL_DestroyCursor(sdl_cursor);
     sdl_cursor = made;
-    if (getenv("ST_DISPLAY_TRACE"))
+    if (ST_env_switch("ST_DISPLAY_TRACE"))
         fprintf(stderr, "st2026: cursor shape changed, offset %d@%d,"
                 " SDL hot spot %d,%d\n",
                 -hot_x, -hot_y, CURSOR_HOT_X, CURSOR_HOT_Y);

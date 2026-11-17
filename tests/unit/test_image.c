@@ -23819,7 +23819,8 @@ test_bugs7f_sched(void)
 
 /*
  *  Bugs08, the low pass of group 6b: the command line and the
- *  environment.  Shell checks, each a run of the binary this build made.
+ *  environment.  Shell checks, each a run of the binary this build made,
+ *  and one in-process check of the switch reader.
  */
 static void
 test_bugs8l_6b(void)
@@ -23925,6 +23926,107 @@ test_bugs8l_6b(void)
                        " %s\n", objects[i][0],
                        i == 0 ? "the default kept" : "the floor used");
             }
+        }
+        snprintf(command, sizeof command, "rm -rf %s", dir);
+        (void) system(command);
+    }
+
+    /*
+     *  DOCS-8, the switches.  Each was on when it was there at all, so
+     *  ST_EVAL_TRACE=0, the way a script turns a trace off, printed the
+     *  bytecode trace.  ST_env_switch is the one reading of them now:
+     *  unset, empty and 0 are off, anything else on.  Before: the empty
+     *  value and 0 were on.
+     */
+    {
+        static const char *const values[] = { NULL, "", "0", "1", "s", "yes" };
+        static const int         on[]     = { 0,    0,  0,   1,   1,   1 };
+        unsigned    i;
+
+        for (i = 0; i < sizeof values / sizeof values[0]; ++i) {
+            if (values[i])
+                setenv("ST_BUGS8L_SWITCH", values[i], 1);
+            else
+                unsetenv("ST_BUGS8L_SWITCH");
+            ++st_test_checks;
+            if (ST_env_switch("ST_BUGS8L_SWITCH") != on[i]) {
+                ++st_test_failures;
+                printf("  FAIL DOCS-8: a switch set to %s%s%s should be %s\n",
+                       values[i] ? "`" : "", values[i] ? values[i] : "nothing",
+                       values[i] ? "'" : "", on[i] ? "on" : "off");
+            }
+        }
+        unsetenv("ST_BUGS8L_SWITCH");
+    }
+
+    /*
+     *  DOCS-8, the command line.  After -bootstrap a word that looked
+     *  like an option and was not one became a source file -- `bootstrap
+     *  failed: cannot open -help', exit 1, where before -bootstrap the
+     *  same word is refused as an option with exit 2; a second -eval or
+     *  -o silently replaced the first; -primitives of a file that is not
+     *  there printed a report of nothing and no reason; and
+     *  ST_EVAL_TRACE=0 traced.  Each is a run of the binary.  Before:
+     *  `cannot open -help' and `-Eval' with exit 1, 11 from the two
+     *  -evals and exit 0, an image from the two -o's, no `could not be
+     *  read', and `Bytecode <32> ...' before the 7.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs8l-6b-XXXXXX";
+        char        command[4096];
+        unsigned    i;
+        static const char *const lines[][4] = {
+            { "-help", "I do not know the option `-help' after -bootstrap",
+              "exit 2", "-help after -bootstrap is an unknown option" },
+            { "-Eval '3+4'", "I do not know the option `-Eval' after"
+              " -bootstrap", "exit 2", "-Eval after -bootstrap is an unknown"
+              " option" },
+            { "-eval '3+4' -eval '5+6'", "-eval is given twice, and"
+              " -bootstrap takes one", "exit 2", "a second -eval is refused" },
+            { "-o %s/a.im -o %s/b.im", "-o is given twice, and -bootstrap"
+              " takes one", "exit 2", "a second -o is refused" },
+        };
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL DOCS-8: cannot make a scratch directory\n");
+            return;
+        }
+        for (i = 0; i < sizeof lines / sizeof lines[0]; ++i) {
+            char    options[1024];
+
+            if (i == 3)
+                snprintf(options, sizeof options, lines[i][0], dir, dir);
+            else
+                snprintf(options, sizeof options, "%s", lines[i][0]);
+            ++st_test_checks;
+            snprintf(command, sizeof command,
+                "( " ST_TEST_TIMEOUT " 120 \"$ST2026\" -bootstrap -profile "
+                PROFILE " %s; echo \"exit $?\" )", options);
+            if (!bugs5_sys_output_has(dir, command, lines[i][1])
+             || !bugs8n_output_has(dir, lines[i][2])) {
+                ++st_test_failures;
+                printf("  FAIL DOCS-8: %s, with exit 2\n", lines[i][3]);
+            }
+        }
+        ++st_test_checks;
+        snprintf(command, sizeof command,
+            "( \"$ST2026\" -primitives %s/absent.st; echo \"exit $?\" )", dir);
+        if (!bugs5_sys_output_has(dir, command, "1 file(s) could not be read")
+         || !bugs8n_output_has(dir, "exit 1")) {
+            ++st_test_failures;
+            printf("  FAIL DOCS-8: -primitives should say a file could not be"
+                   " read, with exit 1\n");
+        }
+        ++st_test_checks;
+        snprintf(command, sizeof command,
+            "ST_EVAL_TRACE=0 " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap"
+            " -profile " PROFILE " -eval '3+4'");
+        if (!bugs5_sys_output_has(dir, command, "\n7\n")
+         || bugs8n_output_has(dir, "Bytecode <")) {
+            ++st_test_failures;
+            printf("  FAIL DOCS-8: ST_EVAL_TRACE=0 should not trace\n");
         }
         snprintf(command, sizeof command, "rm -rf %s", dir);
         (void) system(command);

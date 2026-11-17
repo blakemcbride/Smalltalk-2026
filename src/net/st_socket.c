@@ -174,7 +174,7 @@ tracing(void)
     static int  decided, on;
 
     if (!decided) {
-        on = getenv("ST_NET_TRACE") != NULL;
+        on = ST_env_switch("ST_NET_TRACE");
         decided = 1;
     }
     return on;

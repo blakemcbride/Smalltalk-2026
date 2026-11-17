@@ -3664,7 +3664,7 @@ collect_at_safepoint(void *unused)
     uint32_t    walked;
 
     int64_t     t0 = 0, t1 = 0, t2 = 0, t3 = 0;
-    int         report = getenv("ST_COLLECT_LOG") != NULL;
+    int         report = ST_env_switch("ST_COLLECT_LOG");
 
     (void) unused;
     /*
@@ -3952,7 +3952,7 @@ collect_at_safepoint(void *unused)
      *  (Bugs6 OM-4).
      */
     ST_memory_trim();
-    if (getenv("ST_GC_LOG"))
+    if (ST_env_switch("ST_GC_LOG"))
         fprintf(stderr, "  gc #%u reclaimed %u; %u live objects holding"
                         " %llu bytes\n",
                 st_om_collections, reclaimed, live_objects,

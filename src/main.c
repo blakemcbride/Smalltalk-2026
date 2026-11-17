@@ -1553,7 +1553,7 @@ unlock_view(st_oop view, int depth)
 static int
 screen_refused(const char *why)
 {
-    if (getenv("ST_DISPLAY_TRACE"))
+    if (ST_env_switch("ST_DISPLAY_TRACE"))
         fprintf(stderr, "st2026: the screen was not resized: %s\n", why);
     return 0;
 }
@@ -1996,7 +1996,7 @@ do_run(const char *path, uint64_t max_cycles)
         unsigned long   damages = 0, presents = 0;
 
         GFX_draw_counts(&damages, &presents);
-        if (getenv("ST_DISPLAY_TRACE"))
+        if (ST_env_switch("ST_DISPLAY_TRACE"))
             fprintf(stderr, "st2026: %lu draws to the display, %lu presented\n",
                     damages, presents);
     }
@@ -2020,7 +2020,7 @@ do_run(const char *path, uint64_t max_cycles)
      *  the image is descending without returning; a short one means the
      *  contexts are retained by something else.
      */
-    if (getenv("ST_CHAIN")) {
+    if (ST_env_switch("ST_CHAIN")) {
         st_oop      ctx = st_vm.active_context;
         unsigned    depth = 0;
         char        name[128];
@@ -2057,7 +2057,7 @@ do_run(const char *path, uint64_t max_cycles)
      *  reference graph from one of them; the chain of referrers names the
      *  structure that is retaining the lot.
      */
-    if (getenv("ST_WHO_REFERS")) {
+    if (ST_env_switch("ST_WHO_REFERS")) {
         st_oop      target = ST_OOP_INVALID;
         st_oop      p;
         int         hop;
@@ -2106,7 +2106,7 @@ do_run(const char *path, uint64_t max_cycles)
     }
 
     /*  What is holding the object table open?  Count live objects by class. */
-    if (getenv("ST_CLASS_CENSUS")) {
+    if (ST_env_switch("ST_CLASS_CENSUS")) {
         st_oop      p;
         st_oop      classes[512];
         uint32_t    counts[512];
@@ -2813,13 +2813,10 @@ evaluate_with(const char *expression, st_oop receiver,
     ST_set_suspend_hook(eval_suspend_hook);
     st_vm.running      = 1;
     st_vm.return_value = ST_NIL;
-    {
-        const char *mode = getenv("ST_EVAL_TRACE");
-
-        if (mode)
-            ST_trace_set(mode[0] == 's' ? ST_TRACE_SENDS : ST_TRACE_BYTECODES,
-                         stderr);
-    }
+    if (ST_env_switch("ST_EVAL_TRACE"))
+        ST_trace_set(getenv("ST_EVAL_TRACE")[0] == 's' ? ST_TRACE_SENDS
+                                                       : ST_TRACE_BYTECODES,
+                     stderr);
     /*
      *  Generous, because the budget is only here to stop a runaway
      *  expression: two million was enough for a probe and not enough for a
@@ -3224,7 +3221,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
             fprintf(stderr, "st2026: %u undeclared global%s:", n,
                     n == 1 ? "" : "s");
             {
-                unsigned limit = getenv("ST_BOOT_LOG") ? named : 12;
+                unsigned limit = ST_env_switch("ST_BOOT_LOG") ? named : 12;
 
                 for (i = 0; i < named && i < limit; ++i)
                     fprintf(stderr, " %s", names[i]);
@@ -3980,7 +3977,8 @@ do_syntax(int argc, char **argv)
  *  judgement into a list that gets shorter.
  *
  *  It exits 0 whatever it finds: an unimplemented primitive is the report's
- *  subject, not its failure.
+ *  subject, not its failure.  A file it could not read is a failure, exit
+ *  1, and the report says how many, as -syntax's does.
  */
 static int
 do_primitives(int argc, char **argv)
@@ -4330,6 +4328,25 @@ main(int argc, char **argv)
                                                 "a file or an expression");
                     }
                 }
+                /*
+                 *  One of each of these, refused when there is a second.
+                 *  They were assignments, so the second silently replaced
+                 *  the first: `-eval '3+4' -eval '5+6'' printed only 11,
+                 *  and a script that built two images with two -o's got
+                 *  one (Bugs08 DOCS-8).  Refused rather than run in order,
+                 *  because a run makes one image and has one startup, and
+                 *  which of two -o's or -startup's was meant is the
+                 *  writer's to say.
+                 */
+                if ((!strcmp(argv[j], "-o") && out_path)
+                 || (!strcmp(argv[j], "-eval") && expression)
+                 || (!strcmp(argv[j], "-startup") && startup)) {
+                    path_list_free(&sources);
+                    free(dialects.items);
+                    SRC_names_free(&doctests);
+                    return usage_error(argv[0], "%s is given twice, and"
+                                       " -bootstrap takes one", argv[j]);
+                }
                 if (!strcmp(argv[j], "-o") && j + 1 < argc) {
                     out_path = argv[++j];
                     if (refuse_long_image_path(out_path)) {
@@ -4385,6 +4402,24 @@ main(int argc, char **argv)
                     }
                     SRC_names_free(&expanded);
                     free(expanded_dialects);
+                }  else if (argv[j][0] == '-') {
+                    /*
+                     *  A word that looks like an option and is not one of
+                     *  these is refused as an option, which is what it is
+                     *  everywhere else on the command line (exit 2, see
+                     *  usage_error).  It was taken for a source file:
+                     *  `-bootstrap -profile p -help' said `bootstrap
+                     *  failed: cannot open -help' and exited 1, and so did
+                     *  `-workers 2' and `-Eval' -- a message about a file
+                     *  nobody meant (Bugs08 DOCS-8).  Nothing in the tree
+                     *  names a source starting with a minus; one that does
+                     *  is ./-like-this.
+                     */
+                    path_list_free(&sources);
+                    free(dialects.items);
+                    SRC_names_free(&doctests);
+                    return usage_error(argv[0], "I do not know the option"
+                                       " `%s' after -bootstrap", argv[j]);
                 }  else if (bootstrap_is_directory(argv[j])) {
                     /*
                      *  A bare directory means every source under it, which

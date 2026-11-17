@@ -522,6 +522,14 @@ SURVEY_primitive_report(st_survey *s, FILE *out)
             s->files, s->files == 1 ? "" : "s",
             s->methods, s->methods == 1 ? "" : "s",
             s->primitive_count, s->primitive_count == 1 ? "" : "s");
+    /*
+     *  The line SURVEY_report gives.  -primitives of a file that is not
+     *  there exited 1 and printed a report of nothing -- `0 files, 0
+     *  methods, 0 distinct primitives' -- with no word of why (Bugs08
+     *  DOCS-8).
+     */
+    if (s->unreadable)
+        fprintf(out, "%u file(s) could not be read\n", s->unreadable);
 
     for (group = 0; group < 4; ++group) {
         int     printed_heading = 0;

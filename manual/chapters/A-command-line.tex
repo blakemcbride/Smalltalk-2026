@@ -98,7 +98,11 @@ scheduler had to stop because every process was blocked, or whose answer
 could not be written to standard output.
 
 Two when the command line itself is wrong: an option this system does not
-have, or one whose argument is missing. The message names the option and goes
+have, or one whose argument is missing. After \ct{-bootstrap} that includes a
+word beginning with a minus that is not one of its options---a source file
+whose name begins with one is written \ct{./-like-this}---and a second
+\ct{-o}, \ct{-eval} or \ct{-startup}, since a run builds one image with one
+startup and evaluates one expression. The message names the option and goes
 to standard error, where a script redirecting output will still see it.
 
 \section{Input scripts}
@@ -124,7 +128,9 @@ For \ct{-inject}, semicolon-separated:
 
 A number is a whole decimal number: \ct{1e6}, \ct{200k} and \ct{off} are not
 numbers, and a variable set to one is named on standard error and its default
-used instead. A number under its floor is said there too.
+used instead. A number under its floor is said there too. A variable shown
+with \ct{=1} is a switch: it is on when set to anything but nothing or
+\ct{0}, so \ct{=0}, and \ct{=} with nothing after it, turn it off.
 
 \begin{center}
 \small

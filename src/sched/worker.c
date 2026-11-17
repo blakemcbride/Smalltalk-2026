@@ -348,7 +348,7 @@ WORKER_request_safepoint(void)
             < threads_to_park(requester)) {
         if (ST_cond_timedwait(&safepoint_reached, &safepoint_lock,
                               INT64_C(1000000000)) != 0
-         && getenv("ST_SAFEPOINT_LOG")) {
+         && ST_env_switch("ST_SAFEPOINT_LOG")) {
             unsigned    i;
 
             fprintf(stderr, "  safepoint stalled: requester=%d parked=%d "
@@ -411,7 +411,7 @@ WORKER_at_safepoint(uint32_t (*fn)(void *user), void *user)
     got = ST_time_monotonic_ns();
     result = fn(user);
     done = ST_time_monotonic_ns();
-    if (getenv("ST_SAFEPOINT_LOG")
+    if (ST_env_switch("ST_SAFEPOINT_LOG")
      && (done - asked) > INT64_C(2000000))
         fprintf(stderr, "st2026: safepoint %.2f ms = %.2f waiting for %u "
                         "worker(s) + %.2f doing the work\n",
