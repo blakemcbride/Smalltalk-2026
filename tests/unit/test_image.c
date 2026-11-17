@@ -41,6 +41,8 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
+#include <signal.h>
 #include <time.h>
 #ifdef ST_HAVE_SDL3
 #include <SDL3/SDL_keycode.h>     /*  the keycodes test_bugs7d_gui sends  */
@@ -19942,6 +19944,93 @@ test_bugs8l_1b(void)
 }
 
 /*
+ *  Bugs08, group 5b's low-mediums and lows: files, the changes file,
+ *  snapshots and the database.  Image-side, in-process doIts, one worker;
+ *  every file is made in a directory of this run's own under the build's
+ *  test directory, and the directory goes at the end.
+ */
+static char bugs8l_5b_dir[512];
+
+static void
+test_bugs8l_5b(void)
+{
+    static char expression[8192];
+    char        command[1100];
+    const char *dir;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    snprintf(bugs8l_5b_dir, sizeof bugs8l_5b_dir, "%s/bugs8l-5b-XXXXXX",
+             st_test_dir());
+    if (!mkdtemp(bugs8l_5b_dir)) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL bugs8l_5b: cannot make %s\n", bugs8l_5b_dir);
+        return;
+    }
+    dir = bugs8l_5b_dir;
+
+    /*
+     *  FILES-1.  A close that fails part-way keeps what did not reach the
+     *  file, and the retry sends it.  Under a 2,048-byte file-size limit a
+     *  stream writes 3,000 bytes and closes: the one append that carries
+     *  the five pages it turned and the last one is cut short at the
+     *  limit, and the close raises.  With the limit lifted -- the space
+     *  freed -- the close is tried again and the file is the 3,000 bytes
+     *  in order.  And the same from the limit itself, where nothing of
+     *  the append lands: the file is its 2,048 bytes and all 3,000 after
+     *  them.  Before: ('ok' 2488 2048 440 2049 ) and ('ok' 2488 ...): the
+     *  bytes the stream had kept were dropped by the failed append, and
+     *  the retry wrote only the last page, at the kernel's end, and said
+     *  ok.
+     */
+    {
+        struct rlimit   was;
+        struct rlimit   small;
+
+        if (getrlimit(RLIMIT_FSIZE, &was) == 0) {
+            small = was;
+            small.rlim_cur = 2048;
+            signal(SIGXFSZ, SIG_IGN);
+            snprintf(expression, sizeof expression,
+                     "| s p | (FileStream fileNamed: '%s/f1b.txt') "
+                     "nextPutAll: (String new: 2048 withAll: $p); close. "
+                     "Smalltalk at: #Bugs8l5bS1 put: (FileStream fileNamed: "
+                     "'%s/f1a.txt'); at: #Bugs8l5bS2 put: ((FileStream "
+                     "fileNamed: '%s/f1b.txt') setToEnd; yourself). "
+                     "p := [:t | (Smalltalk at: t) nextPutAll: (String new: "
+                     "2560 withAll: $a); nextPutAll: (String new: 440 "
+                     "withAll: $b)]. p value: #Bugs8l5bS1. p value: "
+                     "#Bugs8l5bS2. ^'ready'", dir, dir, dir);
+            check_string(expression, "ready");
+            (void) setrlimit(RLIMIT_FSIZE, &small);
+            check_string("^({#Bugs8l5bS1. #Bugs8l5bS2} collect: [:t | "
+                         "[(Smalltalk at: t) close. #ok] on: Error do: "
+                         "[:e | e return: #refused]]) printString",
+                         "(refused refused )");
+            (void) setrlimit(RLIMIT_FSIZE, &was);
+            signal(SIGXFSZ, SIG_DFL);
+            snprintf(expression, sizeof expression,
+                     "| r | r := {#Bugs8l5bS1. #Bugs8l5bS2} collect: [:t | "
+                     "[(Smalltalk at: t) close. #ok] on: Error do: [:e | "
+                     "e return: #refused]]. "
+                     "Smalltalk removeKey: #Bugs8l5bS1; removeKey: #Bugs8l5bS2. "
+                     "^(r, (#('f1a' 'f1b') collect: [:n | | t | t := "
+                     "(FileStream oldFileNamed: '%s/', n, '.txt') "
+                     "contentsOfEntireFile. {t size. t occurrencesOf: $a. "
+                     "t occurrencesOf: $b. t indexOf: $a. t indexOf: $b}])) "
+                     "printString", dir);
+            check_string(expression,
+                         "(ok ok (3000 2560 440 1 2561 ) "
+                         "(5048 2560 440 2049 4609 ) )");
+        }
+    }
+
+    snprintf(command, sizeof command, "rm -rf '%s'", dir);
+    (void) system(command);
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, group B's mediums: the scheduler and the concurrency classes.
  *  Image-side, in-process doIts, one worker.
  */
@@ -22067,6 +22156,7 @@ main(void)
     test_bugs8l_2b();
     test_bugs8n_lib();
     test_bugs8l_1b();
+    test_bugs8l_5b();
     test_bugs8s_sched();
     test_bugs8l_5a();
     test_bugs7f_net();

@@ -2183,13 +2183,15 @@ st_file_pwrite(int fd, const void *buf, size_t count, int64_t off)
  *  it later than ours, which the caller takes as the conservative case.
  */
 static int64_t
-st_file_append(int fd, const void *buf, size_t count)
+st_file_append(int fd, const void *buf, size_t count, size_t *placed)
 {
     HANDLE          h = (HANDLE) _get_osfhandle(fd);
     OVERLAPPED      ov;
     DWORD           put = 0;
     LARGE_INTEGER   size;
+    BOOL            wrote;
 
+    *placed = 0;
     if (h == INVALID_HANDLE_VALUE) {
         errno = EBADF;
         return -1;
@@ -2197,8 +2199,9 @@ st_file_append(int fd, const void *buf, size_t count)
     memset(&ov, 0, sizeof ov);
     ov.Offset     = 0xFFFFFFFFu;
     ov.OffsetHigh = 0xFFFFFFFFu;
-    if (!WriteFile(h, buf, (DWORD) count, &put, &ov) || put != (DWORD) count
-     || !GetFileSizeEx(h, &size)) {
+    wrote = WriteFile(h, buf, (DWORD) count, &put, &ov);
+    *placed = (size_t) put;
+    if (!wrote || put != (DWORD) count || !GetFileSizeEx(h, &size)) {
         errno = EIO;
         return -1;
     }
@@ -2541,7 +2544,10 @@ st_file_pwrite(int fd, const void *buf, size_t count, int64_t off)
 
 /*
  *  Append at the end the file has at the instant of the write, and answer
- *  the offset the bytes end at, or -1 with errno (Bugs6 FILES-4).
+ *  the offset the bytes end at, or -1 with errno (Bugs6 FILES-4).  How
+ *  many of the bytes did reach the file goes in *placed, all of them or
+ *  fewer when it failed part-way: a caller keeping the rest to try again
+ *  must not send the first part twice (Bugs08 FILES-1).
  *
  *  O_APPEND is set on the descriptor for the one write and taken off
  *  again.  The flag makes the kernel find the end and write there under
@@ -2554,12 +2560,13 @@ st_file_pwrite(int fd, const void *buf, size_t count, int64_t off)
  *  is left at the end of what was written, and that is the answer.
  */
 static int64_t
-st_file_append(int fd, const void *buf, size_t count)
+st_file_append(int fd, const void *buf, size_t count, size_t *placed)
 {
     int     flags = fcntl(fd, F_GETFL);
     ssize_t put;
     off_t   end = -1;
 
+    *placed = 0;
     if (flags < 0)
         return -1;
     if (fcntl(fd, F_SETFL, flags | O_APPEND) != 0)
@@ -2582,11 +2589,14 @@ st_file_append(int fd, const void *buf, size_t count)
         if (more <= 0) {
             if (more == 0)
                 errno = EIO;
+            *placed = (size_t) put;
             put = -1;
             break;
         }
         put += more;
     }
+    if (put >= 0)
+        *placed = (size_t) put;
     if (put >= 0)
         end = lseek(fd, 0, SEEK_CUR);
     {
@@ -2949,16 +2959,28 @@ posix_hold(int fd, const char *bytes, uint32_t count, int page, int at_offset)
 /*
  *  Send fd's kept bytes to the kernel's end in one write.  Answers where
  *  they end, as st_file_append does; 0 when nothing was kept; -1 with
- *  errno when the write failed, the bytes being dropped then -- a write
- *  that failed is reported once, by the command that sent it, and not
- *  again by every command after.  `page' and `at_offset', when given, are
+ *  errno when the write failed.  `page' and `at_offset', when given, are
  *  set to what posix_hold was told with the last of the bytes.
+ *
+ *  A write that failed KEEPS what did not reach the file (Bugs08
+ *  FILES-1).  It dropped them, to report the failure once: and then the
+ *  stream, which counts kept bytes as written, went on as though they
+ *  were on the disk.  Its next close -- the retry after space was freed,
+ *  an ensure: after a failed flush, the flush every stream gets at quit
+ *  -- sent only its last page, to the kernel's end, where the dropped
+ *  bytes should have begun, and answered success over a file short by up
+ *  to 64K with its tail at the wrong offset.  Kept, they go out with the
+ *  next command on the descriptor, which fails again while the cause
+ *  lasts and puts them where they belong once it does not; what was
+ *  placed before the write stopped -- the file-size limit or a quota
+ *  meets an append part-way -- is not sent a second time.
  */
 static int64_t
 posix_release_held(int fd, int *page, int *at_offset)
 {
     posix_held_bytes   *held = posix_take_held(fd);
     int64_t             landing;
+    size_t              placed = 0;
     int                 saved;
 
     if (held == NULL)
@@ -2967,15 +2989,27 @@ posix_release_held(int fd, int *page, int *at_offset)
         free(held);
         return 0;
     }
-    landing = st_file_append(fd, held->bytes, held->len);
+    landing = st_file_append(fd, held->bytes, held->len, &placed);
     saved = errno;
     if (page != NULL)
         *page = held->page;
     if (at_offset != NULL)
         *at_offset = held->at_offset;
-    free(held);
+    if (landing < 0 && placed < held->len) {
+        memmove(held->bytes, held->bytes + placed, held->len - placed);
+        held->len -= (uint32_t) placed;
+        ST_store_release(&fd_held[fd], (uintptr_t) held);
+    } else
+        free(held);
     errno = saved;
     return landing;
+}
+
+/*  Throw away what is kept for fd: its descriptor is gone.  */
+static void
+posix_drop_held(int fd)
+{
+    free(posix_take_held(fd));
 }
 
 /*
@@ -3301,7 +3335,14 @@ primitive_file_command(void)
         if (command == 0)
             return 0;
         if (command == 5) {
+            /*
+             *  What could not be sent stays kept (Bugs08 FILES-1) -- but
+             *  not past the descriptor it was kept for: the number goes
+             *  to the next open, and the exit handler would write the
+             *  bytes into whatever that is.
+             */
             st_file_close(fd);
+            posix_drop_held(fd);
             posix_disown(fd);
             posix_forget(file);
         }
@@ -3623,15 +3664,40 @@ primitive_file_command(void)
                     int     turning = command == 8
                                    && posix_held_length(fd) + fresh
                                       <= POSIX_HELD_MAX;
+                    int     kept = posix_hold(fd, bytes + known, fresh,
+                                              (int) n, (int) at_offset) == 0;
 
-                    if (posix_hold(fd, bytes + known, fresh, (int) n,
-                                   (int) at_offset) == 0)
+                    if (kept)
                         landing = turning ? end
                                           : posix_release_held(fd, NULL, NULL);
                     else {
+                        size_t  placed;
+
                         landing = posix_release_held(fd, NULL, NULL);
                         if (landing >= 0)
-                            landing = st_file_append(fd, bytes + known, fresh);
+                            landing = st_file_append(fd, bytes + known, fresh,
+                                                     &placed);
+                    }
+                    /*
+                     *  Sent with what was kept and refused, this page's
+                     *  new bytes are still kept with them, less whatever
+                     *  part of the write did land (Bugs08 FILES-1), and
+                     *  they count as written exactly as a turn's do: the
+                     *  believed end moves past them and this page is
+                     *  noted as known, so that the retry -- which writes
+                     *  the same page again -- is not taken for a second
+                     *  append of them; it sends what is kept instead, in
+                     *  front of anything else, and the relocation is
+                     *  settled then against the same end.  The failure is
+                     *  this command's to report.
+                     */
+                    if (landing < 0 && kept) {
+                        posix_errno = errno;
+                        ST_store_relaxed(&fd_believed[fd], end);
+                        ST_store_relaxed(&fd_page[fd], (int) n);
+                        ST_store_relaxed(&fd_page_bytes[fd], (int) len);
+                        answer = ST_FALSE;
+                        break;
                     }
                     if (landing < 0)
                         failed = 1;
