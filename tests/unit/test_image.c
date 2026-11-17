@@ -3674,7 +3674,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3361784);
+    check_integer("(SourceFiles at: 1) contents size", 3362566);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15687,6 +15687,26 @@ test_bugs8l_4a(void)
                  "^r asArray printString",
                  "('Object weakSubclass: #Bugs8lWk' "
                  "'Object ephemeronSubclass: #Bugs8lEp' true true )");
+
+    /*
+     *  COMP-23.  Reading a Tonel file costs in proportion to the file:
+     *  2,000 one-line methods are read, each with its line, well inside
+     *  the doIt's bytecode budget.  Before: each method's line was counted
+     *  from the top of the text, about forty million characters looked at
+     *  for this one, and the doIt ran out of budget with no answer.
+     */
+    check_string("| cr out r ms | cr := String with: Character cr. "
+                 "out := WriteStream on: String new. "
+                 "out nextPutAll: 'Class { #name : ''Bugs8lLn'', "
+                 "  #superclass : ''Object'' }'. "
+                 "1 to: 2000 do: [:i | out nextPutAll: cr, 'Bugs8lLn >> m', "
+                 "  i printString, ' [ ^', i printString, ' ]']. "
+                 "r := TonelReader new setText: out contents path: 'Bugs8lLn'. "
+                 "r readComment. r skipSeparators. r readWord. r readSton. "
+                 "ms := r readMethods. "
+                 "^{ms size. (ms at: 1) at: 5. (ms at: 1000) at: 5. "
+                 "  ms last at: 5} printString",
+                 "(2000 2 1001 2001 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }

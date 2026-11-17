@@ -88,7 +88,7 @@ marked was `not a Tonel file' (Bugs3 B63).
 Class {
 	#name : 'TonelReader',
 	#superclass : 'Object',
-	#instVars : [ 'text', 'position', 'path', 'definedClass', 'fileType', 'fileComment', 'categoriesRead', 'methodsRead', 'currentSource', 'currentLine', 'abandon' ],
+	#instVars : [ 'text', 'position', 'path', 'definedClass', 'fileType', 'fileComment', 'categoriesRead', 'methodsRead', 'currentSource', 'currentLine', 'abandon', 'linesCountedTo', 'linesCounted' ],
 	#category : 'Tonel'
 }
 
@@ -144,6 +144,7 @@ TonelReader >> setText: aString path: pathString [
 				i := i + 1]].
 	text := out contents.
 	position := 1.
+	linesCountedTo := nil.
 	path := pathString.
 	categoriesRead := Set new
 ]
@@ -248,12 +249,26 @@ TonelReader >> next [
 
 { #category : 'private - scanning' }
 TonelReader >> lineNumber [
-	"The line the position is on, for a message; counted when asked for,
-	 because only a failure ever asks."
-	| n |
-	n := 1.
-	1 to: (position min: text size) do: [:i | (text at: i) = Character cr ifTrue: [n := n + 1]].
-	^n
+	"The line the position is on: one more than the carriage returns from
+	 the first character to the one at the position.
+
+	 Counted on from where the last question left off, and from the top
+	 only when the position has gone back.  readMethodClassified: asks for
+	 every method, to name its line in a compile error, and each answer
+	 was counted from the top of the text -- written for fail:, the one
+	 question on the way out -- so a read cost the methods times the
+	 characters: 800 one-line methods took 22 s to parse and 1.3 s to
+	 compile, and a REST server held its loader's lock, and every request
+	 for any service, for the whole of it (Bugs08 COMP-23)."
+	| upTo cr |
+	upTo := position min: text size.
+	(linesCountedTo isNil or: [linesCountedTo > upTo])
+		ifTrue: [linesCountedTo := 0. linesCounted := 1].
+	cr := Character cr.
+	linesCountedTo + 1 to: upTo do: [:i |
+		(text at: i) = cr ifTrue: [linesCounted := linesCounted + 1]].
+	linesCountedTo := upTo.
+	^linesCounted
 ]
 
 { #category : 'private - scanning' }
