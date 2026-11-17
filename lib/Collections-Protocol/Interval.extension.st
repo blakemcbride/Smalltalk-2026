@@ -119,6 +119,28 @@ Interval class >> from: startInteger to: stopInteger by: stepInteger [
 ]
 
 { #category : '*Collections-Protocol' }
+Interval >> at: anInteger [
+	"My anInteger'th element: 1983's, asking first that the index be an
+	 Integer.
+
+	 Every other sequenceable collection refuses a subscript that is not
+	 one -- the indexing primitives since Bugs1 B17, OrderedCollection's
+	 at: and at:put: in this package since Bugs6 KERNA-14 -- and 1983's
+	 Interval only checked the range and then computed the element from
+	 the index, so `(1 to: 10) at: 2.5' answered 2.5 and `(10 to: 100 by:
+	 10) at: 2.5' 25.0: a value between two elements, which includes:
+	 says is not one (Bugs08 KERNA-20).  An index worked out with / or in
+	 Floats was refused by an Array and silently interpolated by an
+	 Interval; and a nil index was `nil >= 1', a doesNotUnderstand.  Both
+	 are refused here in the primitive's words, as OrderedCollection's
+	 are."
+	anInteger isInteger ifFalse: [^self errorNonIntegerIndex].
+	(anInteger >= 1 and: [anInteger <= self size])
+		ifFalse: [^self errorSubscriptBounds: anInteger].
+	^start + (step * (anInteger - 1))
+]
+
+{ #category : '*Collections-Protocol' }
 Interval >> do: aBlock [
 	"Evaluate aBlock with each of my elements, first to last.
 

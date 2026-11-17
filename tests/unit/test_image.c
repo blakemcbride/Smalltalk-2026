@@ -1025,8 +1025,11 @@
  *
  *  3658 -> 3660 with Bugs08 KERNA-19: Semaphore>>storeOn:, which writes
  *  the excess signals, and Mutex>>storeOn:, a free Mutex.
+ *
+ *  3660 -> 3661 with Bugs08 KERNA-20: Interval>>at:, which refuses an
+ *  index that is not an Integer.
  */
-#define LIB_METHODS             3666
+#define LIB_METHODS             3667
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3687,7 +3690,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3371876);
+    check_integer("(SourceFiles at: 1) contents size", 3372867);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17125,6 +17128,26 @@ test_bugs8l_4b(void)
                  "    = (JSONObject new at: #a put: 1; yourself)} printString",
                  "('((Semaphore new) instVarAt: 3 put: 1; yourself)' ran ran "
                  "'((Semaphore new) instVarAt: 3 put: 2; yourself)' '(Mutex new)' ran true )");
+
+    /*
+     *  KERNA-20.  1983's Interval>>at: checked only the range and then
+     *  computed the element, so a Float or Fraction index answered a
+     *  value between two elements, and nil was `nil >= 1'.  Refused in
+     *  B17's words now, as an Array and an OrderedCollection refuse it.
+     *  Before: `(2.5 (5/2) 25.0 'Message not understood: >= ...' ...'.
+     */
+    check_string("| t | t := [:blk | [blk value] on: Error do: [:e | e messageText]]. "
+                 "^{t value: [(1 to: 10) at: 2.5]. t value: [(1 to: 10) at: 5/2]. "
+                 "  t value: [(10 to: 100 by: 10) at: 2.5]. t value: [(1 to: 10) at: nil]. "
+                 "  t value: [(1 to: 10) at: 11]. t value: [(1 to: 10) at: 0]. "
+                 "  (10 to: 100 by: 10) at: 3. (0 to: 1 by: 1/4) at: 2. "
+                 "  t value: [(1 to: 10) at: 1.0]} printString",
+                 "('only integers should be used as indices' "
+                 "'only integers should be used as indices' "
+                 "'only integers should be used as indices' "
+                 "'only integers should be used as indices' "
+                 "'subscript is out of bounds: 11' 'subscript is out of bounds: 0' 30 (1/4) "
+                 "'only integers should be used as indices' )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
