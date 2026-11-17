@@ -21,7 +21,7 @@ because evicting is how a flood logs the real users out.
 Class {
 	#name : 'RestUserCache',
 	#superclass : 'Object',
-	#instVars : [ 'table', 'lock', 'inactiveSeconds', 'logoutHandler', 'purging', 'maxUsers' ],
+	#instVars : [ 'table', 'lock', 'inactiveSeconds', 'logoutHandler', 'purging', 'maxUsers', 'purgeGeneration', 'purgeDelay' ],
 	#category : 'Rest-Server'
 }
 
@@ -121,15 +121,68 @@ RestUserCache >> purgeOld [
 
 { #category : 'purging' }
 RestUserCache >> startPurging [
-	"A process that purges once a minute until stopPurging."
-	purging ifTrue: [^self].
-	purging := true.
-	[[purging] whileTrue: [
-		(Delay forSeconds: 60) wait.
-		purging ifTrue: [[self purgeOld] on: Error do: [:e | RestLog error: 'purge: ', e messageText]]]] fork
+	"A process that purges once a minute until stopPurging.
+
+	 ONE PURGER, HOWEVER QUICKLY THE SERVER IS RESTARTED (Bugs08 NET-24).
+	 stopPurging only cleared a flag, which the purger read when its
+	 minute was up; a start inside that minute set the flag again before
+	 it looked, so the old purger carried on and the new one ran beside
+	 it -- one more live process, its Delay always armed, for every quick
+	 stop and start of an in-image server, for the life of the image.
+	 Each purger now has a generation of its own and runs only while it
+	 is the current one, and stopPurging both moves the generation on and
+	 wakes the purger from its Delay, so it is gone at once rather than a
+	 minute later.  The generation and the Delay are read and written
+	 under the table's lock, so a stop that lands between the purger
+	 making its Delay and waiting on it still reaches it: see
+	 waitToPurge:."
+	| generation |
+	generation := lock critical: [
+		purging == true
+			ifTrue: [nil]
+			ifFalse: [
+				purging := true.
+				purgeGeneration := (purgeGeneration ifNil: [0]) + 1]].
+	generation isNil ifTrue: [^self].
+	[[self waitToPurge: generation] whileTrue: [
+		[self purgeOld] on: Error do: [:e | RestLog error: 'purge: ', e messageText]]] fork
 ]
 
 { #category : 'purging' }
 RestUserCache >> stopPurging [
-	purging := false
+	"End the purger, now: see startPurging."
+	| delay |
+	delay := lock critical: [ | d |
+		purging := false.
+		purgeGeneration := (purgeGeneration ifNil: [0]) + 1.
+		d := purgeDelay.
+		purgeDelay := nil.
+		d].
+	"Signalled rather than disabled, for the reason Socket>>wait:on:timeout:
+	 gives: a signal before the purger reaches its wait is banked, and the
+	 wait returns at once."
+	delay isNil ifFalse: [delay delaySemaphore signal]
+]
+
+{ #category : 'purging' }
+RestUserCache >> waitToPurge: aGeneration [
+	"Wait one purge interval, and answer whether the purger of aGeneration
+	 is still the one to purge.  The Delay is made known to stopPurging
+	 before the wait, under the lock, and only while the generation is
+	 current; one that stopPurging has already passed is not waited on."
+	| delay current |
+	delay := Delay forMilliseconds: self purgeMilliseconds.
+	current := lock critical: [
+		purgeGeneration = aGeneration
+			ifTrue: [purgeDelay := delay. true]
+			ifFalse: [false]].
+	current ifFalse: [^false].
+	delay wait.
+	^lock critical: [purgeGeneration = aGeneration]
+]
+
+{ #category : 'purging' }
+RestUserCache >> purgeMilliseconds [
+	"How long between purges: a minute, as Kiss's UserCache."
+	^60000
 ]

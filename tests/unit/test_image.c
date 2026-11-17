@@ -944,8 +944,11 @@
  *
  *  3614 -> 3615 with Bugs08 NET-23: HttpServer>>varyByOrigin:, Origin
  *  added to the Vary a handler set rather than put in its place.
+ *
+ *  3615 -> 3617 with Bugs08 NET-24: RestUserCache>>waitToPurge:, a purger
+ *  that runs only while its generation is current, and purgeMilliseconds.
  */
-#define LIB_METHODS             3615
+#define LIB_METHODS             3617
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3599,7 +3602,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3322004);
+    check_integer("(SourceFiles at: 1) contents size", 3324071);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16628,6 +16631,40 @@ test_bugs8l_2b(void)
                  "  ask value: '/x?v=Accept-Encoding' value: 'http://elsewhere.test:9999'} printString",
                  "('Accept-Encoding, Origin' 'origin' '*' 'Accept,Accept-Language, Origin' "
                  "'Origin' 'Accept-Encoding' 'Accept-Encoding' )");
+
+    /*
+     *  NET-24.  stopPurging only cleared a flag the sleeping purger read
+     *  when its minute was up, so a start inside that minute left the old
+     *  purger running beside the new one, and every quick restart added
+     *  one.  Each purger has a generation now, and stop wakes it.  A
+     *  RestUserCache subclass purges every 20 ms and notes which process
+     *  did; started, stopped and started again twice with 50 ms between,
+     *  then started once more, the purges of the next 300 ms come from
+     *  one process, and none come after the last stop.  Before: the
+     *  interval was not a method; with the old loop given the same 20 ms,
+     *  three processes.
+     */
+    check_string("| cls c n before after seen | "
+                 "cls := RestUserCache subclass: #Bugs8L24Cache instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8'. "
+                 "cls compile: 'purgeMilliseconds ^20' classified: 'probe' notifying: nil. "
+                 "cls compile: 'purgeOld | s | s := Smalltalk at: #Bugs8L24Seen. "
+                 "  s at: 1 put: (s at: 1) + 1. (s at: 2) add: Processor activeProcess. ^0' "
+                 "  classified: 'probe' notifying: nil. "
+                 "seen := [Smalltalk at: #Bugs8L24Seen put: (Array with: 0 with: IdentitySet new)]. "
+                 "seen value. c := cls new. "
+                 "c startPurging. (Delay forMilliseconds: 50) wait. c stopPurging. "
+                 "c startPurging. (Delay forMilliseconds: 50) wait. c stopPurging. "
+                 "c startPurging. c startPurging. seen value. "
+                 "(Delay forMilliseconds: 300) wait. "
+                 "n := ((Smalltalk at: #Bugs8L24Seen) at: 2) size. "
+                 "c stopPurging. (Delay forMilliseconds: 30) wait. "
+                 "before := (Smalltalk at: #Bugs8L24Seen) at: 1. "
+                 "(Delay forMilliseconds: 100) wait. "
+                 "after := (Smalltalk at: #Bugs8L24Seen) at: 1. "
+                 "Smalltalk removeClassNamed: #Bugs8L24Cache. Smalltalk removeKey: #Bugs8L24Seen. "
+                 "^{n. before > 0. after = before} printString",
+                 "(1 true true )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
