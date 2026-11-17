@@ -3605,7 +3605,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3326569);
+    check_integer("(SourceFiles at: 1) contents size", 3326632);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16002,6 +16002,42 @@ test_bugs8_lib(void)
 }
 
 /*
+ *  Bugs08, the library's lows (group 3b): numbers, collections, strings,
+ *  dates and JSON.  Image-side, in-process doIts under evaluate()'s
+ *  twenty-million-bytecode budget, as test_bugs8_lib's; what belongs to a
+ *  pharo-* profile is asked of that profile's image through -eval.
+ */
+static void
+test_bugs8l_3b(void)
+{
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  KERNA-1.  Integer>>// with a Float argument truncated with quo:,
+     *  which rounds the receiver to a double, and then compared the
+     *  rounded product with the unrounded receiver exactly: for an
+     *  Integer that is not a double and a negative quotient that said
+     *  `something was dropped' and answered one below the floor of the
+     *  Float quotient.  It coerces now, as \\ does.  Before:
+     *  (-1000000000000000019884624838657 ... -333333333333333316505293553665
+     *  ... -9007199254740993 ...).
+     */
+    check_string("| big | big := 10 raisedTo: 30. "
+                 "^{big // -1.0. big asFloat // -1.0. big negated // 1.0. "
+                 "  big // -3.0 = (big asFloat // -3.0). "
+                 "  9007199254740993 // -1.0. 9007199254740993 asFloat // -1.0. "
+                 "  big // -1.0 * -1.0 + (big \\\\ -1.0) = big asFloat. "
+                 "  -7 // 2. 7 // -2.0. (2 raisedTo: 80) negated // 3. "
+                 "  [(2 raisedTo: 80) // 0] on: ZeroDivide do: [:e | #zero]. "
+                 "  [(2 raisedTo: 80) // 0.0] on: ZeroDivide do: [:e | #zero]} printString",
+                 "(-1000000000000000019884624838656 -1000000000000000019884624838656 "
+                 "-1000000000000000019884624838656 true -9007199254740992 -9007199254740992 "
+                 "true -4 -4 -402975273204876391568726 zero zero )");
+
+    test_dialect = ST_DIALECT_BLUE_BOOK;
+}
+
+/*
  *  Bugs08, the LIB group's mediums.  Image-side, in-process doIts, under
  *  evaluate()'s twenty-million-bytecode budget; nothing outside the
  *  process and no clock is read.
@@ -19420,6 +19456,7 @@ main(void)
     test_bugs8l_1a();
     test_bugs8m_vm();
     test_bugs8_lib();
+    test_bugs8l_3b();
     test_bugs8m_lib();
     test_bugs8l_2b();
     test_bugs8n_lib();
