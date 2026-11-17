@@ -17398,6 +17398,71 @@ test_bugs8l_6a(void)
                  "'do: [:each | nextValue _ binaryBlock value: nextValue value: each]' ) "
                  "(true true true ) )");
 
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-7.  ST_DISPLAY_WINDOW was read with `%dx%d' and checked only
+     *  for being positive, so 20000x20000 asked for gigabytes and the
+     *  process was killed for memory with nothing said, and 4294967297x10
+     *  overflowed into a 1x10 window.  Each side is now 1 to 16384, and a
+     *  size outside that is refused out loud and the window opens at its
+     *  usual size.  Too big to be cheap is not needed to show it: a side
+     *  of 16385 is refused as 20000 is, and costs nothing before the fix
+     *  either.  Under SDL's dummy driver, three runs of one image: the
+     *  two refused, and 800x600, which still opens and grows the screen
+     *  to fit.  Before: `display 16385x480 at 1x in a 16385x1 window' and
+     *  `display 640x480 at 1x in a 1x10 window'.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs8-gui7-XXXXXX";
+        char        command[2048];
+        static const char *const runs[3][2] = {
+            {"16385x1",
+             "st2026: ST_DISPLAY_WINDOW '16385x1' is not a size from 1x1 to"
+             " 16384x16384; opening at 640x480\n"
+             "st2026: display 640x480 at 1x in a 640x480 window"},
+            {"4294967297x10",
+             "st2026: ST_DISPLAY_WINDOW '4294967297x10' is not a size from"
+             " 1x1 to 16384x16384; opening at 640x480\n"
+             "st2026: display 640x480 at 1x in a 640x480 window"},
+            {"800x600",
+             "st2026: display 800x600 at 1x in a 800x600 window"},
+        };
+        int         i;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL GUI-7: cannot make a scratch directory\n");
+        } else {
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE " -startup"
+                " \"Display beDisplay. [Clipboard isAvailable] whileFalse:"
+                " [(Delay forMilliseconds: 10) wait]. Smalltalk quit\""
+                " -o %s/window.im", dir);
+            (void) bugs5_sys_output_has(dir, command, "");
+            for (i = 0; i < 3; ++i) {
+                snprintf(command, sizeof command,
+                    "SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=%s "
+                    ST_TEST_TIMEOUT " 60 \"$ST2026\" -run %s/window.im"
+                    " 50000000", runs[i][0], dir);
+                ++st_test_checks;
+                if (!bugs5_sys_output_has(dir, command, runs[i][1])) {
+                    ++st_test_failures;
+                    printf("  FAIL GUI-7: ST_DISPLAY_WINDOW=%s should give"
+                           " `%s' (output in %s)\n", runs[i][0], runs[i][1],
+                           dir);
+                    dir[0] = '\0';
+                    break;
+                }
+            }
+            if (dir[0]) {
+                snprintf(command, sizeof command, "rm -rf %s", dir);
+                (void) system(command);
+            }
+        }
+    }
+#endif
+
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 

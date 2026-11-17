@@ -72,7 +72,7 @@ reported and the old letterboxing applies. Any image this system bootstraps is r
 | | |
 |---|---|
 | `ST_DISPLAY_SCALE` | **physical** pixels per display pixel. The only way to magnify while fitting is on, and it is honoured as asked — the desktop becomes the window divided by it |
-| `ST_DISPLAY_WINDOW` | `WxH` in **physical** pixels — open the window at exactly this size. How a tiling manager's behaviour is reproduced anywhere else |
+| `ST_DISPLAY_WINDOW` | `WxH` in **physical** pixels — open the window at exactly this size, 1 to 16384 a side; any other value is reported and the window opens at its usual size. How a tiling manager's behaviour is reproduced anywhere else |
 | `ST_DISPLAY_FIT=off` | keep the image's screen size and letterbox it, as before |
 | `ST_DISPLAY_THEME` | `paper` (default), `classic` (pure black on pure white), `dark` |
 | `ST_DISPLAY_PRESENTATION` | `integer`, `letterbox`, `stretch` — only reachable when fitting is off, or the window is smaller than the screen |

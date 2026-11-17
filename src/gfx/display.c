@@ -29,6 +29,7 @@
 #include "st_atomic.h"
 #include "font.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1153,11 +1154,13 @@ retitle_if_tracing(void)
 static int
 resize_display(int width, int height)
 {
-    gfx_form    form;
-    st_oop      new_bits;
-    st_oop      old_bits;
-    uint32_t    raster = (uint32_t) ((width + 15) / 16);
-    int         y;
+    gfx_form        form;
+    st_oop          new_bits = ST_NIL;
+    st_oop          old_bits;
+    st_held         held;
+    SDL_Texture    *fresh;
+    uint32_t        raster = (uint32_t) ((width + 15) / 16);
+    int             y;
 
     if (width <= 0 || height <= 0 || !GFX_form_from_oop(display_form, &form))
         return 0;
@@ -1172,23 +1175,41 @@ resize_display(int width, int height)
         return 0;
 #endif
     /*
-     *  The image first: if it cannot be told, do not change the screen.  A
-     *  letterboxed 640x480 desktop is a much smaller disappointment than a
-     *  desktop whose mouse does nothing.
+     *  Everything that can fail is done before anything is changed (Bugs08
+     *  GUI-7): the texture and the bitmap first, then the image is told,
+     *  and only then are the Form's fields stored.  The image used to be
+     *  told first and the bitmap made after it, so a bitmap that could not
+     *  be had left the image believing in a screen larger than the Form it
+     *  draws on; and a texture that could not be made came after the
+     *  fields were stored, leaving the Form grown with nothing to show it.
+     *
+     *  The image is still told before its screen changes: if it cannot be
+     *  told, the screen is not changed.  A letterboxed 640x480 desktop is a
+     *  much smaller disappointment than a desktop whose mouse does nothing.
+     *  The new bitmap is held across the telling, which allocates and can
+     *  collect, and is only garbage when the image refuses.
      */
-    if (!screen_hook || !screen_hook(width, height))
+    fresh = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                              SDL_TEXTUREACCESS_STREAMING, width, height);
+    if (!fresh)
         return 0;
+    ST_hold_enter(&held);
+    ST_hold(&held, &new_bits);
     old_bits = OM_fetch_pointer(ST_FORM_BITS, display_form);
     new_bits = OM_instantiate_words(OM_fetch_class(old_bits),
                                     raster * (uint32_t) height);
-    if (!OM_is_present(new_bits))
-        return 0;
     /*
-     *  Re-read the form: allocating may have collected, and gfx_form holds a
-     *  raw pointer into the old bitmap rather than an oop.
+     *  Re-read the form after the telling: allocating may have collected,
+     *  and gfx_form holds a raw pointer into the old bitmap rather than an
+     *  oop.
      */
-    if (!GFX_form_from_oop(display_form, &form))
+    if (!OM_is_present(new_bits)
+     || !screen_hook || !screen_hook(width, height)
+     || !GFX_form_from_oop(display_form, &form)) {
+        ST_hold_leave(&held);
+        SDL_DestroyTexture(fresh);
         return 0;
+    }
     {
         uint16_t   *dst  = OM_word_base(new_bits);
         uint32_t    keep = raster < (uint32_t) form.raster
@@ -1223,15 +1244,11 @@ resize_display(int width, int height)
     OM_store_pointer(ST_FORM_BITS,   display_form, new_bits);
     OM_store_pointer(ST_FORM_WIDTH,  display_form, OM_int_oop((st_int) width));
     OM_store_pointer(ST_FORM_HEIGHT, display_form, OM_int_oop((st_int) height));
+    ST_hold_leave(&held);
 
     if (texture)
         SDL_DestroyTexture(texture);
-    texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
-                                SDL_TEXTUREACCESS_STREAMING, width, height);
-    if (!texture) {
-        texture_w = texture_h = 0;
-        return 0;
-    }
+    texture = fresh;
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
     texture_w = width;
     texture_h = height;
@@ -1317,6 +1334,49 @@ fit_display_to_window(void)
     retitle_if_tracing();
 }
 
+/*
+ *  The largest window ST_DISPLAY_WINDOW may ask for, a side (Bugs08 GUI-7).
+ *
+ *  Nothing bounded it, so a slipped digit was a 400-megapixel desktop --
+ *  20000x20000 is a 50 MB bitmap in the image, a 1.6 GB texture and a
+ *  400 MB coverage plane -- and the process was killed for memory during
+ *  the open with nothing said, or the machine swapped.  16384 is the
+ *  largest texture most renderers make at all.  And `%dx%d' overflowed
+ *  in silence: 4294967297x10 opened a 1x10 window.
+ */
+#define WINDOW_SIDE_MAX     16384
+
+/*
+ *  ST_DISPLAY_WINDOW's WxH, each side from 1 to WINDOW_SIDE_MAX, with
+ *  nothing before, between or after.  Answers 1 and the two sides, or 0.
+ */
+static int
+parse_window_size(const char *text, int *w, int *h)
+{
+    const char *p = text;
+    long        side[2];
+    int         i;
+
+    for (i = 0; i < 2; ++i) {
+        char   *end;
+
+        if (*p < '0' || *p > '9')
+            return 0;
+        errno = 0;
+        side[i] = strtol(p, &end, 10);
+        if (errno != 0 || side[i] < 1 || side[i] > WINDOW_SIDE_MAX)
+            return 0;
+        p = end;
+        if (i == 0 && *p++ != 'x')
+            return 0;
+    }
+    if (*p != '\0')
+        return 0;
+    *w = (int) side[0];
+    *h = (int) side[1];
+    return 1;
+}
+
 int
 GFX_open(const char *title, int width, int height, char *errbuf, size_t errlen)
 {
@@ -1340,10 +1400,14 @@ GFX_open(const char *title, int width, int height, char *errbuf, size_t errlen)
         float       density = display_density();
         int         ww = 0, wh = 0;
 
-        if (!(want && sscanf(want, "%dx%d", &ww, &wh) == 2
-              && ww > 0 && wh > 0)) {
+        if (!(want && parse_window_size(want, &ww, &wh))) {
             ww = width  * scale;
             wh = height * scale;
+            /*  Said, as an unknown ST_DISPLAY_THEME is.  */
+            if (want)
+                fprintf(stderr, "st2026: ST_DISPLAY_WINDOW '%s' is not a "
+                                "size from 1x1 to %dx%d; opening at %dx%d\n",
+                        want, WINDOW_SIDE_MAX, WINDOW_SIDE_MAX, ww, wh);
         }
         /*
          *  SDL_CreateWindow takes points; the numbers above are pixels, as
