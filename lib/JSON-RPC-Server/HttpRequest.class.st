@@ -163,12 +163,26 @@ HttpRequest >> readFrom: aStream maxBodyBytes: limit continue: aBlockOrNil [
 	line isEmpty ifTrue: [
 		line := self nextLineFrom: aStream limit: 8192 status: 414.
 		line isNil ifTrue: [^nil]].
+	"THE REQUEST LINE AS RFC 9112 SECTION 3 WRITES IT (Bugs08 NET-12):
+	 three parts, ONE space between each; a method that is a token, kept
+	 as sent, because the method is case-sensitive (RFC 9110 section 9.1)
+	 and `get' upper-cased to GET was a request a proxy in front had passed
+	 through as some unknown method; and a version that is `HTTP/' digit
+	 `.' digit.  `HTTP/1.1x' was served, and so was a line with two spaces
+	 where the grammar has one.  A minor version this server does not know
+	 -- `HTTP/1.9' -- is read as HTTP/1.1, as RFC 9110 section 2.5 says a
+	 recipient should; another major version is 505."
 	words := line substrings: ' '.
-	words size = 3 ifFalse: [HttpError status: 400 reason: 'not a request line: ', line].
-	method := words first asUppercase.
+	(words size = 3 and: [(line occurrencesOf: $ ) = 2])
+		ifFalse: [HttpError status: 400 reason: 'not a request line: ', line].
+	method := words first.
+	(self isToken: method) ifFalse: [HttpError status: 400 reason: 'not a method: ', method].
 	target := words at: 2.
 	version := words at: 3.
-	(version beginsWith: 'HTTP/1.') ifFalse: [HttpError status: 400 reason: 'not HTTP/1: ', version].
+	(version size = 8 and: [(version beginsWith: 'HTTP/')
+	 and: [(version at: 6) isDigit and: [(version at: 7) = $. and: [(version at: 8) isDigit]]]])
+		ifFalse: [HttpError status: 400 reason: 'not an HTTP version: ', version].
+	(version at: 6) = $1 ifFalse: [HttpError status: 505 reason: 'not HTTP/1: ', version].
 	authority := self setTarget: target.
 	count := 0.
 	[line := self nextLineFrom: aStream limit: 8192 status: 431.
@@ -250,6 +264,12 @@ HttpRequest >> readBodyFrom: aStream maxBodyBytes: limit continue: aBlockOrNil [
 	text := self headerAt: 'content-length'.
 	text isNil ifTrue: [
 		self refuseWithoutAHost.
+		"An expectation is answered whether or not a body follows (Bugs08
+		 NET-12): `Expect: foo' on a GET was served, though doc/REST-
+		 SERVER.md has always said any other expectation is 417.  With no
+		 body there is nothing to continue, so 100-continue asks for
+		 nothing here."
+		self expectsContinue.
 		body := ''.
 		^self].
 	(text isEmpty or: [text anySatisfy: [:c | c isDigit not]])
@@ -303,6 +323,17 @@ HttpRequest >> expectsContinue [
 ]
 
 { #category : 'private' }
+HttpRequest >> isToken: aString [
+	"Whether aString is an RFC 9110 token: one or more of the letters, the
+	 digits and !#$%&'*+-.^_`|~ -- what a method and a field name are made
+	 of."
+	^aString notEmpty and: [aString allSatisfy: [:c | | v |
+		v := c asInteger.
+		(v between: 48 and: 57) or: [(v between: 65 and: 90) or: [(v between: 97 and: 122)
+			or: ['!#$%&''*+-.^_`|~' includes: c]]]]]
+]
+
+{ #category : 'private' }
 HttpRequest >> significantDigitsIn: aString [
 	"How many digits aString has after its leading zeros; aString is all
 	 digits.  See readBodyFrom:maxBodyBytes:continue:."
@@ -329,6 +360,21 @@ HttpRequest >> setTarget: aString [
 	target := aString.
 	rest := aString.
 	authority := nil.
+	"ONE OF THE FOUR FORMS, or 400 (Bugs08 NET-12).  A target that was
+	 none of them was percent-decoded into one -- `%2Fecho' reached the
+	 /echo handler, which a path rule in front, matching `%2Fecho', had
+	 not seen as that path -- and `echo' or `ftp://other/echo' reached
+	 the static files as 403.  RFC 9112 section 3.2: the origin form
+	 begins with `/'; the absolute form names its scheme; the asterisk is
+	 OPTIONS's alone; the authority form is CONNECT's, which this server
+	 does not do.  Whitespace and the other control characters are no
+	 part of any of them."
+	(aString anySatisfy: [:c | c asInteger <= 32 or: [c asInteger = 127]])
+		ifTrue: [HttpError status: 400 reason: 'not a request target: ', aString printString].
+	(aString = '*' and: [method = 'OPTIONS']) ifTrue: [
+		path := '*'.
+		queryString := ''.
+		^nil].
 	lower := aString asLowercase.
 	start := (lower beginsWith: 'http://')
 		ifTrue: [8]
@@ -342,6 +388,8 @@ HttpRequest >> setTarget: aString [
 			ifTrue: [HttpError status: 400 reason: 'not a request target: ', aString].
 		rest := aString copyFrom: end to: aString size.
 		(rest isEmpty or: [rest first ~= $/]) ifTrue: [rest := '/', rest]].
+	(rest isEmpty or: [rest first ~= $/])
+		ifTrue: [HttpError status: 400 reason: 'not a request target: ', aString].
 	q := rest indexOf: $?.
 	q = 0
 		ifTrue: [path := HttpCodec percentDecodePath: rest. queryString := '']
@@ -352,7 +400,8 @@ HttpRequest >> setTarget: aString [
 
 { #category : 'accessing' }
 HttpRequest >> method [
-	"GET, POST, ... upper-cased."
+	"GET, POST, ... as sent: the method is case-sensitive, and `get' is
+	 not GET."
 	^method
 ]
 

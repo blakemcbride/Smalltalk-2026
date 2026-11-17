@@ -913,8 +913,11 @@
  *  3598 -> 3601 with Bugs08 NET-10: HttpConnection>>markHandling and
  *  isHandling and HttpServer>>requestRead:, so a stop closes a connection
  *  still reading its request.
+ *
+ *  3601 -> 3602 with Bugs08 NET-12: HttpRequest>>isToken:, the method
+ *  checked as RFC 9110 writes it.
  */
-#define LIB_METHODS             3601
+#define LIB_METHODS             3602
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3568,7 +3571,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3297106);
+    check_integer("(SourceFiles at: 1) contents size", 3300778);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16998,6 +17001,50 @@ test_bugs8l_1b(void)
                  "run value: (t chunked: '{\"message\":{\"content\":\"ok\"}}')} "
                  "printString",
                  "(LLMError LLMError LLMError LLMError LLMError 'ok' )");
+
+    /*
+     *  NET-12.  Six departures from RFC 9110/9112.  The method is kept as
+     *  sent (it was upper-cased, so `get' was served as GET) and must be a
+     *  token; the version is `HTTP/' digit `.' digit (`HTTP/1.1x' was
+     *  served), a minor one unknown is read as 1.1 as RFC 9110 section 2.5
+     *  says, and another major one is 505; the request line has one space
+     *  between its parts; the target is origin-form, absolute-form, or `*'
+     *  for OPTIONS (`%2Fecho' was decoded into /echo, `echo' and
+     *  `ftp://other/echo' reached the static files); an expectation is
+     *  answered without a body too; a 405 says Allow; and 417 and 505
+     *  have their reasons.  Before: (('GET' '/echo' ) ('G(T' '/echo' )
+     *  ('GET' '/echo' ) ('GET' '/echo' ) 400 ('GET' '/echo' ) ('GET'
+     *  '/echo' ) ('GET' 'echo' ) ('GET' 'ftp://other/echo' ) ('OPTIONS'
+     *  '*' ) ('GET' '*' ) ('GET' '/echo' ) ('GET' '/echo' ) nil nil
+     *  'Unknown' 'Unknown' ).
+     */
+    check_string("| crlf run st d | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "run := [:line :more | [ | r | r := HttpRequest fromString: line, crlf, "
+                 "  'Host: x', crlf, more, crlf. {r method. r path}] on: HttpError do: [:e | e status]]. "
+                 "st := HttpStaticFileHandler on: '/nonexistent-bugs8l'. "
+                 "d := RestDispatcher on: RestServer new. "
+                 "^{run value: 'get /echo HTTP/1.1' value: ''. "
+                 "run value: 'G(T /echo HTTP/1.1' value: ''. "
+                 "run value: 'GET /echo HTTP/1.1x' value: ''. "
+                 "run value: 'GET /echo HTTP/1.9' value: ''. "
+                 "run value: 'GET /echo HTTP/2.0' value: ''. "
+                 "run value: 'GET  /echo  HTTP/1.1' value: ''. "
+                 "run value: 'GET %2Fecho HTTP/1.1' value: ''. "
+                 "run value: 'GET echo HTTP/1.1' value: ''. "
+                 "run value: 'GET ftp://other/echo HTTP/1.1' value: ''. "
+                 "run value: 'OPTIONS * HTTP/1.1' value: ''. "
+                 "run value: 'GET * HTTP/1.1' value: ''. "
+                 "run value: 'GET /echo HTTP/1.1' value: 'Expect: foo', crlf. "
+                 "run value: 'GET /echo HTTP/1.1' value: 'Expect: 100-continue', crlf. "
+                 "(st handle: (HttpRequest fromString: 'DELETE /x HTTP/1.1', crlf, 'Host: x', "
+                 "  crlf, crlf)) headerAt: 'Allow'. "
+                 "(d handle: (HttpRequest fromString: 'GET /rest HTTP/1.1', crlf, 'Host: x', "
+                 "  crlf, crlf)) headerAt: 'Allow'. "
+                 "HttpCodec reasonFor: 417. HttpCodec reasonFor: 505} printString",
+                 "(('get' '/echo' ) 400 400 ('GET' '/echo' ) 505 400 400 400 400 "
+                 "('OPTIONS' '*' ) 400 417 ('GET' '/echo' ) 'GET, HEAD' 'POST' "
+                 "'Expectation Failed' 'HTTP Version Not Supported' )");
 
     /*
      *  NET-9.  A Login that raised anything but a RestError -- the demo's,

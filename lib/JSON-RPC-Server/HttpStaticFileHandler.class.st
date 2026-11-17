@@ -58,7 +58,12 @@ HttpStaticFileHandler >> documentRoot [
 HttpStaticFileHandler >> handle: aRequest [
 	| relative full |
 	(aRequest method = 'GET' or: [aRequest method = 'HEAD'])
-		ifFalse: [^HttpResponse error: 405 reason: 'only GET and HEAD here'].
+		ifFalse: [
+			"RFC 9110 section 15.5.6: a 405 says which methods are allowed
+			 (Bugs08 NET-12)."
+			^(HttpResponse error: 405 reason: 'only GET and HEAD here')
+				headerAt: 'Allow' put: 'GET, HEAD';
+				yourself].
 	relative := self safeRelativePathFor: aRequest path.
 	relative isNil ifTrue: [^HttpResponse error: 403 reason: 'forbidden'].
 	full := relative isEmpty ifTrue: [documentRoot] ifFalse: [documentRoot, '/', relative].

@@ -92,7 +92,12 @@ RestDispatcher >> handle: anHttpRequest [
 	"The HttpResponse for one request.  Every failure is a JSON reply."
 	| injson outjson |
 	anHttpRequest method = 'POST'
-		ifFalse: [^HttpResponse error: 405 reason: 'POST to /rest'].
+		ifFalse: [
+			"With the Allow RFC 9110 section 15.5.6 requires of a 405
+			 (Bugs08 NET-12)."
+			^(HttpResponse error: 405 reason: 'POST to /rest')
+				headerAt: 'Allow' put: 'POST';
+				yourself].
 	(self jsonBytesIn: anHttpRequest) > self maxJsonBytes
 		ifTrue: [^HttpResponse error: 413
 			reason: 'the JSON document is larger than ', self maxJsonBytes printString, ' bytes'].

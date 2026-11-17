@@ -186,26 +186,33 @@ HttpCodec class >> httpDateFor: aDate at: aTime [
 
 { #category : 'reasons' }
 HttpCodec class >> reasonFor: status [
-	status = 200 ifTrue: [^'OK'].
-	status = 201 ifTrue: [^'Created'].
-	status = 204 ifTrue: [^'No Content'].
-	status = 301 ifTrue: [^'Moved Permanently'].
-	status = 302 ifTrue: [^'Found'].
-	status = 304 ifTrue: [^'Not Modified'].
-	status = 400 ifTrue: [^'Bad Request'].
-	status = 401 ifTrue: [^'Unauthorized'].
-	status = 403 ifTrue: [^'Forbidden'].
-	status = 404 ifTrue: [^'Not Found'].
-	status = 405 ifTrue: [^'Method Not Allowed'].
-	status = 408 ifTrue: [^'Request Timeout'].
-	status = 411 ifTrue: [^'Length Required'].
-	status = 413 ifTrue: [^'Payload Too Large'].
-	status = 414 ifTrue: [^'URI Too Long'].
-	status = 415 ifTrue: [^'Unsupported Media Type'].
-	status = 431 ifTrue: [^'Request Header Fields Too Large'].
-	status = 500 ifTrue: [^'Internal Server Error'].
-	status = 501 ifTrue: [^'Not Implemented'].
-	status = 503 ifTrue: [^'Service Unavailable'].
+	"The reason phrase RFC 9110 section 15 gives the status, or `Unknown'.
+
+	 EVERY STATUS THE RFC DEFINES, not the twenty this server happened to
+	 send when the table was written: the 417 the request parser answers
+	 an unmet expectation with went out as `417 Unknown', and a handler
+	 free to answer any status answered 409, 429 or 502 the same way
+	 (Bugs08 NET-12)."
+	| reasons i |
+	reasons := #(100 'Continue' 101 'Switching Protocols'
+	   200 'OK' 201 'Created' 202 'Accepted' 203 'Non-Authoritative Information'
+	   204 'No Content' 205 'Reset Content' 206 'Partial Content'
+	   300 'Multiple Choices' 301 'Moved Permanently' 302 'Found' 303 'See Other'
+	   304 'Not Modified' 305 'Use Proxy' 307 'Temporary Redirect' 308 'Permanent Redirect'
+	   400 'Bad Request' 401 'Unauthorized' 402 'Payment Required' 403 'Forbidden'
+	   404 'Not Found' 405 'Method Not Allowed' 406 'Not Acceptable'
+	   407 'Proxy Authentication Required' 408 'Request Timeout' 409 'Conflict'
+	   410 'Gone' 411 'Length Required' 412 'Precondition Failed'
+	   413 'Payload Too Large' 414 'URI Too Long' 415 'Unsupported Media Type'
+	   416 'Range Not Satisfiable' 417 'Expectation Failed' 421 'Misdirected Request'
+	   422 'Unprocessable Content' 426 'Upgrade Required' 428 'Precondition Required'
+	   429 'Too Many Requests' 431 'Request Header Fields Too Large'
+	   500 'Internal Server Error' 501 'Not Implemented' 502 'Bad Gateway'
+	   503 'Service Unavailable' 504 'Gateway Timeout' 505 'HTTP Version Not Supported').
+	i := 1.
+	[i < reasons size] whileTrue: [
+		(reasons at: i) = status ifTrue: [^reasons at: i + 1].
+		i := i + 2].
 	^'Unknown'
 ]
 

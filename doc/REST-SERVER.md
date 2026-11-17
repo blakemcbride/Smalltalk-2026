@@ -337,9 +337,15 @@ percent escape in the target — `%zz`, `%2`, a trailing `%` — is 400 as well,
 rather than passed through as the characters that spell it. So is an HTTP/1.1
 request with no `Host`, and a request with two (RFC 7230 §5.4): with two, a
 proxy routing by one and the origin rule reading the other would disagree
-about which host the request is for. A target in absolute form —
+about which host the request is for. So is a request line that is not three
+parts with one space between each, a method that is not a token (the method
+is kept as sent: `get` is not `GET`), a version that is not `HTTP/` digit `.`
+digit (a major version other than 1 is 505; `HTTP/1.9` is read as
+HTTP/1.1, as RFC 9110 §2.5 says), and a target that does not begin with `/` unless it is in
+absolute form or is the `*` of `OPTIONS *`. A target in absolute form —
 `POST http://host:8001/rest HTTP/1.1` — is served by its path, and its
-authority is the request's `Host`. A header sent on two lines is one value,
+authority is the request's `Host`. A 405 says which methods are allowed
+(`Allow: GET, HEAD` from the files, `Allow: POST` from `/rest`). A header sent on two lines is one value,
 the lines joined by `, ` (`; ` for `Cookie`), so `Connection: close` on one
 line and `keep-alive` on the next closes the connection. A `204` — every
 preflight's answer — and any `1xx` or `304` reply carries neither

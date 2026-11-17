@@ -168,9 +168,15 @@ name with whitespace in it, a second
 escape in the target are each 400---a proxy in front that divided those bytes
 differently would be a second opinion about where one request ends. An
 HTTP/1.1 request with no \ct{Host}, and any request with two, is 400 as well,
-as RFC 7230 requires. A target in absolute form,
+as RFC 7230 requires; so is a request line that is not three parts with one
+space between each, a method that is not a token, a version that is not
+\ct{HTTP/} digit \ct{.} digit, and a target that neither begins with
+\ct{/} nor is in absolute form nor is the \ct{*} of \ct{OPTIONS *}. The
+method is kept as sent, so \ct{get} is not \ct{GET}; a major version
+other than 1 is 505, and \ct{HTTP/1.9} is read as HTTP/1.1. A target in absolute form,
 \ct{http://host:8001/rest}, is served by its path, and its authority is the
-request's \ct{Host}. A header sent on two lines is one value, the lines
+request's \ct{Host}. A 405 carries the \ct{Allow} header naming what is
+allowed. A header sent on two lines is one value, the lines
 joined by a comma, so \ct{Connection: close} on one line and
 \ct{keep-alive} on the next closes the connection. A 204---every
 preflight's answer---and any 1xx or 304 reply carries neither
