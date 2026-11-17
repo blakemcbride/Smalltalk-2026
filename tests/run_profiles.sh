@@ -77,12 +77,34 @@ while read -r name want_run want_passed rest; do
     fi
 
     #  -tests exits non-zero when anything failed, which is not the question
-    #  here -- the question is whether the SCORE moved -- so the exit code is
-    #  deliberately ignored and the summary line is parsed instead.
+    #  here -- the question is whether the SCORE moved -- so that exit code
+    #  is deliberately ignored and the summary line is parsed instead.
+    #
+    #  But not a death by signal, which is above 128 and is never a score.
+    #  137 is SIGKILL, which timeout(1) answers when its own -k was needed
+    #  and which the kernel's OOM killer and a cgroup's memory limit give as
+    #  well; the clock tells them apart, so a suite killed a second in is no
+    #  longer reported as one that did not finish in fifteen minutes.  And a
+    #  run that printed its score and then crashed on the way out -- a
+    #  finaliser at quit, a double free at exit -- was recorded at its
+    #  score; now it fails, naming the signal (Bugs08 TESTS-2).
+    start=$(date +%s)
     out=$(sh tools/timeout.sh -k 5 "$LIMIT" "$ST2026" -bootstrap -profile "$profile" -tests 2>&1)
     ran=$?
-    if [ "$ran" -eq 124 ] || [ "$ran" -eq 137 ]; then
+    took=$(( $(date +%s) - start ))
+    if [ "$ran" -eq 124 ] || { [ "$ran" -eq 137 ] && [ "$took" -ge "$LIMIT" ]; }; then
         echo "  FAIL $name: did not finish in $LIMIT seconds -- stopped; it printed last:"
+        printf '%s\n' "$out" | tail -20 | sed 's/^/        /'
+        status=1
+        continue
+    fi
+    if [ "$ran" -gt 128 ]; then
+        sig=$((ran - 128))
+        if [ "$sig" -eq 9 ]; then
+            echo "  FAIL $name: killed by signal 9 after $took seconds (out of memory?); it printed last:"
+        else
+            echo "  FAIL $name: died of signal $sig after $took seconds; it printed last:"
+        fi
         printf '%s\n' "$out" | tail -20 | sed 's/^/        /'
         status=1
         continue

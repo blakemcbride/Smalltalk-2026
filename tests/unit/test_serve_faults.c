@@ -859,6 +859,46 @@ bugs5_low_docs(void)
     }
 
     /*
+     *  Bugs08 TESTS-2: a profile run that is killed at once is not called
+     *  a time-out -- SIGKILL is also what the OOM killer and a cgroup's
+     *  memory limit send -- and one that prints its score and then dies of
+     *  a signal fails, naming it, where it was `ok' at its score.
+     */
+    {
+        static const struct {
+            const char *script;
+            const char *says;
+        } deaths[] = {
+            { "#!/bin/sh\necho '1 run, 1 passed, 0 failed, 0 errors'\n"
+              "kill -KILL $$\n", "FAIL st2026: killed by signal 9" },
+            { "#!/bin/sh\necho '1 run, 1 passed, 0 failed, 0 errors'\n"
+              "kill -SEGV $$\n", "FAIL st2026: died of signal 11" }
+        };
+        unsigned    k;
+
+        for (k = 0; k < sizeof deaths / sizeof *deaths; ++k) {
+            snprintf(path, sizeof path, "%s", fixture("tests2-death.sh"));
+            if (write_file(path, deaths[k].script) != 0
+             || chmod(path, 0755) != 0
+             || write_file(fixture("docs-stall.expected"),
+                           "st2026 1 1\n") != 0) {
+                ++st_test_checks;
+                ++st_test_failures;
+                printf("  FAIL TESTS-2: cannot write the stand-in binary\n");
+                continue;
+            }
+            snprintf(command, sizeof command,
+                     ST_TEST_TIMEOUT " -k 2 120 env ST_PROFILE_SECONDS=30 "
+                     "sh tests/run_profiles.sh %s %s 2>&1; echo status=$?",
+                     path, fixture("docs-stall.expected"));
+            run(command, out, sizeof out);
+            expect(out, deaths[k].says, "TESTS-2 a death by signal named");
+            expect_absent(out, "did not finish", "TESTS-2 not a time-out");
+            expect(out, "status=1", "TESTS-2 a death by signal fails");
+        }
+    }
+
+    /*
      *  DOCS-6: this run's fixtures carry its pid, so another run's are
      *  other files.
      */
