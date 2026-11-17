@@ -19,7 +19,9 @@ carrying the text, the document it came from as document_id, its place in
 that document as sequence_number, and whatever else the caller adds.
 search:limit:filter: takes Qdrant's own filter JSON.  What the server
 answers is answered as it came, as JSON; a reply that is not 2xx is an
-LLMError with the server's words.
+LLMError with the server's words.  A collection name or an id goes into
+the URL as one path segment, percent-encoded, whatever it holds; an id
+may be an Integer or a String.
 "
 Class {
 	#name : 'Qdrant',
@@ -97,12 +99,12 @@ Qdrant >> createCollection: aName size: vectorSize [
 	| vectors body |
 	vectors := JSONObject new at: 'size' put: vectorSize; at: 'distance' put: 'Cosine'; yourself.
 	body := JSONObject new at: 'vectors' put: vectors; yourself.
-	self request: 'PUT' path: '/collections/', aName body: body
+	self request: 'PUT' path: '/collections/', (self segment: aName) body: body
 ]
 
 { #category : 'collections' }
 Qdrant >> deleteCollection: aName [
-	self request: 'DELETE' path: '/collections/', aName body: nil
+	self request: 'DELETE' path: '/collections/', (self segment: aName) body: nil
 ]
 
 { #category : 'records' }
@@ -154,7 +156,7 @@ Qdrant >> search: aVector limit: anInteger filter: aJSONObjectOrNil [
 { #category : 'records' }
 Qdrant >> at: anId [
 	"The record with that id: its id, vector and payload, as JSON."
-	^(self request: 'GET' path: self pointsPath, '/', anId body: nil) objectAt: 'result'
+	^(self request: 'GET' path: self pointsPath, '/', (self segment: anId) body: nil) objectAt: 'result'
 ]
 
 { #category : 'records' }
@@ -175,13 +177,49 @@ Qdrant >> indexField: aFieldName schema: aSchemaOrNil [
 	| body |
 	body := JSONObject new at: 'field_name' put: aFieldName; yourself.
 	aSchemaOrNil notNil ifTrue: [body at: 'field_schema' put: aSchemaOrNil].
-	self request: 'PUT' path: '/collections/', collection, '/index' body: body
+	self request: 'PUT' path: '/collections/', (self segment: collection), '/index' body: body
 ]
 
 { #category : 'private' }
 Qdrant >> pointsPath [
 	(collection isNil or: [collection isEmpty]) ifTrue: [^LLMError new signal: 'no collection: Qdrant on: aName'].
-	^'/collections/', collection, '/points'
+	^'/collections/', (self segment: collection), '/points'
+]
+
+{ #category : 'private' }
+Qdrant >> segment: aNameOrId [
+	"aNameOrId as one segment of a URL path: an Integer as its digits, a
+	 String with every byte that is not RFC 3986 `unreserved' -- a letter,
+	 a digit, - . _ ~ -- percent-encoded.  An LLMError for anything else,
+	 and for `', `.' and `..', which are no segment or a step up however
+	 they are spelled.
+
+	 ONE SEGMENT, WHATEVER IT HOLDS (Bugs08 NET-27).  A collection name and
+	 a point id went into the path as they were, so an id from a request
+	 -- a service's `show me document X' -- addressed whatever it spelled:
+	 `abc?wait=true' fetched point abc with a query of the caller's
+	 choosing, `abc#x' fetched abc, and `x/../../../secret/points/1' was
+	 another collection's record to any proxy or server that resolves dot
+	 segments, deleteCollection: included.  Encoded, `/' `?' `#' and the
+	 rest are part of the one name, and the server answers for that name.
+	 And an Integer id, which store:id: and removeAt: send as JSON, was
+	 `cannot append a SmallInteger to a String' in at:."
+	| text out hex |
+	text := (aNameOrId isKindOf: Integer)
+		ifTrue: [aNameOrId printString]
+		ifFalse: [aNameOrId].
+	(text isString and: [text notEmpty and: [text ~= '.' and: [text ~= '..']]])
+		ifFalse: [^LLMError new signal: 'not a Qdrant name or id: ', aNameOrId printString].
+	hex := '0123456789ABCDEF'.
+	out := WriteStream on: (String new: text size).
+	text do: [:c | | v |
+		v := c asInteger.
+		((v < 128 and: [c isLetter or: [c isDigit]]) or: ['-._~' includes: c])
+			ifTrue: [out nextPut: c]
+			ifFalse: [out nextPut: $%;
+				nextPut: (hex at: (v bitShift: -4) + 1);
+				nextPut: (hex at: (v bitAnd: 15) + 1)]].
+	^out contents
 ]
 
 { #category : 'private' }

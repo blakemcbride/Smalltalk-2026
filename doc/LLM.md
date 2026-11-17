@@ -140,7 +140,10 @@ length compared by cosine distance, records (`store:text:document:sequence:paylo
 answering a UUID it made), a search (`search:limit:`, `search:limit:filter:`),
 a record read and removed, an index on a payload field. It is Kiss's
 `QdrantClient` on an instance with a `url:` rather than a class-wide one,
-over `HttpClient`'s PUT and DELETE, which were added for it.
+over `HttpClient`'s PUT and DELETE, which were added for it. A collection
+name and a record's id — an Integer or a String — go into the URL as one
+path segment each, percent-encoded, so an id taken from a request names
+that id and nothing else; an empty one, `.` and `..` are an `LLMError`.
 
 ## TLS
 

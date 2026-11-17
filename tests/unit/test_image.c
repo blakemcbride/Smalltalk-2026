@@ -947,8 +947,11 @@
  *
  *  3615 -> 3617 with Bugs08 NET-24: RestUserCache>>waitToPurge:, a purger
  *  that runs only while its generation is current, and purgeMilliseconds.
+ *
+ *  3617 -> 3618 with Bugs08 NET-27: Qdrant>>segment:, a collection name or
+ *  a point id as one percent-encoded path segment.
  */
-#define LIB_METHODS             3617
+#define LIB_METHODS             3618
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3602,7 +3605,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3324071);
+    check_integer("(SourceFiles at: 1) contents size", 3325935);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -16665,6 +16668,51 @@ test_bugs8l_2b(void)
                  "Smalltalk removeClassNamed: #Bugs8L24Cache. Smalltalk removeKey: #Bugs8L24Seen. "
                  "^{n. before > 0. after = before} printString",
                  "(1 true true )");
+
+    /*
+     *  NET-27.  Qdrant put collection names and point ids into the URL path
+     *  as they were: `abc?wait=true' fetched abc with a query of the
+     *  caller's choosing, `abc#x' fetched abc, and an id or a name with
+     *  `/../' in it addressed another collection to anything that resolves
+     *  dot segments; `at: 42' raised.  Each is one percent-encoded segment
+     *  now, an Integer its digits, and `..' and `.' are refused.  A
+     *  listener records the request lines.  Before: the lines as given
+     *  (`.../points/x/../../../secret/points/1', `.../abc?wait=true',
+     *  `.../abc', `/collections/docs/points/x/../../../other/points/
+     *  delete', `.../points/..', `PUT /collections/.'), `at: 42' an Error.
+     */
+    check_string("| l lines crlf base q r try | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 8. "
+                 "lines := OrderedCollection new. "
+                 "[[[true] whileTrue: [ | s in line len | "
+                 "  s := l accept. in := SocketStream on: s. lines add: in nextLine. len := 0. "
+                 "  [(line := in nextLine) isEmpty] whileFalse: [ "
+                 "    (line asLowercase startsWith: 'content-length:') ifTrue: "
+                 "      [len := (line copyFrom: 16 to: line size) trimmed asNumber]]. "
+                 "  len > 0 ifTrue: [in next: len]. "
+                 "  s send: 'HTTP/1.1 200 OK', crlf, 'Content-Length: 13', crlf, crlf, "
+                 "    '{\"result\":{}}'. s close]] on: Error do: [:e | nil]] fork. "
+                 "base := 'http://127.0.0.1:', l localPort printString. "
+                 "try := [:b | [b value. 'ok'] on: Error do: [:e | e class name]]. "
+                 "[q := Qdrant new url: base; collection: 'docs'; yourself. "
+                 " r := OrderedCollection new. "
+                 " r add: (try value: [q at: 'x/../../../secret/points/1']); "
+                 "   add: (try value: [q at: 'abc?wait=true']); add: (try value: [q at: 'abc#x']); "
+                 "   add: (try value: [q at: 42]); "
+                 "   add: (try value: [(Qdrant new url: base; "
+                 "     collection: 'docs/points/x/../../../other'; yourself) removeAt: 1]); "
+                 "   add: (try value: [q deleteCollection: 'a b']); "
+                 "   add: (try value: [q at: '..']); "
+                 "   add: (try value: [q createCollection: '.' size: 3])] ensure: [l close]. "
+                 "^(lines asArray, r asArray) printString",
+                 "('GET /collections/docs/points/x%2F..%2F..%2F..%2Fsecret%2Fpoints%2F1 HTTP/1.1' "
+                 "'GET /collections/docs/points/abc%3Fwait%3Dtrue HTTP/1.1' "
+                 "'GET /collections/docs/points/abc%23x HTTP/1.1' "
+                 "'GET /collections/docs/points/42 HTTP/1.1' "
+                 "'POST /collections/docs%2Fpoints%2Fx%2F..%2F..%2F..%2Fother/points/delete HTTP/1.1' "
+                 "'DELETE /collections/a%20b HTTP/1.1' 'ok' 'ok' 'ok' 'ok' 'ok' 'ok' "
+                 "LLMError LLMError )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
