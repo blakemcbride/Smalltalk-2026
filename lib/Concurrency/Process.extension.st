@@ -317,8 +317,18 @@ Process >> primPriority: anInteger [
 	 edited a ready list under the wrong lock.  Pharo re-queues; so does
 	 this.  Where the primitive is absent the field alone is stored, which
 	 is the single-threaded 1983 behaviour and correct there: the list is
-	 then told by the field."
+	 then told by the field.
+
+	 The primitive also fails for a priority that names no ready list --
+	 0, 99, 'abc' -- and the store below then made the refusal undone: a
+	 process at such a priority is on no list once it is resumed, never
+	 run and never reported, the failure priority: is written to prevent
+	 (Bugs08 INTERP-16).  So the store is made only for a priority there
+	 is a list for, and anything else is an error, as through priority:."
 	<primitive: 237>
+	(anInteger isInteger
+		and: [anInteger between: 1 and: Processor highestPriority])
+			ifFalse: [^self error: 'not a process priority: ', anInteger printString].
 	priority := anInteger
 ]
 

@@ -3633,7 +3633,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3346282);
+    check_integer("(SourceFiles at: 1) contents size", 3346864);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15895,6 +15895,22 @@ test_bugs8l_2a(void)
                  "  ^{r. log asArray}' classified: 'probe' notifying: nil. "
                  "^{cls new viaHelper. cls new viaSelf} printString",
                  "((40 (methodStart 1 2 3 ) ) (50 (methodStart 1->1 2->1 3->1 ) ) )");
+
+    /*
+     *  INTERP-16.  Primitive 237 refuses a priority there is no ready list
+     *  for, and primPriority:'s fallback then stored it anyway, leaving a
+     *  process that is never run once resumed.  The fallback refuses it
+     *  too now; an ordinary priority is still taken.  Before: (stored
+     *  stored stored false 3 ).
+     */
+    check_string("| p before | p := [nil] newProcess. before := p priority. "
+                 "^{[p primPriority: 0. #stored] on: Error do: [:e | #refused]. "
+                 "[p primPriority: 'abc'. #stored] on: Error do: [:e | #refused]. "
+                 "[p primPriority: 99. #stored] on: Error do: [:e | #refused]. "
+                 "p priority = before. "
+                 "[p primPriority: 3. p priority] on: Error do: [:e | e messageText]} "
+                 "printString",
+                 "(refused refused refused true 3 )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
