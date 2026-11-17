@@ -201,7 +201,15 @@ ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 
 	 1983's, with the closure primitives and the two that move between
 	 contexts done within the simulation rather than for real; see the
-	 comment above."
+	 comment above.  And with 84 and 188, perform:withArguments: and
+	 withArgs:executeMethod:, which are sends rather than computations:
+	 run for real, the whole callee ran on the simulating process's own
+	 stack, outside the simulation, so a ^ in a block it was handed had
+	 no home it could find (`return from a method that has already
+	 returned') and an Error it raised skipped every simulated on:do:
+	 (Bugs08 INTERP-8).  83 was already simulated as a send; 84 now is
+	 too, and 188 activates the method within the simulation, each after
+	 the checks the primitive makes, failing where it fails."
 
 	| numberArguments primitiveMethod value |
 	primitiveIndex = 251 ifTrue: [^self simulateRestartOf: receiver].
@@ -229,6 +237,12 @@ ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 					to: receiver
 					with: (arguments copyFrom: 2 to: arguments size)
 					super: false].
+	primitiveIndex = 84 ifTrue: [
+		^self simulatePerform: arguments first to: receiver
+			withArguments: (arguments at: 2)].
+	primitiveIndex = 188 ifTrue: [
+		^self simulateExecute: (arguments at: 2) for: receiver
+			withArguments: arguments first].
 	numberArguments := arguments size.
 	numberArguments > 4 ifTrue: [^#primitiveFail].
 	"A template of this call's own; see the comment above."
@@ -276,6 +290,44 @@ ContextPart >> send: selector to: rcvr with: args super: superFlag [
 		to: rcvr
 		with: (Array with: (Message selector: selector arguments: args))
 		super: superFlag
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
+ContextPart >> simulatePerform: selector to: receiver withArguments: anArray [
+	"Primitive 84, perform:withArguments:, sent from me: the send, within
+	 the simulation.  Fails, as the primitive does, for something that is
+	 not an Array, or a count that is not the method's; a selector nothing
+	 understands takes any count, since doesNotUnderstand: does."
+	| class |
+	anArray class == Array ifFalse: [^#primitiveFail].
+	class := receiver class.
+	[class isNil or: [class includesSelector: selector]]
+		whileFalse: [class := class superclass].
+	(class notNil
+		and: [(class compiledMethodAt: selector) numArgs ~= anArray size])
+			ifTrue: [^#primitiveFail].
+	^self send: selector to: receiver with: anArray super: false
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
+ContextPart >> simulateExecute: aMethod for: receiver withArguments: anArray [
+	"Primitive 188, withArgs:executeMethod:, sent from me: aMethod run on
+	 receiver within the simulation, its own primitive first as a send's
+	 would be.  Fails, as the primitive does, for something that is not
+	 an Array, a method that is not a CompiledMethod, or a count that is
+	 not the method's."
+	| value |
+	(anArray class == Array
+		and: [(aMethod isKindOf: CompiledMethod)
+		and: [aMethod numArgs = anArray size]])
+			ifFalse: [^#primitiveFail].
+	value := self tryPrimitiveFor: aMethod receiver: receiver args: anArray.
+	value == #primitiveFail ifFalse: [^value].
+	^self
+		activateMethod: aMethod
+		withArgs: anArray
+		receiver: receiver
+		class: receiver class
 ]
 
 { #category : '*Kernel-Methods-Fixes' }

@@ -982,8 +982,12 @@
  *  3641 -> 3642 with Bugs08 INTERP-3: ContextPart>>send:to:with:super:,
  *  1983's with a simulated doesNotUnderstand: where it raised its own
  *  error.
+ *
+ *  3629 -> 3631 with Bugs08 INTERP-8: ContextPart>>simulatePerform:to:
+ *  withArguments: and >>simulateExecute:for:withArguments:, primitives 84
+ *  and 188 simulated as the sends they are.
  */
-#define LIB_METHODS             3642
+#define LIB_METHODS             3644
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3637,7 +3641,7 @@ test_browsing(void)
      *  3195626 -> 3195169 with Bugs07 KERNA-11: raisedTo:modulo: is
      *  primitive 211, and isPrime uses it at every size.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3349066);
+    check_integer("(SourceFiles at: 1) contents size", 3351333);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -15940,6 +15944,36 @@ test_bugs8l_2a(void)
                  "on: MessageNotUnderstood do: [:ex | ex return: 5]]] "
                  "on: Error do: [:e | e return: e messageText]) printString",
                  "5");
+
+    /*
+     *  INTERP-8.  perform:withArguments: (84) and withArgs:executeMethod:
+     *  (188) ran for real under the simulator, the callee on the
+     *  simulating process's own stack: a ^ in a block handed through one
+     *  found no home, and an Error raised in the callee skipped every
+     *  simulated on:do:.  They are simulated now; each answer is the one
+     *  the same method gives run directly.  Before: ('return from a
+     *  method that has already returned' 'boom' 'boom' 2 caught caught ),
+     *  the simulator's caller catching all three errors.
+     */
+    check_string("| cls sim | "
+                 "cls := Object subclass: #Bugs8lSimP instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
+                 "cls compile: 'viaPerform #(1 2 3) perform: #do: withArguments: "
+                 "  (Array with: [:x | x = 2 ifTrue: [^x]]). ^0' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'boom ^Error signal: ''boom''' "
+                 "  classified: 'probe' notifying: nil. "
+                 "cls compile: 'catchPerform ^[self perform: #boom withArguments: #()] "
+                 "  on: Error do: [:e | #caught]' classified: 'probe' notifying: nil. "
+                 "cls compile: 'catchExecute ^[self withArgs: #() executeMethod: "
+                 "  (self class compiledMethodAt: #boom)] on: Error do: [:e | #caught]' "
+                 "  classified: 'probe' notifying: nil. "
+                 "sim := [:sel | [ContextPart runSimulated: [cls new perform: sel]] "
+                 "  on: Error do: [:e | e return: e messageText]]. "
+                 "^{sim value: #viaPerform. sim value: #catchPerform. "
+                 "  sim value: #catchExecute. cls new viaPerform. cls new catchPerform. "
+                 "  cls new catchExecute} printString",
+                 "(2 caught caught 2 caught caught )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
