@@ -411,6 +411,9 @@ silence, and \ct{Login class>>checkLogin:request:} is asked again every two
 minutes whether they are still welcome---two minutes from its last answer,
 however often the user has been heard from since, so a user disabled while
 logged in is out within two minutes even if the session is never idle.
+A \ct{checkLogin:request:} that raises instead of answering---a database
+that is locked---fails that call in the envelope with code $-1$ and keeps
+the session, and the next call asks again.
 
 \subsection{Errors, uploads, binary replies}
 

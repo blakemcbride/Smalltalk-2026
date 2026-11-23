@@ -321,8 +321,8 @@ RestDispatcher >> dispatch: injson into: outjson from: anHttpRequest [
 		(server requiresAuthentication and: [(server allowsWithoutAuthentication: className method: methodName) not])
 			ifTrue: [
 				[self checkLogin: user request: request]
-					on: RestError
-					do: [:e | ^self failure: e messageText code: e errorCode in: outjson]].
+					on: Error
+					do: [:e | ^self failedCheck: e for: className method: methodName in: outjson]].
 		user notNil ifTrue: [user touch].
 		request userData: user.
 		self serve: className method: methodName request: request]
@@ -407,6 +407,37 @@ RestDispatcher >> failed: anError core: methodName in: outjson [
 	^self failure: (methodName = 'Login' ifTrue: ['Invalid login.'] ifFalse: [anError messageText])
 		code: -1
 		in: outjson
+]
+
+{ #category : 'private - login' }
+RestDispatcher >> failedCheck: anError for: className method: methodName in: outjson [
+	"The envelope for a service call whose login check raised anError.
+
+	 ANY ERROR, NOT ONLY A RestError (Bugs09 NET-1).  Bugs08 NET-9 gave
+	 Login and Logout this net, and the third place the application's
+	 login code runs -- the re-check every two minutes, which rides on
+	 whichever service call comes due -- still handled RestError alone.
+	 So a Login class>>checkLogin:request: that raised anything else
+	 left the envelope: the demo's, a query against SQLite with a
+	 five-second timeout, met a write transaction holding the file, and
+	 the call that carried the re-check was answered HTTP 500 `internal
+	 server error', which Kiss's front end, reading every reply as JSON,
+	 shows as nothing -- where doc/REST-SERVER.md promises `always HTTP
+	 200; errors are in the document'.
+
+	 A RestError -- the check's own `Invalid login.', or a session that
+	 has timed out -- is answered as it was.  Anything else is the
+	 application failing to answer, not answering no: it is logged, as
+	 serve:method:request: logs a service's Error, and the call fails in
+	 the envelope with code -1.  The session is kept.  Its last yes is
+	 not renewed, so the next call asks again and nothing is served
+	 until the application answers; a passing fault such as a locked
+	 file costs the user one call rather than a login, and a user the
+	 application would refuse gets nothing meanwhile."
+	(anError isKindOf: RestError) ifTrue: [
+		^self failure: anError messageText code: anError errorCode in: outjson].
+	self log: anError in: className method: methodName.
+	^self failure: 'The login could not be checked; please try again.' code: -1 in: outjson
 ]
 
 { #category : 'private - login' }

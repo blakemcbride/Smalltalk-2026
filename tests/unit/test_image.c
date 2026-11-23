@@ -1198,8 +1198,12 @@
  *  3749 -> 3750 with Bugs09 KERNA-1: IdentityDictionary class>>new:,
  *  which rounds a capacity up to a power of two instead of refusing it,
  *  so that select:, reject: and , sized by their contents answer.
+ *
+ *  3750 -> 3751 with Bugs09 NET-1:
+ *  RestDispatcher>>failedCheck:for:method:in:, which answers a login re-
+ *  check that raised anything but a RestError in the envelope.
  */
-#define LIB_METHODS             3750
+#define LIB_METHODS             3751
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4026,8 +4030,11 @@ test_browsing(void)
      *
      *  3466640 -> 3467827 with Bugs09 KERNA-1: IdentityDictionary
      *  class>>new: and why.
+     *
+     *  3467827 -> 3469532 with Bugs09 NET-1:
+     *  RestDispatcher>>failedCheck:for:method:in: and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3467827);
+    check_integer("(SourceFiles at: 1) contents size", 3469532);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24257,6 +24264,37 @@ test_bugs9_medium(void)
                  "  add: ((d select: [:v | v > 1]) at: #c)."
                  " ^r asArray printString",
                  "(2 1 3 8 1 3 )");
+
+    /*
+     *  NET-1.  The re-check every two minutes, which rides on whichever
+     *  service call comes due, handled RestError alone, so a Login
+     *  class>>checkLogin:request: that raised anything else -- the demo's
+     *  on a locked SQLite file -- unwound out of the dispatcher and the
+     *  call was answered HTTP 500.  It is answered in the envelope now,
+     *  code -1, and the session is kept for the next call to ask again.
+     *  Before: ('RAISED the database is locked' nil nil true ).
+     */
+    check_string("| def srv d u out r | "
+                 "def := [:sup :n | sup subclass: n instanceVariableNames: '' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs9']. "
+                 "(def value: Object value: #Bugs9N1Login) class compile: "
+                 "  'checkLogin: u request: r ^self error: ''the database is locked''' "
+                 "  classified: 'probe' notifying: nil. "
+                 "(def value: RestServer value: #Bugs9N1Server) compile: "
+                 "  'loginClass ^Smalltalk at: #Bugs9N1Login' classified: 'probe' notifying: nil. "
+                 "srv := (Smalltalk at: #Bugs9N1Server) new requireAuthentication: true; yourself. "
+                 "d := RestDispatcher on: srv. "
+                 "u := srv userCache newUser: 'u' password: 'p' userId: 1. "
+                 "u instVarAt: 6 put: -100000. "
+                 "out := JSONObject new. "
+                 "r := [d dispatch: (JSONObject new at: '_class' put: 'svc/Hello'; "
+                 "  at: '_method' put: 'hi'; at: '_uuid' put: u uuid; yourself) "
+                 "  into: out from: nil. 'answered'] "
+                 "  on: Error do: [:e | 'RAISED ', e messageText]. "
+                 "#(Bugs9N1Login Bugs9N1Server) do: [:n | Smalltalk removeClassNamed: n]. "
+                 "^{r. out at: '_Success'. out at: '_ErrorCode'. "
+                 "  (srv userCache findUser: u uuid) notNil} printString",
+                 "('answered' false -1 true )");
 }
 
 int

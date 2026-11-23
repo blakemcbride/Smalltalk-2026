@@ -116,7 +116,8 @@ service anyway after writing a failure (here it runs, on purpose, with no
 user); and `checkLogin` was asked again only after two minutes of
 *idleness*, so a user disabled while their session was busy was never
 logged out (here it is asked two minutes after its last answer, busy or
-not).
+not; a `checkLogin` that raises instead of answering fails that call in the
+envelope with code -1 and keeps the session, and the next call asks again).
 
 ## Loaded on first use, reloaded on change, written back on edit
 
