@@ -143,3 +143,31 @@ IdentityDictionary >> findKeyOrNil: key [
 					pass > 2 ifTrue: [^self grow findKeyOrNil: key]]].
 	^index
 ]
+
+{ #category : '*Collections-Protocol' }
+IdentityDictionary class >> new: size [
+	"A new instance with room for size entries: 1983's, with a capacity
+	 that is not a power of two rounded up to the next one instead of
+	 refused.
+
+	 1983 refused one -- `size must be a power of 2' -- and nothing that
+	 sized an IdentityDictionary by its contents could call this without
+	 knowing that.  Bugs08 KERNA-11 sized Dictionary>>select: and
+	 Dictionary>>, by their contents, `n * 4 // 3 + 2', and an
+	 IdentityDictionary inherits both, so a select:, a reject: or a `,'
+	 of almost any size raised where it had answered (Bugs09 KERNA-1).
+	 Set class>>new: takes any size; this one takes any size too, and
+	 keeps the power of two 1983 asked for by rounding up to it.  A size
+	 under 1 is 1, as Set's is.
+
+	 Under profiles/pharo-collections the class is Pharo's, and this,
+	 an extension, is still its most specific new: -- see the class
+	 comment.  Pharo's new: takes a size as the room wanted and chooses
+	 the capacity itself, so a size rounded up only asks it for more
+	 room; the answer is the same kind of dictionary."
+	| capacity |
+	capacity := (size isInteger and: [size > 1])
+		ifTrue: [1 bitShift: (size - 1) highBit]
+		ifFalse: [1].
+	^super new: capacity
+]

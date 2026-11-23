@@ -1194,8 +1194,12 @@
  *  class>>forgetClassFilesOf:besides: and
  *  RestServiceLoader>>isInBackEnd:, so one class name has one back-end
  *  file.
+ *
+ *  3749 -> 3750 with Bugs09 KERNA-1: IdentityDictionary class>>new:,
+ *  which rounds a capacity up to a power of two instead of refusing it,
+ *  so that select:, reject: and , sized by their contents answer.
  */
-#define LIB_METHODS             3749
+#define LIB_METHODS             3750
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4019,8 +4023,11 @@ test_browsing(void)
      *
      *  3458172 -> 3466640 with Bugs09 COMP-1, COMP-4 and NET-3: the eight
      *  methods LIB_METHODS names and the comments that say why.
+     *
+     *  3466640 -> 3467827 with Bugs09 KERNA-1: IdentityDictionary
+     *  class>>new: and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3466640);
+    check_integer("(SourceFiles at: 1) contents size", 3467827);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24226,6 +24233,32 @@ test_bugs9_high(void)
     }
 }
 
+/*
+ *  The tenth audit's medium findings (.blake/Bugs09.txt), one block each.
+ */
+static void
+test_bugs9_medium(void)
+{
+    /*
+     *  KERNA-1.  Bugs08 KERNA-11 sized Dictionary>>select: and , by their
+     *  contents, n * 4 // 3 + 2, and 1983's IdentityDictionary class>>new:
+     *  refused any capacity that was not a power of two: select: on three
+     *  entries, reject: on one and a `,' making three raised `size must be
+     *  a power of 2'.  new: rounds up now.
+     */
+    check_string("| d e r | d := IdentityDictionary new."
+                 " d at: #a put: 1; at: #b put: 2; at: #c put: 3."
+                 " e := IdentityDictionary new. e at: #a put: 1."
+                 " r := OrderedCollection new."
+                 " r add: (d select: [:v | v > 1]) size;"
+                 "  add: (e reject: [:v | v > 1]) size; add: (e , d) size;"
+                 "  add: (IdentityDictionary new: 5) basicSize;"
+                 "  add: (IdentityDictionary new: 0) basicSize;"
+                 "  add: ((d select: [:v | v > 1]) at: #c)."
+                 " ^r asArray printString",
+                 "(2 1 3 8 1 3 )");
+}
+
 int
 main(void)
 {
@@ -24404,6 +24437,7 @@ main(void)
     test_bugs8l_5a();
     test_bugs8l_6b();
     test_bugs9_high();
+    test_bugs9_medium();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();
