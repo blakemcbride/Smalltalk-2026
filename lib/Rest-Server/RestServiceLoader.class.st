@@ -188,6 +188,18 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 	 class and is the file's to replace, as it always was; the image's
 	 Bag, or a class that only has extension files, is not.
 
+	 BUT ONE BACK END DEFINES A NAME ONCE.  services/Users and
+	 admin/Users, which Kiss's package-per-directory makes natural, are
+	 two files for one class in one namespace, and taking the second as a
+	 replacement for the first made a request for either run whichever
+	 was read last, reread a file on every request, and let one Browser
+	 accept write one file's class over the other file (Bugs09 NET-3).
+	 So a name whose class another file of THIS back end defined, a file
+	 that is still there, is refused with both paths; a file of another
+	 back end -- another server's Login in the same image -- is replaced
+	 as before, and TonelSource forgets the file it replaced, so that the
+	 class is written back only to the file that made it.
+
 	 And a load that fails leaves nothing behind.  TonelReader takes a new
 	 class out again when one of its methods will not compile, but not
 	 when the definition itself is what fails -- logging it to a changes
@@ -211,6 +223,12 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 			((existing isKindOf: Behavior) ifTrue: [' is a class'] ifFalse: [' is a global']),
 			' of the image, not a back-end class: ', path,
 			' cannot be loaded over it; give the service another name'].
+	fresh ifFalse: [ | other |
+		other := TonelSource classFileOf: existing.
+		(other ~= path and: [(self isInBackEnd: other) and: [self fileExistsAt: other]])
+			ifTrue: [^RestError new signal: path, ' defines ', className,
+				', which ', other, ' of the same back end already defines; a back end''s',
+				' class names share one namespace: give one of them another name']].
 	class := [[TonelSource loadFile: path]
 		on: TonelError
 		do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText]]
@@ -218,6 +236,15 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 	(class isNil or: [class name asSymbol ~= className])
 		ifTrue: [^RestError new signal: path, ' does not define ', className].
 	^class
+]
+
+{ #category : 'private' }
+RestServiceLoader >> isInBackEnd: aPath [
+	"Whether aPath names a file under my back-end directory, spelled as
+	 pathFor: spells one -- which is how TonelSource recorded it."
+	| prefix |
+	prefix := backendDirectory, '/'.
+	^aPath size > prefix size and: [(aPath copyFrom: 1 to: prefix size) = prefix]
 ]
 
 { #category : 'private' }

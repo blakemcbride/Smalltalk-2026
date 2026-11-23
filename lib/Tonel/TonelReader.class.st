@@ -814,6 +814,15 @@ TonelReader >> removeMethodsNotIn: methods from: aClass [
 		((m at: 1) = aClass name) ifTrue: [ | selector |
 			selector := self selectorOf: (m at: 4).
 			selector notNil ifTrue: [((m at: 2) ifTrue: [classKeep] ifFalse: [keep]) add: selector]]].
+	"The loader's `new ^super new initialize' is no file's, so no file
+	 holds it, and taking it away as a method the file dropped made a
+	 reload of an UNCHANGED file a class that no longer initializes:
+	 after reading lib/Concurrency/Mutex.class.st back in, `Mutex new
+	 critical: [3]' sent wait to nil, and every subclass that relies on
+	 an ancestor's synthesized new (Bugs08 COMP-8) went with it (Bugs09
+	 COMP-1).  It stays; settleInitializingNewOf: decides, once the
+	 class is defined, whether it is still wanted."
+	(TonelWriter new isSynthesized: #new of: aClass class) ifTrue: [classKeep add: #new].
 	self removeFrom: aClass allBut: keep in: [:category | TonelWriter isOwnCategory: category].
 	self removeFrom: aClass class allBut: classKeep in: [:category | TonelWriter isOwnCategory: category]
 ]
@@ -957,9 +966,89 @@ TonelReader >> loadClass: header comment: comment methods: methods [
 	old isNil ifTrue: [^self defineNew: header comment: comment methods: methods as: name].
 	(old isKindOf: Behavior)
 		ifFalse: [^self fail: name, ' is a global that is not a class'].
-	^(self header: header describesShapeOf: old)
+	(self header: header describesShapeOf: old)
 		ifTrue: [self redefine: old inPlaceFrom: header comment: comment methods: methods]
-		ifFalse: [self redefine: old reshapedFrom: header comment: comment methods: methods]
+		ifFalse: [self redefine: old reshapedFrom: header comment: comment methods: methods].
+	self settleInitializingNewOf: definedClass
+]
+
+{ #category : 'loading' }
+TonelReader >> settleInitializingNewOf: aClass [
+	"Give aClass the class-side `new ^super new initialize' the bootstrap
+	 gives a package class -- src/boot/bootstrap.c,
+	 synthesize_initializing_new, by the same rule -- or take a synthesized
+	 one away that is no longer wanted.
+
+	 The bootstrap writes that method into every class of a package that
+	 has no class-side new of its own and inherits none that sends
+	 initialize, because 1983's new is basicNew alone and Pharo code,
+	 which this library is written in, expects new to initialize.  This
+	 reader made none, so the one file gave two different classes: read
+	 by the bootstrap, `Fresh new count' answered 1; read here, as a
+	 server reads every back-end class and TonelSource reads any file
+	 again, nil -- initialize never ran (Bugs09 COMP-1).
+
+	 A new of the class's own that the file wrote is left alone.  A
+	 synthesized one is taken away again when the new the class inherits
+	 has come to send initialize itself, as wrapping that new runs
+	 initialize once more per level (Bugs08 COMP-8).  The method goes in
+	 through the same layer as the file's own methods, below the
+	 write-back hook, and TonelWriter and TonelSource leave it out of the
+	 file by its comment, as they do the bootstrap's."
+	| own |
+	own := (aClass class includesSelector: #new)
+		ifTrue: [aClass class compiledMethodAt: #new]
+		ifFalse: [nil].
+	(own notNil and: [(TonelWriter new isSynthesized: #new of: aClass class) not])
+		ifTrue: [^self].
+	(self inheritedNewInitializes: aClass)
+		ifTrue: [
+			own notNil ifTrue: [aClass class basicRemoveSelector: #new].
+			^self].
+	own notNil ifTrue: [^self].
+	(aClass canUnderstand: #initialize) ifFalse: [^self].
+	self installAll: (Array with: (self
+		compile: (Array
+			with: aClass name asString
+			with: true
+			with: 'instance creation'
+			with: self class synthesizedNewSource
+			with: 0)
+		for: aClass class))
+]
+
+{ #category : 'loading' }
+TonelReader >> inheritedNewInitializes: aClass [
+	"Whether the class-side new aClass inherits already sends initialize:
+	 the nearest superclass with a class-side new of its own decides --
+	 its new names #initialize (a synthesized one, `^self basicNew
+	 initialize', 1983's `^super new initialize' in View), or names #new
+	 and so goes on to the new above it.  A new that names neither, such
+	 as 1983's HashedCollection class>>new, `^self new: 10', answers no.
+	 The question src/boot/bootstrap.c's inherited_new_initializes asks,
+	 the same way: new is a special selector, so only `super new' puts it
+	 among a method's literals."
+	| class method |
+	class := aClass superclass.
+	[class notNil] whileTrue: [
+		(class class includesSelector: #new) ifTrue: [
+			method := class class compiledMethodAt: #new.
+			(method refersToLiteral: #initialize) ifTrue: [^true].
+			(method refersToLiteral: #new) ifFalse: [^false]].
+		class := class superclass].
+	^false
+]
+
+{ #category : 'loading' }
+TonelReader class >> synthesizedNewSource [
+	"The source of the class-side new the loader gives a class that
+	 defines initialize and no new, word for word and line end for line
+	 end what src/boot/bootstrap.c's synthesize_initializing_new compiles:
+	 its comment is the marker TonelWriter>>isSynthesized:of: looks for,
+	 and the three must change together."
+	^'new' , (String with: Character cr with: Character tab),
+		'"Synthesized by the loader: this class defines initialize and no new."',
+		(String with: Character cr with: Character tab), '^super new initialize'
 ]
 
 { #category : 'loading' }
@@ -969,7 +1058,8 @@ TonelReader >> defineNew: header comment: comment methods: methods as: name [
 	 Browser's `remove class' does -- if one of them fails, or if their
 	 sources cannot be logged, so that a bad file leaves no class behind."
 	definedClass := self define: header comment: comment as: name.
-	[self installAll: (self compileAll: methods substituting: nil for: name)]
+	[self installAll: (self compileAll: methods substituting: nil for: name).
+	 self settleInitializingNewOf: definedClass]
 		ifCurtailed: [definedClass removeFromSystem. definedClass := nil]
 ]
 

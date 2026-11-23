@@ -3806,7 +3806,9 @@ synthesize_initializing_new(void)
      *  recognises a class-side `new' whose source says "Synthesized by the
      *  loader" and leaves it out of the file, because the file never had
      *  it and a write-back that added it would not read back byte for
-     *  byte.  Change the words here and there together.
+     *  byte.  Change the words here and there together -- and in
+     *  TonelReader class>>synthesizedNewSource, which gives a class read
+     *  at run time the same method by the same rule (Bugs09 COMP-1).
      *
      *  And the lines end in carriage returns, as every other source in the
      *  image does (Bugs07 COMP-2).  They were line feeds, and since Bugs5
@@ -6463,14 +6465,22 @@ install_class_pools(void)
  *  identity hash, which the Blue Book profile keeps, there is nothing to
  *  recurse into either way.
  *
- *  Only a pool that is a Dictionary is recorded.  A Pharo pool is a CLASS
- *  -- see the note in BOOT_lookup_global -- and Behavior>>allVarNamesSelect:
- *  and Class>>poolHas:ifTrue: send keys and associationAt:ifAbsent: to
- *  whatever sharedPools holds, so a class there would break the first
- *  Browser compile against a Chronology class.  The names such a pool
- *  supplies are bound to globals by the resolution above, which is what
- *  makes those classes work; recording the pool itself waits on SharedPool
- *  answering a Dictionary's questions.
+ *  A Pharo pool, which is a CLASS -- see the note in BOOT_lookup_global --
+ *  is recorded as well as a Dictionary.  It was left out, for the reason
+ *  that Behavior>>allVarNamesSelect: and Class>>poolHas:ifTrue: send keys
+ *  and associationAt:ifAbsent: to whatever sharedPools holds, and the note
+ *  here said the names such a pool supplies were bound to globals, which
+ *  was what made those classes work.  They are not globals: since Bugs08
+ *  COMP-17 they are bound to the pool class's own class-variable
+ *  Associations, which only this loader's lookup could reach.  So every
+ *  compile after the bootstrap -- a Browser accept, a Tonel reload, a
+ *  decompile and recompile, a doIt in a context -- found the class sharing
+ *  nothing and compiled the pool's names as undeclared nil: `Duration days:
+ *  1' failed once Duration class>>days: was accepted from its own source,
+ *  and TonelWriter wrote Duration back without its #pools (Bugs09 COMP-4).
+ *  SharedPool's class side answers those Dictionary questions from its
+ *  class variables, and the image compiler reads a class there from its
+ *  class pool (image_compile.c, association_in_pool).
  *
  *  After install_pools, which is what creates the pool dictionaries that
  *  were only ever named, and before the initializers, which may already
@@ -6503,8 +6513,7 @@ install_shared_pools(void)
         if (!OM_is_present(c->class_oop) || c->pools.count == 0)
             continue;
         for (p = 0; p < c->pools.count; ++p)
-            if (!find_class(c->pools.items[p])
-             && OM_is_present(BOOT_global(c->pools.items[p])))
+            if (OM_is_present(BOOT_global(c->pools.items[p])))
                 ++added;
         if (added == 0)
             continue;
@@ -6526,11 +6535,8 @@ install_shared_pools(void)
         ST_hold_enter(&held);
         ST_hold(&held, &pools);
         for (p = 0; p < c->pools.count; ++p) {
-            st_oop  pool;
+            st_oop  pool = BOOT_global(c->pools.items[p]);
 
-            if (find_class(c->pools.items[p]))
-                continue;               /*  a Pharo pool class: see above  */
-            pool = BOOT_global(c->pools.items[p]);
             if (!OM_is_present(pool))
                 continue;
             arg = pool;

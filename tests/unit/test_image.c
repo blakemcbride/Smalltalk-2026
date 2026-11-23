@@ -1183,8 +1183,19 @@
  *  3739 -> 3741 with Bugs08 DOCS-3:
  *  HttpResponseTest>>testEveryStatusTheServerAnswersHasItsReason and
  *  statusesIn:into:.
+ *
+ *  3741 -> 3749 with Bugs09 COMP-1, COMP-4 and NET-3:
+ *  TonelReader>>settleInitializingNewOf:, inheritedNewInitializes: and
+ *  TonelReader class>>synthesizedNewSource, which give a class read at
+ *  run time the bootstrap's `new ^super new initialize' and keep it
+ *  through a reload; SharedPool class>>associationAt:ifAbsent:, keys and
+ *  includesKey:, the Dictionary questions 1983 puts to a pool, now that
+ *  a Pharo pool class is in sharedPools; TonelSource
+ *  class>>forgetClassFilesOf:besides: and
+ *  RestServiceLoader>>isInBackEnd:, so one class name has one back-end
+ *  file.
  */
-#define LIB_METHODS             3741
+#define LIB_METHODS             3749
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4005,8 +4016,11 @@ test_browsing(void)
      *
      *  3455967 -> 3458172 with Bugs08 DOCS-3: that test, and two class
      *  comments that name the audit ledger's section of doc/CONCURRENCY.md.
+     *
+     *  3458172 -> 3466640 with Bugs09 COMP-1, COMP-4 and NET-3: the eight
+     *  methods LIB_METHODS names and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3458172);
+    check_integer("(SourceFiles at: 1) contents size", 3466640);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24040,6 +24054,178 @@ test_bugs8l_6b(void)
     }
 }
 
+/*
+ *  The tenth audit's high findings (.blake/Bugs09.txt).
+ */
+
+/*  Write text to path, or say why not.  */
+static void
+bugs9_write(const char *path, const char *text)
+{
+    FILE   *f = fopen(path, "w");
+
+    if (!f) {
+        printf("  (bugs9: cannot write %s)\n", path);
+        return;
+    }
+    fputs(text, f);
+    fclose(f);
+}
+
+static void
+test_bugs9_high(void)
+{
+    char        expression[4096];
+    char        command[2048];
+    char        path[1024];
+
+    /*
+     *  COMP-1.  The bootstrap gives a package class that defines
+     *  initialize and no class-side new the method `new ^super new
+     *  initialize'; TonelReader made none, and a reload removed the
+     *  bootstrap's as a method the file did not hold.  So the one file
+     *  gave two classes: a class read at run time -- every back-end
+     *  service -- never ran initialize, and reading lib/Concurrency's
+     *  Mutex.class.st back in unchanged left `Mutex new critical: [3]'
+     *  sending wait to nil.  The check reads a base class and a subclass
+     *  at run time (the subclass inherits the base's new and gets none of
+     *  its own, Bugs08 COMP-8's rule), reads the base again, and reads a
+     *  library class with a synthesized new (Pragma) again.  Before:
+     *  (nil false nil nil nil ...), and Pragma class lost its new.
+     */
+    {
+        const char *dir = st_test_path("bugs9-comp1");
+
+        mkdir(dir, 0755);
+        snprintf(path, sizeof path, "%s/Bugs9C1Base.class.st", dir);
+        bugs9_write(path,
+            "Class {\n\t#name : 'Bugs9C1Base',\n\t#superclass : 'Object',\n"
+            "\t#instVars : [ 'count' ],\n\t#category : 'services'\n}\n\n"
+            "{ #category : 'initialization' }\nBugs9C1Base >> initialize [\n"
+            "\tcount := (count ifNil: [0]) + 1\n]\n\n"
+            "{ #category : 'accessing' }\nBugs9C1Base >> count [\n\t^count\n]\n");
+        snprintf(path, sizeof path, "%s/Bugs9C1Sub.class.st", dir);
+        bugs9_write(path,
+            "Class {\n\t#name : 'Bugs9C1Sub',\n\t#superclass : 'Bugs9C1Base',\n"
+            "\t#category : 'services'\n}\n\n"
+            "{ #category : 'initialization' }\nBugs9C1Sub >> initialize [\n"
+            "\tsuper initialize\n]\n");
+        snprintf(expression, sizeof expression,
+            "| r b s | r := OrderedCollection new."
+            " b := TonelReader loadFile: '%s/Bugs9C1Base.class.st'. r add: b new count."
+            " s := TonelReader loadFile: '%s/Bugs9C1Sub.class.st'."
+            " r add: (s class includesSelector: #new); add: s new count."
+            " TonelReader loadFile: '%s/Bugs9C1Base.class.st'."
+            " r add: b new count; add: s new count;"
+            "  add: (b class sourceCodeAt: #new) = TonelReader synthesizedNewSource;"
+            "  add: ((TonelWriter sourceFor: b) includesSubstring: 'Synthesized')."
+            " TonelReader loadFile: 'lib/Kernel-Pragmas/Pragma.class.st'."
+            " r add: (Pragma class includesSelector: #new);"
+            "  add: (Pragma class sourceCodeAt: #new) = TonelReader synthesizedNewSource."
+            " s removeFromSystem. b removeFromSystem. ^r asArray printString",
+            dir, dir, dir);
+        check_string(expression, "(1 false 1 1 1 true false true true )");
+        snprintf(command, sizeof command, "rm -rf %s", dir);
+        (void) system(command);
+    }
+
+    /*
+     *  NET-3.  Two back-end files defining one class name shared one
+     *  class: a request for the first ran whichever was read last, a
+     *  request for the second read its file again every time, and one
+     *  Browser accept wrote the class over both files.  Within one back
+     *  end the second file is refused now, naming the first; a file of
+     *  another back end replaces the class as the documents say, and
+     *  TonelSource forgets the file it replaced, so an accept writes the
+     *  current file alone.  Before: ('onea' false 'twoa' 3 'twoa' true
+     *  true ).
+     */
+    {
+        const char *dir = st_test_path("bugs9-net3");
+        static const char *const subs[] = { "one", "one/a", "one/b", "two", "two/a" };
+        static const char *const tags[] = { "one/a", "onea", "one/b", "oneb",
+                                            "two/a", "twoa" };
+        size_t      i;
+
+        mkdir(dir, 0755);
+        for (i = 0; i < sizeof subs / sizeof subs[0]; ++i) {
+            snprintf(path, sizeof path, "%s/%s", dir, subs[i]);
+            mkdir(path, 0755);
+        }
+        for (i = 0; i < sizeof tags / sizeof tags[0]; i += 2) {
+            char    text[512];
+
+            snprintf(path, sizeof path, "%s/%s/Bugs9N3Svc.class.st", dir, tags[i]);
+            snprintf(text, sizeof text,
+                "Class {\n\t#name : 'Bugs9N3Svc',\n\t#superclass : 'RestService',\n"
+                "\t#category : 'services'\n}\n\n"
+                "{ #category : 'services' }\nBugs9N3Svc class >> tag [\n\t^'%s'\n]\n",
+                tags[i + 1]);
+            bugs9_write(path, text);
+        }
+        snprintf(expression, sizeof expression,
+            "| one two t r c f | r := OrderedCollection new."
+            " one := RestServiceLoader on: '%s/one'. two := RestServiceLoader on: '%s/two'."
+            " t := [:l :p | [(l classFor: p) tag] on: Error do: [:e | e messageText]]."
+            " r add: (t value: one value: 'a/Bugs9N3Svc')."
+            " r add: ((t value: one value: 'b/Bugs9N3Svc') includesSubstring: 'same back end')."
+            " r add: (t value: two value: 'a/Bugs9N3Svc')."
+            " r add: (TonelSource pathsOf: (Smalltalk at: #Bugs9N3Svc)) size."
+            " r add: (t value: one value: 'a/Bugs9N3Svc')."
+            " c := Smalltalk at: #Bugs9N3Svc."
+            " c compile: 'bugs9extra ^42' classified: 'services' notifying: nil."
+            " f := [:p | | s | s := FileStream oldFileNamed: p."
+            "  [s contentsOfEntireFile includesSubstring: 'bugs9extra'] ensure: [s close]]."
+            " r add: (f value: '%s/one/a/Bugs9N3Svc.class.st');"
+            "  add: (f value: '%s/two/a/Bugs9N3Svc.class.st')."
+            " TonelSource forget: c. c removeFromSystem. ^r asArray printString",
+            dir, dir, dir, dir);
+        check_string(expression, "('onea' true 'twoa' 1 'onea' true false )");
+        snprintf(command, sizeof command, "rm -rf %s", dir);
+        (void) system(command);
+    }
+
+    /*
+     *  COMP-4.  The bootstrap left a Pharo pool -- a SharedPool subclass
+     *  named in #pools -- out of the class's sharedPools, so every compile
+     *  after it read the pool's names as undeclared nil: recompiling
+     *  Duration class>>days: from its own source under pharo-time made
+     *  `Duration days: 1' fail, and TonelWriter wrote Duration without
+     *  its #pools.  Run as a separate pharo-time bootstrap, since this
+     *  image has no Pharo pool.  Before: (false ...) and the recompiled
+     *  method raised.
+     */
+    if (access(st_test_binary(), X_OK) == 0) {
+        const char *dir = st_test_path("bugs9-comp4");
+
+        mkdir(dir, 0755);
+        snprintf(path, sizeof path, "%s/comp4.st", dir);
+        bugs9_write(path,
+            "| r | r := OrderedCollection new."
+            " r add: (Duration sharedPools includes: ChronologyConstants)."
+            " Duration class compile: (Duration class sourceCodeAt: #days:)"
+            "  classified: 'instance creation'."
+            " r add: (Duration days: 1) asSeconds."
+            " r add: ((TonelWriter sourceFor: Duration) includesSubstring: '#pools')."
+            " r add: (Undeclared includesKey: #SecondsInDay)."
+            " ^'bugs9-comp4 ', r asArray printString\n");
+        snprintf(command, sizeof command,
+            ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap"
+            " -profile profiles/pharo-time.profile -eval \"$(cat %s)\"", path);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command,
+                                  "bugs9-comp4 (true 86400 true false )")) {
+            ++st_test_failures;
+            printf("  FAIL COMP-4: a method of a class sharing a Pharo pool,"
+                   " recompiled from its own source, should still read the"
+                   " pool (output in %s)\n", dir);
+        } else {
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+}
+
 int
 main(void)
 {
@@ -24217,6 +24403,7 @@ main(void)
     test_bugs8s_sched();
     test_bugs8l_5a();
     test_bugs8l_6b();
+    test_bugs9_high();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

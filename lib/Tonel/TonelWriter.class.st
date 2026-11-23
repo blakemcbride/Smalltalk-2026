@@ -337,9 +337,13 @@ TonelWriter >> isSynthesized: selector of: aBehavior [
 	 writes for a class that defines initialize and no new, rather than
 	 one the file had.  Known by the comment the loader puts in it --
 	 src/boot/bootstrap.c, synthesize_initializing_new, says the words are
-	 a marker and must change here and there together."
+	 a marker and must change here and there together, and in
+	 TonelReader class>>synthesizedNewSource, which writes the same
+	 method into a class read at run time."
 	| source |
 	(selector == #new and: [aBehavior isMeta]) ifFalse: [^false].
+	"Asked by TonelReader of a class that may have no new at all."
+	(aBehavior includesSelector: #new) ifFalse: [^false].
 	source := aBehavior sourceCodeAt: #new.
 	^source notNil and: [source includesSubstring: 'Synthesized by the loader']
 ]

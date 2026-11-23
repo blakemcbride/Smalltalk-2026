@@ -515,7 +515,10 @@ class is not named after it, and a name held by one of the image's own
 classes: \ct{services/Bag} answers \emph{Bag is a class of the image, not a
 back-end class}, and the image's \ct{Bag} is left as it is. A class that
 another Tonel file defined---another back end's \ct{Login}, read by an
-earlier server in the same image---is replaced by the file of the same name.
+earlier server in the same image---is replaced by the file of the same name,
+and is that file's alone from then on: an edit in the Browser writes that file
+and not the one it replaced. Within one back end a class has one file:
+\ct{admin/Users} beside \ct{services/Users} is refused, naming both.
 
 The other direction is the Browser. A method accepted or removed in it, on a
 class that came from a file, writes the file---Chapter~\ref{ch:keeping} has

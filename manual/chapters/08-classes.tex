@@ -107,11 +107,12 @@ library, does \emph{not} call \ct{initialize}.
 
 \begin{stwarn}[\ctp{new} and \ctp{initialize}]
 Pharo's \ct{Object class>>new} sends \ct{initialize}. The 1983
-\ct{Behavior>>new} is a primitive and nothing else. Loading a class from
-\ct{lib/} or \ct{pharo/} that defines \ct{initialize} and no class-side
-\ct{new}, the loader writes \ct|^super new initialize| for you and reports
-that it did. A class you type into the Browser gets no such help: write it
-yourself.
+\ct{Behavior>>new} is a primitive and nothing else. Loading a class from a
+file that defines \ct{initialize} and no class-side \ct{new}---the bootstrap
+reading \ct{lib/} or \ct{pharo/}, or \ct{TonelReader} at run time---the
+loader writes \ct|^super new initialize| for you; the bootstrap reports every
+class it did that to. A class you type into the Browser gets no such help:
+write it yourself.
 \end{stwarn}
 
 \begin{st}

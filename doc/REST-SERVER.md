@@ -170,6 +170,12 @@ untouched, and so is a name held by a class of the image (`Bag is a class of
 the image, not a back-end class: ...`). A class some other Tonel Class file
 defined -- another back end's `Login`, read by an earlier server in the same
 image -- is a file's class, and a back end's file of that name replaces it.
+From then on the class is that file's alone: a Browser edit writes that file
+and not the one it replaced, and a request to the other back end reads its
+own file in again. Within one back end a class name has one file: a second
+file defining a class that another file of the same back end defines, while
+that file is still there -- `admin/Users` beside `services/Users` -- is
+refused, naming both.
 
 Two things the in-image compiler could not do until this needed them: read
 `:=` as assignment — every file in `lib/` is written that way and every one

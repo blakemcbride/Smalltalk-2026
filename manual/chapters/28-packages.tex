@@ -151,7 +151,10 @@ installed, so a file with a mistake in it changes nothing. Loading a class
 that already exists redefines it in place and removes the methods the file
 no longer has---its own methods, that is: a method whose category begins with
 a star belongs to another package's extension file, or to a trait, and is
-left alone. \ct{TonelSource} adds the registry: a class it loaded is written
+left alone. A class that defines \ct{initialize} and no class-side \ct{new}
+is given \ct|^super new initialize|, by the bootstrap's rule
+(Chapter~\ref{ch:beyond}); reading its file again keeps that method, and
+\ct{TonelWriter} leaves it out of the file. \ct{TonelSource} adds the registry: a class it loaded is written
 back to its file when a method is accepted or removed in the Browser
 (Chapter~\ref{ch:keeping}), and \ct{reloadIfChanged:} compares the file's
 time and size with what it saw last. A class loaded from an extension file

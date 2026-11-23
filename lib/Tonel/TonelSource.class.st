@@ -240,6 +240,7 @@ TonelSource class >> lockedLoad: pathString [
 	reader := TonelReader onFile: pathString.
 	class := reader load.
 	class isNil ifTrue: [^nil].
+	reader fileType = 'Class' ifTrue: [self forgetClassFilesOf: class name asSymbol besides: pathString].
 	entries := Registry at: class name asSymbol
 		ifAbsent: [Registry at: class name asSymbol put: OrderedCollection new].
 	entry := entries detect: [:each | each path = pathString] ifNone: [nil].
@@ -259,6 +260,35 @@ TonelSource class >> lockedLoad: pathString [
 	self note: entry othersIn: reader besides: class name asSymbol.
 	entry recordStamp: stamp.
 	^class
+]
+
+{ #category : 'private' }
+TonelSource class >> forgetClassFilesOf: aSymbol besides: pathString [
+	"With the lock held, just after the Class file at pathString has
+	 defined the class named aSymbol: any OTHER Class file registered for
+	 that class no longer describes it -- the class is the one this file
+	 made -- and is forgotten, under every class it was registered for.
+
+	 A class has one Class file.  A second file defining the same name
+	 -- another back end's Login read by a later server in the image,
+	 which the loader lets replace the first (Bugs08 NET-26) -- was added
+	 as a second entry beside the first, and pathOf: answered the first.
+	 So the replaced file stayed the class's file: a request for it found
+	 its own path and ran the class the second file had made, a request
+	 for the second file found the first's path and read its file again,
+	 every request, logging every method to the changes file each time,
+	 and one Browser accept wrote the class -- the second file's comment
+	 and methods -- over BOTH files, the first one's own methods gone
+	 from the disk (Bugs09 NET-3).  The forgotten file is left as it is;
+	 reading it again makes it the class's file once more."
+	| entries |
+	entries := self entriesFor: aSymbol.
+	entries isNil ifTrue: [^self].
+	(entries select: [:each |
+		each isExtension not and: [each name = aSymbol and: [each path ~= pathString]]])
+			do: [:stale |
+				(stale otherClassNames copyWith: stale name) do: [:className |
+					self unregister: stale from: className]]
 ]
 
 { #category : 'private' }
