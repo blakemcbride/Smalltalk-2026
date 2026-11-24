@@ -304,7 +304,10 @@ and it calls SDL only from the thread that runs the window, which under
 `-run` is the one running bytecodes; under `-serve` there is no window and
 the image is told so, and the editor is left with its own buffer as in 1983.
 Line ends are translated in the image (CR in, LF out); bytes are otherwise
-as they come, so a non-ASCII character arrives as its UTF-8.
+as they come, so a non-ASCII character arrives as its UTF-8. The image's own
+copy is recognised by what it comes back as after both translations, kept
+beside it when it is put, so a copy holding CR LF or a lone LF — text read
+from a file or a socket — pastes back as it was and not as CR CR or CR.
 
 ## The rubber band is a flash, not a drawing
 

@@ -313,7 +313,8 @@ from an editor compiles, and one copied out reads as lines. Nothing else
 is: the image's strings are bytes and the clipboard is UTF-8, so a
 character outside ASCII pasted in arrives as the bytes of its encoding, a
 curly quote as three of them. Copying inside the image and pasting inside
-it keeps emphasis; what comes from outside is plain. The 1983 editor's
+it gives back exactly what was copied, a CR LF or a lone LF in it and its
+emphasis included; what comes from outside is plain. The 1983 editor's
 clipboard was a class variable that nothing outside the image could see;
 \ct{lib/Clipboard} is the bridge, and there is none under \ct{-serve},
 where there is no window.

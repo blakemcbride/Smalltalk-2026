@@ -4109,8 +4109,11 @@ test_browsing(void)
      *  3494268 -> 3496867 with Bugs09 NET-6: the withdrawn-service check
      *  in RestServiceLoader>>classFor:, the gone-file stamp in
      *  TonelSource class>>reloadIfChanged:, the new test, and why.
+     *
+     *  3496867 -> 3497923 with Bugs09 GUI-3: Clipboard keeps the round-
+     *  tripped text beside its own copy and pastes it by that, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3496867);
+    check_integer("(SourceFiles at: 1) contents size", 3497923);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25038,6 +25041,50 @@ test_bugs9_lowmed(void)
                    " (output in %s/out.txt)\n", dir);
         }
     }
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-3.  Paste knew the image's own copy only by comparing it with
+     *  the clipboard's text after the line ends had gone out (CR as LF)
+     *  and come in (LF and CR LF as CR), which are inverses only for
+     *  lines ended by CR alone: a copy holding CR LF came back CR CR, one
+     *  holding LF came back CR, and paste took either for text copied
+     *  elsewhere -- other characters, and no emphasis.  Each of a, a CR b,
+     *  a CR LF b, a LF b and a LF CR b is copied bold and pasted, through
+     *  the real primitive with SDL's dummy driver, which keeps a clipboard.
+     *  Before: `GUI-3 (true true false false false )'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[1024];
+        char        startup[600];
+
+        snprintf(startup, sizeof startup, "%s/gui3.st", dir);
+        bugs9_write(startup,
+            "Display beDisplay. [Clipboard isAvailable] whileFalse:"
+            " [(Delay forMilliseconds: 10) wait]. "
+            "[:r | #(#() #(13) #(13 10) #(10) #(10 13)) do: [:ends | | s t p | "
+            "s := String new: ends size + 2. s at: 1 put: $a. "
+            "ends doWithIndex: [:n :i | s at: i + 1 put: (Character value: n)]. "
+            "s at: s size put: $b. "
+            "t := Text string: s emphasis: 2. Clipboard text: t. "
+            "p := Clipboard pasteText. "
+            "r add: (p asString = s and: [(p emphasisAt: 1) = 2])]. "
+            "('GUI-3 ', r asArray printString) printNl] value: OrderedCollection new. "
+            "Smalltalk quit");
+        snprintf(command, sizeof command,
+            ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile " PROFILE
+            " -startup \"$(cat %s)\" -o %s/gui3.im >/dev/null 2>&1"
+            " && SDL_VIDEODRIVER=dummy " ST_TEST_TIMEOUT " 60 \"$ST2026\" -run %s/gui3.im 50000000",
+            startup, dir, dir);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command, "GUI-3 (true true true true true )")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL GUI-3: text copied in the image should paste back unchanged,"
+                   " line ends and emphasis (output in %s/out.txt)\n", dir);
+        }
+    }
+#endif
 
     test_dialect = saved;
 }

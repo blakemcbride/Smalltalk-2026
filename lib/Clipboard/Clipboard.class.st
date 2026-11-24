@@ -33,9 +33,12 @@ the whole of the VM's side.
 LastPut is the text the image itself put here last, emphasis and all, so
 that paste can tell the image's own copy from one made elsewhere without
 asking ParagraphEditor's CurrentSelection, which typing rewrites (Bugs08
-GUI-6; see pasteText).  One pointer, stored and read whole: two processes
-copying at once leave one of their texts there, and a paste that reads it
-as the other's is told the outside string, which is the same characters.
+GUI-6; see pasteText) -- held as a pair, the text and the characters the
+clipboard gives back for it once the line ends have gone out and come in
+again (Bugs09 GUI-3).  One pointer, stored and read whole: two processes
+copying at once leave one of their pairs there, and a paste matches the
+pair against the clipboard, so it never answers one copy's text for the
+other's characters.
 "
 Class {
 	#name : 'Clipboard',
@@ -95,7 +98,7 @@ Clipboard class >> text: aStringOrText [
 		 self primCommand: 2 with: ''.
 		 ^false].
 	(self primCommand: 2 with: outside) == true ifFalse: [^false].
-	LastPut := aStringOrText.
+	LastPut := Array with: aStringOrText with: (self fromOutside: outside).
 	^true
 ]
 
@@ -104,13 +107,27 @@ Clipboard class >> pasteText [
 	"What paste should paste from here, as a Text: nil when there is
 	 nothing, or no window; the text the image put here itself, emphasis
 	 and all, when the system's clipboard still holds those characters;
-	 and otherwise what somebody copied elsewhere since (Bugs08 GUI-6)."
+	 and otherwise what somebody copied elsewhere since (Bugs08 GUI-6).
+
+	 The clipboard's text is matched against what the image's copy comes
+	 back as, not against the copy.  Line ends are translated both ways
+	 -- CR out as LF, LF and CR LF in as CR -- and the two are inverses
+	 only for text whose lines end in CR alone, so a copy holding a CR LF
+	 came back as CR CR and one holding a bare LF as CR, neither matched,
+	 and paste took the clipboard's text for something copied elsewhere:
+	 not the characters copied, and none of their emphasis.  Text from
+	 outside -- a file read whole, an HTTP reply's headers, a JSON string
+	 -- holds those line ends, and copying one from a print-it into a
+	 workspace pasted a header block with a blank line after every header
+	 (Bugs09 GUI-3).  Matching the translated form on both sides also
+	 holds where the system adds CRs of its own on the way, as Windows
+	 may."
 
 	| outside mine |
 	outside := self text.
 	(outside isNil or: [outside isEmpty]) ifTrue: [^nil].
 	mine := LastPut.
-	(mine notNil and: [mine asString = outside]) ifTrue: [^mine asText].
+	(mine notNil and: [(mine at: 2) = outside]) ifTrue: [^(mine at: 1) asText].
 	^outside asText
 ]
 
