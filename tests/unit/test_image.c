@@ -4051,8 +4051,11 @@ test_browsing(void)
      *
      *  3472512 -> 3476718 with Bugs09 FILES-3: those two methods,
      *  moveChangesTo: reading each source before it writes it, and why.
+     *
+     *  3476718 -> 3478904 with Bugs09 KERNB-1: Monitor's waits take the
+     *  monitor back before an exception raised in them goes on, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3476718);
+    check_integer("(SourceFiles at: 1) contents size", 3478904);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24322,6 +24325,15 @@ static void
 test_bugs9_medium(void)
 {
     const char *dir;
+    int         saved = test_dialect;
+
+    /*
+     *  Closures: the Monitor checks below fork blocks that take arguments
+     *  and handle exceptions, which the 1983 dialect's shared block
+     *  contexts do not do -- KERNB-1's waiter, compiled that way, never
+     *  reached its handler, where the same text under -eval did.
+     */
+    test_dialect = ST_DIALECT_CLOSURES;
 
     /*
      *  KERNA-1.  Bugs08 KERNA-11 sized Dictionary>>select: and , by their
@@ -24475,6 +24487,51 @@ test_bugs9_medium(void)
                    " method reading what it read (output in %s/out.txt)\n", dir);
         }
     }
+
+    /*
+     *  KERNB-1.  An exception signalled into a process waiting in
+     *  waitForChange or waitForChangeWithin: and handled inside the
+     *  monitor's critical: ran its handler, and the rest of the section,
+     *  holding nothing: another process entered the section beside it.
+     *  The waiter takes the monitor back before the exception goes on
+     *  now; one the handler resumes returns from the wait holding it; and
+     *  a handler outside the section still leaves the monitor free.
+     *  Before: ((false false insideSection ) (false false insideSection )
+     *  nil free ).
+     */
+    check_string(
+                 "| m flag held after w entered r | "
+                 "r := OrderedCollection new. "
+                 "#(#waitForChange #waitForChangeWithin:) do: [:how | "
+                 "  m := Monitor new. flag := #notYet. held := after := entered := nil. "
+                 "  w := [m critical: [ "
+                 "    [how == #waitForChange ifTrue: [m waitForChange] ifFalse: [m waitForChangeWithin: 5000]] "
+                 "      on: TimedOut do: [:e | held := m isHeldByActiveProcess. e return: nil]. "
+                 "    after := m isHeldByActiveProcess. "
+                 "    flag := #insideSection. "
+                 "    (Delay forMilliseconds: 200) wait. "
+                 "    flag := #leftSection]] fork. "
+                 "  (Delay forMilliseconds: 50) wait. "
+                 "  w signalException: (TimedOut new messageText: 'probe'). "
+                 "  (Delay forMilliseconds: 50) wait. "
+                 "  m critical: [entered := flag]. "
+                 "  r add: {held. after. entered}]. "
+                 "m := Monitor new. after := nil. "
+                 "w := [m critical: [[m waitForChange] on: Warning do: [:e | e resume: nil]. after := m isHeldByActiveProcess]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "w signalException: (Warning new messageText: 'probe'). "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "r add: after. "
+                 "m := Monitor new. "
+                 "w := [[m critical: [m waitForChange]] on: TimedOut do: [:e | e return: nil]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "w signalException: (TimedOut new messageText: 'probe'). "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "r add: (m critical: [#free]). "
+                 "^r asArray printString",
+                 "((true true leftSection ) (true true leftSection ) true free )");
+
+    test_dialect = saved;
 }
 
 int

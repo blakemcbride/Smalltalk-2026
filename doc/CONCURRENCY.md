@@ -682,6 +682,17 @@ A terminated process has a nil `suspendedContext`, primitive 87 refuses to
 resume one, and the switch drops one that a racing signal delivers anyway
 rather than stopping the image on it.
 
+An exception raised into a process waiting in a Monitor's `waitForChange`
+-- and so `waitUntil:` and `waitForChangeWithin:` -- is raised holding the
+monitor (Bugs09 KERNB-1): the waiter gives its claim up, takes the monitor
+back, and only then lets the exception go on, as Java's `wait` re-acquires
+before it throws. A handler inside the section runs the rest of it holding
+the lock; a handler outside unwinds through `critical:`, which lets go. An
+exception the handler resumes comes back as a wakeup with nothing changed,
+which `waitUntil:` tests and waits again. Raised without the monitor, a
+handler inside the section ran the rest of it beside the next process to
+enter.
+
 The same rule applied to every process at once is a **freeze**, which is
 what a snapshot on a pool takes: every other worker parks what it runs onto
 its ready list and idles, the image is written with every process on a list
