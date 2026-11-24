@@ -4070,8 +4070,11 @@ test_browsing(void)
      *
      *  3481717 -> 3482433 with Bugs09 KERNA-2's comment in
      *  Interval>>hash, which sends each sampled element #hash.
+     *
+     *  3482433 -> 3483005 with Bugs09 INTERP-1: send:to:with:super: gives
+     *  doesNotUnderstand: an Array of arguments, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3482433);
+    check_integer("(SourceFiles at: 1) contents size", 3483005);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24755,6 +24758,53 @@ test_bugs9_medium(void)
     test_dialect = saved;
 }
 
+/*
+ *  The tenth audit's low-medium findings (.blake/Bugs09.txt), one block
+ *  each.  Closures, as in test_bugs9_medium, since the checks fork and
+ *  handle exceptions in blocks with arguments.
+ */
+static void
+test_bugs9_lowmed(void)
+{
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  INTERP-1.  The simulator built doesNotUnderstand:'s Message from
+     *  the OrderedCollection 1983's send:super:numArgs: collects the
+     *  arguments into, where the interpreter's Message holds an Array, so
+     *  a forwarding proxy that answers when run was refused under
+     *  runSimulated: with `perform:withArguments: takes an Array of
+     *  arguments'.  The Message holds an Array now.  Before: (nil nil
+     *  OrderedCollection OrderedCollection true 7 Array ).
+     */
+    check_string("| cls sim r | "
+                 "cls := Object subclass: #Bugs9I1Fwd instanceVariableNames: 'target' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs9'. "
+                 "cls compile: 'target: t target := t' classified: 'probe' notifying: nil. "
+                 "cls compile: 'doesNotUnderstand: aMessage ^target perform: "
+                 "  aMessage selector withArguments: aMessage arguments' "
+                 "  classified: 'probe' notifying: nil. "
+                 "sim := [:b | [ContextPart runSimulated: b] "
+                 "  on: Error do: [:e | e return: e messageText]]. "
+                 "r := {sim value: [(cls new target: 3) between: 1 and: 5]. "
+                 "  sim value: [(cls new target: 3) + 4]. "
+                 "  sim value: [[nil foo: 3 bar: 4] on: MessageNotUnderstood "
+                 "    do: [:e | e return: e message arguments class name]]. "
+                 "  sim value: [[nil zork] on: MessageNotUnderstood "
+                 "    do: [:e | e return: e message arguments class name]]. "
+                 "  (cls new target: 3) between: 1 and: 5. "
+                 "  (cls new target: 3) + 4. "
+                 "  [nil foo: 3 bar: 4] on: MessageNotUnderstood "
+                 "    do: [:e | e return: e message arguments class name]}. "
+                 "Smalltalk removeClassNamed: #Bugs9I1Fwd. "
+                 "^r printString",
+                 "(true 7 Array Array true 7 Array )");
+
+    test_dialect = saved;
+}
+
 int
 main(void)
 {
@@ -24934,6 +24984,7 @@ main(void)
     test_bugs8l_6b();
     test_bugs9_high();
     test_bugs9_medium();
+    test_bugs9_lowmed();
     bugs9_cleanup();
     test_bugs7f_net();
     test_bugs7f_gui();

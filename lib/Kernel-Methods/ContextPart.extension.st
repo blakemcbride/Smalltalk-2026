@@ -272,7 +272,17 @@ ContextPart >> send: selector to: rcvr with: args super: superFlag [
 	 could be run or stepped (Bugs08 INTERP-3).  The doesNotUnderstand: is
 	 simulated now, looked up from the class the failed lookup started
 	 at, as the interpreter does it; only doesNotUnderstand: itself not
-	 understood is the simulator's own error, as it is the interpreter's."
+	 understood is the simulator's own error, as it is the interpreter's.
+
+	 The Message carries its arguments as an Array, as the interpreter's
+	 does (send_does_not_understand in src/interp/interp.c).  args is
+	 what 1983's send:super:numArgs: collected them into, an
+	 OrderedCollection, and handed on as it came it made a simulated
+	 doesNotUnderstand: differ from a run one: a forwarding proxy's
+	 `^target perform: aMessage selector withArguments: aMessage
+	 arguments', which answers when run, was refused under runSimulated:
+	 and the Debugger's step with `perform:withArguments: takes an Array
+	 of arguments' (Bugs09 INTERP-1)."
 	| class meth val |
 	class := superFlag
 		ifTrue: [(self method literalAt: self method numLiterals) value superclass]
@@ -289,7 +299,7 @@ ContextPart >> send: selector to: rcvr with: args super: superFlag [
 	^self
 		send: #doesNotUnderstand:
 		to: rcvr
-		with: (Array with: (Message selector: selector arguments: args))
+		with: (Array with: (Message selector: selector arguments: args asArray))
 		super: superFlag
 ]
 
