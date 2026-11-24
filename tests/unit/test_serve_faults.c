@@ -7184,6 +7184,78 @@ bugs8_om16(void)
 }
 
 /*
+ *  Bugs09 OM-2: the runaway BESIDE one that has been told.  OM-16's slack
+ *  went to the first runaway's test alone; the test for a process holding
+ *  no lift while another holds one asked for what is alive at the ceiling
+ *  exactly, so a second runaway started while the first sat in its
+ *  handler collected again and again, each collection freeing what its
+ *  own churn had used: 77 collections between the two being told in the
+ *  audit, 104 here, and four seconds.  Both tests take one slack now, and
+ *  B is told after a collection or two.  The collections are counted
+ *  between A's report and B's.
+ *
+ *  A's handler starts B and B's lets A go, so that nothing else needs
+ *  room meanwhile: this process waits in aDone the whole time.  A third
+ *  process that asks for room while A holds the table full is told as
+ *  well, as OM-1 has it.  What this process gets once A has returned is
+ *  not asked: A's runaway outlives the first collections after its
+ *  handler returns, and a process woken then is often told (three runs
+ *  in four, before this fix and after it; noted in Bugs09 OM-2).
+ */
+static void
+bugs9_om2(void)
+{
+    static char out[65536];
+    int         status;
+    unsigned    collections = 0;
+    const char *a;
+    const char *b;
+    const char *p;
+
+    status = bugs8_om1_run("bugs9-om2.st",
+        "| hold aDone bDone resA resB runB |\n"
+        "hold := Semaphore new. aDone := Semaphore new.\n"
+        "bDone := Semaphore new.\n"
+        "runB := [ | b | resB := [b := OrderedCollection new.\n"
+        "      [b add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e |\n"
+        "      nil reportOnStandardError: 'OM-2 MARK B'. b := nil.\n"
+        "      hold signal. e return: #B]. bDone signal].\n"
+        "[ | a | resA := [a := OrderedCollection new.\n"
+        "      [a add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e |\n"
+        "      nil reportOnStandardError: 'OM-2 MARK A'. runB fork.\n"
+        "      hold wait. a := nil. e return: #A]. aDone signal] fork.\n"
+        "aDone wait. bDone wait.\n"
+        "^{resA. resB}\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL OM-2: could not run the server\n");
+        return;
+    }
+    a = strstr(out, "OM-2 MARK A");
+    b = a ? strstr(a, "OM-2 MARK B") : NULL;
+    ++st_test_checks;
+    if (!a || !b) {
+        ++st_test_failures;
+        printf("  FAIL Bugs09 OM-2: the two reports are missing\n");
+        return;
+    }
+    for (p = a; (p = strstr(p, "  gc #")) != NULL && p < b; p += 6)
+        ++collections;
+    printf("  OM-2: the second runaway was told after %u collections\n",
+           collections);
+    ++st_test_checks;
+    if (collections > 6) {
+        ++st_test_failures;
+        printf("  FAIL Bugs09 OM-2: %u collections between the two told, "
+               "want 6 or fewer\n", collections);
+    }
+}
+
+/*
  *  Bugs08 SCHED-9.  A worker with nothing to run slept a tenth of a
  *  millisecond and looked again, for as long as nothing came: eight idle
  *  workers woke about 9,800 times a second each and spent 12% of a core
@@ -8030,6 +8102,7 @@ main(void)
     bugs8_om13();
     bugs8_om1();
     bugs8_om16();
+    bugs9_om2();
     bugs8_sched9();
     bugs8_interp7();
     bugs8l_comp24();

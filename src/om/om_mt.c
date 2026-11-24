@@ -1538,15 +1538,40 @@ OM_take_table_refused(void)
 }
 
 /*
+ *  How near a ceiling counts as at it: a 1,024th of it, and never under
+ *  1,024 entries.  Why there is a slack at all is said at
+ *  ceiling_full_here; both tests below take it from here, so that they
+ *  cannot drift apart again (Bugs09 OM-2).
+ */
+static uint32_t
+ceiling_slack(uint32_t ceiling)
+{
+    uint32_t    slack = ceiling / 1024u;
+
+    return slack < 1024u ? 1024u : slack;
+}
+
+/*
  *  Whether the running process holds no lift while what is alive is at
  *  the ceiling the reserve was lifted from: the table is full for it, by
  *  what is alive and not by where the free entries happen to be (Bugs08
  *  OM-1).  Under the table lock.
+ *
+ *  "At" within the slack, as for the first runaway (Bugs09 OM-2).  This
+ *  test asked `live_objects >= reserve_ceiling' exactly, and Bugs08
+ *  OM-16's slack went to ceiling_full_here alone, so a second process
+ *  that ran away while the first was still in its OutOfMemory handler
+ *  went round the loop OM-16 removed: each whole-table collection freed
+ *  what its own last few allocations had churned, the retry took one, and
+ *  it was back -- 77 collections at a 1M-entry ceiling, freeing 162, 140,
+ *  ... fifty 9s ... 3, 0, and three seconds, before it was told.
  */
 static int
 reserve_full_here(void)
 {
-    return reserve_raised && live_objects >= reserve_ceiling
+    return reserve_raised
+        && (uint64_t) live_objects + ceiling_slack(reserve_ceiling)
+               >= reserve_ceiling
         && !reserve_held_here();
 }
 
@@ -1572,12 +1597,9 @@ reserve_full_here(void)
 static int
 ceiling_full_here(void)
 {
-    uint32_t    slack = st_om_table_max / 1024u;
-
-    if (slack < 1024u)
-        slack = 1024u;
     return !reserve_raised && st_om_table_size >= st_om_table_max
-        && (uint64_t) live_objects + slack >= st_om_table_max;
+        && (uint64_t) live_objects + ceiling_slack(st_om_table_max)
+               >= st_om_table_max;
 }
 
 /*
