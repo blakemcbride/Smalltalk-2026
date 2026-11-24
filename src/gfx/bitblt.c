@@ -610,6 +610,54 @@ GFX_copy_bits(gfx_blit *b)
 }
 
 /*
+ *  One axis of a blit clipped as clip_range clips it -- the clipping
+ *  interval to the form, then the destination interval to that -- in the
+ *  sixty-four bits a SmallInteger is read into, before anything is
+ *  narrowed to an int (Bugs09 GUI-1).  The source origin moves with the
+ *  destination's.  What is left lies within the form, so it is an int
+ *  whatever arrived; an empty result is made empty at the clip's origin,
+ *  so a far origin that draws nothing does not stay far.  Every value is
+ *  under 2^61 in magnitude, so no sum here passes 2^62.
+ */
+static void
+clip_axis_wide(st_int *d, st_int *extent, st_int *s, st_int *c,
+               st_int *cextent, st_int form)
+{
+    st_int  c0 = *c > 0 ? *c : 0;
+    st_int  c1 = *c + *cextent;
+    st_int  d0;
+    st_int  d1;
+
+    if (c0 > form)
+        c0 = form;
+    if (c1 > form)
+        c1 = form;
+    if (c1 < c0)
+        c1 = c0;
+    d0 = *d > c0 ? *d : c0;
+    d1 = *d + *extent;
+    if (d1 > c1)
+        d1 = c1;
+    if (d1 <= d0) {
+        *d      = c0;
+        *extent = 0;
+        *s      = 0;
+    } else {
+        *s     += d0 - *d;
+        *d      = d0;
+        *extent = d1 - d0;
+    }
+    *c       = c0;
+    *cextent = c1 - c0;
+}
+
+static int
+outside_coord_limit(st_int v)
+{
+    return v <= -GFX_COORD_LIMIT || v >= GFX_COORD_LIMIT;
+}
+
+/*
  *  Set up a blit from a BitBlt instance in the image.  Returns 0 if any
  *  instance variable has the wrong type, which is exactly when the primitive
  *  must fail and let the Smalltalk simulation take over.
@@ -628,6 +676,7 @@ GFX_blit_from_oop(st_oop bitblt, gfx_blit *b)
         ST_BITBLT_CLIP_WIDTH, ST_BITBLT_CLIP_HEIGHT
     };
     int        *targets[10];
+    st_int      v[10];
     int         i;
 
     memset(b, 0, sizeof *b);
@@ -703,44 +752,57 @@ GFX_blit_from_oop(st_oop bitblt, gfx_blit *b)
     targets[8] = &b->clip_w;   targets[9] = &b->clip_h;
     for (i = 0; i < 10; ++i) {
         st_oop  value = OM_fetch_pointer(integer_fields[i], bitblt);
-        st_int  v;
 
         if (!OM_is_int(value))
             return 0;
-        v = OM_int_value(value);
-        /*
-         *  A SmallInteger is sixty-two bits and these are ints, so the cast
-         *  alone is not a check: `destOrigin: 4294967296@0' truncated to
-         *  zero and blitted somewhere the caller did not ask for, and
-         *  `destOrigin: 2147483647@0 extent: 2147483647@1' overflowed
-         *  `dx + w' in clip_range -- signed overflow, which the UBSan build
-         *  reports, and after which the clipping arithmetic is meaningless.
-         *
-         *  Half a billion is the bound, and it is exclusive, because
-         *  clip_range adds and subtracts these in twos and threes -- `dx +
-         *  w', `source_x + (clip_x - dest_x)' -- and every such sum must
-         *  still be an int; and because a blit whose coordinates are past
-         *  half a billion pixels is not a picture of anything.  It was a
-         *  billion, 2^30, and inclusive, on the reasoning that two of them
-         *  must still be an int: but 2^30 + 2^30 is 2^31, which is not.
-         *  `destX = width = 2^30' passed, `dx + w' wrapped negative in
-         *  clip_range, the width was never clipped, and copyLoop ran 2^26
-         *  words for every row with every word_put dropped by the bounds
-         *  check -- twelve seconds for the Display's 480 rows, and with
-         *  destY = height = 2^30 as well, 2^30 rows of them: `Display
-         *  fill: (1073741824@1073741824 extent: 1073741824@1073741824)
-         *  mask: Form black' never returned, and SIGTERM, which only sets
-         *  a flag the loop never reads, could not end it (Bugs6 GUI-1).
-         *  With every value under 2^29 the widest sum below -- dx + w
-         *  where dest_x is left of clip_x, which is clip_x + (width -
-         *  (clip_x - dest_x)), four terms -- is at most 2^31 - 4.
-         *  Refusing fails the primitive, and copyBits' own fallback then
-         *  raises only if the rectangle it was asked for meets the
-         *  clipping rectangle -- which, at these coordinates, it cannot.
-         */
-        if (v <= -GFX_COORD_LIMIT || v >= GFX_COORD_LIMIT)
+        v[i] = OM_int_value(value);
+    }
+    /*
+     *  A SmallInteger is sixty-two bits and these are ints, so the cast
+     *  alone is not a check: `destOrigin: 4294967296@0' truncated to zero
+     *  and blitted somewhere the caller did not ask for, and `destOrigin:
+     *  2147483647@0 extent: 2147483647@1' overflowed `dx + w' in
+     *  clip_range -- signed overflow, which the UBSan build reports, and
+     *  after which the clipping arithmetic is meaningless.  At 2^30 a side
+     *  `dx + w' wrapped negative, the width was never clipped, and
+     *  copyLoop ran 2^26 words a row for 2^30 rows that SIGTERM could not
+     *  end (Bugs6 GUI-1).
+     *
+     *  So the clipping that makes them small is done first, here, in the
+     *  sixty-four bits they arrive in, and only what is left is narrowed.
+     *  Bugs6 GUI-1 refused every field at or past 2^29 instead, on the
+     *  reasoning that copyBits' fallback, copyBitsAgain, raises only if
+     *  the rectangle meets the clipping rectangle -- "which, at these
+     *  coordinates, it cannot".  It can, wherever the far number is a
+     *  width, a corner or the clip: `f fill: (0@0 corner: SmallInteger
+     *  maxVal @ 4)', a 10^9-square clipRect, an InfiniteForm's bounding
+     *  box as a clipping box (1983's idiom for unbounded), and a 2^29
+     *  sourceX on a fill, which has no source to read it, all raised `a
+     *  primitive has failed' (Bugs09 GUI-1).  Clipped, each is within the
+     *  form.  A source origin is only moved, not clipped, since the
+     *  source is clipped in clip_range; one still past the limit after
+     *  the move is past any source a blit within the limit can reach, so
+     *  the blit draws nothing.  What remains past 2^29 -- a Form that wide,
+     *  which no machine holds -- is refused as before, and every sum in
+     *  clip_range stays an int: the widest, four terms, is at most
+     *  2^31 - 4.
+     */
+    clip_axis_wide(&v[0], &v[2], &v[4], &v[6], &v[8], b->dest.width);
+    clip_axis_wide(&v[1], &v[3], &v[5], &v[7], &v[9], b->dest.height);
+    if (!b->has_source) {
+        v[4] = 0;
+        v[5] = 0;
+    } else if (outside_coord_limit(v[4]) || outside_coord_limit(v[5])) {
+        if (outside_coord_limit(b->source.width)
+         || outside_coord_limit(b->source.height)
+         || outside_coord_limit(v[2]) || outside_coord_limit(v[3]))
             return 0;
-        *targets[i] = (int) v;
+        v[2] = v[3] = v[4] = v[5] = 0;
+    }
+    for (i = 0; i < 10; ++i) {
+        if (outside_coord_limit(v[i]))
+            return 0;
+        *targets[i] = (int) v[i];
     }
     return 1;
 }

@@ -25557,6 +25557,47 @@ test_bugs9_low(void)
         }
     }
 #endif
+    /*
+     *  GUI-1.  Bugs6 GUI-1 refused a blit any of whose ten fields was at
+     *  or past 2^29, and copyBitsAgain raised wherever the rectangle met
+     *  the clip -- which it does when the far number is a width, a corner,
+     *  the clip itself, or a sourceX on a fill that has no source.  The
+     *  clipping is done in sixty-four bits first now; an InfiniteForm
+     *  covers the whole form, 256 bits.  Before: every case
+     *  but the first `ERROR a primitive has failed'.
+     */
+    check_string("| f r out try | out := WriteStream on: String new. "
+        "try := [:name :blk | r := [blk value. 'ok ', f bits countBits "
+        "printString] on: Error do: [:e | 'ERROR ', e messageText]. "
+        "out nextPutAll: name; nextPutAll: ': '; nextPutAll: r; "
+        "nextPutAll: '; ']. "
+        "f := Form extent: 32@8. try value: '2^29-1' value: [f fill: "
+        "(0@0 extent: 536870911@4) rule: Form over mask: Form black]. "
+        "f := Form extent: 32@8. try value: '2^29' value: [f fill: "
+        "(0@0 extent: 536870912@4) rule: Form over mask: Form black]. "
+        "f := Form extent: 32@8. try value: 'maxVal' value: [f fill: "
+        "(0@0 corner: SmallInteger maxVal @ 4) rule: Form over mask: "
+        "Form black]. "
+        "f := Form extent: 32@8. try value: 'clip' value: [(BitBlt "
+        "destForm: f sourceForm: nil halftoneForm: Form black "
+        "combinationRule: Form over destOrigin: 0@0 sourceOrigin: 0@0 "
+        "extent: 5@5 clipRect: (0@0 extent: 1000000000@1000000000)) "
+        "copyBits]. "
+        "f := Form extent: 32@8. try value: 'sourceX' value: [(BitBlt "
+        "destForm: f sourceForm: nil halftoneForm: Form black "
+        "combinationRule: Form over destOrigin: 0@0 sourceOrigin: "
+        "536870912@0 extent: 5@5 clipRect: f boundingBox) copyBits]. "
+        "f := Form extent: 32@8. try value: 'infinite' value: "
+        "[(InfiniteForm with: Form black) displayOn: f at: 0@0 "
+        "clippingBox: (InfiniteForm with: Form black) boundingBox rule: "
+        "Form over mask: Form black]. "
+        "f := Form extent: 32@8. try value: 'far source' value: [(BitBlt "
+        "destForm: f sourceForm: (Form extent: 8@8) halftoneForm: nil "
+        "combinationRule: Form over destOrigin: 0@0 sourceOrigin: "
+        "1073741824@0 extent: 5@5 clipRect: f boundingBox) copyBits]. "
+        "^out contents",
+        "2^29-1: ok 128; 2^29: ok 128; maxVal: ok 128; clip: ok 25; "
+        "sourceX: ok 25; infinite: ok 256; far source: ok 0; ");
 
     test_dialect = saved;
 }
