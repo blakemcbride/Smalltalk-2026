@@ -7203,21 +7203,29 @@ bugs8_om16(void)
  *  exactly, so a second runaway started while the first sat in its
  *  handler collected again and again, each collection freeing what its
  *  own churn had used: 77 collections between the two being told in the
- *  audit, 28 to 105 here, and up to four seconds.  Giving that test the
+ *  audit, 22 to 105 here, and up to four seconds.  Giving that test the
  *  slack told B after a collection or two, and told every bystander that
  *  needed room during a holder's handler as well -- Bugs07 X-7's main
- *  process among them -- so it was taken back and OM-2 is open (see
- *  reserve_full_here in om_mt.c).  This measures it and asks only that
- *  both are told; the collections are counted between A's report and
- *  B's.
+ *  process among them -- so it was taken back.  Within the slack, B is
+ *  told now for what it has kept since the reserve was raised, at least
+ *  the room left and at least 64 entries (kept_record in om_mt.c), which
+ *  a bystander does not keep: 6 to 8 collections here.  The collections
+ *  are counted between A's report and B's, and held to 15, under the 22
+ *  the fault never went below.
  *
  *  A's handler starts B and B's lets A go, so that nothing else needs
  *  room meanwhile: this process waits in aDone the whole time.  A third
  *  process that asks for room while A holds the table full is told as
- *  well, as OM-1 has it.  What this process gets once A has returned is
- *  not asked: A's runaway outlives the first collections after its
- *  handler returns, and a process woken then is often told (three runs
- *  in four, before this fix and after it; noted in Bugs09 OM-2).
+ *  well, as OM-1 has it.  And then this process needs room, once both
+ *  handlers have returned, and is not told.  A's runaway outlives the
+ *  first collections after its handler returns, held by the cycle
+ *  between the exception and its signal context; the collection that
+ *  found no holder left re-armed the reserve with the table a few dozen
+ *  entries short of the ceiling, and the first process to need room was
+ *  told by the test for a table with no lift held -- ERR OutOfMemory in
+ *  two runs of four.  The reserve stays raised until a collection finds
+ *  a slack's worth of room now (OM_rearm_table_reserve).  Before:
+ *  `(A B told )' or ERR, and 22 to 30 collections.
  */
 static void
 bugs9_om2(void)
@@ -7244,7 +7252,8 @@ bugs9_om2(void)
         "      nil reportOnStandardError: 'OM-2 MARK A'. runB fork.\n"
         "      hold wait. a := nil. e return: #A]. aDone signal] fork.\n"
         "aDone wait. bDone wait.\n"
-        "^{resA. resB}\n",
+        "^{resA. resB. [(1 to: 2000) collect: [:i | Array new: 1]. #fine]\n"
+        "    on: OutOfMemory do: [:e | e return: #told]}\n",
         2, out, sizeof out);
     ++st_test_checks;
     if (status < 0) {
@@ -7262,8 +7271,16 @@ bugs9_om2(void)
     }
     for (p = a; (p = strstr(p, "  gc #")) != NULL && p < b; p += 6)
         ++collections;
-    printf("  OM-2: the second runaway was told after %u collections "
-           "(open: see reserve_full_here)\n", collections);
+    printf("  OM-2: the second runaway was told after %u collections\n",
+           collections);
+    expect(out, "==> (A B fine )",
+           "Bugs09 OM-2 a process needing room after both handlers is not told");
+    ++st_test_checks;
+    if (collections > 15) {
+        ++st_test_failures;
+        printf("  FAIL Bugs09 OM-2: the second runaway was told after %u "
+               "collections, want 15 or fewer\n", collections);
+    }
 }
 
 /*

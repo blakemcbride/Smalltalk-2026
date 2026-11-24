@@ -229,6 +229,7 @@ static st_atomic_i64    gc_bytes_threshold = GC_BYTES_FLOOR;
  *  OM_deallocate and would deadlock on a non-recursive lock.
  */
 static st_mutex     table_lock;
+static st_mutex     kept_lock;      /*  see kept_record (Bugs09 OM-2)  */
 static int          table_lock_ready;
 static uint32_t     live_objects;
 static uint64_t     live_bytes;
@@ -922,7 +923,8 @@ OM_init(void)
      *  index 1 is nil, whose pointer is 2.
      */
     if (!table_lock_ready) {
-        if (ST_mutex_init(&table_lock) != 0)
+        if (ST_mutex_init(&table_lock) != 0
+         || ST_mutex_init(&kept_lock) != 0)
             return -1;
         table_lock_ready = 1;
     }
@@ -1271,6 +1273,8 @@ static reserve_holder   reserve_holders[OM_RESERVE_LIFTS];
 static om_reserve_judge reserve_judge;
 static int              was_marked(st_oop p);   /*  with the collector  */
 static st_oop         (*reserve_current)(void);
+static void             kept_clear(void);
+static st_atomic_int    kept_on;
 
 void
 OM_set_reserve_hooks(om_reserve_judge judge, st_oop (*current)(void))
@@ -1285,6 +1289,8 @@ reserve_reset(void)
     reserve_lifts  = 0;
     reserve_raised = 0;
     memset(reserve_holders, 0, sizeof reserve_holders);
+    ST_store_relaxed(&kept_on, 0);
+    kept_clear();               /*  single-threaded: start and shutdown  */
 }
 
 /*  Whether the running process holds a lift.  Under the table lock.  */
@@ -1298,6 +1304,233 @@ reserve_held_here(void)
         if (reserve_holders[i].process == process)
             return 1;
     return 0;
+}
+
+/*
+ *  What each process has kept since the reserve was raised (Bugs09 OM-2).
+ *
+ *  Once a lift is held, a process with none that needs room after a
+ *  collection is one of two things, and reserve_full_here has to tell
+ *  them apart.  A second runaway, filling the table beside the holder: it
+ *  went round the loop Bugs08 OM-16 took from the first -- a collection
+ *  freed what its own last allocations churned, the retry took one, and it
+ *  was back -- 28 to 105 whole-table collections before one freed nothing
+ *  at all and it was told.  Or a bystander that needs a handful of entries
+ *  while the holder's handler finishes: the Delay's timing process, the
+ *  process waiting to let the holder go.  Telling every process near the
+ *  ceiling, as OM-16 tells the first, told the bystanders too, and Bugs07
+ *  X-7's main process answered `ERR OutOfMemory'; nothing the table keeps
+ *  -- what is alive, what a collection freed, how often one process asks
+ *  -- tells the two apart, because both churn the same way.  What a
+ *  process has KEPT does.  The runaway keeps what it allocates, and a
+ *  bystander's allocations die.
+ *
+ *  So while the reserve is raised, each object allocated is written down
+ *  against the process that made it -- the index and the identity hash,
+ *  which tells the object at an index from whatever is given it after --
+ *  and each collection, after its walk and before its sweep, strikes out
+ *  what the walk did not reach (kept_prune).  What is left, `verified', is
+ *  what the process has allocated since the reserve was raised that is
+ *  alive now.  Only then: an allocation costs one load of kept_on, and the
+ *  lock and the list are paid while the table is full, which is when a
+ *  handler's work is all there is to do.
+ *
+ *  A record holds at most kept_limit entries, twice the slack and a
+ *  little: a process that churns past it between collections stops being
+ *  written down until the next, and is undercounted, which only leaves it
+ *  to the test at the ceiling exactly.  Thirty-two processes are written
+ *  down at once; the thirty-third is not, with the same effect.  A record
+ *  whose process the walk did not reach is let go.
+ */
+#define KEPT_RECORDS    32u
+#define KEPT_FLOOR      64u
+
+typedef struct {
+    st_oop      process;
+    uint32_t   *idx;
+    uint32_t   *hash;
+    uint32_t    n;              /*  written down  */
+    uint32_t    cap;            /*  room for, in idx and hash  */
+    uint32_t    verified;       /*  of them, reached by the last walk  */
+} kept_record;
+
+static uint32_t         kept_limit;
+static kept_record      kept_records[KEPT_RECORDS];
+static uint32_t         ceiling_slack(uint32_t ceiling);
+
+static void
+kept_clear(void)
+{
+    uint32_t    i;
+
+    for (i = 0; i < KEPT_RECORDS; ++i) {
+        free(kept_records[i].idx);
+        free(kept_records[i].hash);
+    }
+    memset(kept_records, 0, sizeof kept_records);
+}
+
+/*  As the reserve is raised, from empty records.  Under the table lock.  */
+static void
+kept_start_locked(void)
+{
+    ST_mutex_lock(&kept_lock);
+    kept_clear();
+    kept_limit = 2u * ceiling_slack(reserve_ceiling) + 4096u;
+    ST_mutex_unlock(&kept_lock);
+    ST_store_relaxed(&kept_on, 1);
+}
+
+/*  As the reserve is re-armed.  Under the table lock.  */
+static void
+kept_stop_locked(void)
+{
+    ST_store_relaxed(&kept_on, 0);
+    ST_mutex_lock(&kept_lock);
+    kept_clear();
+    ST_mutex_unlock(&kept_lock);
+}
+
+/*  The record of `process', made if `make' and there is room.  Under
+ *  kept_lock.  */
+static kept_record *
+kept_record_of(st_oop process, int make)
+{
+    uint32_t    i;
+    uint32_t    empty = KEPT_RECORDS;
+
+    for (i = 0; i < KEPT_RECORDS; ++i) {
+        if (kept_records[i].process == process)
+            return &kept_records[i];
+        if (empty == KEPT_RECORDS
+         && kept_records[i].process == ST_OOP_INVALID)
+            empty = i;
+    }
+    if (!make || empty == KEPT_RECORDS)
+        return NULL;
+    kept_records[empty].process = process;
+    return &kept_records[empty];
+}
+
+/*  Write `p' down against the running process.  */
+static void
+note_kept(st_oop p)
+{
+    st_oop          process = reserve_current ? reserve_current() : ST_NIL;
+    kept_record    *r;
+
+    if (!OM_is_object(process))
+        return;
+    ST_mutex_lock(&kept_lock);
+    if (ST_load_relaxed(&kept_on)
+     && (r = kept_record_of(process, 1)) != NULL && r->n < kept_limit) {
+        if (r->n == r->cap) {
+            uint32_t    cap = r->cap ? r->cap * 2u : 256u;
+            uint32_t   *idx;
+            uint32_t   *hash;
+
+            if (cap > kept_limit)
+                cap = kept_limit;
+            idx = (uint32_t *) realloc(r->idx, cap * sizeof *idx);
+            if (idx)
+                r->idx = idx;
+            hash = (uint32_t *) realloc(r->hash, cap * sizeof *hash);
+            if (hash)
+                r->hash = hash;
+            if (idx && hash)
+                r->cap = cap;
+        }
+        if (r->n < r->cap) {
+            r->idx[r->n]  = (uint32_t) (p >> 1);
+            r->hash[r->n] = OM_head(p)->hash;
+            ++r->n;
+        }
+    }
+    ST_mutex_unlock(&kept_lock);
+}
+
+/*
+ *  Forget what `process' has kept, as it is given a lift.  What it kept
+ *  is what it was told for, and its handler is where it lets that go; but
+ *  a handler that has returned leaves what it held alive, by the cycle
+ *  between the exception and its signal context, until a later collection
+ *  -- and counted after the lift was pruned, it told the process again
+ *  for the same objects, outside any handler: Bugs07 X-7's main process,
+ *  a second runaway, answered ERR OutOfMemory.  So the count starts again
+ *  from the tell.  Under the table lock.
+ */
+static void
+kept_forget_locked(st_oop process)
+{
+    kept_record    *r;
+
+    ST_mutex_lock(&kept_lock);
+    r = kept_record_of(process, 0);
+    if (r) {
+        r->n        = 0;
+        r->verified = 0;
+    }
+    ST_mutex_unlock(&kept_lock);
+}
+
+/*  What the running process has kept, as of the last walk.  */
+static uint32_t
+kept_here(void)
+{
+    st_oop          process = reserve_current ? reserve_current() : ST_NIL;
+    kept_record    *r;
+    uint32_t        kept = 0;
+
+    ST_mutex_lock(&kept_lock);
+    r = kept_record_of(process, 0);
+    if (r)
+        kept = r->verified;
+    ST_mutex_unlock(&kept_lock);
+    return kept;
+}
+
+/*
+ *  Strike out what the walk did not reach.  In a collection, after the
+ *  walk and before the sweep, beside reserve_prune: nothing is freed yet,
+ *  so every index written down still holds what it held.
+ */
+static void
+kept_prune(void)
+{
+    uint32_t    i;
+    uint32_t    j;
+    uint32_t    k;
+
+    if (!ST_load_relaxed(&kept_on))
+        return;
+    ST_mutex_lock(&kept_lock);
+    for (i = 0; i < KEPT_RECORDS; ++i) {
+        kept_record    *r = &kept_records[i];
+
+        if (r->process == ST_OOP_INVALID)
+            continue;
+        if (!was_marked(r->process)) {
+            free(r->idx);
+            free(r->hash);
+            memset(r, 0, sizeof *r);
+            continue;
+        }
+        for (j = k = 0; j < r->n; ++j) {
+            om_header  *h;
+
+            if (!was_marked((st_oop) r->idx[j] << 1))
+                continue;
+            h = OM_table_get(r->idx[j]);
+            if (!h || h->hash != r->hash[j])
+                continue;
+            r->idx[k]  = r->idx[j];
+            r->hash[k] = r->hash[j];
+            ++k;
+        }
+        r->n        = k;
+        r->verified = k;
+    }
+    ST_mutex_unlock(&kept_lock);
 }
 
 int
@@ -1334,6 +1567,10 @@ OM_release_table_reserve(st_oop process, st_oop context)
     if ((uint64_t) base + OM_TABLE_RESERVE > cap)
         goto done;
     st_om_table_max = base + OM_TABLE_RESERVE;
+    if (!reserve_raised)
+        kept_start_locked();
+    else
+        kept_forget_locked(process);
     reserve_raised  = 1;
     reserve_holders[reserve_lifts].process = process;
     reserve_holders[reserve_lifts].context = context;
@@ -1408,8 +1645,20 @@ reserve_prune(void)
  *  back, it was refused again, and told again, for ever.  A process that
  *  ignores the error and allocates on keeps what it allocates alive, so
  *  the table stays full, the lifts stay, and its rope is spent where it
- *  always was.  With no holder left the old test stands: under the
- *  ceiling at all.
+ *  always was.  With no holder left, a slack's worth short of it
+ *  (ceiling_slack), and not merely under it: re-armed, the table answers
+ *  to ceiling_full_here, which tells the next process within the slack at
+ *  its first collection -- and the holders go before what they kept does.
+ *  A handler that has returned leaves its runaway held by the cycle
+ *  between the exception and its signal context until a later collection,
+ *  so the collection that found no holder found the runaway's array still
+ *  alive, 84 entries under the ceiling, and re-armed: Bugs07 X-7's main
+ *  process, a second runaway whose own handler had returned, needed a
+ *  context, was told by ceiling_full_here outside any handler, and
+ *  answered ERR OutOfMemory -- once in three runs after Bugs09 OM-2 began
+ *  telling second runaways within the slack.  Left raised, the table
+ *  answers to reserve_full_here, which tells a process near the ceiling
+ *  only for what it has kept, until a collection finds the room.
  *
  *  "Fits under" is a count of what is ALIVE.  The limit -- a high-water
  *  mark trimmed only of trailing free entries -- is not the question: one
@@ -1430,8 +1679,10 @@ OM_rearm_table_reserve(void)
 
     ST_mutex_lock(&table_lock);
     if (reserve_raised && live_objects < reserve_ceiling
-     && (reserve_lifts == 0
-      || (uint64_t) live_objects + OM_TABLE_RESERVE <= reserve_ceiling)) {
+     && (uint64_t) live_objects
+            + (reserve_lifts == 0 ? ceiling_slack(reserve_ceiling)
+                                  : OM_TABLE_RESERVE)
+          <= reserve_ceiling) {
         /*
          *  The list's counts go back.  Each holder still listed was
          *  reached by this collection's walk, which counted it, so none
@@ -1446,6 +1697,7 @@ OM_rearm_table_reserve(void)
         reserve_lifts   = 0;
         st_om_table_max = reserve_ceiling;
         reserve_raised  = 0;
+        kept_stop_locked();
     }
     ST_mutex_unlock(&table_lock);
 }
@@ -1540,8 +1792,9 @@ OM_take_table_refused(void)
 /*
  *  How near a ceiling counts as at it: a 1,024th of it, and never under
  *  1,024 entries.  Why there is a slack at all is said at
- *  ceiling_full_here, the one test that takes it; why the test once a
- *  lift is held, reserve_full_here, does not is said there (Bugs09 OM-2).
+ *  ceiling_full_here; why the test once a lift is held, reserve_full_here,
+ *  takes it only for a process that has kept what fills it is said there
+ *  (Bugs09 OM-2).
  */
 static uint32_t
 ceiling_slack(uint32_t ceiling)
@@ -1552,39 +1805,46 @@ ceiling_slack(uint32_t ceiling)
 }
 
 /*
- *  Whether the running process holds no lift while what is alive is at
- *  the ceiling the reserve was lifted from: the table is full for it, by
- *  what is alive and not by where the free entries happen to be (Bugs08
- *  OM-1).  Under the table lock.
+ *  Whether the table is full for the running process, which holds no lift,
+ *  while the reserve is raised: what is alive is at the ceiling the
+ *  reserve was lifted from, by what is alive and not by where the free
+ *  entries happen to be (Bugs08 OM-1); or it is within ceiling_slack of
+ *  it and this process has itself kept, since the reserve was raised, at
+ *  least as much as is left, and at least KEPT_FLOOR entries (Bugs09
+ *  OM-2).  Under the table lock, after a collection.
  *
- *  At the ceiling exactly, and not within ceiling_slack of it as
- *  ceiling_full_here asks before any lift (Bugs09 OM-2, reopened).  The
- *  slack was given to this test as well, so that a second process
- *  running away while the first sat in its OutOfMemory handler would be
- *  told after a collection or two rather than the 28 to 105 it makes
- *  here, each freeing what its own last allocations churned.  It broke
- *  what the lift is for.  Before any lift, a process near the ceiling is
- *  the one filling it; once a lift is held, the processes that need room
- *  are as often bystanders that need a handful of entries while the
- *  holder's handler finishes -- the Delay's timing process, the process
- *  waiting to let the holder go -- and with the slack every one of them
- *  was told at its first collection: Bugs07 X-7's probe answered ERR
- *  OutOfMemory from the main process, which never reached its last
- *  statement (the gate failed on both its checks).  Telling a process
- *  only after it had made four such collections in a row cost the main
- *  process its doIt and stopped the pool once in twelve: bystanders make
- *  four in a row too.  And no figure the table keeps tells the two
- *  apart -- the runaway's collections leave what is alive flat for
- *  stretches, freeing 75 each, exactly as a bystander's churn does -- so
- *  the second runaway's loop stays until something that knows what a
- *  process has kept can be consulted.
+ *  The slack alone was tried first, as ceiling_full_here takes it before
+ *  any lift: a second process running away while the first sat in its
+ *  OutOfMemory handler was told after a collection or two rather than the
+ *  28 to 105 it made, each freeing what its own last allocations churned.
+ *  And every bystander near the ceiling was told at its first collection
+ *  as well -- the Delay's timing process, the process waiting to let the
+ *  holder go -- and Bugs07 X-7's probe answered ERR OutOfMemory from its
+ *  main process, which never reached its last statement.  Telling a
+ *  process only after four such collections in a row stopped the pool
+ *  once in twelve; bystanders make four in a row too.  What tells them
+ *  apart is what each has kept (kept_record): the room left is what the
+ *  runaway's kept allocations have not yet taken, and a bystander's
+ *  allocations die -- what a timing pass or a reply to the holder keeps
+ *  is a few dozen entries, under the floor.  A bystander that does keep
+ *  that much is filling the table beside the holder, and is told, as it
+ *  would be at the ceiling.
  */
 static int
 reserve_full_here(void)
 {
-    return reserve_raised
-        && live_objects >= reserve_ceiling
-        && !reserve_held_here();
+    uint32_t    room;
+    uint32_t    kept;
+
+    if (!reserve_raised || reserve_held_here())
+        return 0;
+    if (live_objects >= reserve_ceiling)
+        return 1;
+    room = reserve_ceiling - live_objects;
+    if (room > ceiling_slack(reserve_ceiling))
+        return 0;
+    kept = kept_here();
+    return kept >= KEPT_FLOOR && kept >= room;
 }
 
 /*
@@ -1705,8 +1965,8 @@ collect_unless_collected(uint32_t seen)
 }
 
 static st_oop
-instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
-            size_t bytes)
+instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
+                  size_t bytes)
 {
     uint32_t    index;
     om_header  *head;
@@ -1948,6 +2208,21 @@ instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
 
     OM_increase_ref(class_pointer);
     return (st_oop) index << 1;
+}
+
+/*
+ *  Every allocation, written down against its process while the reserve
+ *  is raised (Bugs09 OM-2; see kept_record).
+ */
+static st_oop
+instantiate(st_oop class_pointer, uint32_t size, uint32_t format,
+            size_t bytes)
+{
+    st_oop  p = instantiate_entry(class_pointer, size, format, bytes);
+
+    if (ST_load_relaxed(&kept_on) && p != ST_OOP_INVALID)
+        note_kept(p);
+    return p;
 }
 
 st_oop
@@ -3838,6 +4113,7 @@ collect_at_safepoint(void *unused)
      *  nothing is freed yet (Bugs07 OM-2; see reserve_prune).
      */
     reserve_prune();
+    kept_prune();               /*  Bugs09 OM-2, for the same reason  */
 
     if (report)
         t2 = ST_time_monotonic_ns();
