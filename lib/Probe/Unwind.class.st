@@ -8,24 +8,60 @@ order things happened in, which is the whole question with unwinding.
 Class {
 	#name : 'Unwind',
 	#superclass : 'Object',
-	#classVars : [ 'Trace' ],
+	#classVars : [ 'Trace', 'Lock' ],
 	#category : 'Probe-Core'
 }
 
+{ #category : 'class initialization' }
+Unwind class >> initialize [
+	"Trace is shared by every worker that runs a case, and an
+	 OrderedCollection is not safe to share, so it is read and written
+	 under Lock (Bugs09 KERNB-2).  Made here, before any case runs; lock
+	 makes it for a class that was loaded without running this."
+	Lock := Mutex new
+]
+
+{ #category : 'tracing' }
+Unwind class >> lock [
+	"The Mutex Trace is read and written under.  initialize makes it; this
+	 makes it for a class loaded without initialize, once, by
+	 compare-and-swap on the class variable's binding, so that two first
+	 users cannot each make one and each hold their own (the way
+	 Measure class>>countMade counts)."
+	Lock isNil ifTrue: [
+		(Unwind classPool associationAt: #Lock)
+			compareAndSwapSlot: 2
+			from: nil
+			to: Mutex new].
+	^Lock
+]
+
 { #category : 'tracing' }
 Unwind class >> reset [
-	Trace := OrderedCollection new
+	self lock critical: [Trace := OrderedCollection new]
 ]
 
 { #category : 'tracing' }
 Unwind class >> trace [
-	^Trace isNil ifTrue: [OrderedCollection new] ifFalse: [Trace]
+	"A copy, so that a reader does not share the collection the cases add
+	 to."
+	^self lock critical: [
+		Trace isNil ifTrue: [OrderedCollection new] ifFalse: [Trace copy]]
 ]
 
 { #category : 'tracing' }
 Unwind class >> note: aSymbol [
-	self trace add: aSymbol.
-	Trace := self trace
+	"Add aSymbol to the trace, on any worker.  This was `self trace add:
+	 aSymbol.  Trace := self trace': a read, an add and a store on one
+	 OrderedCollection every caller shares, and a store of a fresh one
+	 by a caller that read nil.  Eight workers each running `Unwind
+	 normal' a thousand times all died in OrderedCollection>>add: with
+	 SubscriptOutOfBounds, three of them inside the ensure: blocks their
+	 handlers' returns ran, and the run stopped with every process
+	 blocked (Bugs09 KERNB-2)."
+	self lock critical: [
+		Trace isNil ifTrue: [Trace := OrderedCollection new].
+		Trace add: aSymbol]
 ]
 
 { #category : 'cases' }

@@ -7254,6 +7254,33 @@ bugs9_om2(void)
 }
 
 /*
+ *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
+ *  class variable Trace was an OrderedCollection every case added to with
+ *  no lock, and a caller that read nil stored a fresh one over it: eight
+ *  workers each running `Unwind normal' a thousand times all died in
+ *  OrderedCollection>>add: with SubscriptOutOfBounds, three of them in
+ *  the ensure: blocks their handlers' returns ran, and the pool stopped
+ *  with every process blocked.  Trace is read and written under a Mutex
+ *  now, and every one of the 24,000 notes is there.
+ */
+static void
+bugs9_kernb2(void)
+{
+    bugs7_probe("bugs9-kernb2.st",
+        "| sems errs |\n"
+        "Unwind reset. errs := 0.\n"
+        "sems := (1 to: 8) collect: [:k | Semaphore new].\n"
+        "1 to: 8 do: [:k | [[1 to: 1000 do: [:i | Unwind normal]]\n"
+        "    on: Error do: [:e | errs := errs + 1].\n"
+        "  (sems at: k) signal] fork].\n"
+        "sems do: [:s | s wait].\n"
+        "^'trace ', Unwind trace size printString, ' errors ', "
+        "errs printString\n",
+        8, "==> 'trace 24000 errors 0'",
+        "Bugs09 KERNB-2 Unwind's trace on eight workers");
+}
+
+/*
  *  Bugs08 SCHED-9.  A worker with nothing to run slept a tenth of a
  *  millisecond and looked again, for as long as nothing came: eight idle
  *  workers woke about 9,800 times a second each and spent 12% of a core
@@ -8101,6 +8128,7 @@ main(void)
     bugs8_om1();
     bugs8_om16();
     bugs9_om2();
+    bugs9_kernb2();
     bugs8_sched9();
     bugs8_interp7();
     bugs8l_comp24();

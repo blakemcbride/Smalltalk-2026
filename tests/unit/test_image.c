@@ -1259,8 +1259,11 @@
  *  3771 -> 3774 with Bugs09 KERNA-3:
  *  IdentityDictionary>>removeKey:ifAbsent:, includesAssociation: and
  *  removeAssociation:ifAbsent:
+ *
+ *  3774 -> 3776 with Bugs09 KERNB-2: Unwind class>>initialize and Unwind
+ *  class>>lock
  */
-#define LIB_METHODS             3774
+#define LIB_METHODS             3776
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4163,8 +4166,11 @@ test_browsing(void)
      *
      *  3507477 -> 3509706 with Bugs09 KERNA-3: IdentityDictionary's
      *  removal and association protocol
+     *
+     *  3509706 -> 3511118 with Bugs09 KERNB-2: Unwind's Trace under a
+     *  Mutex
      */
-    check_integer("(SourceFiles at: 1) contents size", 3509706);
+    check_integer("(SourceFiles at: 1) contents size", 3511118);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
