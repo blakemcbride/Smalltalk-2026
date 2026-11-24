@@ -1540,8 +1540,8 @@ OM_take_table_refused(void)
 /*
  *  How near a ceiling counts as at it: a 1,024th of it, and never under
  *  1,024 entries.  Why there is a slack at all is said at
- *  ceiling_full_here; both tests below take it from here, so that they
- *  cannot drift apart again (Bugs09 OM-2).
+ *  ceiling_full_here, the one test that takes it; why the test once a
+ *  lift is held, reserve_full_here, does not is said there (Bugs09 OM-2).
  */
 static uint32_t
 ceiling_slack(uint32_t ceiling)
@@ -1557,21 +1557,33 @@ ceiling_slack(uint32_t ceiling)
  *  what is alive and not by where the free entries happen to be (Bugs08
  *  OM-1).  Under the table lock.
  *
- *  "At" within the slack, as for the first runaway (Bugs09 OM-2).  This
- *  test asked `live_objects >= reserve_ceiling' exactly, and Bugs08
- *  OM-16's slack went to ceiling_full_here alone, so a second process
- *  that ran away while the first was still in its OutOfMemory handler
- *  went round the loop OM-16 removed: each whole-table collection freed
- *  what its own last few allocations had churned, the retry took one, and
- *  it was back -- 77 collections at a 1M-entry ceiling, freeing 162, 140,
- *  ... fifty 9s ... 3, 0, and three seconds, before it was told.
+ *  At the ceiling exactly, and not within ceiling_slack of it as
+ *  ceiling_full_here asks before any lift (Bugs09 OM-2, reopened).  The
+ *  slack was given to this test as well, so that a second process
+ *  running away while the first sat in its OutOfMemory handler would be
+ *  told after a collection or two rather than the 28 to 105 it makes
+ *  here, each freeing what its own last allocations churned.  It broke
+ *  what the lift is for.  Before any lift, a process near the ceiling is
+ *  the one filling it; once a lift is held, the processes that need room
+ *  are as often bystanders that need a handful of entries while the
+ *  holder's handler finishes -- the Delay's timing process, the process
+ *  waiting to let the holder go -- and with the slack every one of them
+ *  was told at its first collection: Bugs07 X-7's probe answered ERR
+ *  OutOfMemory from the main process, which never reached its last
+ *  statement (the gate failed on both its checks).  Telling a process
+ *  only after it had made four such collections in a row cost the main
+ *  process its doIt and stopped the pool once in twelve: bystanders make
+ *  four in a row too.  And no figure the table keeps tells the two
+ *  apart -- the runaway's collections leave what is alive flat for
+ *  stretches, freeing 75 each, exactly as a bystander's churn does -- so
+ *  the second runaway's loop stays until something that knows what a
+ *  process has kept can be consulted.
  */
 static int
 reserve_full_here(void)
 {
     return reserve_raised
-        && (uint64_t) live_objects + ceiling_slack(reserve_ceiling)
-               >= reserve_ceiling
+        && live_objects >= reserve_ceiling
         && !reserve_held_here();
 }
 
