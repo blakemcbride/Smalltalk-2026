@@ -107,11 +107,15 @@ blocks outside it still run; it does not reach the process that sent
 A process caught running inside a \ct{critical:} section, or inside an
 \ct{ensure:} block, is let finish it first: the section or the block
 completes, and then the process ends, or the exception is raised.
-\ct{terminate} and \ct{signalException:} wait for the section, but for a
-tenth of a second at most: a section that has not ended by then---a loop
-inside \ct{aMutex critical:}, say---is unwound from outside after all, its
-\ct{ensure:} releasing the lock, or the exception is raised where the process
-stands. A \ct{terminate} beats any exception: an exception put off to the
+\ct{terminate} waits for the section or the block, and \ct{signalException:}
+for the section, but for a tenth of a second at most: a section that has not
+ended by then---a loop inside \ct{aMutex critical:}, say---is unwound from
+outside after all, its \ct{ensure:} releasing the lock, or the exception is
+raised where the process stands; and an \ct{ensure:} block still running---a
+loop---is abandoned, the rest of it not run, and the process is unwound from
+outside from where it stands. An \ct{ensure:} block waiting on a semaphore
+then is left waiting, and \ct{terminate} returns: the process finishes the
+block, and ends, when the semaphore is signalled. A \ct{terminate} beats any exception: an exception put off to the
 end of a section is never raised in a process that is to end there.
 Exceptions sent to a process before it runs again are raised newest first,
 inside a section or out of one, as in Pharo. A handler that resumes one lets

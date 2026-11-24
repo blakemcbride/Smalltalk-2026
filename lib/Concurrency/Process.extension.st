@@ -399,8 +399,9 @@ Process >> terminate [
 	 Two exceptions, both Bugs5 OM-5.  A process stopped in Mutex>>waitFor:
 	 just after its wait holds the lock before owner says so, and is
 	 recorded first, so the ensure: in critical: gives it back.  And a
-	 process stopped INSIDE an unwind block is not unwound from outside at
-	 all: runUnwindBlock disarms a frame before running its block, so the
+	 process stopped INSIDE an unwind block is not unwound from outside
+	 while its grace lasts (below): runUnwindBlock disarms a frame before
+	 running its block, so the
 	 unwind below would skip it and abandon the rest of the block -- the
 	 rest of a critical: that was releasing a lock, say.  That process is
 	 let finish the block itself and terminates when it returns; see
@@ -429,17 +430,68 @@ Process >> terminate [
 	 is stopped part-way: the ifCurtailed: goes on from where the loop
 	 was, since every block the loop has already run is disarmed.  A
 	 supervisor terminated while it was running a child's unwind blocks
-	 used to abandon the rest of them, and the child's Mutex with them."
-	| outcome stop again |
+	 used to abandon the rest of them, and the child's Mutex with them.
+
+	 AN UNWIND BLOCK HAS THE SAME GRACE A SECTION HAS (Bugs09 SCHED-2).
+	 A process let finish the unwind block it was stopped in was resumed
+	 and this returned at once, before the block had ended -- so
+	 suspendedContext was not yet nil when terminate returned: 147
+	 terminates in 400 of a process looping on `m critical: [...]', which
+	 is often inside Mutex>>release or the ensure: of critical:, returned
+	 with the process still running -- and a block that never ended, a
+	 loop or a wait for something that never comes (`ensure: [s wait]',
+	 the stop putting it back into the wait), kept its process alive for
+	 good while this reported nothing.  Now this waits for the block, as
+	 for a section, for the grace a DeferredStop allows, and a block still
+	 RUNNING then is given up: I am stopped again, that block is not let
+	 finish a second time, and I am unwound from outside from where I
+	 stand -- the rest of the block is not run, which is the price the
+	 section case pays too, and the blocks outside it are.  A loop inside
+	 an unwind block no longer makes me unkillable.
+
+	 A block WAITING on a Semaphore when the grace runs out is not given
+	 up: it is put back into its wait, as Bugs5 OM-5 put it, and this
+	 returns with me still in it.  A waiting block is not a block that
+	 will not end but one waiting for somebody -- for a Mutex its cleanup
+	 needs, held for longer than the grace, or for the very process
+	 terminating me, which signals the gate once this returns (test_serve_
+	 faults checks that order) -- and giving it up would throw away the
+	 cleanup the wait was for.  So a block that waits for something that
+	 never comes still keeps me, waiting, for good.  See
+	 terminateAbandoning:."
+	^self terminateAbandoning: nil
+]
+
+{ #category : '*Concurrency' }
+Process >> terminateAbandoning: anUnwindContextOrNil [
+	"terminate's work.  anUnwindContextOrNil is the frame running an
+	 unwind block that an earlier pass let me finish and that did not
+	 end in the grace: it is not let finish again, and I am unwound from
+	 outside instead (Bugs09 SCHED-2) -- unless I am found waiting on a
+	 Semaphore in it, and then I am put back into the wait and left to
+	 finish it, and this returns (#waiting; see terminate).  One frame is
+	 enough to remember:
+	 it is the outermost one in progress, so while it is on my stack it is
+	 the one found, and one found after it has gone is a new block, with
+	 a grace of its own."
+	| outcome stop again abandon finishing |
 	Processor activeProcess == self ifTrue: [
 		self runUnwindBlocksFrom: thisContext.
 		^self primTerminateActive].
 	again := false.
+	abandon := anUnwindContextOrNil.
 	[self stopTakingFromSemaphore: true thenDo: [:where |
-		outcome := self endStoppedAt: where.
+		outcome := self endStoppedAt: where abandoning: abandon.
 		(outcome isKindOf: DeferredStop) ifTrue: [stop := outcome].
-		outcome == true or: [outcome == #stopping or: [stop notNil]]].
+		"The block let finish, remembered while I am held and the stack
+		 is still the one endStoppedAt: looked at."
+		outcome == true ifTrue: [finishing := self unwindBlockInProgressFrom: suspendedContext].
+		outcome == true or: [outcome == #waiting or: [outcome == #stopping or: [stop notNil]]]].
 	 outcome == #stopping ifTrue: [self waitUntilTerminated].
+	 outcome == true ifTrue: [
+		(self waitAtMostGraceFor: [suspendedContext isNil]) ifFalse: [
+			abandon := finishing.
+			again := true]].
 	 stop notNil ifTrue: [
 		(self waitAtMostGraceFor: [suspendedContext isNil]) ifFalse: [
 			stop giveUp.
@@ -447,24 +499,33 @@ Process >> terminate [
 	 (outcome isKindOf: ContextPart) ifTrue: [self runUnwindBlocksFrom: outcome]]
 		ifCurtailed: [
 			(outcome isKindOf: ContextPart) ifTrue: [self runUnwindBlocksFrom: outcome]].
-	again ifTrue: [self terminate]
+	again ifTrue: [self terminateAbandoning: abandon]
 ]
 
 { #category : '*Concurrency' }
-Process >> endStoppedAt: where [
+Process >> endStoppedAt: where abandoning: anUnwindContextOrNil [
 	"I have been stopped at where and am held, for terminate.  Answer
 	 true if I am to be resumed to finish the unwind block I was in, and
 	 end when I have; #stopping for the same when what I was in is a stop
 	 of my own, which terminate waits out; the DeferredStop of the
 	 critical: section I was running in, to be resumed to finish it, for
 	 as long as its grace lasts; my stack, taken, for the terminator to
-	 unwind; or nil, when there is nothing left to do."
+	 unwind; or nil, when there is nothing left to do.  An unwind block
+	 run by anUnwindContextOrNil has had its grace and is not let finish
+	 -- unless I was taken off a Semaphore in it: then I am put back into
+	 that wait, to finish the block when it ends, and the answer is
+	 #waiting (Bugs09 SCHED-2; see terminate and terminateAbandoning:)."
 	| context unwinding section |
 	context := suspendedContext.
 	context isNil ifTrue: [^nil].
 	self noteMutexOwnerIn: context waiting: where isInteger not.
 	unwinding := self unwindBlockInProgressFrom: context.
-	unwinding notNil ifTrue: [
+	(unwinding notNil and: [unwinding == anUnwindContextOrNil and: [where isInteger not]])
+		ifTrue: [
+			"Already spliced to terminate when the block returns."
+			self putBackIntoWaitOn: where.
+			^#waiting].
+	(unwinding notNil and: [unwinding ~~ anUnwindContextOrNil]) ifTrue: [
 		self finishUnwindBlock: unwinding waitingOn: where.
 		^unwinding method == (Process compiledMethodAt: #detach:thenDo:)
 			ifTrue: [#stopping]

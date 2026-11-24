@@ -682,6 +682,20 @@ because the frames cannot tell them apart -- `Monitor>>critical:` runs
 `SharedQueue`'s two stores and a user's loop alike, and `LibraryLocks` runs
 whatever block it is handed -- and what made the deferral wrong was never
 who wrote the section but that nothing ended it.
+An unwind block a process is let finish has the same grace under
+`terminate` (Bugs09 SCHED-2): `terminate` waits for it, so it returns with
+the process ended and not still inside `Mutex>>release`, and a block still
+*running* when the grace is over -- a loop -- is given up: the process is
+stopped again, that block is not let finish a second time
+(`terminateAbandoning:` remembers its frame), and the process is unwound
+from outside from where it stands, the rest of that block lost and the
+blocks outside it run. `terminate` used to return at once and leave such a
+process running for good. A block *waiting* on a Semaphore when the grace
+is over is put back into its wait instead and `terminate` returns: the wait
+is for somebody -- a Mutex the cleanup needs, or the terminator itself,
+which may signal it once `terminate` returns (Bugs5 OM-5) -- and the
+process finishes the block, and ends, when the wait does. One waiting for
+a signal that never comes waits for good.
 A terminated process has a nil `suspendedContext`, primitive 87 refuses to
 resume one, and the switch drops one that a racing signal delivers anyway
 rather than stopping the image on it.

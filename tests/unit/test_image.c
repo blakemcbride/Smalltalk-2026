@@ -1237,8 +1237,12 @@
  *
  *  3764 -> 3765 with Bugs09 NET-6:
  *  RestServerTest>>testRemovingAServiceWithdrawsIt.
+ *
+ *  3765 -> 3766 with Bugs09 SCHED-2: Process>>terminateAbandoning:,
+ *  terminate's work, which gives an unwind block it lets finish the grace
+ *  a section has; endStoppedAt: became endStoppedAt:abandoning:.
  */
-#define LIB_METHODS             3765
+#define LIB_METHODS             3766
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4112,8 +4116,12 @@ test_browsing(void)
      *
      *  3496867 -> 3497923 with Bugs09 GUI-3: Clipboard keeps the round-
      *  tripped text beside its own copy and pastes it by that, and why.
+     *
+     *  3497923 -> 3501368 with Bugs09 SCHED-2: terminate waits for an
+     *  unwind block for the grace, abandons one still running after it and
+     *  leaves one waiting in its wait, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3497923);
+    check_integer("(SourceFiles at: 1) contents size", 3501368);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25085,6 +25093,67 @@ test_bugs9_lowmed(void)
         }
     }
 #endif
+
+    /*
+     *  SCHED-2.  A process stopped inside an unwind block is let finish
+     *  it, and terminate returned at once, before it had: a process
+     *  looping on `m critical: [...]' -- often inside Mutex>>release or
+     *  the ensure: of critical: -- was still running when terminate
+     *  returned, about one terminate in three on four workers, and an
+     *  unwind block that loops or waits for good kept its process alive
+     *  for good.  terminate waits for the block as for a section now, for
+     *  the grace, and gives up one still running after it; one waiting on
+     *  a Semaphore is left in its wait, as Bugs5 OM-5 has it, to finish
+     *  when the wait ends.  Asked: how many terminates returned with the
+     *  victim alive; whether a looping ensure: block's process ended and
+     *  stopped counting; whether one waiting on a Semaphore that is
+     *  signalled after terminate returns still ran the rest of its block
+     *  and then ended.  Before: about `SCHED-2 alive 75 loop false true
+     *  wait true true'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[1024];
+        char        script[600];
+
+        snprintf(script, sizeof script, "%s/sched2.st", dir);
+        bugs9_write(script,
+            "| m v alive fin n p t s r done |\n"
+            "fin := Semaphore new.\n"
+            "[m := Mutex new. alive := 0.\n"
+            " 1 to: 200 do: [:i |\n"
+            "  v := [[true] whileTrue: [m critical: [3 + 4]."
+            " (Delay forMilliseconds: 1) wait]] forkAt: 4.\n"
+            "  (Delay forMilliseconds: i \\\\ 3) wait.\n"
+            "  v terminate.\n"
+            "  v suspendedContext notNil ifTrue: [alive := alive + 1]].\n"
+            " n := 0.\n"
+            " p := [[3 + 4] ensure: [[true] whileTrue: [n := n + 1]]] fork.\n"
+            " (Delay forMilliseconds: 200) wait.\n"
+            " p terminate.\n"
+            " t := n. (Delay forMilliseconds: 200) wait.\n"
+            " s := Semaphore new. done := false.\n"
+            " r := [[3 + 4] ensure: [s wait. done := true]] fork.\n"
+            " (Delay forMilliseconds: 200) wait.\n"
+            " r terminate. s signal.\n"
+            " (Delay forMilliseconds: 200) wait.\n"
+            " ('SCHED-2 alive ', alive printString,"
+            " ' loop ', p suspendedContext isNil printString, ' ', (n > t) printString,"
+            " ' wait ', done printString, ' ',"
+            " r suspendedContext isNil printString) displayNl.\n"
+            " fin signal] forkAt: 6.\n"
+            "fin wait.\n");
+        snprintf(command, sizeof command,
+            ST_TEST_TIMEOUT " 180 \"$ST2026\" -serve %s/base.im -workers 4 \"$(cat %s)\"",
+            dir, script);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command, "SCHED-2 alive 0 loop true false wait true true")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL SCHED-2: terminate should return with the process ended,"
+                   " an unwind block it was in given a grace and no more"
+                   " (output in %s/out.txt)\n", dir);
+        }
+    }
 
     test_dialect = saved;
 }
