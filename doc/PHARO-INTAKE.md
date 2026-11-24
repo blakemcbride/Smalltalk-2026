@@ -1,13 +1,16 @@
 # Reading Pharo, measured
 
 What happens when this system's compiler is pointed at Pharo's own source.
-Nothing is vendored yet; this is measurement, taken in place.
+The numbers below are a measurement taken in place, in Pharo's tree, before
+any package was imported. The packages imported since are in `pharo/`, each
+with the `PROVENANCE.md` that records its upstream commit and every local edit;
+`pharo/LICENSE.pharo` is Pharo's licence.
 
 - **Source**: `/home/blake/Backup/Pharo/src/pharo`, at commit `490f37c591`.
 - **Licence**: MIT with parts under Apache-2.0. Copyright the Pharo Project and
   Inria (2008–2019), Viewpoints Research Institute (1996–2008), Apple Inc. (1996).
-- **Nothing has been copied into this repository.** Vendoring is a separate decision
-  and needs the per-package `PROVENANCE.md` the plan describes.
+- **What is copied**: only the packages in `pharo/`, one decision each, every one
+  with its `PROVENANCE.md`. The rest of Pharo is measured here and not vendored.
 
 ## The numbers
 

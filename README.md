@@ -354,6 +354,7 @@ tools/          make_font.py — rasterises an outline face into the strike
 | | |
 |---|---|
 | [`doc/CONCURRENCY.md`](doc/CONCURRENCY.md) | the semantic break, the primitive table, the locking rules |
+| [`doc/MultiThreading.md`](doc/MultiThreading.md) | how bytecodes run on more than one CPU: workers, the object memory, safepoints |
 | [`doc/SCALING.md`](doc/SCALING.md) | the benchmark, and what each kernel is actually measuring |
 | [`doc/Display.md`](doc/Display.md) | the window, the face, antialiasing, and what the interface expects of you |
 | [`doc/LanguageExtensions.md`](doc/LanguageExtensions.md) | every post-1983 syntax, and where each stands |
@@ -365,6 +366,8 @@ tools/          make_font.py — rasterises an outline face into the strike
 | [`doc/LLM.md`](doc/LLM.md) | Anthropic, OpenAI, OpenRouter and Ollama asked one way; tools, conversations, embeddings, Qdrant |
 | [`doc/WebDemo.md`](doc/WebDemo.md) | the plan the demo application was built from, its decisions, and what the building found |
 | [`doc/PLAN-TO-PHARO.md`](doc/PLAN-TO-PHARO.md) | where this is going, sized honestly |
+| [`doc/PHARO-INTAKE.md`](doc/PHARO-INTAKE.md) | Pharo's source through this compiler, measured; what `pharo/` imports and how |
+| [`doc/PORTABILITY.md`](doc/PORTABILITY.md) | Linux, macOS and Windows from one C11 source: what differs and where |
 | [`manual/`](manual/) | **a book-length manual** on the system, the language, the database, JSON, serving HTTP and talking to language models — `cd manual && make` |
 | [`Windows.md`](Windows.md) | building with MSVC, and what a real one found |
 | [`macOS.md`](macOS.md) | building with the same makefile Linux uses, and the four places Apple differs |
