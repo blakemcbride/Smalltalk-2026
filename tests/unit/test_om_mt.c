@@ -49,8 +49,15 @@ build_fixed_objects(void)
      *  collector's root walk and the interpreter's constants both land on
      *  real objects.  Their classes are filled in afterwards.
      */
+    /*
+     *  SpecialSelectors and CharacterTable at their real sizes, since the
+     *  loader refuses an image whose two are smaller than the interpreter
+     *  reads them (Bugs09 OM-1); their contents are filled in below.
+     */
     for (i = 1; i <= ST_SELECTOR_CANNOT_INTERPRET / 2; ++i) {
-        p = OM_instantiate_pointers(ST_NIL, 0);
+        p = OM_instantiate_pointers(ST_NIL,
+                (st_oop) i * 2 == ST_SPECIAL_SELECTORS ? 64
+              : (st_oop) i * 2 == ST_CHARACTER_TABLE ? 256 : 0);
         CHECK_EQ_INT(p, (st_oop) i * 2);
         /*
          *  Pin them.  The guaranteed pointers are permanent by definition --
@@ -60,6 +67,14 @@ build_fixed_objects(void)
          *  out again.  A real image pins them the same way.
          */
         OM_increase_ref(p);
+    }
+    for (i = 0; i < 32; ++i)
+        OM_store_pointer((uint32_t) (i * 2 + 1), ST_SPECIAL_SELECTORS,
+                         OM_int_oop(0));
+    for (i = 0; i < 256; ++i) {
+        p = OM_instantiate_pointers(ST_CLASS_CHARACTER, 1);
+        OM_store_pointer(0, p, OM_int_oop(i));
+        OM_store_pointer((uint32_t) i, ST_CHARACTER_TABLE, p);
     }
 }
 
@@ -1318,6 +1333,122 @@ test_bugs7f_om(void)
 }
 
 /*
+ *  Bugs09 OM-1: SpecialSelectors and CharacterTable smaller than the
+ *  interpreter reads them are refused at load.
+ *
+ *  The loader asked only that the two were present, so a file whose
+ *  SpecialSelectors had two slots loaded and every special send read the
+ *  heap past it as selectors (1,774,898 `cannot run' lines in five
+ *  seconds in the audit's probe); a ten-slot CharacterTable, or a
+ *  Character in it with no fields, was the same read through String>>at:
+ *  and primitive 171.  Each shape below is cut out of a saved image with
+ *  the rest of the file left well formed, and each is refused with a
+ *  sentence naming the object; the good image still loads.
+ */
+static size_t
+shrink_object(const unsigned char *img, size_t len, uint32_t index,
+              uint32_t keep, unsigned char *out)
+{
+    long    body = 0;
+    long    at   = find_object(img, len, index, &body);
+    size_t  old;
+
+    if (at < 0)
+        return 0;
+    old = (size_t) get_u32(img + at + 8) * 8;   /*  pointer slots  */
+    if (keep * (size_t) 8 > old)
+        return 0;
+    memcpy(out, img, (size_t) body);
+    put_u32(out + at + 8, keep);
+    memcpy(out + body, img + body, keep * (size_t) 8);
+    memcpy(out + body + keep * (size_t) 8, img + body + old,
+           len - (size_t) body - old);
+    return len - (old - keep * (size_t) 8);
+}
+
+static void
+refused_shrunk(const char *bad, const unsigned char *good, size_t len,
+               unsigned char *copy, st_oop object, uint32_t keep,
+               const char *what, const char *says)
+{
+    size_t  n = shrink_object(good, len, (uint32_t) (object >> 1), keep, copy);
+    char    err[256];
+    int     r;
+
+    CHECK(n > 0);
+    if (n == 0)
+        return;
+    err[0] = '\0';
+    r = load_copy(bad, copy, n, err, sizeof err);
+    if (r != -1 || !strstr(err, says))
+        printf("  FAIL OM-1 %s: load answered %d, said \"%s\"\n", what, r,
+               err);
+    CHECK_EQ_INT(r, -1);
+    CHECK(strstr(err, says) != NULL);
+}
+
+static void
+test_bugs9_om1(void)
+{
+    const char     *path = st_test_path("test-bugs9-om1-source.image");
+    const char     *bad  = st_test_path("test-bugs9-om1-copy.image");
+    st_oop          letter = OM_fetch_pointer(65, ST_CHARACTER_TABLE);
+    unsigned char  *good;
+    unsigned char  *copy;
+    size_t          len = 0;
+    char            err[256];
+
+    printf("  Bugs09 OM-1: SpecialSelectors and CharacterTable too small\n");
+    CHECK_EQ_INT(OM_image_save(path, err, sizeof err), 0);
+    good = slurp(path, &len);
+    copy = good ? (unsigned char *) malloc(len) : NULL;
+    CHECK(good != NULL && copy != NULL);
+    if (!good || !copy) {
+        free(good);
+        return;
+    }
+    refused_shrunk(bad, good, len, copy, ST_SPECIAL_SELECTORS, 2,
+                   "two special selectors", "SpecialSelectors (object 24) "
+                   "has 2 slots");
+    refused_shrunk(bad, good, len, copy, ST_SPECIAL_SELECTORS, 63,
+                   "63 special selectors", "has 63 slots");
+    refused_shrunk(bad, good, len, copy, ST_CHARACTER_TABLE, 10,
+                   "ten characters", "CharacterTable (object 25) has 10");
+    refused_shrunk(bad, good, len, copy, letter, 0,
+                   "a Character with no fields", "entry 65 is not a "
+                   "Character");
+    /*  An argument count that is not a SmallInteger.  */
+    {
+        long    body = 0;
+        long    at   = find_object(good, len,
+                                   (uint32_t) (ST_SPECIAL_SELECTORS >> 1),
+                                   &body);
+        int     r;
+
+        CHECK(at >= 0);
+        memcpy(copy, good, len);
+        if (at >= 0) {
+            put_u32(copy + body + 8 * 5, (uint32_t) ST_NIL);
+            put_u32(copy + body + 8 * 5 + 4, 0);
+        }
+        err[0] = '\0';
+        r = load_copy(bad, copy, len, err, sizeof err);
+        CHECK_EQ_INT(r, -1);
+        CHECK(strstr(err, "slot 5 is not a SmallInteger") != NULL);
+    }
+    err[0] = '\0';
+    CHECK_EQ_INT(OM_image_load(path, err, sizeof err), 0);
+    if (err[0])
+        printf("  load said: %s\n", err);
+    CHECK_EQ_INT(OM_fetch_word_length(ST_SPECIAL_SELECTORS), 64);
+    CHECK_EQ_INT(OM_fetch_word_length(ST_CHARACTER_TABLE), 256);
+    free(copy);
+    free(good);
+    remove(path);
+    remove(bad);
+}
+
+/*
  *  Bugs07 OM-8: growing the table leaves both arrays where they are, while
  *  a thread that is not a worker counts through them.
  *
@@ -2081,6 +2212,7 @@ main(void)
     test_snapshot_never_destroys_the_old_image();
     test_corrupt_image_is_refused();
     test_bugs7f_om();
+    test_bugs9_om1();
     test_bugs7f_om8();
     test_bugs7f_om_timer();
     test_bugs8_om();

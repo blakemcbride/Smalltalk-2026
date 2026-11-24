@@ -522,6 +522,90 @@ check_flags(const char *path, uint32_t index, const om_header *head,
     return 0;
 }
 
+/*
+ *  The two guaranteed objects the interpreter indexes by number without
+ *  asking their size (Bugs09 OM-1).
+ *
+ *  SpecialSelectors is read as a selector and an argument count for each
+ *  of the 32 special bytecodes -- send_special_selector fetches slot 2n and
+ *  2n + 1 for n up to 31 -- and CharacterTable as one Character per code
+ *  point, String>>at: and `Character value:' fetching slot n for any byte
+ *  and primitive 171 reading the Character's first field.  The walk above
+ *  asks only that each is present and that its fields name objects, so an
+ *  image whose SpecialSelectors had two slots loaded, and every special
+ *  send read 8-byte words past a 16-byte body as selectors: 1,774,898
+ *  `cannot run' lines in five seconds and never a prompt.  A ten-slot
+ *  CharacterTable made every Character above 9 the same read, and a
+ *  Character with no fields made `$A printString' print the next malloc
+ *  chunk's size word.  Bugs08 OM-9 already refuses the become: that gives
+ *  a running image either shape; this is the other way in, a file.
+ *
+ *  So each must be a pointer object at least as large as the interpreter
+ *  reads it, the argument counts must be SmallIntegers, and every entry
+ *  of CharacterTable a Character whose code point is a SmallInteger.  An
+ *  entry holding a different code point from its slot would not read
+ *  outside anything and is left alone.  These run after the walk, so
+ *  every field is known to name an object or a SmallInteger.
+ */
+#define SPECIAL_SELECTOR_SLOTS  64
+#define CHARACTER_TABLE_SLOTS   256
+
+static int
+check_tables(const char *path, char *errbuf, size_t errlen)
+{
+    om_header  *head = OM_table_get((uint32_t) (ST_SPECIAL_SELECTORS >> 1));
+    st_oop     *fields;
+    uint32_t    i;
+
+    if ((head->flags & ST_FMT_POINTERS) == 0
+     || head->size < SPECIAL_SELECTOR_SLOTS) {
+        fail(errbuf, errlen,
+             "%s: SpecialSelectors (object %u) has %u slots, and the "
+             "interpreter reads %u",
+             path, (unsigned) (ST_SPECIAL_SELECTORS >> 1),
+             (unsigned) ((head->flags & ST_FMT_POINTERS) ? head->size : 0),
+             (unsigned) SPECIAL_SELECTOR_SLOTS);
+        return -1;
+    }
+    fields = (st_oop *) (head + 1);
+    for (i = 1; i < SPECIAL_SELECTOR_SLOTS; i += 2) {
+        if ((fields[i] & 1) == 0) {
+            fail(errbuf, errlen,
+                 "%s: SpecialSelectors (object %u): the argument count in "
+                 "slot %u is not a SmallInteger",
+                 path, (unsigned) (ST_SPECIAL_SELECTORS >> 1), i);
+            return -1;
+        }
+    }
+    head = OM_table_get((uint32_t) (ST_CHARACTER_TABLE >> 1));
+    if ((head->flags & ST_FMT_POINTERS) == 0
+     || head->size < CHARACTER_TABLE_SLOTS) {
+        fail(errbuf, errlen,
+             "%s: CharacterTable (object %u) has %u slots, and the "
+             "interpreter reads %u",
+             path, (unsigned) (ST_CHARACTER_TABLE >> 1),
+             (unsigned) ((head->flags & ST_FMT_POINTERS) ? head->size : 0),
+             (unsigned) CHARACTER_TABLE_SLOTS);
+        return -1;
+    }
+    fields = (st_oop *) (head + 1);
+    for (i = 0; i < CHARACTER_TABLE_SLOTS; ++i) {
+        om_header  *ch = (fields[i] & 1)
+                       ? NULL : OM_table_get((uint32_t) (fields[i] >> 1));
+
+        if (!ch || ch->class_oop != ST_CLASS_CHARACTER
+         || (ch->flags & ST_FMT_POINTERS) == 0 || ch->size < 1
+         || (((st_oop *) (ch + 1))[0] & 1) == 0) {
+            fail(errbuf, errlen,
+                 "%s: CharacterTable (object %u): entry %u is not a "
+                 "Character with its code point",
+                 path, (unsigned) (ST_CHARACTER_TABLE >> 1), i);
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static int
 check_image(const char *path, uint32_t limit, char *errbuf, size_t errlen,
             uint32_t *max_hash)
@@ -618,7 +702,7 @@ check_image(const char *path, uint32_t limit, char *errbuf, size_t errlen,
             }
         }
     }
-    return 0;
+    return check_tables(path, errbuf, errlen);
 }
 
 int

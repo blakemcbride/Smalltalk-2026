@@ -7021,8 +7021,14 @@ primitive_character_as_integer(void)
     st_oop  receiver = ST_stack_value(0);
     st_oop  value;
 
+    /*
+     *  And a field to read (Bugs09 OM-1): a Character with none -- which
+     *  only a damaged image holds, the loader now refusing one in
+     *  CharacterTable -- had its code point read from the heap past it.
+     */
     if (!OM_is_object(receiver)
-     || OM_fetch_class(receiver) != ST_CLASS_CHARACTER)
+     || OM_fetch_class(receiver) != ST_CLASS_CHARACTER
+     || OM_fetch_word_length(receiver) < 1)
         return 0;
     value = OM_fetch_pointer(0, receiver);
     if (!OM_is_int(value))
