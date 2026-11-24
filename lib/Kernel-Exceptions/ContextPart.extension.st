@@ -268,8 +268,9 @@ ContextPart >> runUnwindBlock [
 
 { #category : '*Kernel-Exceptions' }
 ContextPart >> hasReturnedFromCurtailedReceiver [
-	"Whether I am an activation of BlockClosure>>ifCurtailed: whose
-	 receiver has returned to me normally.
+	"Whether I am an activation of BlockClosure>>ifCurtailed: or
+	 BlockContext>>ifCurtailed: whose receiver has returned to me
+	 normally.
 
 	 Read from where I stand in the method, which is `self value' and
 	 then the store and the return.  The value send is the first send:
@@ -280,10 +281,21 @@ ContextPart >> hasReturnedFromCurtailedReceiver [
 	 has returned.  The send is found in the method rather than counted,
 	 so a recompiled ifCurtailed: is read as it is; an activation of any
 	 other method, or of an ifCurtailed: since replaced, answers false,
-	 and its block runs as before."
+	 and its block runs as before.
+
+	 Both ifCurtailed:s, the closure's and the Blue Book dialect's: they
+	 are the same five bytecodes, marked 198 alike, and runUnwindBlock
+	 takes either.  Only the closure's was asked for, so a BlockContext's
+	 curtailed block -- every block a class file named on the -bootstrap
+	 line compiles, and the harnesses' doIts -- still ran when its frame
+	 was unwound on the store or the return after `self value' had
+	 answered: the rollback of work that completed, which Bugs08 KERNB-1
+	 closed for closures alone (Bugs09 KERNB-3)."
 	| m stream byte end |
 	m := self method.
-	m == (BlockClosure compiledMethodAt: #ifCurtailed:) ifFalse: [^false].
+	(m == (BlockClosure compiledMethodAt: #ifCurtailed:)
+		or: [m == (BlockContext compiledMethodAt: #ifCurtailed:)])
+			ifFalse: [^false].
 	(pc isNil or: [stackp isNil]) ifTrue: [^false].
 	stream := InstructionStream on: m.
 	(stream scanFor: [:b | b >= 176 or: [b between: 131 and: 134]])

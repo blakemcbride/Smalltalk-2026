@@ -4169,8 +4169,12 @@ test_browsing(void)
      *
      *  3509706 -> 3511118 with Bugs09 KERNB-2: Unwind's Trace under a
      *  Mutex
+     *
+     *  3511118 -> 3511745 with Bugs09 KERNB-3:
+     *  hasReturnedFromCurtailedReceiver takes BlockContext>>ifCurtailed:
+     *  too
      */
-    check_integer("(SourceFiles at: 1) contents size", 3511118);
+    check_integer("(SourceFiles at: 1) contents size", 3511745);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25409,6 +25413,33 @@ test_bugs9_low(void)
                  "printString",
                  "(('a->1' 0 true false 'b->2' absent 1 ) "
                  "('a->1' 0 true false 'b->2' absent 1 ) )");
+
+    /*
+     *  KERNB-3.  Bugs08 KERNB-1 taught runUnwindBlock that an ifCurtailed:
+     *  frame whose receiver has returned -- on the store or the return
+     *  after `self value' -- is not curtailed, for BlockClosure's method
+     *  alone; BlockContext's, the Blue Book dialect's and the same five
+     *  bytecodes, still ran its block at every pc.  Each frame is built
+     *  by hand at each pc of the method with the stack at the temporaries
+     *  and one above, unwound, and the times its block ran counted; the
+     *  two methods agree now.  Before: false, and ten 1s.
+     */
+    check_string("| rows | "
+                 "rows := {BlockClosure. BlockContext} collect: [:cls | | m res | "
+                 "  m := cls compiledMethodAt: #ifCurtailed:. "
+                 "  res := OrderedCollection new. "
+                 "  m initialPC to: m endPC do: [:pcValue | "
+                 "    {m numTemps. m numTemps + 1} do: [:depth | | c lg | "
+                 "      lg := OrderedCollection new. "
+                 "      c := MethodContext sender: nil receiver: [7] method: m "
+                 "        arguments: {[lg add: #curtailed]}. "
+                 "      c instVarAt: 2 put: pcValue. c instVarAt: 3 put: depth. "
+                 "      c runUnwindBlock. "
+                 "      res add: lg size]]. "
+                 "  res asArray]. "
+                 "^(rows first = rows last) printString, ' ', "
+                 "rows last printString",
+                 "true (1 1 1 1 1 0 0 0 0 0 )");
 
     test_dialect = saved;
 }
