@@ -25479,6 +25479,42 @@ test_bugs9_low(void)
                  "    [:sel | BlockClosure canUnderstand: sel]. r} printString",
                  "(false true true forked )");
 
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-4.  After -run, the coverage plane went beside the screenshot
+     *  under the screenshot's name with a trailing .pbm made .cov -- and
+     *  under the screenshot's own name when it had no .pbm, so shot.PBM
+     *  was written and then truncated by 307,200 raw bytes with no
+     *  header.  The plane goes to shot.PBM.cov now, and the screenshot is
+     *  the P1 bitmap the run announced.  Before: `\0\0' and no .cov.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs9-gui4-XXXXXX";
+        char    command[2048];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for GUI-4\n");
+        } else {
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy ST_DISPLAY_FIT=off "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -screenshot %s/shot.PBM"
+                " -run %s/s.im 2000000 >/dev/null 2>&1;"
+                " head -c 2 %s/shot.PBM; echo; wc -c < %s/shot.PBM.cov)",
+                dir, dir, dir, dir, dir);
+            if (!bugs5_sys_output_has(dir, command, "P1\n307200")) {
+                ++st_test_failures;
+                printf("  FAIL GUI-4: -screenshot shot.PBM should leave a P1"
+                       " bitmap there and the coverage in shot.PBM.cov\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+#endif
+
     test_dialect = saved;
 }
 

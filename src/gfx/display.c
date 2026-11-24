@@ -1764,21 +1764,38 @@ GFX_set_cursor(st_oop form)
 /*
  *  The coverage plane beside a screenshot, so what the window would have
  *  shown can be looked at without a window.  Same discipline as the .pbm.
+ *
+ *  Named by putting .cov in place of a trailing .pbm, or after the whole
+ *  name when it has none, so it is never the screenshot's own name.  It
+ *  was: the .cov went in only for a name ending in exactly .pbm, and any
+ *  other -- shot.PBM, shot.pnm, shot -- was used as it stood, so the raw
+ *  plane truncated the bitmap just written and `wrote shot.PBM' was
+ *  printed over 307,200 bytes with no header; and the name was copied
+ *  into 512 bytes, so a longer one sent the plane to a name cut short
+ *  (Bugs09 GUI-4).
  */
 void
 GFX_write_coverage(const char *shot_path)
 {
-    char    path[512];
+    char   *path;
     FILE   *f;
     size_t  n;
 
     if (!shot_path || !coverage)
         return;
-    snprintf(path, sizeof path, "%s", shot_path);
-    n = strlen(path);
+    n = strlen(shot_path);
+    path = (char *) malloc(n + 5);
+    if (!path) {
+        fprintf(stderr, "st2026: no memory to name the coverage plane "
+                        "beside %s; not written\n", shot_path);
+        return;
+    }
+    memcpy(path, shot_path, n + 1);
     if (n > 4 && strcmp(path + n - 4, ".pbm") == 0)
-        snprintf(path + n - 4, 5, ".cov");
+        n -= 4;
+    memcpy(path + n, ".cov", 5);
     f = ST_fopen(path, "wb");
+    free(path);
     if (!f)
         return;
     fwrite(coverage, 1, (size_t) coverage_w * (size_t) coverage_h, f);
