@@ -7074,7 +7074,7 @@ bugs8_om1(void)
         "3 timesRepeat: [fin wait].\n"
         "('  OM-1: the handler''s work took ', t printString, ' ms, ', "
         "base printString, ' ms alone') displayNl.\n"
-        "^{r. answers asArray. t < (base * 5 + 2000)}\n",
+        "^{r. answers asArray}\n",
         4, out, sizeof out);
     ++st_test_checks;
     if (status < 0) {
@@ -7086,22 +7086,35 @@ bugs8_om1(void)
             printf("%.*s, %u collections\n",
                    (int) strcspn(strstr(out, "  OM-1: "), "\n"),
                    strstr(out, "  OM-1: "), collections);
-        expect(out, "==> (caught (told told told ) true )",
+        /*
+         *  The handler's time is printed and not compared.  It was held
+         *  to `base * 5 + 2000' ms, and that is the collection count in
+         *  other units: each whole-table collection stalls the handler
+         *  about 40 ms on top of the ~235 its printStrings take alone, so
+         *  the bound was crossed at about 73 collections, below the 85
+         *  allowed for them -- and a run on four CPUs beside a build made
+         *  78 and answered false, 3,352 ms against 3,155 (Bugs09 TESTS-1).
+         *  The count is the fault's signature, and it is checked below.
+         */
+        expect(out, "==> (caught (told told told ) )",
                "Bugs08 OM-1 the others are told while a handler runs");
         expect(out, "3 + 4 ==> 7", "Bugs08 OM-1 the pool carried on");
         /*
-         *  The bound is half the 170 the fault made, not a margin over the
-         *  26 an idle machine makes: how many collections the three
-         *  runaways pay depends on how far each gets while P1's handler
-         *  runs, and on a loaded machine that is further -- 47 was seen
-         *  once, beside a full build, and 45 failed it (Bugs08 TESTS-7).
-         *  The fault is a collection every few allocations, and 85 still
-         *  tells it from the fix.
+         *  The bound is set against the 170 the fault made, not as a
+         *  margin over the 26 an idle machine makes: how many collections
+         *  the three runaways pay depends on how far each gets while P1's
+         *  handler runs, which is scheduling.  47 was seen once beside a
+         *  full build, and 45 failed it (Bugs08 TESTS-7); restricted to
+         *  four CPUs, sixteen runs spread from 13 to 78, which 85 left a
+         *  margin of seven for (Bugs09 TESTS-1).  120 is as far under the
+         *  fault's 170 as it is over that 78, and the fault's count only
+         *  grows with load -- each collection it paid made the handler
+         *  slower, and a slower handler let the runaways pay more.
          */
         ++st_test_checks;
-        if (collections > 85) {
+        if (collections > 120) {
             ++st_test_failures;
-            printf("  FAIL Bugs08 OM-1: %u collections, want 85 or fewer\n",
+            printf("  FAIL Bugs08 OM-1: %u collections, want 120 or fewer\n",
                    collections);
         }
     }
