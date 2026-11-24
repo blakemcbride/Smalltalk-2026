@@ -2626,11 +2626,22 @@ effective_active_process(void)
  *  So the worker whose process has the lowest priority below the woken
  *  one's is asked to look (its row's `look'), and at its next bytecode
  *  boundary it puts its process back on its ready list and takes the
- *  highest, if that still outranks it (take_a_look).  Nobody is asked
- *  while a worker is idle: SCHED_sleep rings the idle workers' bell, and
- *  an idle worker takes the process, which is what it was waiting for.  Only on a
- *  wake -- a resume or a signal -- since that is when a process becomes
- *  ready behind running work; a yield or a wait looks at the lists itself.
+ *  highest, if that still outranks it (take_a_look).  Only on a wake --
+ *  a resume or a signal -- since that is when a process becomes ready
+ *  behind running work; a yield or a wait looks at the lists itself.
+ *
+ *  An idle worker does not excuse the ask (Bugs09 SCHED-1).  Nobody was
+ *  asked while any worker was idle, on the ground that SCHED_sleep rings
+ *  the idle workers' bell and an idle worker takes the process.  But the
+ *  bell wakes ONE idle worker per wake, and the worker counts as idle
+ *  until it has left its loop: two processes made ready at priority 5 --
+ *  `s signal. s signal', a timing pass resuming two Delays, the I/O
+ *  thread draining two sockets -- beside one idle worker and two running
+ *  priority 3, and the idle worker took the first while the second sat
+ *  on its list for the whole of a priority-3 run, 500 ms of 500, every
+ *  run.  The worker asked re-checks the lists before it gives anything
+ *  up (take_a_look), so when the idle worker got there first the ask
+ *  costs one look and nothing more.
  */
 static void
 ask_a_lower_worker_to_look(int woken)
@@ -2641,8 +2652,6 @@ ask_a_lower_worker_to_look(int woken)
     unsigned    in_use = ST_load_relaxed(&hands_in_use);
     unsigned    i;
 
-    if (ST_load_relaxed(&idle_workers) > 0)
-        return;
     for (i = 0; i < in_use; ++i) {
         st_hands   *h = &hands[i];
         int         priority;

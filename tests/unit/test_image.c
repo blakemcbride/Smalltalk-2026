@@ -24650,6 +24650,51 @@ test_bugs9_medium(void)
         }
     }
 
+    /*
+     *  SCHED-1.  A wake asked a lower-priority worker to look at the ready
+     *  lists only when no worker was idle, and the bell wakes one idle
+     *  worker per wake: two processes woken at priority 5 beside one idle
+     *  worker and two running priority-3 loops, and the second waited the
+     *  whole 500 ms of a loop.  On four workers, three runs; each wants
+     *  the second woken process to start within 250 ms.  Before: two runs
+     *  in three answered `latencies (0 500 )'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[1400];
+        char        path[600];
+
+        snprintf(path, sizeof path, "%s/sched1.st", dir);
+        bugs9_write(path,
+            "| s lat t0 done e |\n"
+            "s := Semaphore new.\n"
+            "done := Semaphore new.\n"
+            "lat := Array new: 2.\n"
+            "1 to: 2 do: [:i | [ | end | end := Time millisecondClockValue + 3000.\n"
+            "    [Time millisecondClockValue < end] whileTrue. done signal] forkAt: 3].\n"
+            "1 to: 2 do: [:i | [ | end | s wait. lat at: i put: Time millisecondClockValue - t0.\n"
+            "    end := Time millisecondClockValue + 500.\n"
+            "    [Time millisecondClockValue < end] whileTrue. done signal] forkAt: 5].\n"
+            "(Delay forMilliseconds: 200) wait.\n"
+            "Processor activeProcess priority: 6.\n"
+            "t0 := Time millisecondClockValue.\n"
+            "s signal. s signal.\n"
+            "e := Time millisecondClockValue + 1000.\n"
+            "[Time millisecondClockValue < e] whileTrue.\n"
+            "4 timesRepeat: [done wait].\n"
+            "((lat at: 2) < 250 ifTrue: ['sched1 prompt'] ifFalse: ['sched1 late ', lat printString]) displayNl\n");
+        snprintf(command, sizeof command,
+            "{ for i in 1 2 3; do " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s/base.im"
+            " -workers 4 \"$(cat %s)\"; done; } 2>&1 | grep -c 'sched1 prompt'", dir, path);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command, "3\n")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL SCHED-1: a second process woken beside one idle"
+                   " worker should not wait for a lower priority (output in"
+                   " %s/out.txt)\n", dir);
+        }
+    }
+
     test_dialect = saved;
 }
 
