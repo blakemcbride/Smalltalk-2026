@@ -898,11 +898,11 @@ base_name_of(const char *path)
  *  the save that wrote the image noted it in ChangesFileStamps' fourth
  *  element, which snapshotAs: does when it saves under a name whose
  *  first spelling is not the file it logs into (see
- *  SystemDictionary>>changesCopyFor:).  Last components are compared, since
- *  a name was written from wherever the image was run; and the file must
- *  be there.  Otherwise the first spelling wins as it always has: an image
- *  run where it was bootstrapped, or copied by hand together with its
- *  changes file, names the first.
+ *  SystemDictionary>>changesCopyFor:aside:).  Last components are
+ *  compared, since a name was written from wherever the image was run;
+ *  and the file must be there.  Otherwise the first spelling wins as it
+ *  always has: an image run where it was bootstrapped, or copied by hand
+ *  together with its changes file, names the first.
  *
  *  The lock taken on the first spelling before the image was read
  *  (hold_the_changes_file) moves onto the second; another st2026 holding

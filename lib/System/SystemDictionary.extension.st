@@ -680,30 +680,48 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 (Bugs08 FILES-7; see changesCopyFor:).  Set under Delay's lock with
 	 the file's name, so a second process's snapshot cannot write it into
 	 this one's image, and cleared with the lock, in this run and in the
-	 run that resumes, which has been handed its file by then."
-	| justSnapped imageFile finalizer socket clocks held stamps copy |
+	 run that resumes, which has been handed its file by then.
+
+	 And the copy is made aside, as `<prefix>.changes.saving', and put in
+	 the place of `<prefix>.changes' only once primitive 97 has answered
+	 that the image is written (Bugs09 FILES-1).  It was written straight
+	 over `<prefix>.changes' before the image -- which is the changes file
+	 of the image already at `<prefix>.im' whenever that one was saved
+	 under the name -- and primitive 97 keeps the old image when it fails
+	 (a full disk, an fsync error, a worker that would not park); so a
+	 failed snapshot left the old image reading its source from this
+	 image's history, another method's text at each of its offsets.  A
+	 snapshot that fails now takes its copy away again and leaves the pair
+	 on disk as it was.  Between the image's rename and the copy's there
+	 is still an instant in which the pair disagree; it is two renames in
+	 one directory, where it was the whole of the image's write."
+	| justSnapped imageFile finalizer socket clocks held stamps copy aside |
 	Cursor execute show.
 	self logChange: '''----SNAPSHOT----'''.
 	Disk == nil ifFalse:
 		[imageFile := Disk fileClass new.
 		 imageFile fileName: (Disk pathFor: imageFilePrefix , '.im').
-		 self copyChangesFileTo: imageFilePrefix , '.changes'.
-		 copy := self changesCopyFor: imageFilePrefix].
+		 aside := self changesCopyAsideFor: imageFilePrefix , '.changes'.
+		 copy := self changesCopyFor: imageFilePrefix aside: aside].
 	self releaseExternalViews.
 	Transcript cr; show: 'Snapshot at: ', Time dateAndTimeNow printString.
 	clocks := Delay snapshotClocks.
 	held := Array new: 1.
 	stamps := self changesFileStamps.
-	[Delay preSnapshot: held.
+	[[Delay preSnapshot: held.
 	 Cursor wait show.
 	 "Name the file for primitive 97, which is how beSnapshotFile and
 	  snapshotPrimitive are one mechanism split across two sends."
 	 imageFile == nil ifFalse: [imageFile beSnapshotFile. stamps at: 4 put: copy].
 	 justSnapped := self snapshotPrimitive isNil.
+	 (justSnapped and: [aside notNil]) ifTrue: [
+		self putChangesCopy: aside in: imageFilePrefix , '.changes'].
 	 justSnapped & quitIfTrue ifTrue: [self quitPrimitive]]
 		ensure: [(held at: 1) == true ifTrue: [
 			stamps at: 4 put: nil.
-			Delay postSnapshot: (justSnapped == true ifFalse: [clocks])]].
+			Delay postSnapshot: (justSnapped == true ifFalse: [clocks])]]]
+		ifCurtailed: [(justSnapped ~~ true and: [aside notNil])
+			ifTrue: [self removeChangesCopy: aside]].
 	(justSnapped and: [imageFile notNil])
 		ifTrue: [self noteChangesSavedAs: imageFilePrefix].
 	justSnapped ifFalse: [
@@ -910,7 +928,50 @@ SystemDictionary >> noteChangesSavedAs: imageFilePrefix [
 ]
 
 { #category : '*System-Snapshot' }
-SystemDictionary >> changesCopyFor: imageFilePrefix [
+SystemDictionary >> changesCopyAsideFor: newFileName [
+	"Copy the changes file beside newFileName, as newFileName, '.saving',
+	 for snapshotAs:thenQuit: to put in newFileName's place once the image
+	 is written (Bugs09 FILES-1); answer the copy's name, or nil when
+	 nothing was copied -- no changes file, or newFileName is the changes
+	 file itself, the two cases copyChangesFileTo: copies nothing in.  A
+	 copy that fails part way -- a full disk -- is taken away, and
+	 newFileName has not been touched."
+	| changes target aside |
+	SourceFiles == nil ifTrue: [^nil].
+	changes := SourceFiles at: 2.
+	(changes isKindOf: FileStream) ifFalse: [^nil].
+	target := Disk pathFor: newFileName.
+	target = changes name ifTrue: [^nil].
+	((Disk includesKey: target)
+		and: [(Disk realPathNamed: target) = (Disk realPathNamed: changes name)])
+		ifTrue: [^nil].
+	aside := target , '.saving'.
+	[self copyChangesFileTo: aside] ifCurtailed: [self removeChangesCopy: aside].
+	^aside
+]
+
+{ #category : '*System-Snapshot' }
+SystemDictionary >> putChangesCopy: aside in: newFileName [
+	"The copy changesCopyAsideFor: made, put in newFileName's place in one
+	 step -- see PosixFileDirectory>>replaceFileNamed:with:.  Sent in the
+	 run that has just written the image, and in no other."
+	| file |
+	file := Disk fileClass new.
+	file fileName: aside.
+	Disk replaceFileNamed: newFileName with: file
+]
+
+{ #category : '*System-Snapshot' }
+SystemDictionary >> removeChangesCopy: aside [
+	"The copy changesCopyAsideFor: made, taken away because the snapshot
+	 it was made for did not happen.  Quietly: it may never have been
+	 made, and the error that stopped the snapshot is the one to report."
+	[(Disk includesKey: aside) ifTrue: [Disk doPrimitive: 1 arg1: aside arg2: nil]]
+		on: Error do: [:e | e return: nil]
+]
+
+{ #category : '*System-Snapshot' }
+SystemDictionary >> changesCopyFor: imageFilePrefix aside: asideOrNil [
 	"The copy of the changes file snapshotAs: has just written beside the
 	 image it is about to save as imageFilePrefix, '.im', when a start of
 	 that image has to be told to open it; nil when it does not.
@@ -924,13 +985,17 @@ SystemDictionary >> changesCopyFor: imageFilePrefix [
 	 methods point into, and the image written has to say so: without
 	 this, its methods read their source from the earlier image's file, at
 	 offsets meaning nothing there (Bugs08 FILES-7).  saveAs: has made the
-	 copy this image's own, and the image names it; it is answered too."
+	 copy this image's own, and the image names it; it is answered too.
+
+	 asideOrNil is the copy changesCopyAsideFor: has made, not yet in
+	 its place: the name answered is the place it will have (Bugs09
+	 FILES-1)."
 	| changes copy first mine |
 	SourceFiles == nil ifTrue: [^nil].
 	changes := SourceFiles at: 2.
 	(changes isKindOf: FileStream) ifFalse: [^nil].
 	copy := Disk pathFor: imageFilePrefix , '.changes'.
-	(Disk includesKey: copy) ifFalse: [^nil].
+	(asideOrNil notNil or: [Disk includesKey: copy]) ifFalse: [^nil].
 	first := Disk pathFor: imageFilePrefix , '.im.changes'.
 	mine := Disk realPathNamed: changes name.
 	((Disk includesKey: first) and: [(Disk realPathNamed: first) = mine])

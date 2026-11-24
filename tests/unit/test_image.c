@@ -1202,8 +1202,14 @@
  *  3750 -> 3751 with Bugs09 NET-1:
  *  RestDispatcher>>failedCheck:for:method:in:, which answers a login re-
  *  check that raised anything but a RestError in the envelope.
+ *
+ *  3751 -> 3754 with Bugs09 FILES-1:
+ *  SystemDictionary>>changesCopyAsideFor:, putChangesCopy:in: and
+ *  removeChangesCopy:, so that snapshotAs: puts the changes file it saves
+ *  beside an image in place only once the image is written
+ *  (changesCopyFor: became changesCopyFor:aside:).
  */
-#define LIB_METHODS             3751
+#define LIB_METHODS             3754
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4033,8 +4039,11 @@ test_browsing(void)
      *
      *  3467827 -> 3469532 with Bugs09 NET-1:
      *  RestDispatcher>>failedCheck:for:method:in: and why.
+     *
+     *  3469532 -> 3472512 with Bugs09 FILES-1: the copy made aside, and
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3469532);
+    check_integer("(SourceFiles at: 1) contents size", 3472512);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24240,12 +24249,71 @@ test_bugs9_high(void)
     }
 }
 
+static int  bugs9_keep;         /*  a check failed: its directory stays  */
+
+/*
+ *  A directory of this run for the tenth audit's checks that run the
+ *  binary, and an image in it that evaluates its first argument --
+ *  bugs8l_5b_image's, made once and shared.  Answers the directory, or
+ *  NULL (and a failed check) when the image could not be made.
+ */
+static char bugs9_dir[512];
+static int  bugs9_made = -1;
+
+static const char *
+bugs9_image_dir(void)
+{
+    char       *dir = bugs9_dir;
+    char        command[1400];
+
+    if (bugs9_made < 0) {
+        snprintf(bugs9_dir, sizeof bugs9_dir, "%s/bugs9-XXXXXX", st_test_dir());
+        bugs9_made = mkdtemp(dir) != NULL;
+        if (bugs9_made) {
+            snprintf(command, sizeof command,
+                     ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile " PROFILE
+                     " -startup \"Compiler evaluate: (Smalltalk arguments isEmpty"
+                     " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])\""
+                     " -o %s/base.im >%s/base.txt 2>&1", dir, dir);
+            bugs9_made = system(command) == 0;
+        }
+        if (!bugs9_made) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL bugs9: cannot make an image in %s\n", dir);
+        }
+    }
+    return bugs9_made ? dir : NULL;
+}
+
+/*  That directory, if it was made, without making it.  */
+static const char *
+bugs9_image_dir_if_made(void)
+{
+    return bugs9_made > 0 ? bugs9_dir : NULL;
+}
+
+/*  The directory bugs9_image_dir made, removed unless a check failed.  */
+static void
+bugs9_cleanup(void)
+{
+    const char *dir = bugs9_image_dir_if_made();
+    char        command[600];
+
+    if (dir && !bugs9_keep) {
+        snprintf(command, sizeof command, "rm -rf %s", dir);
+        (void) system(command);
+    }
+}
+
 /*
  *  The tenth audit's medium findings (.blake/Bugs09.txt), one block each.
  */
 static void
 test_bugs9_medium(void)
 {
+    const char *dir;
+
     /*
      *  KERNA-1.  Bugs08 KERNA-11 sized Dictionary>>select: and , by their
      *  contents, n * 4 // 3 + 2, and 1983's IdentityDictionary class>>new:
@@ -24295,6 +24363,57 @@ test_bugs9_medium(void)
                  "^{r. out at: '_Success'. out at: '_ErrorCode'. "
                  "  (srv userCache findUser: u uuid) notNil} printString",
                  "('answered' false -1 true )");
+
+    /*
+     *  FILES-1.  snapshotAs: copied its changes file over <prefix>.changes
+     *  BEFORE primitive 97 wrote the image, so a snapshot that then failed
+     *  kept the old <prefix>.im and gave it this image's history: A's k1
+     *  read B's q1.  The copy is made as .changes.saving and put in place
+     *  only once the image is written.  B's snapshot over A fails here
+     *  because a.im.tmp, primitive 97's temporary, is a directory.
+     *  Before: `a.changes CHANGED' and `q1 "image B method 1 ...'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[4096];
+
+        snprintf(command, sizeof command,
+            "(D=%s/f1; mkdir $D && for i in mk b; do cp %s/base.im $D/$i.im"
+            " && : >$D/$i.im.changes || exit 1; done;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/mk.im -workers 2"
+            " \"Object subclass: #SvA instanceVariableNames: '' classVariableNames:"
+            " '' poolDictionaries: '' category: 'Sv'. 1 to: 20 do: [:i | (Smalltalk"
+            " at: #SvA) compile: 'k', i printString, ' \\\"image A method ', i"
+            " printString, '\\\" ^', i printString classified: 'x']. (Smalltalk"
+            " saveAs: '$D/a' thenQuit: true) ifFalse: [Compiler evaluate:"
+            " Smalltalk arguments first]\" >/dev/null 2>&1;"
+            " cp $D/a.changes $D/a.changes.orig; mkdir $D/a.im.tmp;"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/b.im -workers 2"
+            " \"Object subclass: #SvB instanceVariableNames: '' classVariableNames:"
+            " '' poolDictionaries: '' category: 'Sv'. 1 to: 20 do: [:i | (Smalltalk"
+            " at: #SvB) compile: 'q', i printString, ' \\\"image B method ', i"
+            " printString, ' with other text\\\" ^', i printString classified: 'x']."
+            " ([Smalltalk snapshotAs: '$D/a' thenQuit: false. 'snap ok'] on: Error"
+            " do: [:e | 'snap ERR']) displayNl\" 2>&1;"
+            " rmdir $D/a.im.tmp 2>/dev/null;"
+            " cmp -s $D/a.changes $D/a.changes.orig && echo 'a.changes unchanged';"
+            " [ -e $D/a.changes.saving ] || echo 'nothing left aside';"
+            " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/a.im -workers 2"
+            " \"#(k1 k20) do: [:s | ([((Smalltalk at: #SvA) compiledMethodAt: s)"
+            " getSource asString] on: Error do: [:e | 'ERR']) displayNl]\")",
+            dir, dir);
+        ++st_test_checks;
+        if (!(bugs5_sys_output_has(dir, command, "snap ERR")
+              && bugs8n_output_has(dir, "a.changes unchanged")
+              && bugs8n_output_has(dir, "nothing left aside")
+              && bugs8n_output_has(dir, "k1 \"image A method 1\" ^1")
+              && bugs8n_output_has(dir, "k20 \"image A method 20\" ^20"))) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL FILES-1: a snapshot that fails should leave the"
+                   " image it would have replaced reading its own changes file"
+                   " (output in %s/out.txt)\n", dir);
+        }
+    }
 }
 
 int
@@ -24476,6 +24595,7 @@ main(void)
     test_bugs8l_6b();
     test_bugs9_high();
     test_bugs9_medium();
+    bugs9_cleanup();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();
