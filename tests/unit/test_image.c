@@ -1262,8 +1262,10 @@
  *
  *  3774 -> 3776 with Bugs09 KERNB-2: Unwind class>>initialize and Unwind
  *  class>>lock
+ *
+ *  3776 -> 3777 with Bugs09 KERNB-5: Monitor>>storeOn:
  */
-#define LIB_METHODS             3776
+#define LIB_METHODS             3777
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4173,8 +4175,10 @@ test_browsing(void)
      *  3511118 -> 3511745 with Bugs09 KERNB-3:
      *  hasReturnedFromCurtailedReceiver takes BlockContext>>ifCurtailed:
      *  too
+     *
+     *  3511745 -> 3512457 with Bugs09 KERNB-5: Monitor>>storeOn:
      */
-    check_integer("(SourceFiles at: 1) contents size", 3511745);
+    check_integer("(SourceFiles at: 1) contents size", 3512457);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25440,6 +25444,22 @@ test_bugs9_low(void)
                  "^(rows first = rows last) printString, ' ', "
                  "rows last printString",
                  "true (1 1 1 1 1 0 0 0 0 0 )");
+
+    /*
+     *  KERNB-5.  A Monitor kept a Process of its own in owner and stored
+     *  with Object>>storeOn:, so one that any process was inside wrote that
+     *  Process, whose storeString is its whole stack, and did not finish;
+     *  a SharedQueue another worker was putting into did the same.  It
+     *  stores as a free Monitor now, held or not, and reads back as one
+     *  that can be entered.
+     */
+    check_string("| m s held q | m := Monitor new. "
+                 "held := m critical: [m storeString]. "
+                 "s := Compiler evaluate: held. "
+                 "q := SharedQueue new. q nextPut: 3. "
+                 "^{held. m storeString. s class name. s critical: [#entered]. "
+                 "  (Compiler evaluate: q storeString) next} printString",
+                 "('(Monitor new)' '(Monitor new)' Monitor entered 3 )");
 
     test_dialect = saved;
 }

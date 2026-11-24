@@ -393,3 +393,19 @@ Monitor >> isHeldByActiveProcess [
 	me := Processor activeProcess.
 	^me notNil and: [owner == me]
 ]
+
+{ #category : 'printing' }
+Monitor >> storeOn: aStream [
+	"`(Monitor new)': a free Monitor, whatever state I am in, as
+	 Mutex>>storeOn: stores a free Mutex and for the same reason.
+
+	 Object>>storeOn: wrote my instance variables, and owner is a Process
+	 of my own, outside my Mutex: a Monitor any process was inside wrote
+	 that process, whose storeString is its whole stack and did not
+	 finish in three seconds -- and so did a SharedQueue or a Promise
+	 whenever another worker happened to be in nextPut: or fulfill:
+	 (Bugs09 KERNB-5).  Who is inside, how deep, and who waits are facts
+	 about running processes, not something an expression can make
+	 again; the copy a reader gets is a Monitor of its own."
+	aStream nextPutAll: '(Monitor new)'
+]
