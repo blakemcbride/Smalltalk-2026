@@ -761,8 +761,11 @@ test_tls_close_notice(void)
     /*
      *  And HttpClient, in the real binary: the cut body raises, the one
      *  ended with the notice is answered.  Before: `('{"balance": 1000'
-     *  '{"balance": 1000' )'.
+     *  '{"balance": 1000' )'.  Not under OM=bb, whose binary cannot
+     *  bootstrap an image; the checks above are the socket layer's, which
+     *  is the same under both.
      */
+#ifdef ST_OM_MT
     if (access(st_test_binary(), X_OK) == 0) {
         static char command[2048];
         static char output[4096];
@@ -791,6 +794,7 @@ test_tls_close_notice(void)
         }
         remove(out);
     }
+#endif
     tls_server_stop();
 }
 
