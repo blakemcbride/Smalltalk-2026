@@ -3518,8 +3518,12 @@ test_sunit(void)
      *  579 -> 580 with Bugs08 DOCS-3's one in HttpResponseTest: every
      *  status JSON-RPC-Server and Rest-Server answer with, read from their
      *  source, has its reason phrase.
+     *
+     *  580 -> 581 with Bugs09 NET-6's one in RestServerTest: a service
+     *  whose file is deleted from a running server is withdrawn, and read
+     *  again when the file is put back.
      */
-    check_integer("TestCase allTests tests size", 580);
+    check_integer("TestCase allTests tests size", 581);
 
     /*
      *  And the three buckets, from the outside as well as from within
