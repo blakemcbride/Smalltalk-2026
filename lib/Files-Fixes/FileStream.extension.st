@@ -266,7 +266,32 @@ FileStream >> read: pageNumber [
 	 hundred and eighty lines cut in two.  Every other page I leave --
 	 going back, or further on -- is written as before; what comes next
 	 there is a read or a page put back in place, and the bytes would be
-	 sent at once anyway."
+	 sent at once anyway.
+
+	 And a stream that has not written writes nothing here (Bugs09
+	 FILES-2).  The writing arm was taken whenever `self writing', which
+	 answers true for a stream that was never given a mode -- what
+	 oldFileNamed: and fileNamed: answer -- so positioning one past the
+	 end filled the page it left to 512 bytes and wrote it, and
+	 readOrAddPageNumber: wrote every page between: `(FileStream
+	 oldFileNamed: f) position: 700; close' left a 300-byte file 512
+	 bytes long, `position: 3000' 2,560, and going back from past the end
+	 wrote the page left there too, so `position: 700; position: 100'
+	 left it 700.  The stream never wrote, so close neither flushed nor
+	 shortened, and the file kept whatever the page turns had made it.
+	 That broke Bugs5 FILES-1's rule -- a stream that was only read
+	 leaves its file as it found it -- by the one route the rule had not
+	 closed.  POSIX agrees: an lseek past the end with no write leaves the
+	 file alone.
+
+	 So a stream with no mode reads the page it goes to, and past the end
+	 of the file, where there is no page to read, it stands on an empty
+	 one that is only in memory: its position is where it was asked to
+	 be, atEnd is true, size is still the file's (see size), and nothing
+	 is on the disk.  If it then writes, setMode: takes it back to the
+	 last page of the file and positions it again as a writer, through
+	 the writing arm here, so the gap is made by the write it belongs to
+	 and the file comes out byte for byte as it did before."
 	| p |
 	pageNumber < 1 ifTrue: [^nil].
 	closed ifTrue: [
@@ -281,7 +306,7 @@ FileStream >> read: pageNumber [
 		position := page dataBeginning.
 		^self].
 	"current page has wrong page number or is empty (possibly from error)"
-	self writing
+	(rwmode notNil and: [self writing])
 		ifTrue: [
 			((pageNumber > page pageNumber and: [page isFull == false])
 				ifTrue: [
@@ -299,9 +324,80 @@ FileStream >> read: pageNumber [
 			p pageNumber = pageNumber ifFalse: [
 				"read it or create it"
 				p := page readOrAddPageNumber: pageNumber]]
-		ifFalse: [p := page readPageNumber: pageNumber].
+		ifFalse: [
+			p := page readPageNumber: pageNumber.
+			(p isNil and: [rwmode isNil]) ifTrue: [
+				"past the end, never written: an empty page in memory"
+				p := page.
+				p pageNumber: pageNumber.
+				p size: 0]].
 	p isNil ifTrue: [^nil].
 	(page := p) asFileStream: self
+]
+
+{ #category : '*Files-Fixes' }
+FileStream >> fixEnd [
+	"Move the end of my page out to my position, if I have written.
+
+	 1983's asked `self writing', which is true for a stream that was never
+	 given a mode, so a stream that had only been positioned past its data
+	 took the position for the end of the data: size answered it, a read
+	 from the beginning answered zeros up to it, and a page turn after it
+	 wrote them to the disk (Bugs09 FILES-2; see read:).  A stream that
+	 has not written has no data past what it read."
+	((rwmode notNil and: [self writing]) and: [position > page dataEnd])
+		ifTrue: [page dataEnd: (readLimit := position)]
+]
+
+{ #category : '*Files-Fixes' }
+FileStream >> size [
+	"The size of my file in characters.
+
+	 1983's, but for a stream that has not written and stands past the end
+	 of its file, on the empty page read: gives it there (Bugs09 FILES-2).
+	 That page is my last as lastPage counts, so 1983's answer was its
+	 page number times the page size -- 512 for a 300-byte file positioned
+	 at 700 -- and the size of the file is the file's.  A writer on a page
+	 past the end is answered as before: its page is where its data is."
+	self reopen.
+	self fixEnd.
+	(page lastPage
+	 and: [rwmode notNil or: [page pageNumber <= self file lastPageNumber]])
+		ifTrue: [^page pageNumber - 1 * page dataSize + page size].
+	^self file characterSize
+]
+
+{ #category : '*Files-Fixes' }
+FileStream >> setMode: m [
+	"Take the mode m, flushing first when I leave a writing mode for one
+	 that cannot write -- 1983's -- and, if this is my first writing mode
+	 and I stand past the end of my file, position me again as a writer.
+
+	 A stream that has not written goes past the end of its file without
+	 writing anything (Bugs09 FILES-2; see read:), onto a page that is
+	 only in memory.  A write there could not be put on the disk: the
+	 page after the last is the only one PosixFile>>write: may add, and
+	 the bytes between the end of the file and my position were never
+	 made.  So before the mode is set I go back to the file's last page,
+	 reading it as a stream with no mode does, and after it I go back to
+	 where I was, now as a writer: read: fills the last page and writes
+	 the pages between, exactly as 1983's positioning did, at the moment
+	 a write is about to need them."
+	| last target |
+	last := self file lastPageNumber.
+	(rwmode isNil
+	 and: [(m bitAnd: Write) = Write
+	 and: [last notNil
+	 and: [page pageNumber > last]]]) ifTrue: [
+		target := self position.
+		self read: (last max: 1)].
+	rwmode = m ifFalse: [
+		(rwmode == nil or: [(rwmode bitAnd: Write) = 0 or: [(m bitAnd: Write) = Write]])
+			ifTrue: [rwmode := m]
+			ifFalse: [
+				self flush.
+				rwmode := m]].
+	target isNil ifFalse: [self position: target]
 ]
 
 { #category : '*Files-Fixes' }

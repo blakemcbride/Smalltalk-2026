@@ -1221,8 +1221,12 @@
  *
  *  3757 -> 3758 with Bugs09 SCHED-3: Process>>isInTimingSection, so that
  *  suspend lets a process finish Delay's AccessProtect section first.
+ *
+ *  3758 -> 3761 with Bugs09 FILES-2: FileStream>>fixEnd, size and
+ *  setMode:, so that a stream that has not written writes nothing when it
+ *  is positioned past the end of its file.
  */
-#define LIB_METHODS             3758
+#define LIB_METHODS             3761
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4073,8 +4077,12 @@ test_browsing(void)
      *
      *  3482433 -> 3483005 with Bugs09 INTERP-1: send:to:with:super: gives
      *  doesNotUnderstand: an Array of arguments, and why.
+     *
+     *  3483005 -> 3487295 with Bugs09 FILES-2: FileStream's fixEnd, size
+     *  and setMode:, and read:'s comment on a stream that has not
+     *  written.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3483005);
+    check_integer("(SourceFiles at: 1) contents size", 3487295);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24801,6 +24809,55 @@ test_bugs9_lowmed(void)
                  "Smalltalk removeClassNamed: #Bugs9I1Fwd. "
                  "^r printString",
                  "(true 7 Array Array true 7 Array )");
+
+    /*
+     *  FILES-2.  A stream that had not written -- what oldFileNamed:
+     *  answers -- wrote the page it left whenever it was positioned past
+     *  the end of its file, filled to 512 bytes, and every page between:
+     *  a 300-byte file positioned at 700 and closed was left 512 bytes
+     *  long, at 3000 2,560, and size, or going back from past the end,
+     *  wrote more.  It writes nothing now unless it writes; a writer
+     *  positioned past the end still makes the gap, the same bytes as
+     *  before (the last two).  Before: ((512 212 ) (2560 2260 ) (true
+     *  (1024 724 ) ) ((700 $a 101 ) (700 400 ) ) ($a (5000 3900 ) ) (702
+     *  400 ) (3002 2700 ) ).
+     */
+    {
+        static char expression[4096];
+        char        path[64];
+        int         fd;
+
+        snprintf(path, sizeof path, "/tmp/bugs9-f2-XXXXXX");
+        fd = mkstemp(path);
+        if (fd >= 0) {
+            close(fd);
+            snprintf(expression, sizeof expression,
+                "| f mk rd out s r | f := '%s'. "
+                "mk := [:n | | w | Disk removeKey: f. w := FileStream newFileNamed: f. "
+                "  w nextPutAll: (String new: n withAll: $a). w close]. "
+                "rd := [| t c | t := FileStream oldFileNamed: f. t readOnly. "
+                "  c := t next: 100000. t close. "
+                "  {c size. (c select: [:ch | ch value = 0]) size}]. "
+                "out := OrderedCollection new. "
+                "#(700 3000) do: [:p | mk value: 300. s := FileStream oldFileNamed: f. "
+                "  s position: p. s close. out add: rd value]. "
+                "mk value: 300. s := FileStream oldFileNamed: f. s skip: 1500. "
+                "  r := s atEnd. s close. out add: {r. rd value}. "
+                "mk value: 300. s := FileStream oldFileNamed: f. s position: 700. "
+                "  r := s size. s position: 100. r := {r. s next. s position}. s close. "
+                "  out add: {r. rd value}. "
+                "mk value: 1100. s := FileStream oldFileNamed: f. "
+                "  s position: 5000; position: 1099. r := s next. s close. "
+                "  out add: {r. rd value}. "
+                "#(700 3000) do: [:p | mk value: 300. s := FileStream oldFileNamed: f. "
+                "  s position: p. s nextPutAll: 'xy'. s close. out add: rd value]. "
+                "Disk removeKey: f. ^out asArray printString", path);
+            check_string(expression,
+                "((300 0 ) (300 0 ) (true (300 0 ) ) ((300 $a 101 ) (300 0 ) ) "
+                "($a (1100 0 ) ) (702 400 ) (3002 2700 ) )");
+            unlink(path);
+        }
+    }
 
     test_dialect = saved;
 }
