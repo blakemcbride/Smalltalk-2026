@@ -154,7 +154,9 @@ HttpResponse >> headerAt: aName put: aValue [
 
 	 The name is held to RFC 7230's rule more tightly than the value: a
 	 space or a colon in a field name makes a line that parses as something
-	 else at the other end, and there is no legitimate one."
+	 else at the other end, and there is no legitimate one.  And the three
+	 headers the server writes itself -- Content-Length, Transfer-Encoding
+	 and Connection -- raise too; see checkHeaderName:value:."
 	self checkHeaderName: aName value: aValue.
 	headers := headers reject: [:pair | pair key asLowercase = aName asLowercase].
 	headers add: aName -> aValue
@@ -162,12 +164,30 @@ HttpResponse >> headerAt: aName put: aValue [
 
 { #category : 'private' }
 HttpResponse >> checkHeaderName: aName value: aValue [
-	"Raise unless the two can be written as one header line.  See
-	 headerAt:put: for why this raises rather than repairs."
+	"Raise unless the two can be written as one header line, and one the
+	 server does not write itself.  See headerAt:put: for why this raises
+	 rather than repairs.
+
+	 Content-Length, Transfer-Encoding and Connection are the server's.
+	 writeOn:keepAlive: writes the length of the body it sends and whether
+	 the connection stays open, and wrote a handler's beside them, so a
+	 handler that set any of the three sent two: `Content-Length: 5' and
+	 `Content-Length: 3' in one reply, which RFC 9112 makes an
+	 unrecoverable error for the recipient (a proxy answers 502), or
+	 `Transfer-Encoding: chunked' over a body that is not chunked, which
+	 the client then reads as chunk sizes (Bugs09 NET-2).  Refused, as
+	 HttpClient refuses the same three on a request (Bugs08 NET-20): the
+	 length is always the body's, a HEAD gets the GET's length from the
+	 connection, and whether to keep the connection is the server's
+	 decision.  Checked here, so headerAt:put: and the check at the wire
+	 both refuse a header added to `headers' directly."
 	| text |
 	(aName isNil or: [aName isEmpty]) ifTrue: [^self error: 'a header has no name'].
 	(aName anySatisfy: [:c | c asInteger <= 32 or: [c asInteger = 127 or: [c = $:]]])
 		ifTrue: [^self error: 'not a header name: ', aName printString].
+	(#('content-length' 'transfer-encoding' 'connection') includes: aName asLowercase)
+		ifTrue: [^self error: 'the server writes ', aName,
+			' itself: it frames every response and decides whether the connection stays open'].
 	text := aValue asString.
 	(text anySatisfy: [:c | c asInteger = 13 or: [c asInteger = 10 or: [c asInteger = 0]]])
 		ifTrue: [^self error: 'the value of the header ', aName,

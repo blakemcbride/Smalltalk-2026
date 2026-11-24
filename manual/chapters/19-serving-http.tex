@@ -133,6 +133,9 @@ A header value holding a carriage return, a line feed or a NUL raises, and so
 does a header name holding whitespace or a colon. A handler that copies a
 request parameter into a \ct{Location} therefore gets a 500 and a line on
 standard error, rather than a reply carrying a second header the client wrote.
+\ct{Content-Length}, \ct{Transfer-Encoding} and \ct{Connection} raise too:
+the server writes those three itself, from the body it sends and from
+whether the connection stays open.
 
 \begin{stnote}[What the parser refuses]
 The stream is a stranger's, so every reading is bounded. A line over 8,192

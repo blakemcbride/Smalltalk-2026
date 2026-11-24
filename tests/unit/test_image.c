@@ -4084,8 +4084,11 @@ test_browsing(void)
      *
      *  3487295 -> 3488140 with Bugs09 FILES-4: getSource reads its
      *  trailer under the source-file lock, and why.
+     *
+     *  3488140 -> 3489425 with Bugs09 NET-2: HttpResponse refuses the
+     *  three framing headers, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3488140);
+    check_integer("(SourceFiles at: 1) contents size", 3489425);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24930,6 +24933,28 @@ test_bugs9_lowmed(void)
                    " should read the method's own text (output in %s/out.txt)\n", dir);
         }
     }
+
+    /*
+     *  NET-2.  A handler that set Content-Length, Transfer-Encoding or
+     *  Connection on its HttpResponse sent it beside the server's own:
+     *  two Content-Lengths in one reply, or chunked over a body that was
+     *  not.  The three raise now, set through headerAt:put: or added to
+     *  headers directly, as HttpClient's do on a request; any other
+     *  header is still set.  Before: ('set' 'set' 'set' 'written' 'set' ).
+     */
+    check_string("| r | r := OrderedCollection new. "
+                 "#('Content-Length' 'transfer-encoding' 'CONNECTION') do: [:n | "
+                 "  r add: ([(HttpResponse text: 'hello') headerAt: n put: '3'. 'set'] "
+                 "    on: Error do: [:e | e return: (e messageText copyFrom: 1 to: 17)])]. "
+                 "r add: ([| resp | resp := HttpResponse text: 'hello'. "
+                 "  resp headers add: 'Content-Length' -> '3'. "
+                 "  resp writeOn: (WriteStream on: String new) keepAlive: true. 'written'] "
+                 "    on: Error do: [:e | e return: 'refused']). "
+                 "r add: ([(HttpResponse text: 'hello') headerAt: 'Location' put: '/x'. 'set'] "
+                 "    on: Error do: [:e | e return: 'refused']). "
+                 "^r asArray printString",
+                 "('the server writes' 'the server writes' 'the server writes' "
+                 "'refused' 'set' )");
 
     test_dialect = saved;
 }

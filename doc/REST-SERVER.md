@@ -375,7 +375,10 @@ NUL, and a header name holding whitespace or a colon, raise — so a handler tha
 copies request data into a `Location` or a `Set-Cookie` gets a 500 and a line on
 standard error rather than a reply with headers of the client's choosing. The
 refusal is deliberate: stripping the line ending would leave a redirect to a URL
-the handler did not write, with nothing anywhere saying so.
+the handler did not write, with nothing anywhere saying so. `Content-Length`,
+`Transfer-Encoding` and `Connection` raise as well: the server writes those
+three itself, and a handler's beside them made a reply with two lengths, or
+one claiming chunks it did not have, which a client or a proxy must reject.
 
 **A file must really be under the document root.** `..` is caught by reading
 the path's segments; a symbolic link inside the root that points out of it is
