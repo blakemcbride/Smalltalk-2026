@@ -241,7 +241,7 @@ make test
 ```
 
 Unlike Windows, all of it runs. `make test` is `unit-test`, `suite-test` and
-`snapshot-test`: twenty-five C suites in `tests/unit/`, then
+`snapshot-test`: every C suite in `tests/unit/`, then
 `tests/run_profiles.sh`, which
 bootstraps each profile and runs Pharo's own tests inside it, holding the
 score to `tests/profiles.expected` in both directions. That script is POSIX
