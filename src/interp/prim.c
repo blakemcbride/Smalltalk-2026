@@ -996,11 +996,31 @@ symbol_is_sealed(st_oop p)
     return 1;
 }
 
+static int is_a_context(st_oop p);
+
+/*
+ *  Whether any element of an Array is a context: a bulk become that
+ *  moves one may have changed some stack's chain (Bugs09 INTERP-7).
+ */
+static int
+holds_a_context(st_oop array)
+{
+    uint32_t    i;
+
+    if (!OM_is_object(array) || !OM_pointer_bit(array))
+        return 0;
+    for (i = 0; i < OM_fetch_word_length(array); ++i)
+        if (is_a_context(OM_fetch_pointer(i, array)))
+            return 1;
+    return 0;
+}
+
 static int
 primitive_become(void)
 {
     st_oop  a = ST_stack_value(1);
     st_oop  b = ST_stack_value(0);
+    int     edits;
 
     /*
      *  Not a Symbol, on either side (Bugs3 B21).  A Symbol's identity IS
@@ -1027,8 +1047,19 @@ primitive_become(void)
     if ((OM_is_object(a) && OM_fetch_class(a) == ST_CLASS_CHARACTER)
      || (OM_is_object(b) && OM_fetch_class(b) == ST_CLASS_CHARACTER))
         return 0;
+    /*
+     *  A context that changes body may change some stack's chain, which
+     *  the depth a parked process keeps cannot see (ST_switch_to_context).
+     *  Asked of the two here, before they swap: become: is how Set>>grow
+     *  and its kind replace themselves, two hundred times in a second of
+     *  ordinary work, and every one used to throw away every parked
+     *  process's depth (Bugs09 INTERP-7).
+     */
+    edits = is_a_context(a) || is_a_context(b);
     if (!OM_swap_identities(a, b))
         return 0;
+    if (edits)
+        ST_chain_edited();
     ST_pop_n(1);
     /*
      *  `self become: smaller' returns to the frame that sent it, with no
@@ -1063,6 +1094,7 @@ primitive_elements_forward_identity(void)
 {
     st_oop      from_array = ST_stack_value(1);
     st_oop      to_array   = ST_stack_value(0);
+    int         edits;
 
     if (!OM_is_object(from_array) || !OM_is_object(to_array))
         return 0;
@@ -1078,8 +1110,11 @@ primitive_elements_forward_identity(void)
      *  prevent.  The single sweep per pair stays: the caller that matters
      *  passes one pair.
      */
+    edits = holds_a_context(from_array) || holds_a_context(to_array);
     if (!OM_forward_elements(from_array, to_array))
         return 0;
+    if (edits)
+        ST_chain_edited();      /*  see primitive_become  */
     ST_pop_n(1);
     /*  The receiver register may now name the target; see primitive 72.  */
     ST_refresh_receiver_limit();
@@ -1146,6 +1181,9 @@ primitive_inst_var_at_put(void)
      || !field_index_arg(1, OM_fetch_word_length(object), &field))
         return 0;
     OM_store_pointer(field, object, value);
+    /*  A sender written into a context: see ST_switch_to_context.  */
+    if (field == ST_CTX_SENDER && is_a_context(object))
+        ST_chain_edited();
     ST_pop_n(3);
     ST_push(value);
     return 1;

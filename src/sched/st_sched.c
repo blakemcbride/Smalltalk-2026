@@ -2173,6 +2173,9 @@ store_active_for_suspension(void)
 
     if (OM_is_object(self) && !disowned) {
         ST_store_active_context();
+        /*  Before the caller publishes it: once on a list, another worker
+         *  may switch to it and look for its depth (Bugs09 INTERP-7).  */
+        ST_remember_depth(self);
         OM_store_pointer(ST_PROCESS_SUSPENDED_CONTEXT, self,
                          st_vm.active_context);
         disowned = 1;
@@ -3166,6 +3169,7 @@ SCHED_check_process_switch(void)
          */
         if (!disowned) {
             ST_store_active_context();
+            ST_remember_depth(SCHED_active_process());
             OM_store_pointer(ST_PROCESS_SUSPENDED_CONTEXT,
                              SCHED_active_process(), st_vm.active_context);
         }
@@ -3263,8 +3267,9 @@ SCHED_check_process_switch(void)
              */
             OM_exchange_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler(),
                                 st_vm.active_process);
-            /*  The context the guard above approved, not another look. */
-            ST_set_active_context(incoming);
+            /*  The context the guard above approved, not another look;
+             *  its depth from the memo when it holds (Bugs09 INTERP-7). */
+            ST_switch_to_context(incoming);
             OM_decrease_ref(was);
         }
         return;

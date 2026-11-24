@@ -624,6 +624,12 @@ uint64_t    ST_interp_run(uint64_t limit);
  */
 void        ST_store_active_context(void);
 void        ST_set_active_context(st_oop ctx);
+/*  The scheduler's switch out and in, which keep a parked process's stack
+ *  depth instead of walking the stack again (Bugs09 INTERP-7), and what
+ *  makes them walk: a sender written into a context.  */
+void        ST_remember_depth(st_oop process);
+void        ST_switch_to_context(st_oop ctx);
+void        ST_chain_edited(void);
 /*  An idle worker lets go of a disowned process's context (Bugs07 X-2).  */
 void        ST_interp_drop_context(void);
 
@@ -645,6 +651,13 @@ void        ST_refresh_receiver_limit(void);
  *  ended at the next bytecode (Bugs08 INTERP-2).
  */
 int         ST_stack_depth(void);
+
+/*
+ *  How many frames ST_stack_depth has walked since the VM started, over
+ *  every worker: what tests/unit/test_image.c counts to see that a switch
+ *  back to a deep process does not walk it (Bugs09 INTERP-7).  It wraps.
+ */
+unsigned    ST_frames_walked(void);
 
 /*
  *  Walking a sender chain from C (Bugs08 INTERP-2).  The most links any

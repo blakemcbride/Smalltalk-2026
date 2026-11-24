@@ -25655,6 +25655,43 @@ test_bugs9_low(void)
         "2^29-1: ok 128; 2^29: ok 128; maxVal: ok 128; clip: ok 25; "
         "sourceX: ok 25; infinite: ok 256; far source: ok 0; ");
 
+    /*
+     *  INTERP-7.  Every switch to a process set its depth by walking its
+     *  whole stack, so a deep process preempted often paid its depth on
+     *  every return: 3,000,000 iterations at the bottom of 150,000 frames
+     *  took 1,875 ms beside a 2 ms ticker against 893 ms without.  The
+     *  depth is kept from the switch out to the switch in now.  Counted in
+     *  frames walked rather than timed, so a busy machine cannot fail it:
+     *  two hundred signals at the bottom of 20,000 frames, each waking a
+     *  process of higher priority that waits again, are four hundred
+     *  switches, and the two hundred back into the deep process walked
+     *  4,000,000 frames; the waiter's own stack is a frame or two.
+     */
+    {
+        unsigned    before;
+        unsigned    walked;
+
+        check_oop("^(Object compile: 'zzI7: n with: s ^n = 0 ifTrue: [200"
+                  " timesRepeat: [s signal]. 0] ifFalse: [(self zzI7: n - 1"
+                  " with: s) + 1]' classified: #probe) notNil",
+                  ST_TRUE, "true");
+        before = ST_frames_walked();
+        check_integer("| s n p r | s := Semaphore new. n := 0."
+                      " p := [[s wait. n := n + 1] repeat]"
+                      " forkAt: Processor activePriority + 1."
+                      " r := 3 zzI7: 20000 with: s. p terminate."
+                      " ^r + n", 20200);
+        walked = ST_frames_walked() - before;
+        ++st_test_checks;
+        if (walked > 100000) {
+            ++st_test_failures;
+            printf("  FAIL INTERP-7: two hundred switches back to the bottom"
+                   " of 20,000 frames walked %u frames, want under"
+                   " 100,000\n", walked);
+        }
+        evaluate("Object removeSelector: #zzI7:with:. ^nil");
+    }
+
     test_dialect = saved;
 }
 

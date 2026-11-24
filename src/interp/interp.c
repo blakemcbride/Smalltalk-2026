@@ -610,6 +610,16 @@ super_class_ok(st_oop cls)
  */
 static uint32_t receiver_field_count(st_oop receiver);
 
+/*  Whether the running method's receiver is a context: a store into its
+ *  sender is an edit of some stack's chain (Bugs09 INTERP-7).  */
+static int
+receiver_is_context(void)
+{
+    st_oop  cls = OM_fetch_class(st_vm.receiver);
+
+    return cls == ST_CLASS_METHOD_CONTEXT || cls == ST_CLASS_BLOCK_CONTEXT;
+}
+
 static int
 receiver_variable_ok(uint32_t index)
 {
@@ -1658,6 +1668,151 @@ ST_store_active_context(void)
 
 static int max_call_depth(void);
 
+/*
+ *  The depth of a parked process's stack, kept from its switch out to its
+ *  switch in (Bugs09 INTERP-7).
+ *
+ *  A switch set the arriving stack's depth by walking it to the bottom,
+ *  through the object table, about 15 ns a frame: 2.2 ms for a
+ *  150,000-frame stack on every resumption.  A process that is deep for
+ *  good reason and shares its worker with anything that wakes often -- the
+ *  Delay timer, a ticker, an I/O-signalled process -- paid it every time
+ *  it came back: 3,000,000 iterations at the bottom of 150,000 frames took
+ *  1,875 ms beside a 2 ms ticker against 893 ms without, and once the walk
+ *  is longer than the time between preemptions the process makes almost
+ *  no progress at all.
+ *
+ *  A context's depth is a fact about the context object: one more than
+ *  its sender's, which stays what it was for as long as nothing writes a
+ *  sender in the chain below it.  So whatever parks a process writes
+ *  down the context it parks, with its depth -- the switch, and
+ *  store_active_for_suspension in src/sched/st_sched.c, which parks a
+ *  process before a wait or a preemption publishes it and is the way
+ *  most switches begin -- and the switch in takes the depth from there
+ *  when the context arriving is the one written down -- the same oop
+ *  with the same identity hash, so that an entry freed and given to
+ *  another object does not pass for it -- and no sender anywhere has been
+ *  written since, by a primitive or a bytecode that can write one into a
+ *  context it is not running (ST_chain_edited: instVarAt:put:, a
+ *  receiver-variable store whose receiver is a context, become: with a
+ *  context on either side).  Those are the Debugger's, the simulator's
+ *  and a terminate from outside, and each costs the next switch of every
+ *  process one walk; a become: of anything else is not one, which
+ *  matters, because Set>>grow and its kind become their larger copies
+ *  some two hundred times a second in ordinary work.  Anything else
+ *  -- no entry, another process's in its slot, a context this process
+ *  never parked -- walks, as every switch did.  The memo is a cache and a
+ *  miss is only the old cost.
+ *
+ *  The walk was also where a chain that loops was found at a switch
+ *  (ST_stack_depth); a loop is made only by writing a sender, which
+ *  walks.
+ */
+#ifdef ST_OM_MT
+#define DEPTH_MEMOS     1024u   /*  a power of two  */
+
+typedef struct {
+    st_atomic_int   busy;
+    st_oop          process;
+    st_oop          context;
+    uint32_t        hash;
+    unsigned        epoch;
+    int             depth;
+} depth_memo;
+
+static depth_memo   depth_memos[DEPTH_MEMOS];
+#endif
+static st_atomic_uint   chain_epoch;
+
+void
+ST_chain_edited(void)
+{
+    ST_fetch_add_relaxed(&chain_epoch, 1u);
+}
+
+#ifdef ST_OM_MT
+static depth_memo *
+take_depth_memo(st_oop process)
+{
+    depth_memo *m = &depth_memos[(uint32_t) (process >> 1) & (DEPTH_MEMOS - 1)];
+    int         expected;
+
+    for (;;) {
+        expected = 0;
+        if (ST_cas_weak(&m->busy, &expected, 1))
+            return m;
+        ST_spin_hint();
+    }
+}
+
+static void
+give_depth_memo(depth_memo *m)
+{
+    ST_store_release(&m->busy, 0);
+}
+#endif
+
+/*
+ *  The switch out: `process' is parking with the active context on top.
+ */
+void
+ST_remember_depth(st_oop process)
+{
+#ifdef ST_OM_MT
+    depth_memo *m;
+
+    if (!OM_is_object(process) || !OM_is_object(st_vm.active_context))
+        return;
+    m = take_depth_memo(process);
+    m->process = process;
+    m->context = st_vm.active_context;
+    m->hash    = OM_head(st_vm.active_context)->hash;
+    m->epoch   = (unsigned) ST_load_relaxed(&chain_epoch);
+    m->depth   = st_vm.call_depth;
+    give_depth_memo(m);
+#else
+    (void) process;
+#endif
+}
+
+/*
+ *  The switch in: st_vm.active_process is the process arriving and `ctx'
+ *  its context.  ST_set_active_context, with the depth from the memo when
+ *  it holds.
+ */
+void
+ST_switch_to_context(st_oop ctx)
+{
+#ifdef ST_OM_MT
+    depth_memo *m;
+    int         depth = -1;
+    int         limit;
+
+    if (!OM_is_object(st_vm.active_process) || !OM_is_object(ctx)) {
+        ST_set_active_context(ctx);
+        return;
+    }
+    m = take_depth_memo(st_vm.active_process);
+    if (m->process == st_vm.active_process) {
+        if (m->context == ctx && m->hash == OM_head(ctx)->hash
+         && m->epoch == (unsigned) ST_load_relaxed(&chain_epoch))
+            depth = m->depth;
+        m->process = ST_NIL;        /*  used: it describes a park now over  */
+    }
+    give_depth_memo(m);
+    if (depth < 0) {
+        ST_set_active_context(ctx);
+        return;
+    }
+    set_active_context(ctx);
+    st_vm.call_depth      = depth;
+    limit                 = max_call_depth();
+    st_vm.depth_signalled = limit > 0 && st_vm.call_depth > limit;
+#else
+    ST_set_active_context(ctx);
+#endif
+}
+
 void
 ST_set_active_context(st_oop ctx)
 {
@@ -2191,6 +2346,14 @@ static const char   chain_loops[] =
  *  jumps and process switches, none of which can end a process
  *  themselves.
  */
+static st_atomic_uint   frames_walked;
+
+unsigned
+ST_frames_walked(void)
+{
+    return (unsigned) ST_load_relaxed(&frames_walked);
+}
+
 int
 ST_stack_depth(void)
 {
@@ -2202,11 +2365,12 @@ ST_stack_depth(void)
         if (hops-- == 0) {
             st_vm.corrupt_reason      = chain_loops;
             st_vm.instruction_pointer = st_vm.method_end;
-            return depth;
+            break;
         }
         ++depth;
         scan = ST_sender_of(scan);
     }
+    ST_fetch_add_relaxed(&frames_walked, (unsigned) depth);
     return depth;
 }
 
@@ -4571,8 +4735,11 @@ ST_interp_run(uint64_t limit)
         case 100: case 101: case 102: case 103: {
             st_oop  value = ST_pop();
 
-            if (receiver_variable_ok(code - 96))
+            if (receiver_variable_ok(code - 96)) {
                 OM_store_pointer(code - 96, st_vm.receiver, value);
+                if (code == 96 + ST_CTX_SENDER && receiver_is_context())
+                    ST_chain_edited();      /*  see ST_switch_to_context  */
+            }
             break;
         }
 
@@ -4644,8 +4811,11 @@ ST_interp_run(uint64_t limit)
             st_oop      value = (code == 130) ? ST_pop() : ST_stack_top();
 
             if (kind == 0) {
-                if (receiver_variable_ok(index))
+                if (receiver_variable_ok(index)) {
                     OM_store_pointer(index, st_vm.receiver, value);
+                    if (index == ST_CTX_SENDER && receiver_is_context())
+                        ST_chain_edited();  /*  see ST_switch_to_context  */
+                }
             } else if (kind == 1) {
                 if (temporary_ok(index))
                     OM_store_pointer(ST_CTX_TEMP_FRAME_START + index,
