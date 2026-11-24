@@ -237,10 +237,10 @@ image.
 \end{description}
 
 Excluding something you meant to supersede leaves a hole: every reference to
-that class finds \ct{nil}. The \ct{pharo-weak} profile spent a long time at
-12 of 32 tests for exactly that reason---\ct{WeakArray} was excluded rather
-than superseded, so both providers went and every \ct{WeakSet} had a nil where
-its storage should be.
+that class finds \ct{nil}. Excluding \ct{WeakArray} rather than superseding
+it, for instance, takes both providers away, and every \ct{WeakSet} then has
+a nil where its storage should be---most of the \ct{pharo-weak} profile's
+tests fail on that one line.
 
 The loader helps: when a supersession drops protocol something still sends, it
 reports it, and separates the names nothing else answers---the real holes

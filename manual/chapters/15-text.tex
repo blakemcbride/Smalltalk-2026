@@ -105,11 +105,10 @@ Character space
 \begin{stwarn}
 \ct|$a value| answers 97, the code point---the same number as
 \ct{asciiValue} and \ct{asInteger}, and the third spelling because it is the
-one ported source uses. It answered \ct|$a| for a while, because
-\ct{Object>>value}---added for Pharo compatibility---answers the receiver
-and \ct{Character} had nothing of its own; a code point read that way came
-back as a \ct{Character} and was found out later, in arithmetic, rather than
-at the send.
+one ported source uses. \ct{Object>>value}---there for Pharo
+compatibility---answers the receiver, and \ct{Character} overrides it: a
+code point read through the inherited one would be a \ct{Character}, found
+out in arithmetic rather than at the send.
 \end{stwarn}
 
 \begin{stwarn}

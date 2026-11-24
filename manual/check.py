@@ -183,7 +183,10 @@ HISTORY = re.compile(r"""(?ix)
   | \b(?:is|are|was|were)\ now\ fixed\b
   | \bolder\ image\b | \bfound\ by\ (?:the|a|an)\ (?:demo|browser|audit)\b
   | \bonce\ meant\b | \bnow\ refuses\b | \bspellings\ now\b
-  | \baddress\ now\b | \bno\ longer\ (?:does|did|needs)\b""")
+  | \baddress\ now\b | \bno\ longer\ (?:does|did|needs)\b
+  | \bspent\ (?:weeks|days|months|years|a\ long\ time)\b
+  | \bfor\ a\ while,?\ because\b | \buntil\ it\ did\b
+  | \bfound\ out\ later\b""")
 for f in sorted(glob.glob('chapters/*.tex')):
     env = None
     for n, line in enumerate(open(f, encoding='utf-8'), 1):

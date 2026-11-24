@@ -298,8 +298,8 @@ the wrong thing for a vector, and \ct{embed:} converts. An event stream's
 lines cross chunk boundaries, because a server chunks by its buffer and
 not by the line; the body reader reads through them, and the test puts a
 boundary inside an event to prove it. And a peer that accepts a connection
-and then says nothing holds a TLS handshake for ever, which a client's read
-timeout did not cover until it did.
+and then says nothing holds a TLS handshake for ever, so a client's read
+timeout covers the handshake as well.
 \end{stnote}
 
 \section{Where the rest of it is}
