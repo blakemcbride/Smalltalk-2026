@@ -18,13 +18,11 @@ unedited:
 	numArgs		how many arguments value: expects
 	(indexed)	the copied values, one per captured variable
 
-Not here yet, and deliberately named rather than left to be discovered as
-a doesNotUnderstand: **fork, forkAt:, newProcess and newProcessWith:**.
-BlockContext answers all four, and it can, because a BlockContext already
-IS a context and Process forContext: takes one.  A closure is not, so
-making a process out of one needs a way to build its activation without
-running it -- a primitive, and one that belongs with the scheduler work in
-Phase H rather than bolted on here.
+fork, forkAt:, newProcess and newProcessWith: are in lib/Concurrency's
+extension of this class.  A BlockContext can be handed to Process
+forContext: as it is, because it already IS a context; a closure is not, so
+asContext, primitive 207, builds its activation without running it, and
+the four make their process from that.
 "
 Class {
 	#name : 'BlockClosure',

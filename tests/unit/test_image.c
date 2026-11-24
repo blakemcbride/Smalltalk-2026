@@ -4177,8 +4177,11 @@ test_browsing(void)
      *  too
      *
      *  3511745 -> 3512457 with Bugs09 KERNB-5: Monitor>>storeOn:
+     *
+     *  3512457 -> 3512309 with Bugs09 KERNB-6: BlockClosure's class
+     *  comment says where fork and the rest are
      */
-    check_integer("(SourceFiles at: 1) contents size", 3512457);
+    check_integer("(SourceFiles at: 1) contents size", 3512309);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25460,6 +25463,21 @@ test_bugs9_low(void)
                  "^{held. m storeString. s class name. s critical: [#entered]. "
                  "  (Compiler evaluate: q storeString) next} printString",
                  "('(Monitor new)' '(Monitor new)' Monitor entered 3 )");
+
+    /*
+     *  KERNB-6.  BlockClosure's class comment -- what the Browser shows for
+     *  the class of every block -- said fork, forkAt:, newProcess and
+     *  newProcessWith: were "not here yet", while lib/Concurrency has had
+     *  all four, over asContext, since the scheduler work.  It says where
+     *  they are now.
+     */
+    check_string("| c s r | c := BlockClosure comment asString. "
+                 "s := Semaphore new. [r := #forked. s signal] fork. s wait. "
+                 "^{(c indexOfSubCollection: 'Not here yet' startingAt: 1) > 0. "
+                 "  (c indexOfSubCollection: 'asContext' startingAt: 1) > 0. "
+                 "  #(fork forkAt: newProcess newProcessWith:) allSatisfy: "
+                 "    [:sel | BlockClosure canUnderstand: sel]. r} printString",
+                 "(false true true forked )");
 
     test_dialect = saved;
 }
