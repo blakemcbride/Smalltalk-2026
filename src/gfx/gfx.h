@@ -204,7 +204,9 @@ int     GFX_is_open(void);
  *
  *  The image reads events as a stream of 16-bit words through primitive 95,
  *  in the Smalltalk-80 encoding: a 4-bit type in the high bits and a 12-bit
- *  value below.
+ *  value below.  A pointer past 4,095 in either direction, on a desktop
+ *  grown that far, is put in a location word as 4,095 (Bugs09 GUI-2);
+ *  primitive 90 answers the whole position.
  */
 #define ST_EVENT_TYPE_SHIFT     12
 #define ST_EVENT_VALUE_MASK     0x0FFF

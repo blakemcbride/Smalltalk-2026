@@ -25557,6 +25557,54 @@ test_bugs9_low(void)
         }
     }
 #endif
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-2.  A location word has twelve bits for the coordinate, and the
+     *  Display grows with the window past 4,096, so a click at 4500@100 on
+     *  a 5,000-wide desktop left InputState at 404@100: the word kept the
+     *  low twelve bits.  It says the edge it can reach, 4,095, and
+     *  Sensor mousePoint, which is primitive 90, says the whole of it.
+     *  Before: `4500@100 404@100'.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs9-gui2-XXXXXX";
+        char        command[4096];
+        const char *startup =
+            "Display beDisplay. ScheduledControllers restore."
+            " [(Delay forMilliseconds: 600) wait."
+            " (Sensor mousePoint printString, ' ',"
+            " ((Sensor class classPool at: #CurrentInputState) instVarAt: 1)"
+            " printString, '@', ((Sensor class classPool at:"
+            " #CurrentInputState) instVarAt: 2) printString) displayNl]"
+            " forkAt: Processor userInterruptPriority."
+            " [true] whileTrue: [ScheduledControllers"
+            " searchForActiveController]";
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for GUI-2\n");
+        } else {
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"%s\" >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=5000x300 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject 'w 5; m 4500 100; w 5; d 128; w 5;"
+                " u 128; w 40' -run %s/s.im 40000000 2>&1"
+                " | grep -o '^[0-9]*@[0-9]* [0-9]*@[0-9]*$')",
+                dir, startup, dir);
+            if (!bugs5_sys_output_has(dir, command, "4500@100 4095@100")) {
+                ++st_test_failures;
+                printf("  FAIL GUI-2: a click at 4500@100 should leave"
+                       " InputState at 4095@100, the edge a location word"
+                       " reaches, not 404@100\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+#endif
     /*
      *  GUI-1.  Bugs6 GUI-1 refused a blit any of whose ten fields was at
      *  or past 2^29, and copyBitsAgain raised wherever the rectangle met

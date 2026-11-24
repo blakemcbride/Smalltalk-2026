@@ -295,6 +295,33 @@ signal_input(int words)
 }
 
 /*
+ *  A coordinate as a location word carries it: the nearest of 0 to 4,095,
+ *  where queue_word_locked's mask would keep its low twelve bits.
+ *
+ *  ST_DISPLAY_WINDOW takes sides to 16,384 and the Display Form is grown
+ *  to the window, so a pointer can be at 4,500; masked, that reached
+ *  InputState as 404 -- a click at 4500@100 left it at 404@100, four
+ *  thousand pixels from the pointer and on the wrong side of the screen
+ *  (Bugs09 GUI-2).  Nothing better fits in the word: 1983's InputState>>run
+ *  takes `word bitAnd: 4095' as the coordinate, and an escape that carried
+ *  the rest would be `Bad event type' to every image built from sources/
+ *  alone.  So past the edge the word says the edge.  What reads the
+ *  position -- Sensor mousePoint, menus, every click -- has it from
+ *  primitive 90, which answers mouse_x and mouse_y whole; InputState's x
+ *  and y are read only by primMousePt's fallback, if primitive 90 cannot
+ *  allocate its Point.
+ */
+static unsigned
+location_word_value(int v)
+{
+    if (v < 0)
+        return 0;
+    if (v > (int) ST_EVENT_VALUE_MASK)
+        return ST_EVENT_VALUE_MASK;
+    return (unsigned) v;
+}
+
+/*
  *  Put the held position into the stream, if there is one.  Under
  *  input_lock, which keeps the two words together and the slot taken once.
  */
@@ -306,8 +333,10 @@ flush_motion_locked(void)
     if (!pending_motion)
         return 0;
     pending_motion = 0;
-    queued  = queue_word_locked(ST_EVENT_XLOCATION, (unsigned) pending_x);
-    queued += queue_word_locked(ST_EVENT_YLOCATION, (unsigned) pending_y);
+    queued  = queue_word_locked(ST_EVENT_XLOCATION,
+                                location_word_value(pending_x));
+    queued += queue_word_locked(ST_EVENT_YLOCATION,
+                                location_word_value(pending_y));
     return queued;
 }
 

@@ -27,6 +27,13 @@ is no border at all.
 The screen only ever **grows**. Shrinking it would put scheduled windows off the screen,
 where MVC gives you no way to reach them.
 
+Past 4,095 pixels the input stream says the edge. The Blue Book's event words carry a
+coordinate in twelve bits, and `InputState>>run` takes `word bitAnd: 4095` as it, so on a
+Form grown wider or taller than that a position has no word that holds it; the VM puts 4,095
+there rather than the low twelve bits, which put a click at 4500@100 at 404@100. Nothing that
+acts on the pointer reads those words: `Sensor mousePoint` is primitive 90, which answers the
+whole position.
+
 And it fills the window at **1:1**. A bigger window is more desktop, not the same desktop
 under a magnifier — the two are alternatives, and doing both means dividing the window by a
 scale and then growing the Form to fill it again. The automatic scale therefore decides how
