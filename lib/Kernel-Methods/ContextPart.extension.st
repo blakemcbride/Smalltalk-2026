@@ -382,6 +382,36 @@ ContextPart >> simulateJumpTo: aContext answering: value resuming: resuming [
 ]
 
 { #category : '*Kernel-Methods-Fixes' }
+ContextPart >> jump: distance if: condition [
+	"Simulate a conditional jump, as the interpreter runs one (Bugs09
+	 INTERP-5).  1983's was `(self pop eqv: condition) ifTrue: [...]',
+	 which sent eqv: for real to whatever was on the stack: for anything
+	 but a Boolean, a MessageNotUnderstood in the process doing the
+	 simulating, outside the simulation, so a simulated on: Error do:
+	 never saw it and the Debugger's step over `nil ifTrue: [1]' reported
+	 eqv: where the program has a NonBooleanReceiver.
+
+	 The interpreter (send_must_be_boolean) sends #mustBeBoolean to the
+	 value with the instruction pointer back on the jump, so the jump is
+	 tested again on the answer: a handler that resumes with a Boolean
+	 takes that arm, and a proxy for a Boolean takes its target's.  Here
+	 the same, by simulating the send with pc back at the jump.  Which
+	 jump it was is read from its bytes: a short one, a byte of 152 to
+	 159, always jumps on false by 1 to 8, the byte being 151 plus the
+	 distance; a long one is two bytes whose second is the distance's low
+	 byte, which can never be 151 more than the distance itself."
+	| value |
+	value := self pop.
+	(value == true or: [value == false]) ifTrue: [
+		value == condition ifTrue: [self jump: distance].
+		^self].
+	pc := (condition not and: [(self method at: pc - 1) = (151 + distance)])
+		ifTrue: [pc - 1]
+		ifFalse: [pc - 2].
+	^self send: #mustBeBoolean to: value with: #() super: false
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
 ContextPart >> methodReturnConstant: value [
 	"Simulate a 'return constant' bytecode (^0).  See returnFromMethod:."
 	^self returnFromMethod: value

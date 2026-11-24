@@ -1247,8 +1247,13 @@
  *  sender so that its own ensure: or ifCurtailed: block runs, and
  *  >>primRestartAndJump, primitive 251 alone, which restartAndJump sends
  *  after running the unwind blocks above.
+ *
+ *  3768 -> 3769 with Bugs09 INTERP-5: ContextPart>>jump:if:, which
+ *  simulates a conditional jump on a value that is not a Boolean as the
+ *  interpreter runs it, a send of #mustBeBoolean with the jump tested
+ *  again.
  */
-#define LIB_METHODS             3768
+#define LIB_METHODS             3769
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4136,8 +4141,10 @@ test_browsing(void)
      *
      *  3502712 -> 3503210 with Bugs09 INTERP-3's comment on primitive 83
      *  in doPrimitive:receiver:args:.
+     *
+     *  3503210 -> 3504632 with Bugs09 INTERP-5's jump:if:.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3503210);
+    check_integer("(SourceFiles at: 1) contents size", 3504632);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25235,6 +25242,42 @@ test_bugs9_low(void)
                  "^(blocks collect: [:b | (sim value: b) = (run value: b) "
                  "  ifTrue: [#same] ifFalse: [sim value: b]]) printString",
                  "(same same same same same same same )");
+
+    /*
+     *  INTERP-5.  The simulator's conditional jump was 1983's `self pop
+     *  eqv: condition', which sent eqv: for real to a value that is not a
+     *  Boolean: a MessageNotUnderstood outside the simulation, where the
+     *  run sends #mustBeBoolean and tests the jump again on the answer.
+     *  It does what the run does now.  Bugs9I5Yes answers mustBeBoolean
+     *  with a Boolean of its own, so the jump is tested again after the
+     *  send -- short and long jumps, on true and on false.  Each case
+     *  answers the run's answer, or (differ sim run).  Before: ((differ 2
+     *  1 ) 2 2 (differ nil 1 ) (differ 'false' 'a Bugs9I5Yes' ) (differ
+     *  long '6x6y' ) long (differ 1 5 ) (differ nil NonBooleanReceiver ) ).
+     */
+    check_string("| cls yes no sim run blocks | "
+                 "cls := Object subclass: #Bugs9I5Yes instanceVariableNames: 'answer' "
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs9'. "
+                 "cls compile: 'answer: a answer := a' classified: 'probe' notifying: nil. "
+                 "cls compile: 'mustBeBoolean ^answer' classified: 'probe' notifying: nil. "
+                 "yes := cls new answer: true. no := cls new answer: false. "
+                 "sim := [:b | ContextPart runSimulated: "
+                 "  [[b value] on: Error do: [:e | e return: e class name]]]. "
+                 "run := [:b | [b value] on: Error do: [:e | e return: e class name]]. "
+                 "blocks := {[yes ifTrue: [1] ifFalse: [2]]. "
+                 "  [no ifTrue: [1] ifFalse: [2]]. [yes ifFalse: [1] ifTrue: [2]]. "
+                 "  [no ifFalse: [1]]. [(yes and: [no]) printString]. "
+                 "  [yes ifTrue: [| a | a := 0. 1 to: 3 do: [:i | a := a + i]. "
+                 "    a printString, 'x', a printString, 'y'] ifFalse: [#long]]. "
+                 "  [no ifTrue: [| a | a := 0. 1 to: 3 do: [:i | a := a + i]. "
+                 "    a printString, 'x', a printString, 'y'] ifFalse: [#long]]. "
+                 "  [| n | n := 0. [n := n + 1. n < 5 ifTrue: [yes] ifFalse: [no]] "
+                 "    whileTrue. n]. "
+                 "  [nil ifTrue: [| a | a := 0. 1 to: 3 do: [:i | a := a + i]. "
+                 "    a printString, 'x', a printString, 'y']]}. "
+                 "^(blocks collect: [:b | | s r | s := sim value: b. r := run value: b. "
+                 "  s = r ifTrue: [r] ifFalse: [{#differ. s. r}]]) printString",
+                 "(1 2 2 1 'a Bugs9I5Yes' '6x6y' long 5 NonBooleanReceiver )");
 
     test_dialect = saved;
 }
