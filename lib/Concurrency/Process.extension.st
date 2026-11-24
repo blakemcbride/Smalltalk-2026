@@ -722,18 +722,48 @@ Process >> suspend [
 	 back to work and asked again a millisecond later, by a Delay since
 	 it may be of a lower priority on the same worker, until it is
 	 caught outside the stop; a stop is a few bytecodes long.  One found
-	 already suspended in there, by itself, is left as it is."
+	 already suspended in there, by itself, is left as it is.
+
+	 And the same inside Delay's section (Bugs09 SCHED-3).  Every Delay
+	 wait passes twice through AccessProtect, the lock behind the timer
+	 queue, and holdingAccessProtect: raises the holder to the timing
+	 priority so that nothing preempts it there; but a suspend from
+	 another worker parked it there, holding the lock, until somebody
+	 resumed it -- and until then no Delay in the image fired, the
+	 suspender's own included, so `suspend it, wait a moment, resume it'
+	 never resumed: caught after 138 suspends of a process sleeping on
+	 1 ms Delays, a 10 ms Delay did not return in 3,000 ms, and nothing
+	 said so, since the timing process's retry keeps a timer armed.  A
+	 process found in that section is let finish it, as one found in a
+	 stop of its own is; the section is a few sends long."
 	<primitive: 88>
 	| where stopping |
 	Processor activeProcess == self ifTrue: [^self primitiveFailed].
 	[stopping := false.
 	 where := self stopTakingFromSemaphore: false thenDo: [:at |
-		stopping := (at = 1 or: [at = 2]) and: [self isStoppingAnother].
+		stopping := (at = 1 or: [at = 2])
+			and: [self isStoppingAnother or: [self isInTimingSection]].
 		stopping].
 	 stopping] whileTrue: [(Delay forMilliseconds: 1) wait].
 	where = 4 ifTrue: [
 		^self error: 'This process is waiting on a Semaphore and cannot be suspended'].
 	^self
+]
+
+{ #category : '*Concurrency' }
+Process >> isInTimingSection [
+	"Whether I was stopped inside Delay class>>holdingAccessProtect:, the
+	 section that holds the timer queue's lock (Bugs09 SCHED-3; see
+	 suspend).  Asked of a process that is stopped and held, whose
+	 suspendedContext is where it stands; the section is this package's,
+	 lib/Concurrency/Delay.extension.st."
+	| section ctx |
+	section := Delay class compiledMethodAt: #holdingAccessProtect:.
+	ctx := suspendedContext.
+	[ctx isNil] whileFalse: [
+		ctx method == section ifTrue: [^true].
+		ctx := ctx sender].
+	^false
 ]
 
 { #category : '*Concurrency' }

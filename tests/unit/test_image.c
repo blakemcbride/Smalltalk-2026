@@ -1218,8 +1218,11 @@
  *  3756 -> 3757 with Bugs09 KERNB-4: Monitor>>isUnwinding:, so that a
  *  terminator running a victim's cleanup re-enters the victim's monitor
  *  as the victim would.
+ *
+ *  3757 -> 3758 with Bugs09 SCHED-3: Process>>isInTimingSection, so that
+ *  suspend lets a process finish Delay's AccessProtect section first.
  */
-#define LIB_METHODS             3757
+#define LIB_METHODS             3758
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4061,8 +4064,11 @@ test_browsing(void)
      *
      *  3478904 -> 3480349 with Bugs09 KERNB-4: Monitor>>critical: re-
      *  entered by a terminator unwinding the owner, and why.
+     *
+     *  3480349 -> 3481717 with Bugs09 SCHED-3: suspend lets a process
+     *  finish Delay's section, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3480349);
+    check_integer("(SourceFiles at: 1) contents size", 3481717);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24692,6 +24698,54 @@ test_bugs9_medium(void)
             printf("  FAIL SCHED-1: a second process woken beside one idle"
                    " worker should not wait for a lower priority (output in"
                    " %s/out.txt)\n", dir);
+        }
+    }
+
+    /*
+     *  SCHED-3.  suspend from another worker parked a process inside
+     *  Delay's AccessProtect section, and until it was resumed no Delay in
+     *  the image fired: a 10 ms Delay did not return in 3,000 ms.  A
+     *  process found in the section is let finish it now.  A sleeper on
+     *  1 ms Delays is suspended until the lock is seen held, and a 10 ms
+     *  Delay is asked for while it stays suspended.  Before: `a 10 ms
+     *  Delay meanwhile: still waiting'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[1400];
+        char        path[600];
+
+        snprintf(path, sizeof path, "%s/sched3.st", dir);
+        bugs9_write(path,
+            "| p ap caught rounds fin w t0 stuck r done |\n"
+            "fin := Semaphore new.\n"
+            "[ap := Delay classPool at: #AccessProtect.\n"
+            " p := [[true] whileTrue: [(Delay forMilliseconds: 1) wait]] forkAt: 4.\n"
+            " caught := 0. rounds := 0. done := false.\n"
+            " [done not and: [rounds < 5000]] whileTrue: [\n"
+            " rounds := rounds + 1.\n"
+            " ([p suspend. true] on: Error do: [:e | e return: false]) ifTrue: [\n"
+            "  (ap instVarAt: 3) = 0\n"
+            "   ifTrue: [caught := caught + 1. done := true]\n"
+            "   ifFalse: [p resume]]].\n"
+            " stuck := true.\n"
+            " w := [(Delay forMilliseconds: 10) wait. stuck := false] forkAt: 6.\n"
+            " t0 := Time millisecondClockValue.\n"
+            " [stuck and: [Time millisecondClockValue - t0 < 3000]] whileTrue: [Processor yield].\n"
+            " r := 'rounds ', rounds printString, ', caught holding the lock: ', caught printString, '; a 10 ms Delay meanwhile: ', (stuck ifTrue: ['still waiting'] ifFalse: ['returned']).\n"
+            " [p resume] on: Error do: [:e | e return: nil]. p terminate.\n"
+            " fin signal] forkAt: 7.\n"
+            "fin wait.\n"
+            "r displayNl\n");
+        snprintf(command, sizeof command,
+            ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/base.im -workers 4"
+            " \"$(cat %s)\"", dir, path);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command,
+                                  "a 10 ms Delay meanwhile: returned")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL SCHED-3: a process suspended inside Delay's section"
+                   " should not stop every Delay (output in %s/out.txt)\n", dir);
         }
     }
 

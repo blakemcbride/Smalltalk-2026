@@ -614,7 +614,11 @@ the shape of each is the argument for it:
   stopper lets finish first, as it lets an unwind block finish -- and
   `terminate` waits for it. A `suspend` of the stopper waits for the
   stop to end too, and suspends it outside (Bugs07 X-5): suspended
-  inside, it kept its victim held for as long as it slept. Before the
+  inside, it kept its victim held for as long as it slept. Nor is a
+  process suspended inside Delay's `AccessProtect` section, which every
+  `Delay>>wait` passes through; it is let finish the section first, as a
+  stopper is (Bugs09 SCHED-3). Suspended there, no Delay in the image
+  fired until it was resumed. Before the
   primitive the stopper holds
   nothing and is stopped like any other process: two processes
   terminating each other must not both be let go on to do it. A stopper used to
