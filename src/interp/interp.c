@@ -1656,17 +1656,38 @@ ST_store_active_context(void)
     store_context_registers();
 }
 
+static int max_call_depth(void);
+
 void
 ST_set_active_context(st_oop ctx)
 {
+    int     limit;
+
     set_active_context(ctx);
     /*
      *  A process switch replaces the whole stack, so the depth of the one
      *  that just left says nothing about the one arriving.  See
      *  ST_return_to.
+     *
+     *  Nor does the flag that says the stack has been told it is over the
+     *  ceiling (Bugs09 INTERP-4).  It is a register of the worker, and was
+     *  cleared on every switch -- including the switch BACK to the process
+     *  it belonged to, after a preemption or a wait.  A stack that arrives
+     *  over the ceiling has been told already, since nothing gets there
+     *  with the flag clear; cleared, its next activation was refused and
+     *  RecursionDepthExceeded sent again from inside whatever was running.
+     *  A handler for it that waited -- a Delay, a contended Mutex -- had
+     *  its next send replaced by a second one nobody handled, its process
+     *  was ended without its answer, and whoever waited for that answer
+     *  waited for ever; and a runaway that a higher priority preempted
+     *  every few milliseconds was told again on every resumption, inside
+     *  the previous telling, and never finished being told or ended: its
+     *  stack grew a thousand frames a second without limit.  So the flag
+     *  is what the arriving stack's depth says it is.
      */
     st_vm.call_depth      = ST_stack_depth();
-    st_vm.depth_signalled = 0;
+    limit                 = max_call_depth();
+    st_vm.depth_signalled = limit > 0 && st_vm.call_depth > limit;
 }
 
 /*

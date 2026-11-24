@@ -24568,6 +24568,88 @@ test_bugs9_medium(void)
                  "^r asArray printString",
                  "(true (in cleanup ) free true free )");
 
+    /*
+     *  INTERP-4.  Every process switch cleared the flag that says a stack
+     *  over the call-depth ceiling has been told, so a RecursionDepthExceeded
+     *  handler that waited had its next send replaced by a second one that
+     *  nobody handled: its process ended without the handler's answer and
+     *  the process waiting for it waited for ever (here, until the 20 s
+     *  watchdog).  A stack arriving over the ceiling keeps the flag now.
+     *  Run as its own bootstrap, at a ceiling of 20,000 frames.  Before:
+     *  `(('3' 120 ) timedOut )'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[1400];
+        char        path[600];
+
+        snprintf(path, sizeof path, "%s/interp4.st", dir);
+        bugs9_write(path,
+            "| out run |\n"
+            "Object compile: 'zzDeep: n ^self zzDeep: n + 1' classified: #probe.\n"
+            "out := OrderedCollection new.\n"
+            "run := [:waitMs | | b done dog |\n"
+            " b := Array new: 1. done := Semaphore new.\n"
+            " [b at: 1 put: ([3 zzDeep: 1] on: RecursionDepthExceeded do: [:e |\n"
+            "  waitMs > 0 ifTrue: [(Delay forMilliseconds: waitMs) wait].\n"
+            "  e return: (Array with: 3 printString with: 5 factorial)]).\n"
+            "  done signal] fork.\n"
+            " dog := [(Delay forMilliseconds: 20000) wait. b at: 1 put: #timedOut. done signal] fork.\n"
+            " done wait.\n"
+            " dog terminate.\n"
+            " out add: (b at: 1)].\n"
+            "run value: 0.\n"
+            "run value: 20.\n"
+            "^out asArray printString\n");
+        snprintf(command, sizeof command,
+            "ST_MAX_CALL_DEPTH=20000 " ST_TEST_TIMEOUT " 120 \"$ST2026\" -bootstrap"
+            " -profile " PROFILE " -eval \"$(cat %s)\"", path);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command, "(('3' 120 ) ('3' 120 ) )")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL INTERP-4: a RecursionDepthExceeded handler that"
+                   " waits should answer (output in %s/out.txt)\n", dir);
+        }
+    }
+
+    /*
+     *  INTERP-4, the other half.  A runaway preempted by a higher priority
+     *  -- here a 3 ms ticker, standing in for the Delay timer or an
+     *  I/O-woken process -- was told again on every resumption, inside
+     *  the telling before, and at the default ceiling no telling ever
+     *  finished: no report, the process never ended, its stack growing
+     *  about a thousand frames a second.  It is told once and ended at the
+     *  ceiling and its allowance now, as an unpreempted one is.  One
+     *  worker, the default ceiling, two seconds.  Before: `runaway still
+     *  running'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[1400];
+        char        path[600];
+
+        snprintf(path, sizeof path, "%s/interp4b.st", dir);
+        bugs9_write(path,
+            "| stop p t |\n"
+            "Object compile: 'zzRun: n self zzRun: n + 1. ^n' classified: #probe.\n"
+            "stop := false.\n"
+            "t := [[stop] whileFalse: [(Delay forMilliseconds: 3) wait]] forkAt: Processor userInterruptPriority.\n"
+            "p := [3 zzRun: 1] fork.\n"
+            "(Delay forMilliseconds: 2000) wait.\n"
+            "stop := true.\n"
+            "(p suspendedContext isNil ifTrue: ['runaway ended'] ifFalse: ['runaway still running']) displayNl.\n"
+            "p terminate\n");
+        snprintf(command, sizeof command,
+            "unset ST_MAX_CALL_DEPTH; " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve %s/base.im"
+            " -workers 1 \"$(cat %s)\"", dir, path);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command, "runaway ended")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL INTERP-4: a preempted runaway should be told once and"
+                   " ended (output in %s/out.txt)\n", dir);
+        }
+    }
+
     test_dialect = saved;
 }
 
