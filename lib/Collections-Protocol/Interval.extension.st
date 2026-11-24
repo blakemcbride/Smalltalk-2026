@@ -76,13 +76,25 @@ Interval >> hash [
 	 Interval>>at: checks its bounds and computes the size for every
 	 element, which made the sixteen samples cost four times what an
 	 Array's cost and put a Set of twenty thousand Intervals over a
-	 second; here each element is `start + (step * index)' and its hash
-	 is itself, which is only true when start, stop and step are all
+	 second; here each element is `start + (step * index)', which is
+	 only safe to compute that way when start, stop and step are all
 	 SmallIntegers -- then every element lies between start and stop and
-	 is one too, and SmallInteger>>hash is the number.  Any other
-	 Interval, or one short enough to be walked whole, takes the shared
-	 body.  The positions and the arithmetic are SequenceableCollection>>
-	 hash's exactly, and tests/unit/test_image.c holds the two together."
+	 is one too.  Any other Interval, or one short enough to be walked
+	 whole, takes the shared body.  The positions and the arithmetic are
+	 SequenceableCollection>>hash's exactly, and tests/unit/test_image.c
+	 holds the two together.
+
+	 Each sample is still sent #hash, as the shared body sends it.  This
+	 arm once folded in the element itself, on the strength of
+	 SmallInteger>>hash being the number -- which it is everywhere but
+	 profiles/pharo-collections and pharo-weak, where Bugs08 KERNA-9 made
+	 it a Fibonacci mix so that consecutive numbers spread over Pharo's
+	 tables.  There an Array folded in the mixed hashes and an Interval
+	 the raw numbers, so `(1 to: 40)' and `(1 to: 40) asArray', equal
+	 both ways, hashed apart from thirty-three elements up: neither a Set
+	 nor a Dictionary holding the one found the other (Bugs09 KERNA-2).
+	 Sixteen sends cost nothing beside the at: this arm exists to avoid,
+	 and they keep the arm right under whatever SmallInteger>>hash is."
 	| h size last |
 	size := self size.
 	(size <= 32
@@ -93,7 +105,7 @@ Interval >> hash [
 	h := ((2166136261 bitXor: (size bitAnd: 16rFFFFFFFF)) * 16777619) bitAnd: 16rFFFFFFFF.
 	last := size - 1.
 	0 to: 15 do: [:k |
-		h := ((h bitXor: ((start + (step * (k * last // 15))) bitAnd: 16rFFFFFFFF))
+		h := ((h bitXor: ((start + (step * (k * last // 15))) hash bitAnd: 16rFFFFFFFF))
 				* 16777619) bitAnd: 16rFFFFFFFF].
 	^(h bitXor: (h bitShift: -16)) bitAnd: 16rFFFFFFF
 ]

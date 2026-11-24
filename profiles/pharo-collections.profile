@@ -98,5 +98,6 @@ Profile {
 	              '../pharo/Kernel-CodeModel-MethodDictionary',
 	              '../lib/Collections-Compat',
 	              '../pharo/Collections-Abstract-Tests',
-	              '../pharo/Collections-Unordered-Tests' ]
+	              '../pharo/Collections-Unordered-Tests',
+	              '../lib/Collections-Compat-Tests' ]
 }

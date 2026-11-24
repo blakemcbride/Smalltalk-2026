@@ -4067,8 +4067,11 @@ test_browsing(void)
      *
      *  3480349 -> 3481717 with Bugs09 SCHED-3: suspend lets a process
      *  finish Delay's section, and why.
+     *
+     *  3481717 -> 3482433 with Bugs09 KERNA-2's comment in
+     *  Interval>>hash, which sends each sampled element #hash.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3481717);
+    check_integer("(SourceFiles at: 1) contents size", 3482433);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

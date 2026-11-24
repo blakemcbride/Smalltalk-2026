@@ -117,5 +117,6 @@ Profile {
 	              '../pharo/Collections-Abstract-Tests',
 	              '../pharo/Collections-Unordered-Tests',
 	              '../pharo/Collections-Weak-Tests',
-	              '../lib/Collections-Weak-Compat-Tests' ]
+	              '../lib/Collections-Weak-Compat-Tests',
+	              '../lib/Collections-Compat-Tests' ]
 }

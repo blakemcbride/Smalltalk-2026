@@ -402,9 +402,15 @@
 # source, has the reason phrase RFC 9110 gives it.  Every profile loads
 # JSON-RPC-Server-Tests, so every row moved by one.
 #
+# lib/Collections-Compat-Tests adds one with Bugs09 KERNA-2: an Interval of
+# more than thirty-two SmallIntegers hashes as the Array of its elements under
+# the mixed SmallInteger>>hash that Collections-Compat installs.  Only
+# pharo-collections and pharo-weak load Collections-Compat, so only their rows
+# moved, by one each.
+#
 # profile               run  passed
 st2026                  580  580
 pharo-announcements     645  645
 pharo-time              1204 1204
-pharo-weak              3240 3240
-pharo-collections       2318 2318
+pharo-weak              3241 3241
+pharo-collections       2319 2319
