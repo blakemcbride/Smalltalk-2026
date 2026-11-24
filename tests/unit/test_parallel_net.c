@@ -111,10 +111,29 @@ compile_expression(const char *expression)
 static st_oop
 run_method(st_oop method)
 {
+    st_held held;
     st_oop  context = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, 64);
 
     if (!OM_is_present(context))
         return ST_OOP_INVALID;
+    /*
+     *  Held from here until it is the active context.  The Process made
+     *  below is an allocation, and an allocation can run a collection --
+     *  for the bytes allocated since the last one, or at a safepoint
+     *  another worker asked for -- and until ST_set_active_context installs
+     *  this context nothing the collector walks names it.  Not even its
+     *  count: a collection zeroes every count and rebuilds them from what
+     *  the roots reach, so a C local is invisible to it however it is
+     *  counted.  The collection freed the context under this variable, the
+     *  next allocation took its entry, and ST_set_active_context loaded
+     *  its registers from whatever that was: the suite died with SIGSEGV
+     *  in ST_set_active_context about once in eight runs of make test.
+     *  ST_GC_AT_CLASS set to the Process class's oop (twice `Process
+     *  asOop', 710 when this was written) collects at every Process
+     *  allocation and kills it on the first run, every time.
+     */
+    ST_hold_enter(&held);
+    ST_hold(&held, &context);
     OM_store_pointer(ST_CTX_SENDER, context, ST_NIL);
     OM_store_pointer(ST_CTX_METHOD, context, method);
     OM_store_pointer(ST_CTX_RECEIVER, context, ST_NIL);
@@ -145,6 +164,7 @@ run_method(st_oop method)
     }
     st_vm.active_context = ST_NIL;
     ST_set_active_context(context);
+    ST_hold_leave(&held);
     st_vm.running      = 1;
     st_vm.return_value = ST_NIL;
     ST_interp_run(UINT64_C(40000000000));
