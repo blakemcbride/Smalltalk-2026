@@ -2285,18 +2285,33 @@ NET_stop_pending(void)
     return ST_load_acquire(&stop_asked) != 0;
 }
 
+/*
+ *  Read through ST_env_number, as ST_MAX_OBJECTS and ST_MAX_CALL_DEPTH
+ *  are, and a value that is not a whole number from 0 to 3600 is said on
+ *  standard error, once, before the thirty seconds are used.  It took
+ *  strtol and fell back in silence: `abc', `1e3', `-5' and 7200 were each
+ *  thirty seconds with nothing printed, and ` 5' and `+5' were taken,
+ *  where Appendix A says a variable set to a non-number is named and its
+ *  default used (Bugs09 DOCS-2).  Asked from the main thread when a
+ *  signal comes and from the image (Socket class>>
+ *  stopGraceMilliseconds), so the once is an exchange.
+ */
 int64_t
 NET_stop_grace_ms(void)
 {
-    const char *text = getenv("ST_STOP_GRACE_SECONDS");
-    char       *end;
-    long        n;
+    static st_atomic_int    said;
+    unsigned long long      n;
 
-    if (!text || !*text)
+    switch (ST_env_number("ST_STOP_GRACE_SECONDS", 3600, &n)) {
+    case 1:
+        return (int64_t) n * 1000;
+    case -1:
+        if (ST_exchange_acq_rel(&said, 1) == 0)
+            fprintf(stderr, "st2026: ST_STOP_GRACE_SECONDS=%s is not a whole "
+                            "number of seconds from 0 to 3600; waiting 30\n",
+                    getenv("ST_STOP_GRACE_SECONDS"));
         return 30000;
-    errno = 0;
-    n = strtol(text, &end, 10);
-    if (errno != 0 || *end != '\0' || n < 0 || n > 3600)
+    default:
         return 30000;
-    return (int64_t) n * 1000;
+    }
 }

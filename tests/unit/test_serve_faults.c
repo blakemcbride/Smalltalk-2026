@@ -7281,6 +7281,55 @@ bugs9_kernb2(void)
 }
 
 /*
+ *  Bugs09 DOCS-2: ST_STOP_GRACE_SECONDS went through strtol and fell back
+ *  to thirty seconds in silence for `abc', `1e3', `-5' and 7200, where
+ *  Appendix A says a variable set to something that is not a number is
+ *  named on standard error and its default used.  It is said now, and a
+ *  number in range is still taken.  Asked through the primitive the
+ *  image reads it by, Socket class>>stopGraceMilliseconds.
+ */
+static void
+bugs9_docs2(void)
+{
+    static char out[65536];
+    static const char *values[] = { "abc", "7200", "7" };
+    static const char *wanted[] = { "==> 30000", "==> 30000", "==> 7000" };
+    char        command[1024];
+    unsigned    i;
+
+    if (write_file(BATCH, "Socket stopGraceMilliseconds\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL DOCS-2: cannot write the batch\n");
+        return;
+    }
+    for (i = 0; i < 3; ++i) {
+        char    said[160];
+
+        snprintf(command, sizeof command,
+                 "ST_STOP_GRACE_SECONDS=%s " ST_TEST_TIMEOUT " -k 2 "
+                 SERVE_SECONDS " %s -serve %s -workers 1 \"$(cat %s)\" 2>&1",
+                 values[i], st2026, IMAGE, BATCH);
+        ++st_test_checks;
+        if (run(command, out, sizeof out) < 0) {
+            ++st_test_failures;
+            printf("  FAIL DOCS-2: could not run the server\n");
+            continue;
+        }
+        expect(out, wanted[i], "Bugs09 DOCS-2 the grace the image is told");
+        snprintf(said, sizeof said, "ST_STOP_GRACE_SECONDS=%s is not a "
+                 "whole number of seconds from 0 to 3600; waiting 30",
+                 values[i]);
+        ++st_test_checks;
+        if ((strstr(out, said) != NULL) != (i < 2)) {
+            ++st_test_failures;
+            printf("  FAIL Bugs09 DOCS-2: ST_STOP_GRACE_SECONDS=%s %s\n",
+                   values[i], i < 2 ? "was not said" : "was said");
+        }
+    }
+}
+
+/*
  *  Bugs08 SCHED-9.  A worker with nothing to run slept a tenth of a
  *  millisecond and looked again, for as long as nothing came: eight idle
  *  workers woke about 9,800 times a second each and spent 12% of a core
@@ -8129,6 +8178,7 @@ main(void)
     bugs8_om16();
     bugs9_om2();
     bugs9_kernb2();
+    bugs9_docs2();
     bugs8_sched9();
     bugs8_interp7();
     bugs8l_comp24();

@@ -404,7 +404,8 @@ int         NET_stop_pending(void);
  *  How long an image that has been asked to stop is given to quit on its
  *  own before the pool is stopped under it: ST_STOP_GRACE_SECONDS from the
  *  environment when it holds a whole number from 0 to 3600, thirty
- *  seconds otherwise.  The image reads it too (Socket class>>
+ *  seconds otherwise -- and said on standard error when it is set to
+ *  anything else (Bugs09 DOCS-2).  The image reads it too (Socket class>>
  *  stopGraceMilliseconds), so that RestServer gives its requests in flight
  *  the time the process will actually be given, and not a number of its
  *  own that a shorter grace would cut off unannounced.
