@@ -24160,7 +24160,7 @@ test_bugs8l_6b(void)
 }
 
 /*
- *  The tenth audit's high findings (.blake/Bugs09.txt).
+ *  The tenth audit's high findings (.blake/Bugs09.md).
  */
 
 /*  Write text to path, or say why not.  */
@@ -24389,7 +24389,7 @@ bugs9_cleanup(void)
 }
 
 /*
- *  The tenth audit's medium findings (.blake/Bugs09.txt), one block each.
+ *  The tenth audit's medium findings (.blake/Bugs09.md), one block each.
  */
 static void
 test_bugs9_medium(void)
@@ -24810,7 +24810,7 @@ test_bugs9_medium(void)
 }
 
 /*
- *  The tenth audit's low-medium findings (.blake/Bugs09.txt), one block
+ *  The tenth audit's low-medium findings (.blake/Bugs09.md), one block
  *  each.  Closures, as in test_bugs9_medium, since the checks fork and
  *  handle exceptions in blocks with arguments.
  */
