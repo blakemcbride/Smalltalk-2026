@@ -6618,8 +6618,17 @@ primitive_magnitude_of_digits(void)
  *  is the loop below run for k more bits, at no more cost.  Between the
  *  calls the process runs bytecodes and can be stopped.  The method
  *  picks k by the same arithmetic as the test below, so a step is never
- *  refused for its size, and an exponent of two bits or fewer -- one
- *  squaring -- is never refused at all.
+ *  refused for its size -- while one bit, the smallest step, fits.
+ *
+ *  It does not past about 4,096 limbs (Bugs09 INTERP-8).  An exponent of
+ *  two bits or fewer -- a squaring and a product, the step of one bit
+ *  under its mark -- was taken whatever the modulus, so the budget held
+ *  only up to there: one step was 74 ms at 8,000 limbs, 510 ms at 20,000
+ *  and 2,155 ms at 40,000, and a terminate waited for it.  So that step
+ *  is held to the budget too, counted as two bits, and refused past it;
+ *  the method then goes on in Smalltalk -- Montgomery multiplication for
+ *  an odd modulus, \\ for any other -- which is slower but is bytecodes,
+ *  stopped where a terminate lands.
  */
 #define POWER_BUDGET        ((uint64_t) 1 << 27)
 
@@ -6803,8 +6812,7 @@ primitive_raised_to_modulo(void)
     if (argc == 3)
         t = magnitude_limbs_of(ST_stack_value(0), &nt, &negative_t);
     ebits = ne == 0 ? 0 : (ne - 1) * 32 + (32 - leading_zeros_32(e[ne - 1]));
-    fits = ebits <= 2
-        || (double) ebits * (double) nm * (double) nm * 4.0
+    fits = (double) (ebits < 2 ? 2 : ebits) * (double) nm * (double) nm * 4.0
                <= (double) POWER_BUDGET;
     nun = (nb > 2 * nm ? nb : 2 * nm);
     nun = (nt > nun ? nt : nun) + 1;

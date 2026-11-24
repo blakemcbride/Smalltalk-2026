@@ -284,9 +284,12 @@ Integer >> modularPowerInSteps: anInteger modulo: aModulus [
 	 work of a call is the exponent's bits times the square of the
 	 modulus's 32-bit limbs, four times over, at most 2^27 -- so a step is
 	 never refused for its size; and it is at least one bit, an exponent
-	 of two bits with its mark, which the primitive never refuses.
-	 Answers nil if a step is refused all the same, and the caller goes on
-	 without it."
+	 of two bits with its mark.  Past about 4,096 limbs even that step is
+	 more than the budget, and the primitive refuses it (Bugs09 INTERP-8):
+	 it took any exponent of two bits, and one step with a 40,000-limb
+	 modulus ran two seconds that a terminate waited for.  Answers nil
+	 when a step is refused, and the caller goes on without it, in
+	 bytecodes."
 	| limbs k base result i n |
 	limbs := aModulus highBit + 31 // 32.
 	k := (1 bitShift: 27) // (4 * limbs * limbs) - 1 max: 1.

@@ -4152,8 +4152,12 @@ test_browsing(void)
      *
      *  3505637 -> 3507271 with Bugs09 COMP-3: LiteralDictionary's literal
      *  rule and its comments
+     *
+     *  3507271 -> 3507477 with Bugs09 INTERP-8:
+     *  modularPowerInSteps:modulo:'s comment says a step past about 4,096
+     *  limbs is refused
      */
-    check_integer("(SourceFiles at: 1) contents size", 3507271);
+    check_integer("(SourceFiles at: 1) contents size", 3507477);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25353,6 +25357,26 @@ test_bugs9_low(void)
                  "^out contents",
                  "(0.0 -0.0 ) same ((1 ) (1.0 ) ) same (false ) same "
                  "('-0.0' '0.0' ) same (true true Float ) same ");
+
+    /*
+     *  INTERP-8.  Primitive 211 took any exponent of two bits whatever the
+     *  modulus, so its fifty-millisecond budget held only up to about
+     *  4,096 limbs: one step with a 256,000-bit modulus ran 74 ms, with a
+     *  1,280,000-bit one 2,155 ms, and a terminate waited for it.  That
+     *  step is held to the budget now: refused (nil) past it, taken below
+     *  it, and raisedTo:modulo: goes on in Smalltalk for an exponent the
+     *  primitive refuses -- \\ for this even modulus.  Before: the first
+     *  answered a number.
+     */
+    check_string("| big small even |"
+                 "big := (1 bitShift: 32 * 8000) + 1. "
+                 "small := (1 bitShift: 32 * 2000) + 1. "
+                 "even := 1 bitShift: 32 * 5000. "
+                 "^{(3 primPowerStep: 2r11 modulo: big after: 5) isNil. "
+                 "  (3 primPowerStep: 2r11 modulo: small after: 5) = 75. "
+                 "  3 raisedTo: 3 modulo: even. "
+                 "  (7 raisedTo: 2 modulo: small) = 49} printString",
+                 "(true true 27 true )");
 
     test_dialect = saved;
 }
