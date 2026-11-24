@@ -1234,8 +1234,11 @@
  *  3763 -> 3764 with Bugs09 NET-5: HttpConnection>>lingerBeforeClosing,
  *  the half-close and read-until-done after an early refusal or a close
  *  with a request pipelined behind it.
+ *
+ *  3764 -> 3765 with Bugs09 NET-6:
+ *  RestServerTest>>testRemovingAServiceWithdrawsIt.
  */
-#define LIB_METHODS             3764
+#define LIB_METHODS             3765
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4102,8 +4105,12 @@ test_browsing(void)
      *
      *  3491570 -> 3494268 with Bugs09 NET-5:
      *  HttpConnection>>lingerBeforeClosing, and why.
+     *
+     *  3494268 -> 3496867 with Bugs09 NET-6: the withdrawn-service check
+     *  in RestServiceLoader>>classFor:, the gone-file stamp in
+     *  TonelSource class>>reloadIfChanged:, the new test, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3494268);
+    check_integer("(SourceFiles at: 1) contents size", 3496867);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -315,6 +315,26 @@ RestServerTest >> testEditingAServiceReloadsIt [
 	self assert: (reply integerAt: 'answer') equals: 22
 ]
 
+{ #category : 'tests' }
+RestServerTest >> testRemovingAServiceWithdrawsIt [
+	"Bugs09 NET-6: a loaded service whose file was deleted went on
+	 answering until the image restarted.  Gone, it is answered as a
+	 service never written is; put back, it is read again."
+	| reply services |
+	self writeScratchAnswering: 1.
+	server start.
+	reply := self call: 'services.', scratch method: 'answer'.
+	self assert: (reply integerAt: 'answer') equals: 1.
+	services := Disk directoryNamed: 'tests/rest-backend/services'.
+	services removeKey: scratch, '.class.st'.
+	reply := self call: 'services.', scratch method: 'answer'.
+	self deny: (reply booleanAt: '_Success').
+	self assert: ((reply stringAt: '_ErrorMessage') includesSubstring: 'No back-end code found').
+	self writeScratchAnswering: 3.
+	reply := self call: 'services.', scratch method: 'answer'.
+	self assert: (reply integerAt: 'answer') equals: 3
+]
+
 { #category : 'private' }
 RestServerTest >> writeScratchAnswering: anInteger [
 	"A service in the suite's own back end, under a class name drawn for this

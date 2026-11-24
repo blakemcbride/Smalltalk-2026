@@ -128,7 +128,10 @@ for it reads the file into the image through `TonelSource`, which records the
 file's time and size; every later request compares them and reads the file
 again if either changed. That is Kiss's microservice property — edit the file
 on a running server and the next call runs the new code — with a whole class
-as the unit. The other direction is the Browser: a method accepted or removed
+as the unit. Removing the file withdraws the service: a class whose file is
+gone is answered `No back-end code found`, as a service never written is,
+and a file put back at its path is read again, whatever its time and size.
+The other direction is the Browser: a method accepted or removed
 in it, on a class that came from a file, writes the file, through hooks on
 the three messages the Browser sends. A write that would lose something is
 refused with a `TonelError` instead: the file changed on disk since it was

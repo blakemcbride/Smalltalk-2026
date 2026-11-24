@@ -516,7 +516,9 @@ step.
 request for it reads the file into the image, and every later request
 compares the file's time and size with what was loaded and reads it again if
 either changed. Edit the file on a running server and the next call runs the
-new code, with a whole class as the unit.
+new code, with a whole class as the unit. Delete the file, or rename it, and
+the next call is answered \emph{No back-end code found}, as a call to a service
+never written is; put a file back at the name and the call after reads it.
 
 The back end shares the image's one namespace, so a service may not take a
 name the image already uses. The loader reads a file's header before it

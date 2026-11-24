@@ -408,9 +408,14 @@
 # pharo-collections and pharo-weak load Collections-Compat, so only their rows
 # moved, by one each.
 #
+# RestServerTest adds one with Bugs09 NET-6: a service whose file was deleted
+# from a running server is answered as one never written, and read again when
+# the file is put back.  Every profile loads Rest-Server-Tests, so every row
+# moved by one.
+#
 # profile               run  passed
-st2026                  580  580
-pharo-announcements     645  645
-pharo-time              1204 1204
-pharo-weak              3241 3241
-pharo-collections       2319 2319
+st2026                  581  581
+pharo-announcements     646  646
+pharo-time              1205 1205
+pharo-weak              3242 3242
+pharo-collections       2320 2320

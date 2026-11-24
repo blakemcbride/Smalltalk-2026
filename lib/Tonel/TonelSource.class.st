@@ -337,7 +337,18 @@ TonelSource class >> unregister: entry from: aSymbol [
 { #category : 'loading' }
 TonelSource class >> reloadIfChanged: aClass [
 	"If aClass came from a file, or has an extension file, and any of them
-	 has changed since, load those again.  Answer whether one was."
+	 has changed since, load those again.  Answer whether one was.
+
+	 A FILE THAT IS GONE HAS CHANGED.  It is not loaded -- there is
+	 nothing to load -- but its stamp becomes one no file has, so that
+	 the file put back at its path is read, whatever it holds.  Skipped
+	 with its old stamp kept, a new file of the old one's size written in
+	 the same second passed for the old one, and RestServiceLoader, which
+	 withdraws a service whose file is gone (Bugs09 NET-6), answered with
+	 the deleted file's class once the new file was there.  A write-back
+	 while the file is gone puts it back, as before; one after the new
+	 file has come and before it is read is refused, as for any file
+	 changed on disk."
 
 	^Lock critical: [ | entries reloaded |
 		reloaded := false.
@@ -345,10 +356,12 @@ TonelSource class >> reloadIfChanged: aClass [
 		entries notNil ifTrue: [
 			entries copy do: [:entry | | file stamp |
 				file := self fileFor: entry path.
-				file notNil ifTrue: [
-					stamp := self stampFrom: file.
-					(stamp notNil and: [stamp ~= entry stamp])
-						ifTrue: [self lockedLoad: entry path. reloaded := true]]]].
+				file isNil
+					ifTrue: [entry recordStamp: #(0 -1)]
+					ifFalse: [
+						stamp := self stampFrom: file.
+						(stamp notNil and: [stamp ~= entry stamp])
+							ifTrue: [self lockedLoad: entry path. reloaded := true]]]].
 		reloaded]
 ]
 

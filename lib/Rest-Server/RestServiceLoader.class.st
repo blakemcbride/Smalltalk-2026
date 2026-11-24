@@ -151,13 +151,30 @@ RestServiceLoader >> classFor: aClassPath [
 		(self fileExistsAt: path) ifFalse: [
 			^RestError new signal: 'No back-end code found for ', aClassPath].
 		className := segments last asSymbol].
-	^lock critical: [
+	"A CLASS LOADED FROM A FILE THAT IS GONE IS GONE (Bugs09 NET-6).  The
+	 path above asks the file system only about a name not interned yet,
+	 and reloadIfChanged: passes over a file it cannot find, so a service
+	 whose file was deleted -- or renamed -- went on answering every
+	 caller as it was when last read, until the image restarted, and
+	 nothing said so: taking a service out of a running server, the way
+	 to withdraw one found to be wrong or unsafe, did nothing.  The file
+	 on disk is the class, so no file is the answer a service never
+	 written gets.  The class is left where it is, and a request already
+	 running in it finishes in it; reloadIfChanged:, asked first, marks
+	 the file it could not find as gone, so that whatever is put back at
+	 the path is read again -- even a new file of the old one's size
+	 written in the same second, which its stamp would not tell apart."
+	class := lock critical: [
 		class := Smalltalk at: className ifAbsent: [nil].
 		(class notNil and: [(TonelSource pathOf: class) = path])
 			ifTrue: [
 				TonelSource reloadIfChanged: class.
-				Smalltalk at: className]
-			ifFalse: [self load: className from: path for: aClassPath]]
+				(self fileExistsAt: path)
+					ifTrue: [Smalltalk at: className]
+					ifFalse: [nil]]
+			ifFalse: [self load: className from: path for: aClassPath]].
+	class isNil ifTrue: [^RestError new signal: 'No back-end code found for ', aClassPath].
+	^class
 ]
 
 { #category : 'loading' }
