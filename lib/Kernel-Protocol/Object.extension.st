@@ -574,8 +574,21 @@ Object >> perform: selector withArguments: anArray [
 	 selector the receiver does not understand, delivered below as the
 	 primitive delivers it when there is room, and a method with a
 	 primitive, which reads its arguments from the stack: none in the
-	 library takes more than five, and five always fit."
+	 library takes more than five, and five always fit.
+
+	 And a method whose own count is not the selector's (Bugs09 INTERP-6):
+	 one installed under a selector of another arity, by
+	 addSelector:withMethod: or a hand-edited dictionary.  Sent, it has
+	 been a doesNotUnderstand: since Bugs08 (68a08d6); performed, the
+	 primitive fails on the method's count, the checks below are the
+	 selector's count and canUnderstand:, both satisfied, and it fell
+	 through to the last line, which names a frame with no room -- a cause
+	 that is not the cause, and an Error a handler for MessageNotUnderstood
+	 does not see.  So the method is looked up as the interpreter looks it
+	 up, and a count that is not its own is delivered as the written send
+	 delivers it."
 	<primitive: 84>
+	| class |
 	anArray isArray
 		ifFalse: [^self error: 'perform:withArguments: takes an Array of arguments'].
 	selector isSymbol
@@ -586,6 +599,12 @@ Object >> perform: selector withArguments: anArray [
 			, selector numArgs printString].
 	(self class canUnderstand: selector)
 		ifFalse: [^self doesNotUnderstand: (Message selector: selector arguments: anArray copy)].
+	class := self class.
+	[class isNil or: [class includesSelector: selector]]
+		whileFalse: [class := class superclass].
+	(class notNil
+		and: [(class compiledMethodAt: selector) numArgs ~= anArray size])
+			ifTrue: [^self doesNotUnderstand: (Message selector: selector arguments: anArray copy)].
 	^self error: 'perform:withArguments: cannot spread ' , anArray size printString
 		, ' arguments for a primitive: the calling method''s frame has no room for them'
 ]

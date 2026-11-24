@@ -4143,8 +4143,11 @@ test_browsing(void)
      *  in doPrimitive:receiver:args:.
      *
      *  3503210 -> 3504632 with Bugs09 INTERP-5's jump:if:.
+     *
+     *  3504632 -> 3505637 with Bugs09 INTERP-6's look-up in
+     *  Object>>perform:withArguments:.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3504632);
+    check_integer("(SourceFiles at: 1) contents size", 3505637);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25278,6 +25281,29 @@ test_bugs9_low(void)
                  "^(blocks collect: [:b | | s r | s := sim value: b. r := run value: b. "
                  "  s = r ifTrue: [r] ifFalse: [{#differ. s. r}]]) printString",
                  "(1 2 2 1 'a Bugs9I5Yes' '6x6y' long 5 NonBooleanReceiver )");
+
+    /*
+     *  INTERP-6.  A method installed under a selector of another arity is
+     *  a doesNotUnderstand: when sent (Bugs08, 68a08d6), and performed it
+     *  fell through perform:withArguments:'s checks -- the selector's
+     *  count, canUnderstand: -- to `cannot spread 2 arguments for a
+     *  primitive: the calling method's frame has no room for them'.  It
+     *  is the written send's MessageNotUnderstood now.  Before: the second
+     *  and third were `Error perform:withArguments: cannot spread 2
+     *  arguments ...'.
+     */
+    check_string("| r | "
+                 "Object compile: 'zzB9I6Zero ^7' classified: #zz. "
+                 "Object addSelector: #zzB9I6ab:cd: "
+                 "  withMethod: (Object compiledMethodAt: #zzB9I6Zero). "
+                 "r := {[3 perform: #zzB9I6ab:cd: with: 1 with: 2] "
+                 "    on: Error do: [:e | e class name]. "
+                 "  [3 perform: #zzB9I6ab:cd: withArguments: #(1 2)] "
+                 "    on: Error do: [:e | e class name]. "
+                 "  [3 perform: #zzB9I6Zero] on: Error do: [:e | e class name]}. "
+                 "Object removeSelector: #zzB9I6ab:cd:; removeSelector: #zzB9I6Zero. "
+                 "^r printString",
+                 "(MessageNotUnderstood MessageNotUnderstood 7 )");
 
     test_dialect = saved;
 }
