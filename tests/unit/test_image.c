@@ -1225,8 +1225,13 @@
  *  3758 -> 3761 with Bugs09 FILES-2: FileStream>>fixEnd, size and
  *  setMode:, so that a stream that has not written writes nothing when it
  *  is positioned past the end of its file.
+ *
+ *  3761 -> 3763 with Bugs09 NET-4: Socket>>receivedCloseNotice and
+ *  HttpBodyStream>>checkCloseWasThePeers, so that a body framed by the
+ *  close over TLS raises when the connection was cut without the close
+ *  notice.
  */
-#define LIB_METHODS             3761
+#define LIB_METHODS             3763
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4087,8 +4092,11 @@ test_browsing(void)
      *
      *  3488140 -> 3489425 with Bugs09 NET-2: HttpResponse refuses the
      *  three framing headers, and why.
+     *
+     *  3489425 -> 3491570 with Bugs09 NET-4: Socket>>receivedCloseNotice
+     *  and HttpBodyStream>>checkCloseWasThePeers, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3489425);
+    check_integer("(SourceFiles at: 1) contents size", 3491570);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

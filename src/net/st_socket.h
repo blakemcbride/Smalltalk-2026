@@ -283,6 +283,16 @@ int         NET_tls_start(int64_t handle, const char *hostname);
 int         NET_tls_handshake(int64_t handle);
 int         NET_is_tls(int64_t handle);
 
+/*
+ *  Whether the peer of a TLS socket has sent the close notice: 1 when it
+ *  has, 0 when it has not -- so far, or at all, for a peer that ended the
+ *  connection with a bare TCP close -- and -1 for a socket with no TLS.
+ *  NET_recv answers end of stream for both endings; a caller whose data
+ *  is framed by the close asks this to tell an end from a cut (Bugs09
+ *  NET-4).
+ */
+int         NET_tls_close_notice(int64_t handle);
+
 /*  ----------  Asking about a socket  ----------  */
 
 int         NET_local_port(int64_t handle);

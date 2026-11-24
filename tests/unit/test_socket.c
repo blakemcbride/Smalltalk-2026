@@ -487,6 +487,315 @@ test_bugs7f_net_reissue(void)
 
 #endif  /*  REISSUE_TEST  */
 
+/*  ----------  Bugs09 NET-4: a TLS server of the test's own  ----------  */
+
+#if defined(ST_HAVE_TLS) && !defined(_WIN32)
+#include <openssl/opensslv.h>
+#endif
+
+#if defined(ST_HAVE_TLS) && !defined(_WIN32) && OPENSSL_VERSION_NUMBER >= 0x30000000L
+#define TLS_SERVER_TEST 1
+
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <openssl/ssl.h>
+#include <openssl/pem.h>
+#include <openssl/x509v3.h>
+
+/*
+ *  A body that ends with the connection has to end with the TLS close
+ *  notice, or it may have been cut by anybody on the path: RFC 9112
+ *  section 9.8.  The socket layer reports end of stream for a bare TCP
+ *  close and for the notice alike -- SSL_OP_IGNORE_UNEXPECTED_EOF makes
+ *  OpenSSL pretend the notice came -- and HttpClient took the prefix of
+ *  a cut body for the whole (Bugs09 NET-4).
+ *
+ *  The system has no TLS server, so this test makes one: a P-256 key and
+ *  a certificate for localhost and 127.0.0.1 signed by itself, written
+ *  where SSL_CERT_FILE names it before the client makes its first TLS
+ *  context (which reads the variable once), and a thread that answers
+ *  each connection with a reply framed by the close -- cut with a bare
+ *  close for a path holding `trunc', ended with the notice otherwise.
+ *  Then the socket layer is asked whether the notice came, and the real
+ *  binary's HttpClient is asked for both bodies.
+ */
+static SSL_CTX     *tls_server_ctx;
+static int          tls_server_fd = -1;
+static int          tls_server_port;
+static st_thread    tls_server_thread;
+static int          tls_server_running;
+
+static const char   tls_reply[] =
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+    "Connection: close\r\n\r\n{\"balance\": 1000";
+
+/*  Make the key and the certificate, and trust the certificate.  */
+static int
+tls_fixture_make(void)
+{
+    EVP_PKEY       *key;
+    X509           *cert;
+    X509_NAME      *name;
+    X509V3_CTX      v3;
+    X509_EXTENSION *ext;
+    FILE           *f;
+    const char     *path = st_test_path("tls-trust.pem");
+    int             ok;
+
+    key = EVP_EC_gen("P-256");
+    cert = X509_new();
+    if (!key || !cert)
+        return 0;
+    X509_set_version(cert, 2);
+    ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
+    X509_gmtime_adj(X509_getm_notBefore(cert), -3600);
+    X509_gmtime_adj(X509_getm_notAfter(cert), 3600);
+    X509_set_pubkey(cert, key);
+    name = X509_get_subject_name(cert);
+    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+                               (const unsigned char *) "localhost", -1, -1, 0);
+    X509_set_issuer_name(cert, name);
+    X509V3_set_ctx_nodb(&v3);
+    X509V3_set_ctx(&v3, cert, cert, NULL, NULL, 0);
+    ok = 1;
+    ext = X509V3_EXT_conf_nid(NULL, &v3, NID_subject_alt_name,
+                              "DNS:localhost,IP:127.0.0.1");
+    ok = ok && ext && X509_add_ext(cert, ext, -1);
+    X509_EXTENSION_free(ext);
+    ext = X509V3_EXT_conf_nid(NULL, &v3, NID_basic_constraints, "critical,CA:TRUE");
+    ok = ok && ext && X509_add_ext(cert, ext, -1);
+    X509_EXTENSION_free(ext);
+    ok = ok && X509_sign(cert, key, EVP_sha256()) > 0;
+    f = ok ? fopen(path, "w") : NULL;
+    ok = f && PEM_write_X509(f, cert);
+    if (f)
+        fclose(f);
+    tls_server_ctx = ok ? SSL_CTX_new(TLS_server_method()) : NULL;
+    ok = tls_server_ctx
+      && SSL_CTX_use_certificate(tls_server_ctx, cert) == 1
+      && SSL_CTX_use_PrivateKey(tls_server_ctx, key) == 1;
+    X509_free(cert);
+    EVP_PKEY_free(key);
+    if (ok)
+        setenv("SSL_CERT_FILE", path, 1);
+    return ok;
+}
+
+static void
+tls_server_loop(void *unused)
+{
+    (void) unused;
+    for (;;) {
+        char    request[4096];
+        int     got = 0;
+        int     fd = accept(tls_server_fd, NULL, NULL);
+        SSL    *ssl;
+
+        if (fd < 0)
+            return;                     /*  the listener was shut: done  */
+        ssl = SSL_new(tls_server_ctx);
+        SSL_set_fd(ssl, fd);
+        if (SSL_accept(ssl) == 1) {
+            while (got < (int) sizeof request - 1) {
+                int n = SSL_read(ssl, request + got, (int) sizeof request - 1 - got);
+
+                if (n <= 0)
+                    break;
+                got += n;
+                request[got] = '\0';
+                if (strstr(request, "\r\n\r\n"))
+                    break;
+            }
+            request[got] = '\0';
+            SSL_write(ssl, tls_reply, (int) strlen(tls_reply));
+            if (!strstr(request, "trunc"))
+                SSL_shutdown(ssl);      /*  the notice  */
+        }
+        SSL_free(ssl);
+        close(fd);                      /*  a bare close after `trunc'  */
+    }
+}
+
+static int
+tls_server_start(void)
+{
+    struct sockaddr_in  a;
+    socklen_t           len = sizeof a;
+    int                 on = 1;
+
+    tls_server_fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (tls_server_fd < 0)
+        return 0;
+    setsockopt(tls_server_fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+    memset(&a, 0, sizeof a);
+    a.sin_family      = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port        = 0;
+    if (bind(tls_server_fd, (struct sockaddr *) &a, sizeof a) != 0
+     || listen(tls_server_fd, 8) != 0
+     || getsockname(tls_server_fd, (struct sockaddr *) &a, &len) != 0)
+        return 0;
+    tls_server_port = ntohs(a.sin_port);
+    if (ST_thread_create(&tls_server_thread, tls_server_loop, NULL) != 0)
+        return 0;
+    tls_server_running = 1;
+    return 1;
+}
+
+static void
+tls_server_stop(void)
+{
+    if (tls_server_running) {
+        shutdown(tls_server_fd, SHUT_RDWR);
+        ST_thread_join(tls_server_thread);
+        tls_server_running = 0;
+    }
+    if (tls_server_fd >= 0)
+        close(tls_server_fd);
+    SSL_CTX_free(tls_server_ctx);
+    remove(st_test_path("tls-trust.pem"));
+}
+
+/*  Wait the way the layer asks: for a read, or for a write.  */
+static int
+tls_wait(int64_t handle, long rc)
+{
+    if (rc == NET_WANT_WRITE)
+        return arm_and_wait(handle, NET_ARM_WRITE, TOKEN_CLIENT_WRITE);
+    return arm_and_wait(handle, NET_ARM_READ, TOKEN_CLIENT_READ);
+}
+
+/*
+ *  GET path over TLS through the socket layer: the body read to the end
+ *  of the stream into out, and *notice what NET_tls_close_notice said at
+ *  that end.  Answers the bytes read, or -1.
+ */
+static long
+tls_fetch(const char *path, char *out, size_t max, int *notice)
+{
+    int64_t     c;
+    uintptr_t   r, w;
+    long        rc;
+    long        total = 0;
+    int         spins;
+    char        request[128];
+    size_t      sent = 0;
+
+    *notice = -2;
+    c = NET_connect("127.0.0.1", tls_server_port, 0);
+    if (c < 0)
+        return -1;
+    NET_set_tokens(c, TOKEN_CLIENT_READ, TOKEN_CLIENT_WRITE, &r, &w);
+    if (!arm_and_wait(c, NET_ARM_WRITE, TOKEN_CLIENT_WRITE)
+     || NET_connect_result(c) != 0
+     || NET_tls_start(c, "127.0.0.1") != 0) {
+        NET_close(c, &r, &w);
+        return -1;
+    }
+    rc = NET_tls_handshake(c);
+    for (spins = 0; spins < 200 && (rc == NET_WANT_READ || rc == NET_WANT_WRITE); ++spins) {
+        if (!tls_wait(c, rc))
+            break;
+        rc = NET_tls_handshake(c);
+    }
+    if (rc != 0) {
+        printf("  tls handshake with the test's server: %s\n", NET_last_error());
+        NET_close(c, &r, &w);
+        return -1;
+    }
+    snprintf(request, sizeof request, "GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", path);
+    for (spins = 0; spins < 200 && sent < strlen(request); ++spins) {
+        rc = NET_send(c, request + sent, strlen(request) - sent);
+        if (rc > 0)
+            sent += (size_t) rc;
+        else if (rc == -1 || !tls_wait(c, rc))
+            break;
+    }
+    for (spins = 0; spins < 2000; ++spins) {
+        rc = NET_recv(c, out + total, max - 1 - (size_t) total);
+        if (rc > 0)
+            total += rc;
+        else if (rc == 0)
+            break;
+        else if (rc == -1 || !tls_wait(c, rc)) {
+            total = -1;
+            break;
+        }
+    }
+    if (total >= 0)
+        out[total] = '\0';
+    *notice = NET_tls_close_notice(c);
+    NET_close(c, &r, &w);
+    return total;
+}
+
+static void
+test_tls_close_notice(void)
+{
+    char    body[1024];
+    int     notice;
+    long    n;
+
+    if (!tls_server_ctx || !NET_tls_available()) {
+        printf("  (no TLS fixture: the close-notice checks are skipped)\n");
+        return;
+    }
+    CHECK(tls_server_start());
+    if (!tls_server_running)
+        return;
+
+    /*  Cut with a bare TCP close: end of stream, and no notice.  */
+    n = tls_fetch("/trunc", body, sizeof body, &notice);
+    CHECK(n > 0 && strstr(body, "{\"balance\": 1000") != NULL);
+    CHECK_EQ_INT(notice, 0);
+    /*  Ended with the notice: the same bytes, and the notice.  */
+    n = tls_fetch("/clean", body, sizeof body, &notice);
+    CHECK(n > 0 && strstr(body, "{\"balance\": 1000") != NULL);
+    CHECK_EQ_INT(notice, 1);
+    /*  A socket with no TLS has no notice to ask about.  */
+    CHECK_EQ_INT(NET_tls_close_notice(-5), -1);
+
+    /*
+     *  And HttpClient, in the real binary: the cut body raises, the one
+     *  ended with the notice is answered.  Before: `('{"balance": 1000'
+     *  '{"balance": 1000' )'.
+     */
+    if (access(st_test_binary(), X_OK) == 0) {
+        static char command[2048];
+        static char output[4096];
+        const char *out = st_test_path("tls-client.txt");
+        FILE       *f;
+        size_t      got;
+
+        snprintf(command, sizeof command,
+            ST_TEST_TIMEOUT " 120 \"%s\" -bootstrap -profile profiles/st2026.profile"
+            " -eval \"^#('trunc' 'clean') collect: [:p | [(HttpClient new"
+            " readTimeout: 5000; get: 'https://127.0.0.1:%d/', p) body] on: NetError"
+            " do: [:e | e return: (e messageText copyFrom: 1 to: 49)]]\" >%s 2>&1",
+            st_test_binary(), tls_server_port, out);
+        (void) system(command);
+        f = fopen(out, "r");
+        got = f ? fread(output, 1, sizeof output - 1, f) : 0;
+        if (f)
+            fclose(f);
+        output[got] = '\0';
+        ++st_test_checks;
+        if (!strstr(output, "('the TLS connection ended without its close notice'"
+                            " '{\"balance\": 1000' )")) {
+            ++st_test_failures;
+            printf("  FAIL NET-4: HttpClient over TLS should refuse a body cut"
+                   " without the close notice; got: %s\n", output);
+        }
+        remove(out);
+    }
+    tls_server_stop();
+}
+
+#endif  /*  TLS_SERVER_TEST  */
+
 int
 main(void)
 {
@@ -503,6 +812,11 @@ main(void)
 
     CHECK_EQ_INT(NET_init(counting_hook), 0);
     CHECK_EQ_INT(NET_init(counting_hook), 0);       /*  again is fine  */
+#ifdef TLS_SERVER_TEST
+    /*  Before the first TLS context, which reads SSL_CERT_FILE once.  */
+    if (!tls_fixture_make())
+        printf("  (could not make the TLS fixture)\n");
+#endif
     test_addresses();
     CHECK_EQ_INT(NET_available(), 1);
     CHECK_EQ_INT(NET_open_count(), 0);
@@ -701,10 +1015,11 @@ main(void)
     /*  ----------  TLS, against a peer that does not speak it  ----------  */
 
     /*
-     *  There is no TLS server in this system, and a certificate to test
-     *  one with would have to be made, so what is checked here is the
-     *  shape: TLS attaches to a connected socket and not to a listener, a
-     *  stranger or a socket that has it already; the handshake waits the
+     *  There is no TLS server in this system, so what is checked here is
+     *  the shape (test_tls_close_notice, below, makes a server of its own
+     *  for the one thing the shape cannot show): TLS attaches to a
+     *  connected socket and not to a listener, a stranger or a socket
+     *  that has it already; the handshake waits the
      *  way everything here waits, saying which way; and a peer that answers
      *  in plain text is refused with OpenSSL's words rather than accepted
      *  or hung on.  The real thing, against a real certificate, is checked
@@ -773,6 +1088,10 @@ main(void)
         CHECK_EQ_INT(NET_close(s2, &old_read, &old_write), 0);
         CHECK_EQ_INT(NET_close(l2, &old_read, &old_write), 0);
     }
+
+#ifdef TLS_SERVER_TEST
+    test_tls_close_notice();
+#endif
 
     /*  ----------  Down, and up again  ----------  */
 

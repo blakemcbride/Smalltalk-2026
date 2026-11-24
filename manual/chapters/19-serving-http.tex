@@ -625,8 +625,11 @@ URL is answered with TLS, the certificate checked against the system's
 store and its name against the host, and refused with OpenSSL's reason when
 either is wrong (Chapter~\ref{ch:llm}). Every request opens a connection
 and closes it after, which is what makes the third way a body can end safe:
-by \ct{Content-Length}, by chunks, or with the connection. The wait parks
-the process and not the worker, as every socket wait here does.
+by \ct{Content-Length}, by chunks, or with the connection. Over \ct{https}
+the third way needs the server's TLS close notice: a body that ends with the
+connection and without the notice raises a \ct{NetError}, because a bare TCP
+close needs no key and anybody on the path could have cut the body there. The
+wait parks the process and not the worker, as every socket wait here does.
 
 A reply can also be read as it arrives, which is what a model's streamed
 answer needs:

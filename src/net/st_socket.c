@@ -123,6 +123,23 @@ static st_mutex         net_lock;
  */
 static SSL_CTX         *tls_ctx;
 static st_mutex         tls_locks[NET_MAX_SOCKETS];
+
+/*
+ *  Whether each slot's peer has sent the TLS close notice (Bugs09 NET-4).
+ *
+ *  The context ignores an unexpected end of stream -- see
+ *  tls_context_locked -- and OpenSSL then reports a bare TCP close exactly
+ *  as it reports the notice: the read answers 0, SSL_ERROR_ZERO_RETURN,
+ *  and SSL_get_shutdown says SSL_RECEIVED_SHUTDOWN for both, since the
+ *  option works by pretending the notice came.  The one thing that tells
+ *  them apart is the alert itself, which only a real notice delivers, so
+ *  an info callback on each SSL notes it here.  Written by the callback
+ *  inside SSL_read_ex, which runs holding tls_locks[i], and read holding
+ *  the same lock (NET_tls_close_notice); cleared when the slot's TLS
+ *  starts, before the SSL that can write it exists.  Outside the slot for
+ *  the reason tls_locks is.
+ */
+static unsigned char    tls_notice[NET_MAX_SOCKETS];
 #endif
 
 static st_atomic_int    net_armed;      /*  slots with want_read or want_write  */
@@ -1242,8 +1259,17 @@ tls_context_locked(void)
     /*
      *  A peer that closes the connection without the TLS close notice --
      *  which is most HTTP servers after `Connection: close' -- is end of
-     *  stream and not an error.  HTTP frames its own bodies, so a
-     *  truncation is caught one layer up, by the length or the chunks.
+     *  stream and not an error.  A body framed by its length or its chunks
+     *  catches a truncation one layer up, by the length or the chunks.
+     *
+     *  A body framed by the close has nothing up there to catch it: the
+     *  close IS its end, and a TCP FIN or RST needs no key, so anybody on
+     *  the path could end it wherever they liked and the prefix passed for
+     *  the whole (Bugs09 NET-4; RFC 9112 section 9.8 says such a response
+     *  is complete only if the closure alert came).  So the end of stream
+     *  is still reported, and whether the notice came with it is kept
+     *  beside it -- tls_notice, NET_tls_close_notice -- for the HTTP
+     *  client to ask when the close is what ends the body.
      */
     SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
 #endif
@@ -1925,6 +1951,19 @@ NET_tls_available(void)
 
 #ifdef ST_HAVE_TLS
 
+/*  Note a close notice read from the peer: see tls_notice.  */
+static void
+tls_note_alert(const SSL *ssl, int where, int value)
+{
+    unsigned char  *notice;
+
+    if (!(where & SSL_CB_READ_ALERT) || (value & 0xff) != SSL_AD_CLOSE_NOTIFY)
+        return;
+    notice = (unsigned char *) SSL_get_app_data(ssl);
+    if (notice)
+        *notice = 1;
+}
+
 int
 NET_tls_start(int64_t handle, const char *hostname)
 {
@@ -2002,6 +2041,13 @@ NET_tls_start(int64_t handle, const char *hostname)
         return -1;
     }
     SSL_set_connect_state(ssl);
+    {
+        uint32_t    index = (uint32_t) ((uint64_t) handle & NET_INDEX_MASK);
+
+        tls_notice[index] = 0;
+        SSL_set_app_data(ssl, (char *) &tls_notice[index]);
+        SSL_set_info_callback(ssl, tls_note_alert);
+    }
     s->ssl = ssl;
     ST_mutex_unlock(&net_lock);
     if (tracing())
@@ -2051,6 +2097,23 @@ NET_is_tls(int64_t handle)
     return yes;
 }
 
+int
+NET_tls_close_notice(int64_t handle)
+{
+    SSL    *ssl;
+    int     index;
+    int     seen;
+
+    if (!ready())
+        return -1;
+    index = tls_acquire(handle, &ssl);
+    if (index < 0)
+        return -1;
+    seen = tls_notice[index];
+    tls_release(index);
+    return seen;
+}
+
 #else   /*  no TLS in this build  */
 
 int
@@ -2075,6 +2138,14 @@ NET_is_tls(int64_t handle)
 {
     (void) handle;
     return 0;
+}
+
+int
+NET_tls_close_notice(int64_t handle)
+{
+    (void) handle;
+    set_error_text("TLS is not started on this socket");
+    return -1;
 }
 
 #endif  /*  ST_HAVE_TLS  */

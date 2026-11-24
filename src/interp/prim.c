@@ -7997,7 +7997,8 @@ enum {
     NET_CMD_DISARM          = 26,   /*  handle, mask               */
     NET_CMD_STOP_GRACE      = 27,
     NET_CMD_IS_RESERVE      = 28,   /*  handle                     */
-    NET_CMD_DESCRIPTOR_LIMIT = 29
+    NET_CMD_DESCRIPTOR_LIMIT = 29,
+    NET_CMD_TLS_CLOSE_NOTICE = 30   /*  handle                     */
 };
 
 #define NET_SCRATCH_BYTES   65536
@@ -8421,6 +8422,21 @@ primitive_net_command(void)
         if (handle < 0)
             return 0;
         return net_answer(NET_is_tls(handle) ? ST_TRUE : ST_FALSE);
+    }
+
+    case NET_CMD_TLS_CLOSE_NOTICE: {
+        /*
+         *  Whether the TLS peer sent its close notice: true, false, or
+         *  nil for a socket with no TLS (Bugs09 NET-4; see
+         *  NET_tls_close_notice).
+         */
+        int64_t handle = net_handle_arg(a);
+        int     seen;
+
+        if (handle < 0)
+            return 0;
+        seen = NET_tls_close_notice(handle);
+        return net_answer(seen < 0 ? ST_NIL : seen ? ST_TRUE : ST_FALSE);
     }
 
     case NET_CMD_ENVIRONMENT: {

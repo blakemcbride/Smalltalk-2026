@@ -725,6 +725,22 @@ Socket >> isSecure [
 	^self class primCommand: 24 with: handle with: nil with: nil
 ]
 
+{ #category : 'tls' }
+Socket >> receivedCloseNotice [
+	"Whether the peer of this TLS socket has sent the TLS close notice:
+	 true once it has, false while it has not -- and for good, when it
+	 ended the connection with a bare TCP close -- and nil for a socket
+	 with no TLS, or one that is closed.
+
+	 A read answers end of stream either way, because most servers close
+	 without the notice and a reply framed by its length or its chunks
+	 does not need it.  A reply framed by the close does: a TCP close
+	 needs no key, so anybody between could end it early, and only the
+	 notice says the peer ended it (Bugs09 NET-4; see HttpBodyStream)."
+	handle isNil ifTrue: [^nil].
+	^self class primCommand: 30 with: handle with: nil with: nil
+]
+
 { #category : 'writing' }
 Socket >> shutdownWrite [
 	"Say that nothing more will be sent.  The peer reads end of stream; what

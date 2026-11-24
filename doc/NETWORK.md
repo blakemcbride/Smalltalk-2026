@@ -205,14 +205,25 @@ context: a partial write is answered as one, the way `send` answers one,
 and a retried write may come from another address — the bytes cross in a
 per-thread scratch buffer and the process that retries may be on another
 thread by then. And `SSL_OP_IGNORE_UNEXPECTED_EOF`, because most HTTP
-servers close after `Connection: close` without the TLS close notice, and
-HTTP frames its own bodies, so a truncation is caught one layer up.
+servers close after `Connection: close` without the TLS close notice: a read
+answers end of stream whether the notice came or not. A body framed by its
+length or its chunks catches a truncation one layer up. A body framed by the
+close cannot — the close is its end, and a TCP close needs no key — so the
+socket remembers whether the notice came (an info callback sees the alert,
+which is the one thing that tells the two apart once the option is set;
+`Socket>>receivedCloseNotice`, primitive 208 command 30), and `HttpBodyStream`
+raises a `NetError` when such a body over TLS ended without it, as RFC 9112
+§9.8 requires.
 
-`tests/unit/test_socket.c` checks the shape without a TLS server: the
-state attaches to a connection and not to a listener, a stranger or a
-socket that has it already; the handshake waits and says which way; a peer
-answering in plain text is refused with *wrong version number*. The real
-thing is `lib/HTTP-Client-Live-Tests`, on the internet.
+`tests/unit/test_socket.c` checks the shape: the state attaches to a
+connection and not to a listener, a stranger or a socket that has it
+already; the handshake waits and says which way; a peer answering in plain
+text is refused with *wrong version number*. For the close notice it makes a
+TLS server of its own — a key and a self-signed certificate for 127.0.0.1,
+trusted through `SSL_CERT_FILE`, and a thread answering with a body framed by
+the close — and checks that the socket says which ending it had and that
+`HttpClient` refuses the cut body. The real thing, against real certificates,
+is `lib/HTTP-Client-Live-Tests`, on the internet.
 
 `NET_environment` is the third OS service beside random bytes and the
 arguments: an environment variable, which is where an API key belongs and

@@ -377,7 +377,11 @@ HttpBodyStream >> next [
 	mode == #none ifTrue: [^nil].
 	mode == #close ifTrue: [
 		c := in next.
-		c notNil ifTrue: [self countBytes: 1].
+		c isNil ifTrue: [
+			mode := #none.
+			self checkCloseWasThePeers.
+			^nil].
+		self countBytes: 1.
 		^c].
 	mode == #chunked ifTrue: [
 		[remaining = 0] whileTrue: [
@@ -394,6 +398,32 @@ HttpBodyStream >> next [
 	remaining := remaining - 1.
 	self countBytes: 1.
 	^c
+]
+
+{ #category : 'private' }
+HttpBodyStream >> checkCloseWasThePeers [
+	"The body ended with the connection.  Raise if that was over TLS and
+	 the server did not say so with its close notice.
+
+	 A body with neither a length nor chunks is ended by the close, and
+	 nothing else marks its end.  Over TLS the close was taken as the end
+	 whether the server sent the close notice or the connection was simply
+	 cut, so a reply cut short anywhere on the path -- a TCP FIN or RST
+	 needs no key -- came back as status 200 and the part that arrived,
+	 the first half of a JSON document whose second half never came, and the
+	 caller could not tell (Bugs09 NET-4).  RFC 9112 section 9.8: such a
+	 response is complete only if a valid closure alert was received.
+	 The socket layer still answers end of stream for both, because a
+	 body framed by its length or its chunks catches a cut itself and
+	 most servers close without the notice; it remembers which it was,
+	 and this is where that matters.  A plain connection has no notice to
+	 ask for, and its close is its end, as HTTP has always had it."
+	| socket |
+	(in respondsTo: #socket) ifFalse: [^self].
+	socket := in socket.
+	(socket notNil and: [socket receivedCloseNotice == false]) ifTrue: [
+		^NetError new signal: 'the TLS connection ended without its close notice',
+			' inside a body ended by the close: the rest of the body may have been cut off']
 ]
 
 { #category : 'reading' }
@@ -430,6 +460,7 @@ HttpBodyStream >> upToEnd [
 		 piece isEmpty] whileFalse: [
 			self countBytes: piece size.
 			out nextPutAll: piece].
+		self checkCloseWasThePeers.
 		^out contents].
 	mode == #length ifTrue: [ | wanted |
 		wanted := remaining.
