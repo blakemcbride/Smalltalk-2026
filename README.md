@@ -69,8 +69,10 @@ in, so the hot path inlines either way:
 - `om_mt.c` — 64-bit object table, tagged SmallIntegers, per-worker allocation,
   a marking collector at a safepoint, weak references and ephemerons.
 
-Passing `trace2` therefore validates the same code the parallel system runs.
-That is the central trick of the project.
+Passing `trace2` therefore validates the same interpreter the parallel system
+runs. That is the central trick of the project. It checks the interpreter and
+the object-memory interface, not the compilers or BitBlt: the 1983 image's
+methods were compiled by Xerox, and its startup draws nothing.
 
 ## Quick start
 

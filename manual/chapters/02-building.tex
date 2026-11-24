@@ -86,10 +86,14 @@ will nearly always want the default.
 \end{center}
 
 \begin{stnote}
-Passing \ct{trace2} under \ct{OM=bb} validates the same interpreter, compiler
-and BitBlt that the parallel system runs. That is the central trick of the
-project, and it is why \ct{OM=bb} is worth keeping around even though nothing
-ships it.
+Passing \ct{trace2} under \ct{OM=bb} validates the same interpreter that the
+parallel system runs: its bytecode set, context layout, method lookup and
+primitive dispatch, through the object-memory interface both memories
+implement. That is the central trick of the project, and it is why
+\ct{OM=bb} is worth keeping around even though nothing ships it. The trace
+checks no more than that: the 1983 image's methods were compiled by Xerox,
+and its startup never reaches BitBlt, so the compilers and BitBlt are held
+to this system's own suites.
 \end{stnote}
 
 Other build variables:
