@@ -1252,8 +1252,11 @@
  *  simulates a conditional jump on a value that is not a Boolean as the
  *  interpreter runs it, a send of #mustBeBoolean with the jump tested
  *  again.
+ *
+ *  3769 -> 3771 with Bugs09 COMP-3: LiteralDictionary>>isLiteral:sameAs:
+ *  and isLiteral:sameAs:depth:, compiler.c's same_literal for the Encoder
  */
-#define LIB_METHODS             3769
+#define LIB_METHODS             3771
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4146,8 +4149,11 @@ test_browsing(void)
      *
      *  3504632 -> 3505637 with Bugs09 INTERP-6's look-up in
      *  Object>>perform:withArguments:.
+     *
+     *  3505637 -> 3507271 with Bugs09 COMP-3: LiteralDictionary's literal
+     *  rule and its comments
      */
-    check_integer("(SourceFiles at: 1) contents size", 3505637);
+    check_integer("(SourceFiles at: 1) contents size", 3507271);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25323,6 +25329,30 @@ test_bugs9_low(void)
                  "  on: Error do: [:e | 'ERR ', e messageText]); space]. "
                  "^out contents",
                  "9 a ByteArray(1 2 ) 9 4 ");
+
+    /*
+     *  COMP-3.  A doIt in a context -- the Debugger's code pane -- is
+     *  compiled by 1983's Encoder, whose LiteralDictionary took two
+     *  literals of one class that are = for one: `{0.0. -0.0}' answered
+     *  (0.0 0.0 ), `{#(1). #(1.0)}' ((1 ) (1 ) ) and the printStrings
+     *  ('-0.0' '-0.0' ).  It asks compiler.c's same_literal rule now, so
+     *  each answer is the C compiler's; two equal Strings are still one
+     *  literal in both, as KERNB-3 (Bugs08) needs.  Each line is the
+     *  in-context answer, then `same' where the C compiler agrees.
+     */
+    check_string("| out | out := WriteStream on: String new. "
+                 "#('{0.0. -0.0}' '{#(1). #(1.0)}' '{#(1) == #(1.0)}' "
+                 "  '{-0.0 printString. 0.0 printString}' "
+                 "  '{''ab'' == ''ab''. 3 = 3.0. {3. 3.0} last class name}') "
+                 "do: [:s | | c d | "
+                 "  c := Compiler new evaluate: s in: thisContext to: nil "
+                 "    notifying: nil ifFail: ['FAIL']. "
+                 "  d := Compiler evaluate: s. "
+                 "  out print: c; nextPutAll: (c printString = d printString "
+                 "    ifTrue: [' same '] ifFalse: [' differs ', d printString])]. "
+                 "^out contents",
+                 "(0.0 -0.0 ) same ((1 ) (1.0 ) ) same (false ) same "
+                 "('-0.0' '0.0' ) same (true true Float ) same ");
 
     test_dialect = saved;
 }
