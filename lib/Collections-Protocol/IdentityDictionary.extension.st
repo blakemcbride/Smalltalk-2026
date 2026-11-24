@@ -29,11 +29,11 @@ It takes the mixed hash Set, Dictionary and IdentitySet take now; see
 findKeyOrNil: below, and MethodDictionary>>findKeyOrNil:, which keeps
 1983's start because the interpreter probes from it.
 
-All three methods begin by asking `self basicSize = 0', and hand a receiver
-with no indexed part to super.  That is the same test IdentitySet>>findElementOrNil:
-makes, for the same reason: profiles/pharo-collections supersedes this class
+Every method here that reaches 1983's shape begins by asking `self
+basicSize = 0', and hands a receiver with no indexed part to super.  That
+is the same test IdentitySet>>findElementOrNil: makes, for the same reason: profiles/pharo-collections supersedes this class
 with Pharo's, whose IdentityDictionary is a Dictionary of Associations kept in
-an `array' variable and defines neither of these selectors -- so an extension
+an `array' variable and defines none of these selectors -- so an extension
 on IdentityDictionary is the most specific method there is for it, and it
 would run 1983's body against Pharo's shape.  Pharo's Dictionary already
 answers both questions correctly for Pharo's shape; super is it.
@@ -170,4 +170,53 @@ IdentityDictionary class >> new: size [
 		ifTrue: [1 bitShift: (size - 1) highBit]
 		ifFalse: [1].
 	^super new: capacity
+]
+
+{ #category : '*Collections-Protocol' }
+IdentityDictionary >> removeKey: key ifAbsent: aBlock [
+	"Dictionary's answer, the association removed, where 1983's answered
+	 the receiver: its one statement, `self removeDangerouslyKey: key
+	 ifAbsent: [^errorBlock value]', has no ^, so `(d removeKey: #a)
+	 value' was the dictionary (Object>>value) on an IdentityDictionary
+	 and 1 on a Dictionary (Bugs09 KERNA-3).  1983's comment on
+	 Dictionary's says the value; its code, and chapter 13 of the manual,
+	 say the association, and this follows the code.  The association is
+	 made here, since an IdentityDictionary keeps keys and values in two
+	 arrays and holds none.  Pharo's shape goes to super, as at the top
+	 of this file: under pharo-collections this answered 1983's way for
+	 Pharo's class and left the key in it."
+	| value |
+	self basicSize = 0 ifTrue: [^super removeKey: key ifAbsent: aBlock].
+	value := self at: key ifAbsent: [^aBlock value].
+	self removeDangerouslyKey: key ifAbsent: [^aBlock value].
+	^Association key: key value: value
+]
+
+{ #category : '*Collections-Protocol' }
+IdentityDictionary >> includesAssociation: anAssociation [
+	"Whether I hold anAssociation's key, by identity, with a value equal
+	 to its value.  Dictionary's asks Set>>includes: for an equal
+	 Association in the indexed part, where an IdentityDictionary keeps
+	 its keys and none, so it answered false for every pair it held
+	 (Bugs09 KERNA-3).  Pharo's shape goes to super, as at the top of
+	 this file."
+	| value |
+	self basicSize = 0 ifTrue: [^super includesAssociation: anAssociation].
+	value := self at: anAssociation key ifAbsent: [^false].
+	^value = anAssociation value
+]
+
+{ #category : '*Collections-Protocol' }
+IdentityDictionary >> removeAssociation: anAssociation ifAbsent: aBlock [
+	"Remove anAssociation's key if I hold it with that value, and answer
+	 anAssociation; otherwise aBlock's value.  Dictionary's is Set's
+	 remove:ifAbsent: of the Association, which an IdentityDictionary
+	 never finds, so this ran aBlock and removeAssociation: raised `Object
+	 is not in the collection' for a pair it held (Bugs09 KERNA-3).
+	 Pharo's shape goes to super, as at the top of this file."
+	self basicSize = 0 ifTrue: [
+		^super removeAssociation: anAssociation ifAbsent: aBlock].
+	(self includesAssociation: anAssociation) ifFalse: [^aBlock value].
+	self removeKey: anAssociation key ifAbsent: [^aBlock value].
+	^anAssociation
 ]

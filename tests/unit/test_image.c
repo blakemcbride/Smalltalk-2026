@@ -1255,8 +1255,12 @@
  *
  *  3769 -> 3771 with Bugs09 COMP-3: LiteralDictionary>>isLiteral:sameAs:
  *  and isLiteral:sameAs:depth:, compiler.c's same_literal for the Encoder
+ *
+ *  3771 -> 3774 with Bugs09 KERNA-3:
+ *  IdentityDictionary>>removeKey:ifAbsent:, includesAssociation: and
+ *  removeAssociation:ifAbsent:
  */
-#define LIB_METHODS             3771
+#define LIB_METHODS             3774
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4156,8 +4160,11 @@ test_browsing(void)
      *  3507271 -> 3507477 with Bugs09 INTERP-8:
      *  modularPowerInSteps:modulo:'s comment says a step past about 4,096
      *  limbs is refused
+     *
+     *  3507477 -> 3509706 with Bugs09 KERNA-3: IdentityDictionary's
+     *  removal and association protocol
      */
-    check_integer("(SourceFiles at: 1) contents size", 3507477);
+    check_integer("(SourceFiles at: 1) contents size", 3509706);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25377,6 +25384,25 @@ test_bugs9_low(void)
                  "  3 raisedTo: 3 modulo: even. "
                  "  (7 raisedTo: 2 modulo: small) = 49} printString",
                  "(true true 27 true )");
+
+    /*
+     *  KERNA-3.  1983's IdentityDictionary>>removeKey:ifAbsent: has no ^
+     *  and answered the dictionary, and Dictionary's includesAssociation:
+     *  and removeAssociation:ifAbsent: look for an Association in the
+     *  indexed part, where an IdentityDictionary keeps its keys: false for
+     *  a pair it held, and the absent block.  Each answer is Dictionary's
+     *  now.  Before, the first row was ('IdentityDictionary (b->2 c->3 )'
+     *  0 false false 'absent' absent 2 ).
+     */
+    check_string("^({IdentityDictionary new. Dictionary new} collect: [:x | "
+                 "  x at: #a put: 1; at: #b put: 2; at: #c put: 3. "
+                 "  {(x removeKey: #a) printString. x removeKey: #zz ifAbsent: [0]. "
+                 "   x includesAssociation: #b -> 2. x includesAssociation: #b -> 5. "
+                 "   (x removeAssociation: #b -> 2 ifAbsent: [#absent]) printString. "
+                 "   x removeAssociation: #b -> 2 ifAbsent: [#absent]. x size}]) "
+                 "printString",
+                 "(('a->1' 0 true false 'b->2' absent 1 ) "
+                 "('a->1' 0 true false 'b->2' absent 1 ) )");
 
     test_dialect = saved;
 }
