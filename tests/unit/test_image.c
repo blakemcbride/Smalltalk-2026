@@ -4133,8 +4133,11 @@ test_browsing(void)
      *
      *  3501368 -> 3502712 with Bugs09 INTERP-2's two methods and the
      *  comments of return: and restartAndJump.
+     *
+     *  3502712 -> 3503210 with Bugs09 INTERP-3's comment on primitive 83
+     *  in doPrimitive:receiver:args:.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3502712);
+    check_integer("(SourceFiles at: 1) contents size", 3503210);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25208,6 +25211,30 @@ test_bugs9_low(void)
                  "Object removeSelector: #zzB9I2Restart:. "
                  "^(Array with: a with: b with: c) printString",
                  "((5 (ens ) ) (6 (cur ) ) (0 inner ens 3 ) )");
+
+    /*
+     *  INTERP-3.  The simulator ran primitive 83 with no check of the
+     *  count, so a perform: the run refuses ran inside the simulation:
+     *  `3 perform: #yourself with: 1 with: 2' answered 3 and `3 perform:
+     *  #+' raised a different error.  It fails where the primitive fails
+     *  now, and the simulated fallback raises the run's error.  Each
+     *  block catches its own error, inside the simulation, and the two
+     *  answers are compared.  Before: ('a UndefinedObject is not a
+     *  Number, so 3 + it has no answer' 3 '3' true 'subscript is out of
+     *  bounds: 2' same same ).
+     */
+    check_string("| sim run blocks | "
+                 "sim := [:b | ContextPart runSimulated: "
+                 "  [[b value] on: Error do: [:e | e return: e messageText]]]. "
+                 "run := [:b | [b value] on: Error do: [:e | e return: e messageText]]. "
+                 "blocks := {[3 perform: #+]. [3 perform: #yourself with: 1 with: 2]. "
+                 "  [3 perform: #printString with: 1 with: 2 with: 3]. "
+                 "  [nil perform: #isNil with: 4]. "
+                 "  [#(1 2 3) perform: #at: with: 2 with: 3]. "
+                 "  [3 perform: #+ with: 4]. [nil perform: #zork with: 1]}. "
+                 "^(blocks collect: [:b | (sim value: b) = (run value: b) "
+                 "  ifTrue: [#same] ifFalse: [sim value: b]]) printString",
+                 "(same same same same same same same )");
 
     test_dialect = saved;
 }

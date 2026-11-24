@@ -232,12 +232,19 @@ ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 						nargs: arguments first)].
 	(primitiveIndex = 81 and: [receiver isMemberOf: BlockContext])
 		ifTrue: [^receiver pushArgs: arguments from: self].
+	"83, perform: and perform:with:..., through 84's check of the count
+	 (Bugs09 INTERP-3).  It was sent with no check at all, so a perform:
+	 with the wrong count ran inside the simulation where the real
+	 primitive fails: too many arguments went into the callee's
+	 temporaries and `3 perform: #yourself with: 1 with: 2' answered 3,
+	 too few left them nil and `3 perform: #+' raised another error than
+	 the run's -- stepping over a faulty perform: hid the very error being
+	 debugged."
 	primitiveIndex = 83
 		ifTrue: [^self
-					send: arguments first
+					simulatePerform: arguments first
 					to: receiver
-					with: (arguments copyFrom: 2 to: arguments size)
-					super: false].
+					withArguments: (arguments copyFrom: 2 to: arguments size) asArray].
 	primitiveIndex = 84 ifTrue: [
 		^self simulatePerform: arguments first to: receiver
 			withArguments: (arguments at: 2)].
