@@ -1214,8 +1214,12 @@
  *  every source pointer a condense moved back when it stops part way, and
  *  FileStream>>abandon, which lets the .condensing file go without
  *  writing it.
+ *
+ *  3756 -> 3757 with Bugs09 KERNB-4: Monitor>>isUnwinding:, so that a
+ *  terminator running a victim's cleanup re-enters the victim's monitor
+ *  as the victim would.
  */
-#define LIB_METHODS             3756
+#define LIB_METHODS             3757
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4054,8 +4058,11 @@ test_browsing(void)
      *
      *  3476718 -> 3478904 with Bugs09 KERNB-1: Monitor's waits take the
      *  monitor back before an exception raised in them goes on, and why.
+     *
+     *  3478904 -> 3480349 with Bugs09 KERNB-4: Monitor>>critical: re-
+     *  entered by a terminator unwinding the owner, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3478904);
+    check_integer("(SourceFiles at: 1) contents size", 3480349);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24530,6 +24537,36 @@ test_bugs9_medium(void)
                  "r add: (m critical: [#free]). "
                  "^r asArray printString",
                  "((true true leftSection ) (true true leftSection ) true free )");
+
+    /*
+     *  KERNB-4.  terminate runs a process's ensure: blocks on the
+     *  terminator, so a cleanup that took the same reentrant Monitor again
+     *  was taken for a second process and queued for the victim's own
+     *  lock: terminate never returned, the cleanup never ran, and the
+     *  monitor stayed locked.  An owner whose stack the active process is
+     *  unwinding counts as the active process now.  The second part is a
+     *  plain terminate, which frees the monitor as before.  Before:
+     *  (false (in ) nil true free ).
+     */
+    check_string(
+                 "| mon log p done got sem r | "
+                 "r := OrderedCollection new. "
+                 "mon := Monitor new. log := OrderedCollection new. sem := Semaphore new. "
+                 "p := [mon critical: [[log add: #in. sem wait] ensure: [mon critical: [log add: #cleanup]]]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "done := false. "
+                 "[p terminate. done := true] fork. "
+                 "(Delay forMilliseconds: 300) wait. "
+                 "got := nil. [mon critical: [got := #free]] fork. (Delay forMilliseconds: 100) wait. "
+                 "r add: done; add: log asArray; add: got; add: p suspendedContext isNil. "
+                 "mon := Monitor new. got := nil. "
+                 "p := [mon critical: [sem wait]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "p terminate. "
+                 "[mon critical: [got := #free]] fork. (Delay forMilliseconds: 100) wait. "
+                 "r add: got. "
+                 "^r asArray printString",
+                 "(true (in cleanup ) free true free )");
 
     test_dialect = saved;
 }

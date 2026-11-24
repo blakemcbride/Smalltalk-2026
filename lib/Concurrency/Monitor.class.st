@@ -77,10 +77,22 @@ Monitor >> critical: aBlock [
 
 	 For the same reason the inner ensure: clears owner and depth only if
 	 they are still this process's: a waiter unwound out of waitForChange
-	 must not wipe the record of whoever holds the monitor now."
+	 must not wipe the record of whoever holds the monitor now.
+
+	 And a process ending another is the other process here, for as long
+	 as it runs that process's cleanup (Bugs09 KERNB-4).  terminate of a
+	 process waiting inside critical: takes its stack and runs its ensure:
+	 blocks on the terminator, and a block that took the same monitor
+	 again -- the reason to have a reentrant monitor rather than a Mutex
+	 is that cleanup need not know whether the lock is held -- was taken
+	 for a second process and queued for the victim's own lock, which only
+	 the next unwind block out would have released: terminate never
+	 returned, the cleanup never ran, and the monitor stayed locked.  So
+	 an owner whose stack the active process is unwinding counts as the
+	 active process; see isUnwinding:."
 	| me |
 	me := Processor activeProcess.
-	(me notNil and: [owner == me]) ifTrue: [
+	(me notNil and: [owner == me or: [owner notNil and: [self isUnwinding: owner]]]) ifTrue: [
 		depth := depth + 1.
 		^aBlock ensure: [depth := depth - 1]].
 	^mutex critical: [
@@ -266,6 +278,23 @@ Monitor >> waitUntil: aConditionBlock within: milliseconds [
 		left <= 0 ifTrue: [^false].
 		(self waitForChangeWithin: left) ifFalse: [^aConditionBlock value]].
 	^true
+]
+
+{ #category : 'private' }
+Monitor >> isUnwinding: aProcess [
+	"Whether the active process is running aProcess's unwind blocks for
+	 terminate: a frame of Process>>runUnwindBlocksFrom: whose receiver
+	 is aProcess is on the active stack (Bugs09 KERNB-4).  The frame is
+	 the one DeferredStop>>howLeftFrom: reads for the same question.
+	 Asked only when the monitor is held by another process, the path on
+	 which the active one is about to wait anyway."
+	| terminator ctx |
+	terminator := Process compiledMethodAt: #runUnwindBlocksFrom:.
+	ctx := thisContext sender.
+	[ctx isNil] whileFalse: [
+		(ctx method == terminator and: [ctx receiver == aProcess]) ifTrue: [^true].
+		ctx := ctx sender].
+	^false
 ]
 
 { #category : 'private' }

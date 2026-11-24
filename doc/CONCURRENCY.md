@@ -692,6 +692,12 @@ exception the handler resumes comes back as a wakeup with nothing changed,
 which `waitUntil:` tests and waits again. Raised without the monitor, a
 handler inside the section ran the rest of it beside the next process to
 enter.
+A terminator runs its victim's unwind blocks, and one that re-enters a
+Monitor the victim holds is let in as the victim would be (Bugs09
+KERNB-4): `Monitor>>critical:` takes an owner whose stack the active
+process is unwinding for the active process. Taken for a second process,
+the cleanup waited for the victim's own lock, `terminate` never returned,
+and the monitor stayed locked.
 
 The same rule applied to every process at once is a **freeze**, which is
 what a snapshot on a pool takes: every other worker parks what it runs onto
