@@ -1241,8 +1241,14 @@
  *  3765 -> 3766 with Bugs09 SCHED-2: Process>>terminateAbandoning:,
  *  terminate's work, which gives an unwind block it lets finish the grace
  *  a section has; endStoppedAt: became endStoppedAt:abandoning:.
+ *
+ *  3766 -> 3768 with Bugs09 INTERP-2:
+ *  ContextPart>>runUnwindBlocksStoppingAt:, which return: sends with its
+ *  sender so that its own ensure: or ifCurtailed: block runs, and
+ *  >>primRestartAndJump, primitive 251 alone, which restartAndJump sends
+ *  after running the unwind blocks above.
  */
-#define LIB_METHODS             3766
+#define LIB_METHODS             3768
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4124,8 +4130,11 @@ test_browsing(void)
      *  3497923 -> 3501368 with Bugs09 SCHED-2: terminate waits for an
      *  unwind block for the grace, abandons one still running after it and
      *  leaves one waiting in its wait, and why.
+     *
+     *  3501368 -> 3502712 with Bugs09 INTERP-2's two methods and the
+     *  comments of return: and restartAndJump.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3501368);
+    check_integer("(SourceFiles at: 1) contents size", 3502712);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25162,6 +25171,47 @@ test_bugs9_lowmed(void)
     test_dialect = saved;
 }
 
+/*
+ *  The tenth audit's low findings (.blake/Bugs09.md), one block each, in
+ *  closures as the two before it.
+ */
+static void
+test_bugs9_low(void)
+{
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  INTERP-2.  Bugs08 INTERP-15 made return: and resume: run the unwind
+     *  blocks between, stopping BEFORE the receiver -- right for resume:,
+     *  which goes on in it, and wrong for return:, which ends it: a
+     *  return: sent to an ensure: or ifCurtailed: frame itself dropped its
+     *  block.  And restartAndJump, the third jump, ran none.  Before:
+     *  ((5 () ) (6 () ) (0 inner 2 inner 4 ) ).
+     */
+    check_string("| log r a b c | "
+                 "Object compile: 'zzB9I2Restart: log | n | n := log size. "
+                 "  log add: n. n < 3 ifTrue: [[log add: #inner. "
+                 "  thisContext sender sender restartAndJump] "
+                 "  ensure: [log add: #ens]]. ^log' classified: #probe. "
+                 "log := OrderedCollection new. "
+                 "r := [[thisContext sender return: 5] "
+                 "  ensure: [log add: #ens]] value. "
+                 "a := Array with: r with: log asArray. "
+                 "log := OrderedCollection new. "
+                 "r := [[thisContext sender return: 6] "
+                 "  ifCurtailed: [log add: #cur]] value. "
+                 "b := Array with: r with: log asArray. "
+                 "log := OrderedCollection new. "
+                 "c := (3 perform: #zzB9I2Restart: with: log) asArray. "
+                 "Object removeSelector: #zzB9I2Restart:. "
+                 "^(Array with: a with: b with: c) printString",
+                 "((5 (ens ) ) (6 (cur ) ) (0 inner ens 3 ) )");
+
+    test_dialect = saved;
+}
+
 int
 main(void)
 {
@@ -25342,6 +25392,7 @@ main(void)
     test_bugs9_high();
     test_bugs9_medium();
     test_bugs9_lowmed();
+    test_bugs9_low();
     bugs9_cleanup();
     test_bugs7f_net();
     test_bugs7f_gui();

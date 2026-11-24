@@ -45,8 +45,15 @@ ContextPart >> return: aValue [
 	 (Bugs5 KERN-2); a generator, an early exit through a saved
 	 thisContext or a ported debugger's `return value' did not.  Pharo's
 	 return: unwinds the same way.  A block already run is disarmed, so
-	 the exception's own unwind and this one do not run it twice."
-	self runUnwindBlocksAbove.
+	 the exception's own unwind and this one do not run it twice.
+
+	 Mine as well, when I am an ensure: or ifCurtailed: frame myself
+	 (Bugs09 INTERP-2): return: ends me too, so my block is abandoned with
+	 the rest -- Pharo's return: is `sender resume:', which unwinds up to
+	 my sender.  The walk stopped before me, and `[[thisContext sender
+	 return: 5] ensure: [log add: #ens]] value' answered 5 with the block
+	 neither run nor disarmed, the one frame INTERP-15's fix passed over."
+	self runUnwindBlocksStoppingAt: self sender.
 	^self primReturn: aValue
 ]
 
@@ -82,7 +89,15 @@ ContextPart >> primResume: aValue [
 ContextPart >> runUnwindBlocksAbove [
 	"Run the unwind block of every ensure: and ifCurtailed: frame between
 	 the running context and me, innermost first, as Exception>>unwindTo:
-	 does -- and only if I am on the running stack: a context that has
+	 does: what resume: and restartAndJump leave, since I go on running."
+	^self runUnwindBlocksStoppingAt: self
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> runUnwindBlocksStoppingAt: aContext [
+	"Run the unwind block of every ensure: and ifCurtailed: frame from the
+	 running context out to aContext, which is me or my sender, innermost
+	 first -- and only if I am on the running stack: a context that has
 	 returned is refused by the jump after this anyway, and a walk looking
 	 for one would run every unwind block to the bottom of the process."
 	| ctx unwind |
@@ -90,20 +105,34 @@ ContextPart >> runUnwindBlocksAbove [
 	[ctx == self] whileFalse: [
 		ctx := ctx sender.
 		ctx isNil ifTrue: [^self]].
-	unwind := thisContext findNextUnwindUpTo: self.
+	unwind := thisContext findNextUnwindUpTo: aContext.
 	[unwind isNil] whileFalse: [
 		unwind runUnwindBlock.
-		unwind := unwind findNextUnwindUpTo: self]
+		unwind := unwind findNextUnwindUpTo: aContext]
 ]
 
 { #category : '*Kernel-Exceptions' }
 ContextPart >> restartAndJump [
 	"Begin this activation again from its first bytecode, keeping the
-	 arguments it already has, and carry on in it.
+	 arguments it already has, and carry on in it -- after running every
+	 ensure: and ifCurtailed: block in the frames above me, which the
+	 restart abandons, as return: and resume: do (Bugs09 INTERP-2).  This
+	 was primitive 251 alone, and a method restarted from inside an
+	 ensure: never ran it: Exception>>retry unwinds before it comes here,
+	 but a retry helper or a ported `thisContext restart' did not.  Pharo's
+	 restart runs them too.
 
 	 Not called restart: MethodContext>>restart is a 1983 method that
 	 resets a frame for the Debugger to resume separately, and this does
 	 both at once."
+	self runUnwindBlocksAbove.
+	^self primRestartAndJump
+]
+
+{ #category : '*Kernel-Exceptions' }
+ContextPart >> primRestartAndJump [
+	"restartAndJump without the unwind blocks: primitive 251 alone.  The
+	 simulator takes 251 by its number (doPrimitive:receiver:args:)."
 	<primitive: 251>
 	^self primitiveFailed
 ]
