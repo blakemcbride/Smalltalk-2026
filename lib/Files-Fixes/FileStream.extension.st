@@ -305,6 +305,25 @@ FileStream >> read: pageNumber [
 ]
 
 { #category : '*Files-Fixes' }
+FileStream >> abandon [
+	"Close my file WITHOUT writing what I was given and have not written,
+	 and forget me -- for a file that is about to be removed because what
+	 was being written into it failed.
+
+	 close flushes first, and a flush that fails -- a full disk, which is
+	 how such a file usually comes to be abandoned -- raises before I am
+	 closed, so I stayed open and in the external references, and the
+	 close at exit failed and said so again (Bugs09 FILES-3: the
+	 `.condensing' file of a condense that ran out of room).  A close the
+	 system refuses is ignored here: the file is going."
+	closed ifFalse: [
+		closed := true.
+		readLimit := writeLimit := 0.
+		[[self file close] on: Error do: [:e | e return: nil]]
+			ensure: [FileDirectory removeExternalReference: self]]
+]
+
+{ #category : '*Files-Fixes' }
 FileStream >> release [
 	"Let go of my file without closing it -- what a snapshot sends to every
 	 open stream, so that the image on the disk holds no open file -- having

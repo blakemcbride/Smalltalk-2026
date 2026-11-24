@@ -1208,8 +1208,14 @@
  *  removeChangesCopy:, so that snapshotAs: puts the changes file it saves
  *  beside an image in place only once the image is written
  *  (changesCopyFor: became changesCopyFor:aside:).
+ *
+ *  3754 -> 3756 with Bugs09 FILES-3:
+ *  SystemDictionary>>moveChangesInto:thenDo:ifCurtailed:, which puts
+ *  every source pointer a condense moved back when it stops part way, and
+ *  FileStream>>abandon, which lets the .condensing file go without
+ *  writing it.
  */
-#define LIB_METHODS             3754
+#define LIB_METHODS             3756
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4042,8 +4048,11 @@ test_browsing(void)
      *
      *  3469532 -> 3472512 with Bugs09 FILES-1: the copy made aside, and
      *  why.
+     *
+     *  3472512 -> 3476718 with Bugs09 FILES-3: those two methods,
+     *  moveChangesTo: reading each source before it writes it, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3472512);
+    check_integer("(SourceFiles at: 1) contents size", 3476718);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24412,6 +24421,58 @@ test_bugs9_medium(void)
             printf("  FAIL FILES-1: a snapshot that fails should leave the"
                    " image it would have replaced reading its own changes file"
                    " (output in %s/out.txt)\n", dir);
+        }
+    }
+
+    /*
+     *  FILES-3.  condenseChanges renumbered each method into the new file
+     *  as its chunk was written, and nothing undid it when a later method
+     *  failed: over a changes file cut short, 226 of the 301 methods that
+     *  read their source before the condense read other text after it,
+     *  and the .condensing file was left behind.  A condense that stops
+     *  puts every pointer back now, removes the file, and names the method
+     *  it could not read.  Before: `readable before 301 after 75 lost 226'
+     *  and `condensing left: yes'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[4096];
+
+        snprintf(command, sizeof command,
+            "(D=%s/f3; mkdir $D && cp %s/base.im $D/ck.im && : >$D/ck.im.changes"
+            " || exit 1;"
+            " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve $D/ck.im -workers 2"
+            " \"Object subclass: #CkA instanceVariableNames: '' classVariableNames:"
+            " '' poolDictionaries: '' category: 'Ck'. 1 to: 400 do: [:i | (Smalltalk"
+            " at: #CkA) compile: 'm', i printString, ' \\\"version one of method ',"
+            " i printString, ' padding padding padding padding padding\\\" ^', i"
+            " printString classified: 'x']. (Smalltalk snapshotAs: '$D/ck' thenQuit:"
+            " true) ifFalse: [Compiler evaluate: Smalltalk arguments first]\""
+            " >/dev/null 2>&1;"
+            " size=$(wc -c < $D/ck.im.changes);"
+            " truncate -s $((size * 3 / 4)) $D/ck.im.changes;"
+            " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve $D/ck.im -workers 2"
+            " \"| c count before after r | c := Smalltalk at: #CkA. count := [ | ok |"
+            " ok := Set new. 1 to: 400 do: [:i | (([(c compiledMethodAt: ('m', i"
+            " printString) asSymbol) getSource asString] on: Error do: [:e | 'ERR'])"
+            " includesSubstring: 'version one of method ', i printString, ' ')"
+            " ifTrue: [ok add: i]]. ok]. before := count value. r := [Smalltalk"
+            " condenseChanges. 'condense ok'] on: Error do: [:e | 'condense ERR ',"
+            " e messageText]. after := count value. r displayNl. ('lost ', (before"
+            " reject: [:i | after includes: i]) size printString, ' of ', before"
+            " size printString) displayNl. ('condensing left: ', ((Disk includesKey:"
+            " '$D/ck.im.changes.condensing') ifTrue: ['yes'] ifFalse: ['no']))"
+            " displayNl\")",
+            dir, dir);
+        ++st_test_checks;
+        if (!(bugs5_sys_output_has(dir, command, "cannot be read")
+              && bugs8n_output_has(dir, "condense ERR cannot condense the changes"
+                                        " file: the source of CkA>>m")
+              && bugs8n_output_has(dir, "lost 0 of ")
+              && bugs8n_output_has(dir, "condensing left: no"))) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL FILES-3: a condense that stops should leave every"
+                   " method reading what it read (output in %s/out.txt)\n", dir);
         }
     }
 }

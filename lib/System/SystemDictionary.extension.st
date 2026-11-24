@@ -838,16 +838,29 @@ SystemDictionary >> condenseChanges [
 	 written into a new stream, the methods renumbered into it as they are
 	 into a file, and the stream put in the old one's place; there is no
 	 file to replace, keep as `.old' or stamp, since nothing on disk
-	 points into a stream."
+	 points into a stream.
 
-	| old temp name stamps id |
+	 And a condense that stops part way renumbers nothing (Bugs09
+	 FILES-3).  Each method was renumbered into the new file the moment
+	 its chunk was written there, and nothing undid it when a later write
+	 failed -- a full disk -- or a later method's source could not be
+	 read: the error reached the caller, the old file stayed the changes
+	 file, and every method moved so far read its source at an offset in
+	 the abandoned `.condensing' from the old file -- 1,268 of 1,500
+	 methods read other methods' text, and a save made that permanent.
+	 The note that `an interruption anywhere leaves either the old changes
+	 file or the new one' was true of the files and not of the methods.
+	 moveChangesInto:thenDo: now puts every pointer it moved back, and
+	 the `.condensing' file is let go without being written and removed."
+
+	| old temp name stamps id abandon |
 	"Under the source-file lock throughout: a compile writing to the old
 	 file while this copies it would be lost with it (Bugs5 FILES-2)."
 	LibraryLocks holdingSources: [
 		old := SourceFiles at: 2.
 		(old isKindOf: FileStream) ifFalse: [
 			temp := ReadWriteStream on: (String new: 4096).
-			Smalltalk allBehaviorsDo: [:class | class moveChangesTo: temp].
+			self moveChangesInto: temp thenDo: [] ifCurtailed: [].
 			SourceFiles at: 2 put: temp.
 			^self].
 		name := old file fileName.
@@ -856,10 +869,13 @@ SystemDictionary >> condenseChanges [
 		(stamps at: 1) = (stamps at: 2)
 			ifTrue: [self copyChangesFileTo: name , '.old'].
 		temp := Disk file: name , '.condensing'.
-		temp nextChunkPut: '''----CONDENSED ' , id , '----'''; cr; cr.
-		temp timeStamp.
-		Smalltalk allBehaviorsDo: [:class | class moveChangesTo: temp].
-		temp close.
+		abandon := [
+			temp abandon.
+			[Disk doPrimitive: 1 arg1: temp file fileName arg2: nil]
+				on: Error do: [:e | e return: nil]].
+		[temp nextChunkPut: '''----CONDENSED ' , id , '----'''; cr; cr.
+		 temp timeStamp] ifCurtailed: abandon.
+		self moveChangesInto: temp thenDo: [temp close] ifCurtailed: abandon.
 		temp readOnly.
 		old close.
 		SourceFiles at: 2 put: temp.
@@ -869,6 +885,42 @@ SystemDictionary >> condenseChanges [
 				, (temp file errorString: temp file lastError)].
 		temp file fileName: name.
 		stamps at: 1 put: id]
+]
+
+{ #category : '*System' }
+SystemDictionary >> moveChangesInto: aStream thenDo: finishBlock ifCurtailed: undoBlock [
+	"With the source-file lock held, for condenseChanges: write the source
+	 of every method and class comment that is in the changes file onto
+	 aStream, renumbering each into it, and evaluate finishBlock; or, if
+	 any of that raises or is cut short, put every source pointer back as
+	 it was and evaluate undoBlock (Bugs09 FILES-3).
+
+	 What is put back is what was there: each method's last three bytes,
+	 its trailer, and each class comment's RemoteString, which is the
+	 first variable of a 1983 ClassOrganizer and which
+	 moveChangedCommentToFile:numbered: replaces with a new one."
+	| methods comments |
+	methods := OrderedCollection new.
+	comments := OrderedCollection new.
+	Smalltalk allBehaviorsDo: [:class | | org remote |
+		class methodDict do: [:method | | n |
+			method fileIndex > 1 ifTrue: [
+				n := method size.
+				methods add: (Array with: method with: n - 2
+					with: ((n - 2 to: n) collect: [:i | method at: i]))]].
+		org := class organization.
+		(org isKindOf: ClassOrganizer) ifTrue: [
+			remote := org instVarAt: 1.
+			remote notNil ifTrue: [comments add: (Array with: org with: remote)]]].
+	[Smalltalk allBehaviorsDo: [:class | class moveChangesTo: aStream].
+	 finishBlock value]
+		ifCurtailed: [
+			methods do: [:each | | method |
+				method := each at: 1.
+				(each at: 3) doWithIndex: [:byte :i |
+					method at: (each at: 2) + i - 1 put: byte]].
+			comments do: [:each | (each at: 1) instVarAt: 1 put: (each at: 2)].
+			undoBlock value]
 ]
 
 { #category : '*System' }

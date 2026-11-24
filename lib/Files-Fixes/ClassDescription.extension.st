@@ -86,7 +86,17 @@ ClassDescription >> moveChangesTo: newFile [
 	 was a line for every category of every class with a method in the
 	 changes file, and under -serve the Transcript is standard output,
 	 which is the server's log (Bugs08 FILES-21).  A condense writes to
-	 the file it is asked to and says nothing."
+	 the file it is asked to and says nothing.
+
+	 A method whose source cannot be read stops the condense with its name
+	 (Bugs09 FILES-3): it was `Attempt to set the position of a
+	 PositionableStream out of bounds', which named nothing, and an image
+	 that has just been told at start-up that some methods show no source
+	 is the one somebody tries to condense.  So the source is read here
+	 first, and the chunk written and the method renumbered as 1983's
+	 printMethodChunk:on:moveSource:toFile: does, rather than through it:
+	 a read that fails is told from a write that fails -- a full disk --
+	 which is reported as it is."
 	| changes org sels |
 	self organization moveChangedCommentToFile: newFile numbered: 2.
 	changes := methodDict keys select: [:sel | (methodDict at: sel) fileIndex > 1].
@@ -95,7 +105,16 @@ ClassDescription >> moveChangesTo: newFile [
 		sels := (org listAtCategoryNamed: cat) select: [:sel | changes includes: sel].
 		sels isEmpty ifFalse: [
 			self printCategoryChunk: cat on: newFile.
-			sels do: [:sel |
-				self printMethodChunk: sel on: newFile moveSource: true toFile: 2].
+			sels do: [:sel | | source position |
+				source := [(self sourceMethodAt: sel) asString]
+					on: Error
+					do: [:e |
+						e messageText: 'cannot condense the changes file: the source of ',
+							self name, '>>', sel, ' cannot be read (', e messageText, ')'.
+						e pass].
+				newFile cr; cr.
+				position := newFile position.
+				newFile nextChunkPut: source.
+				(self compiledMethodAt: sel) setSourcePosition: position inFile: 2].
 			newFile nextChunkPut: ' ']]
 ]
