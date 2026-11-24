@@ -25515,6 +25515,49 @@ test_bugs9_low(void)
     }
 #endif
 
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-6.  ST_DISPLAY_SCALE went through atoi and was taken at any
+     *  size: 30 opened a 19,200x14,400 window (1.1 GB resident under the
+     *  dummy driver), 4000000 overflowed and was killed at the memory cap
+     *  with nothing said, and 200k was 200.  It is a whole number from 1
+     *  to as many as keep the window within 16,384 a side, 25 here; any
+     *  other is said and the scale chosen as if it were unset.  Before:
+     *  windows of 19200x14400 and 128000x96000 and nothing said.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs9-gui6-XXXXXX";
+        char    command[2048];
+
+        ++st_test_checks;
+        if (!mkdtemp(dir)) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for GUI-6\n");
+        } else {
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " >/dev/null 2>&1 && for s in 30 200k 2; do"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_FIT=off ST_DISPLAY_SCALE=$s "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -run %s/s.im 100000 2>&1"
+                " | grep -o 'ST_DISPLAY_SCALE=[^ ]* is not a whole number"
+                " from 1 to [0-9]*\\|window [0-9]*x[0-9]*,'; done)",
+                dir, dir);
+            if (!bugs5_sys_output_has(dir, command,
+                    "ST_DISPLAY_SCALE=30 is not a whole number from 1 to 25\n"
+                    "window 640x480,\n"
+                    "ST_DISPLAY_SCALE=200k is not a whole number from 1 to 25\n"
+                    "window 640x480,\n"
+                    "window 1280x960,\n")) {
+                ++st_test_failures;
+                printf("  FAIL GUI-6: ST_DISPLAY_SCALE past 25 or not a number"
+                       " should be said and the scale chosen as if unset\n");
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
+        }
+    }
+#endif
+
     test_dialect = saved;
 }
 

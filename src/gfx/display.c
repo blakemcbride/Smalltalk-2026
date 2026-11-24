@@ -958,19 +958,59 @@ display_density(void)
     return d > 0.0f ? d : 1.0f;
 }
 
+/*
+ *  The largest window ST_DISPLAY_WINDOW may ask for, a side (Bugs08 GUI-7),
+ *  and so the largest an ST_DISPLAY_SCALE may make (Bugs09 GUI-6).
+ *
+ *  Nothing bounded it, so a slipped digit was a 400-megapixel desktop --
+ *  20000x20000 is a 50 MB bitmap in the image, a 1.6 GB texture and a
+ *  400 MB coverage plane -- and the process was killed for memory during
+ *  the open with nothing said, or the machine swapped.  16384 is the
+ *  largest texture most renderers make at all.  And `%dx%d' overflowed
+ *  in silence: 4294967297x10 opened a 1x10 window.
+ */
+#define WINDOW_SIDE_MAX     16384
+
+/*
+ *  ST_DISPLAY_SCALE is a whole number from 1 to as many as keep the window
+ *  within WINDOW_SIDE_MAX a side -- 25 for a 640x480 screen -- and
+ *  anything else is said on standard error and the scale chosen as if it
+ *  were unset (Bugs09 GUI-6).  It went through atoi and was taken at any
+ *  size: 30 for 3 opened a 19,200x14,400 window, 1.1 GB resident under
+ *  the dummy driver, past the bound GUI-7 put on ST_DISPLAY_WINDOW;
+ *  4000000 overflowed `width * scale' and was killed at the memory cap
+ *  with nothing said; and `200k' was 200 and `abc' quietly 1, where
+ *  Appendix A says a non-number is named and its default used (DOCS-2).
+ */
 static int
 choose_scale(int width, int height)
 {
-    const char     *forced = getenv("ST_DISPLAY_SCALE");
-    SDL_DisplayID   id;
-    SDL_Rect        usable;
-    int             scale = 1;
+    const char         *forced = getenv("ST_DISPLAY_SCALE");
+    SDL_DisplayID       id;
+    SDL_Rect            usable;
+    int                 scale = 1;
+    int                 most;
+    unsigned long long  n;
 
-    if (forced && forced[0]) {
-        int n = atoi(forced);
-
-        scale_forced = 1;
-        return n > 0 ? n : 1;
+    most = WINDOW_SIDE_MAX / (width > height ? width : height);
+    if (most < 1)
+        most = 1;
+    switch (ST_env_number("ST_DISPLAY_SCALE", (unsigned long long) most, &n)) {
+    case 1:
+        if (n >= 1) {
+            scale_forced = 1;
+            return (int) n;
+        }
+        /* FALLTHROUGH */
+    case -1:
+        fprintf(stderr, "st2026: ST_DISPLAY_SCALE=%s is not a whole number "
+                        "from 1 to %d, the most that keeps a %dx%d screen's "
+                        "window within %d a side; choosing the scale as if "
+                        "it were unset\n",
+                forced, most, width, height, WINDOW_SIDE_MAX);
+        break;
+    default:
+        break;
     }
     id = SDL_GetPrimaryDisplay();
     if (id != 0 && SDL_GetDisplayUsableBounds(id, &usable)) {
@@ -1333,18 +1373,6 @@ fit_display_to_window(void)
     }
     retitle_if_tracing();
 }
-
-/*
- *  The largest window ST_DISPLAY_WINDOW may ask for, a side (Bugs08 GUI-7).
- *
- *  Nothing bounded it, so a slipped digit was a 400-megapixel desktop --
- *  20000x20000 is a 50 MB bitmap in the image, a 1.6 GB texture and a
- *  400 MB coverage plane -- and the process was killed for memory during
- *  the open with nothing said, or the machine swapped.  16384 is the
- *  largest texture most renderers make at all.  And `%dx%d' overflowed
- *  in silence: 4294967297x10 opened a 1x10 window.
- */
-#define WINDOW_SIDE_MAX     16384
 
 /*
  *  ST_DISPLAY_WINDOW's WxH, each side from 1 to WINDOW_SIDE_MAX, with

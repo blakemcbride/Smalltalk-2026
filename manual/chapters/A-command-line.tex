@@ -138,7 +138,9 @@ with \ct{=1} is a switch: it is on when set to anything but nothing or
 \begin{tabular}{@{}lp{0.56\textwidth}@{}}
 \toprule
 \ctp{ST\_DISPLAY\_THEME} & \ctp{paper} (default), \ctp{classic}, \ctp{dark}\\
-\ctp{ST\_DISPLAY\_SCALE} & screen pixels per display pixel\\
+\ctp{ST\_DISPLAY\_SCALE} & screen pixels per display pixel, from 1 to as
+  many as keep the window within 16384 a side (25 for 640 by 480); unset,
+  the largest up to 8 that fits the screen\\
 \ctp{ST\_DISPLAY\_WINDOW} & \ctp{WxH}: open the window at this size, 1 to
   16384 a side\\
 \ctp{ST\_DISPLAY\_FIT=off} & keep the image's own screen size\\
