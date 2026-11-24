@@ -2909,7 +2909,8 @@ test_scheduler(void)
 }
 
 /*
- *  The scheduler, and the process a saved image resumes into.
+ *  The scheduler, and the process a saved image resumes into.  Part of
+ *  main's setup, called before any other test (Bugs09 TESTS-2).
  *
  *  ProcessorScheduler class>>new refuses on purpose -- "the integrity of the
  *  system depends on a unique scheduler" -- because in 1983 the one scheduler
@@ -25706,6 +25707,20 @@ main(void)
         CHECK_EQ_INT(init.skipped, 3);
     }
 
+    /*
+     *  The scheduler, and InputSensor's semaphore with it, installed here
+     *  as -bootstrap installs them, after the initializers and before
+     *  anything runs.  It was installed by this test where it sat in the
+     *  list below, seventeenth, so every check after it that needed a
+     *  Processor -- the file-outs whose source reads `Sensor
+     *  leftShiftDown' among them -- passed only because it had run first:
+     *  run alone, test_bugs7c_lib's two Bugs07 COMP-2 checks answered
+     *  `refused' (Bugs09 TESTS-2).  The test asserts what it made at once,
+     *  which is what its queue checks need -- see the note there -- so the
+     *  whole of it moved, not only the install.
+     */
+    test_process_scheduler();
+
     test_classes_present();
     test_arithmetic();
     test_collections();
@@ -25722,7 +25737,6 @@ main(void)
     test_paragraph();
     test_view();
     test_scheduler();
-    test_process_scheduler();
     test_processes();
     test_system_organization();
     test_modern_protocol();
