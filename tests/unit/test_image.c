@@ -1230,8 +1230,12 @@
  *  HttpBodyStream>>checkCloseWasThePeers, so that a body framed by the
  *  close over TLS raises when the connection was cut without the close
  *  notice.
+ *
+ *  3763 -> 3764 with Bugs09 NET-5: HttpConnection>>lingerBeforeClosing,
+ *  the half-close and read-until-done after an early refusal or a close
+ *  with a request pipelined behind it.
  */
-#define LIB_METHODS             3763
+#define LIB_METHODS             3764
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4095,8 +4099,11 @@ test_browsing(void)
      *
      *  3489425 -> 3491570 with Bugs09 NET-4: Socket>>receivedCloseNotice
      *  and HttpBodyStream>>checkCloseWasThePeers, and why.
+     *
+     *  3491570 -> 3494268 with Bugs09 NET-5:
+     *  HttpConnection>>lingerBeforeClosing, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3491570);
+    check_integer("(SourceFiles at: 1) contents size", 3494268);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24963,6 +24970,67 @@ test_bugs9_lowmed(void)
                  "^r asArray printString",
                  "('the server writes' 'the server writes' 'the server writes' "
                  "'refused' 'set' )");
+
+    /*
+     *  NET-5.  An early refusal -- here a Content-Length over
+     *  maxRequestBytes -- was written and the socket closed while the
+     *  client was still sending the body it announced, and the unread
+     *  bytes made TCP reset the connection: the client's send failed and
+     *  an ordinary client (urllib, http.client) never saw the 413.  The
+     *  same for a Connection: close reply with a request pipelined behind
+     *  it.  The server half-closes and reads until the client is done
+     *  now.  The client here waits for the reply to be written before it
+     *  sends the body, so the close has happened by then without the fix.
+     *  Before: `NET-5 reset HTTP/1.1 413 Payload Too Large / reset
+     *  HTTP/1.1 200 OK'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[1024];
+        char        script[600];
+
+        snprintf(script, sizeof script, "%s/net5.st", dir);
+        bugs9_write(script,
+            "| crlf server try |\n"
+            "crlf := String with: (Character value: 13) with: (Character value: 10).\n"
+            "server := HttpServer new port: 0; bindAddress: '127.0.0.1'; name: 'n5';"
+            " yourself.\n"
+            "server maxRequestBytes: 1000000.\n"
+            "server at: '/take' put: [:r | HttpResponse text: 'took'].\n"
+            "server start.\n"
+            "try := [:head | | s chunk sent result in |\n"
+            "  s := Socket connectTo: '127.0.0.1' port: server port.\n"
+            "  s send: head.\n"
+            "  s waitReadableTimeout: 5000.\n"
+            "  (Delay forMilliseconds: 200) wait.\n"
+            "  chunk := String new: 60000 withAll: $a.\n"
+            "  sent := 0. result := 'sent'.\n"
+            "  [[sent < 3000000] whileTrue: [s send: chunk timeout: 5000."
+            " sent := sent + chunk size]]\n"
+            "    on: Error do: [:e | result := 'reset'].\n"
+            "  in := SocketStream on: s. in readTimeout: 5000.\n"
+            "  result := result, ' ', ([in nextLine] on: Error do: [:e | 'unread']).\n"
+            "  s close.\n"
+            "  result].\n"
+            "('NET-5 ', (try value: 'POST /take HTTP/1.1', crlf, 'Host: x', crlf,\n"
+            "    'Content-Length: 3000000', crlf, crlf), ' / ',\n"
+            "  (try value: 'GET /take HTTP/1.1', crlf, 'Host: x', crlf,"
+            " 'Connection: close', crlf, crlf,\n"
+            "    'POST /take HTTP/1.1', crlf, 'Host: x', crlf,"
+            " 'Content-Length: 3000000', crlf, crlf)) displayNl.\n"
+            "server stop\n");
+        snprintf(command, sizeof command,
+            ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/base.im -workers 2 \"$(cat %s)\"",
+            dir, script);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command,
+                "NET-5 sent HTTP/1.1 413 Payload Too Large / sent HTTP/1.1 200 OK")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL NET-5: a refusal before the body, or a close with a request"
+                   " pipelined behind it, should be read past and not reset"
+                   " (output in %s/out.txt)\n", dir);
+        }
+    }
 
     test_dialect = saved;
 }

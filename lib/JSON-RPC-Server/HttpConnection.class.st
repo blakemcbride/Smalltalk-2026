@@ -126,7 +126,7 @@ HttpConnection >> beIdle [
 HttpConnection >> serveOne [
 	"Read one request and answer it.  Answer whether the connection is to
 	 carry another."
-	| request response keepAlive |
+	| request response keepAlive refusal |
 	"Waiting for the next request is bounded by the keep-alive time, one
 	 read at a time.  Reading it, once it has begun, is bounded as a WHOLE,
 	 or a client sending a byte every few seconds is never done (Bugs5
@@ -143,9 +143,15 @@ HttpConnection >> serveOne [
 	request := [HttpRequest readFrom: stream maxBodyBytes: server maxRequestBytes
 			continue: [self writeContinue]]
 		on: HttpError
-		do: [:e |
-			self write: (HttpResponse error: e status reason: e messageText) keepAlive: false.
-			^false].
+		do: [:e | refusal := e. nil].
+	"REFUSED BEFORE THE BODY WAS READ -- a length over the limit, a
+	 Transfer-Encoding, a bad header, an expectation -- so the body the
+	 client announced may still be on its way, and is closed on with a
+	 lingering close, not a plain one (Bugs09 NET-5)."
+	refusal isNil ifFalse: [
+		self write: (HttpResponse error: refusal status reason: refusal messageText) keepAlive: false.
+		self lingerBeforeClosing.
+		^false].
 	request isNil ifTrue: [^false].
 	"READ, AND ONLY NOW THE SERVER'S TO ANSWER (Bugs08 NET-10).  A
 	 request was in flight from its first byte, and a stopping server
@@ -185,9 +191,56 @@ HttpConnection >> serveOne [
 	served := served + 1.
 	self write: response keepAlive: keepAlive.
 	"Answered and kept alive: idle, until the next request's first byte.
-	 Answered and ending: in flight until run has closed the socket."
+	 Answered and ending: in flight until run has closed the socket --
+	 and if the client has sent more already, a request pipelined behind
+	 this one, it is closed on as a refused body is (Bugs09 NET-5)."
 	keepAlive ifTrue: [self beIdle].
+	(keepAlive not and: [stream available > 0]) ifTrue: [self lingerBeforeClosing].
 	^keepAlive
+]
+
+{ #category : 'private' }
+HttpConnection >> lingerBeforeClosing [
+	"The reply is written and the connection is to close with bytes from
+	 the client still unread, or still coming: close it in stages.  Say
+	 that nothing more will be sent, then read and throw away what the
+	 client sends until it closes its side, goes quiet for two seconds,
+	 or thirty seconds have passed; run then closes the socket.
+
+	 A close with unread bytes in the receive queue makes TCP answer with
+	 a reset, and so do bytes that arrive after it, and a reset can
+	 destroy the reply before the client has read it.  The early refusals
+	 all came before the body -- a Content-Length over maxRequestBytes is
+	 refused precisely so the body is not read -- and the client is still
+	 sending it when the socket closes: Python's urllib and http.client
+	 posting three megabytes to a server with a one-megabyte limit
+	 reported `Connection reset by peer', three times in three, and never
+	 saw the 413 (Bugs09 NET-5).  RFC 9112 section 9.6 names the fault
+	 and prescribes this remedy: a half-close, then reading until the
+	 client's own close or until the server is reasonably sure the reply
+	 was received.  The bounds are Apache's lingering close: two seconds
+	 of silence, thirty in all.  A client that sends without end, or one
+	 that never closes, costs a connection for that long and no more,
+	 and the bytes are counted against nothing because they are not
+	 kept.  The 503 HttpServer>>serve: sends at accept still closes at
+	 once: it is sent because there is no room for another connection,
+	 and lingering would hold the room it has not got.
+
+	 The request is over, so the connection is idle while it lingers: a
+	 stopping server does not wait for it, and closes it, which ends the
+	 reads here as a client's close would."
+	| buffer deadline left count |
+	self beIdle.
+	[stream flush.
+	 socket shutdownWrite.
+	 buffer := String new: 65536.
+	 deadline := Time millisecondClockValue + 30000.
+	 [left := deadline - Time millisecondClockValue.
+	  left > 0 and: [
+		count := socket receiveInto: buffer timeout: (left min: 2000).
+		count notNil and: [count > 0]]] whileTrue]
+		on: Error
+		do: [:e | nil]
 ]
 
 { #category : 'private' }

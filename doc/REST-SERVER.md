@@ -331,7 +331,11 @@ page's relative links resolve under it; a file asked for with a slash
 after it is 404), the content type by extension. Every reading is bounded: a line over 8,192
 bytes, more than a hundred headers, a body over the limit (64 MB by default)
 are refused before they are read — a `Content-Length` with more digits than
-the limit is 413 by its digit count, before it is converted; a request not complete 120 seconds after
+the limit is 413 by its digit count, before it is converted, and the body
+still arriving after a refusal is read and thrown away before the close
+(a lingering close: two seconds of silence, thirty in all), since closing
+on unread bytes makes TCP reset the connection and a reset can destroy the
+413 before an ordinary client reads it; a request not complete 120 seconds after
 its first byte is cut off, a client that takes nothing of its reply for 30
 seconds is dropped, and above 1,024 open connections the answer is 503 —
 fewer where the process's descriptor limit, raised toward its hard limit at
