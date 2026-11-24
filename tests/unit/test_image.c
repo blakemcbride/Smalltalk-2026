@@ -4081,8 +4081,11 @@ test_browsing(void)
      *  3483005 -> 3487295 with Bugs09 FILES-2: FileStream's fixEnd, size
      *  and setMode:, and read:'s comment on a stream that has not
      *  written.
+     *
+     *  3487295 -> 3488140 with Bugs09 FILES-4: getSource reads its
+     *  trailer under the source-file lock, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3487295);
+    check_integer("(SourceFiles at: 1) contents size", 3488140);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -24774,6 +24777,7 @@ test_bugs9_medium(void)
 static void
 test_bugs9_lowmed(void)
 {
+    const char *dir;
     int         saved = test_dialect;
 
     test_dialect = ST_DIALECT_CLOSURES;
@@ -24856,6 +24860,74 @@ test_bugs9_lowmed(void)
                 "((300 0 ) (300 0 ) (true (300 0 ) ) ((300 $a 101 ) (300 0 ) ) "
                 "($a (1100 0 ) ) (702 400 ) (3002 2700 ) )");
             unlink(path);
+        }
+    }
+
+    /*
+     *  FILES-4.  getSource read a method's trailer before it took the
+     *  source-file lock, so a reader on another worker during a condense
+     *  got the offset from before it and read the condensed file there:
+     *  another method's text, or `position out of bounds', once per reader
+     *  per condense.  The trailer is read under the lock now.  Three
+     *  readers loop over 1,500 methods while the image condenses.
+     *  Before: `wrong 3'.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[2048];
+        static char text[2048];
+        char        make[600];
+        char        read[600];
+
+        snprintf(make, sizeof make, "%s/files4make.st", dir);
+        snprintf(text, sizeof text,
+            "| c |\n"
+            "Object subclass: #CkA instanceVariableNames: '' classVariableNames: ''"
+            " poolDictionaries: '' category: 'Ck'.\n"
+            "c := Smalltalk at: #CkA.\n"
+            "1 to: 1500 do: [:i | c compile: 'm', i printString,"
+            " ' \"version one of method ', i printString,"
+            " ' padding padding padding padding padding\" ^', i printString"
+            " classified: 'x'].\n"
+            "(Smalltalk snapshotAs: '%s/f4/ck' thenQuit: true)"
+            " ifFalse: [Compiler evaluate: Smalltalk arguments first]\n", dir);
+        bugs9_write(make, text);
+        snprintf(read, sizeof read, "%s/files4.st", dir);
+        bugs9_write(read,
+            "| c stop bads reads sems r |\n"
+            "c := Smalltalk at: #CkA. stop := false. bads := OrderedCollection new.\n"
+            "reads := Array new: 3 withAll: 0.\n"
+            "sems := (1 to: 3) collect: [:k | Semaphore new].\n"
+            "1 to: 3 do: [:k | [ | i | i := k * 400.\n"
+            "  [stop] whileFalse: [ | src |\n"
+            "    i := i \\\\ 1500 + 1.\n"
+            "    src := [(c compiledMethodAt: ('m', i printString) asSymbol) getSource"
+            " asString] on: Error do: [:e | 'ERR ', e messageText].\n"
+            "    reads at: k put: (reads at: k) + 1.\n"
+            "    (src includesSubstring: 'version one of method ', i printString, ' ')"
+            " ifFalse: [bads add: i]].\n"
+            "  (sems at: k) signal] fork].\n"
+            "(Delay forMilliseconds: 300) wait.\n"
+            "r := [Smalltalk condenseChanges. 'condense ok'] on: Error"
+            " do: [:e | 'condense ERR ', e messageText].\n"
+            "r displayNl.\n"
+            "(Delay forMilliseconds: 300) wait.\n"
+            "stop := true. sems do: [:s | s wait].\n"
+            "('reads ', reads printString, ' wrong ', bads size printString) displayNl\n");
+        snprintf(command, sizeof command,
+            "(D=%s/f4; mkdir $D && cp %s/base.im $D/ck.im && : >$D/ck.im.changes"
+            " || exit 1;"
+            " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve $D/ck.im -workers 2"
+            " \"$(cat %s)\" >/dev/null 2>&1;"
+            " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve $D/ck.im -workers 4"
+            " \"$(cat %s)\")",
+            dir, dir, make, read);
+        ++st_test_checks;
+        if (!(bugs5_sys_output_has(dir, command, "condense ok")
+              && bugs8n_output_has(dir, " wrong 0"))) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL FILES-4: getSource during a condense on another worker"
+                   " should read the method's own text (output in %s/out.txt)\n", dir);
         }
     }
 

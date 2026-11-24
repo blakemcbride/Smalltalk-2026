@@ -163,10 +163,23 @@ CompiledMethod >> getSource [
 	 string: the source files hold a method's text exactly as the image
 	 had it, and string's line-ending translation turned a line feed in
 	 a literal into a carriage return (Bugs5 FILES-5).  The Cursor is
-	 1983's."
+	 1983's.
+
+	 The trailer is read holding the source-file lock, the lock the read
+	 itself takes and condenseChanges holds while it moves every method
+	 (Bugs09 FILES-4).  Read before it, as 1983 read it, the file number
+	 and the offset were the method's as they stood before a condense
+	 that was running on another worker; the read then waited for the
+	 condense to finish, and took that old offset into the condensed
+	 file -- another method's text, or `position out of bounds'.  Every
+	 reader on another worker got one wrong answer per condense, and a
+	 Browser or a REST service writing a method back to its Tonel file
+	 wrote what it got.  The trailer and the file it points into change
+	 together under the lock, so they are read together under it; the
+	 lock is a Monitor, and verbatimString takes it again inside."
 	| end highByte position source |
 	SourceFiles == nil ifTrue: [^nil].
-	Cursor read showWhile: [
+	Cursor read showWhile: [LibraryLocks holdingSources: [
 		end := self size.
 		highByte := self at: end.
 		position := highByte bitAnd: 63.
@@ -176,6 +189,6 @@ CompiledMethod >> getSource [
 			ifTrue: [source := nil]
 			ifFalse: [source :=
 				(RemoteString newFileNumber: (highByte bitShift: -6) + 1 position: position)
-					verbatimString]].
+					verbatimString]]].
 	^source
 ]
