@@ -3403,6 +3403,15 @@ continues_operand(const st_token *tok)
  *  without arguments, read past the matching bracket, put the token after
  *  it in *after and answer 1; anything else answers 0.  The caller saves
  *  and restores the lexer around it.
+ *
+ *  A byte array opens with a token of its own, `#[', and closes with the
+ *  same `]' a block does, so it counts as an opening here (Bugs09 COMP-2).
+ *  It did not, and the `]' of `[#[1]]' brought the depth to 0 inside the
+ *  block: the token taken for the one after the block was the block's own
+ *  `]', so `false ifTrue: [#[1]] ifFalse: b' -- an ordinary send, its
+ *  second argument not a block -- was judged inlinable on its first
+ *  keyword and refused with `expected ] closing an inlined block', and
+ *  `(true ifTrue: [#[1 2]] yourself) value' with `expected )'.
  */
 static int
 skip_literal_block(st_lexer *lx, const st_token *first, st_token *after)
@@ -3416,7 +3425,7 @@ skip_literal_block(st_lexer *lx, const st_token *first, st_token *after)
     for (;;) {
         if (tok.kind == ST_TOK_END || tok.kind == ST_TOK_ERROR)
             return 0;
-        if (tok.kind == ST_TOK_LBRACKET)
+        if (tok.kind == ST_TOK_LBRACKET || tok.kind == ST_TOK_BYTE_ARRAY_OPEN)
             ++depth;
         else if (tok.kind == ST_TOK_RBRACKET && --depth == 0)
             break;

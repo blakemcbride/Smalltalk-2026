@@ -25305,6 +25305,25 @@ test_bugs9_low(void)
                  "^r printString",
                  "(MessageNotUnderstood MessageNotUnderstood 7 )");
 
+    /*
+     *  COMP-2.  The look-ahead that decides whether a keyword message is
+     *  inlined counted a byte array's closing `]' as the block's, since
+     *  `#[' is a token of its own: `[#[1]] ifFalse: b' was judged
+     *  inlinable on its first keyword and refused (`expected ] closing an
+     *  inlined block'), and `[#[1 2]] yourself' as an argument left
+     *  `yourself' standing (`expected )').  The third, the brackets in a
+     *  string, is the control that always passed.
+     */
+    check_string("| out | out := WriteStream on: String new. "
+                 "#('| b | b := [9]. ^false ifTrue: [#[1]] ifFalse: b' "
+                 "  '^(true ifTrue: [#[1 2]] yourself) value' "
+                 "  '| b | b := [9]. ^false ifTrue: [''[1]''] ifFalse: b' "
+                 "  '^(1 to: 2) inject: 0 into: [:a :i | a + #[5 6] size]') "
+                 "do: [:s | out nextPutAll: ([(Compiler evaluate: s) printString] "
+                 "  on: Error do: [:e | 'ERR ', e messageText]); space]. "
+                 "^out contents",
+                 "9 a ByteArray(1 2 ) 9 4 ");
+
     test_dialect = saved;
 }
 
