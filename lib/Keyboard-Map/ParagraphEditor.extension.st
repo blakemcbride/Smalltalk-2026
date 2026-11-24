@@ -45,6 +45,35 @@ ParagraphEditor >> normalCharacter: characterStream [
 ]
 
 { #category : '*Keyboard-Map' }
+ParagraphEditor >> processKeyboard [
+	"1983's, with a key that only moves the caret taken here, when nothing
+	 has been typed since the last edit, rather than by readKeyboard.
+
+	 readKeyboard begins every key that arrives with no type-in open by
+	 setting UndoSelection to the selection, because in 1983 every key
+	 typed a character that would replace it.  The editing keys go through
+	 the same readKeyboard (normalCharacter: above), so the first arrow,
+	 Home or End after a delete or a cut set UndoSelection to the empty
+	 caret and the undo that followed put back nothing: `hello world',
+	 Home, Delete, Delete, End and undo left `llo world', and the Delete
+	 key, which leaves the clipboard alone so that undo is the way back,
+	 had no way back (Bugs09 GUI-5).  Moving the caret with the mouse
+	 never touched it.  A caret move is not an edit: taken here, nothing
+	 is read past the one key and UndoSelection is left as the last edit
+	 made it.  Delete is an edit and still goes through readKeyboard, as
+	 does any key while a type-in is open, which readKeyboard leaves
+	 UndoSelection alone for."
+	| which |
+	sensor keyboardPressed ifFalse: [^self].
+	beginTypeInBlock isNil ifTrue: [
+		which := InputSensor editingKeyCodes indexOf: sensor keyboardPeek asciiValue.
+		(which between: 1 and: 6) ifTrue: [
+			self deselect.
+			^self moveCursor: which typeIn: (WriteStream on: (String new: 0))]].
+	self readKeyboard
+]
+
+{ #category : '*Keyboard-Map' }
 ParagraphEditor >> editingKey: which typeIn: characterStream [
 	"Carry out editing key number which -- its position in
 	 InputSensor class>>editingKeyCodes.  Six of the seven move the caret;

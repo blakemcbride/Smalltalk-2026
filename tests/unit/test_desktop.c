@@ -869,6 +869,46 @@ test_the_editing_keys(void)
     tap(END_KEY);
     settle(30);
     check_window(typed, 0, "retyping-what-delete-took");
+
+    /*
+     *  And undo brings back what delete took after the caret has moved
+     *  with a key (Bugs09 GUI-5).  The first arrow, Home or End after a
+     *  delete ran readKeyboard's preamble, which set the undo to the empty
+     *  caret, so the undo from the menu put back nothing and the A stayed
+     *  gone.  1983's undo puts what it holds in place of the selection,
+     *  wherever that is now -- as it does after the caret is moved with
+     *  the mouse -- so the caret goes to the end and back home before it,
+     *  two keys that each reset the undo.  Undo selects what it put back;
+     *  End collapses that to the caret at the end, where `typed' has it.
+     */
+    tap(HOME_KEY);
+    tap(DELETE_KEY);
+    tap(END_KEY);
+    tap(HOME_KEY);
+    settle(30);
+    /*
+     *  choose() photographs the screen too, into the one buffer `typed'
+     *  points at, so the window as typed is kept aside across it.
+     */
+    {
+        gfx_form    form;
+        uint16_t   *kept = NULL;
+
+        if (GFX_form_from_oop(GFX_display_form(), &form)
+         && (kept = (uint16_t *) malloc((size_t) form.words * sizeof *kept)))
+            memcpy(kept, typed, (size_t) form.words * sizeof *kept);
+        if (!kept || !choose(YELLOW, 300, 300, 1)) {
+            ++st_test_checks; ++st_test_failures;
+            printf("  FAIL the text menu did not open for undo\n");
+            free(kept);
+            return;
+        }
+        settle(30);
+        tap(END_KEY);
+        settle(30);
+        check_window(kept, 0, "undo-after-a-caret-move");
+        free(kept);
+    }
 }
 
 /*

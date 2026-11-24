@@ -1264,8 +1264,12 @@
  *  class>>lock
  *
  *  3776 -> 3777 with Bugs09 KERNB-5: Monitor>>storeOn:
+ *
+ *  3777 -> 3778 with Bugs09 GUI-5: ParagraphEditor>>processKeyboard in
+ *  lib/Keyboard-Map, which takes a key that only moves the caret before
+ *  readKeyboard can set UndoSelection to the empty caret.
  */
-#define LIB_METHODS             3777
+#define LIB_METHODS             3778
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4180,8 +4184,11 @@ test_browsing(void)
      *
      *  3512457 -> 3512309 with Bugs09 KERNB-6: BlockClosure's class
      *  comment says where fork and the rest are
+     *
+     *  3512309 -> 3513708 with Bugs09 GUI-5:
+     *  ParagraphEditor>>processKeyboard and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3512309);
+    check_integer("(SourceFiles at: 1) contents size", 3513708);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
