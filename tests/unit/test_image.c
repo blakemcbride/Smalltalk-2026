@@ -26345,7 +26345,9 @@ test_bugs10_lib(void)
      *  wrote a one-element Array.  `a:=5' was refused, `a:' read as a
      *  keyword.  A period ends a word now, and a colon before `=' is not
      *  taken into it, as in the C lexer.  Before: ((nil ) 3 true refused
-     *  false ).
+     *  false ).  The last asks for the two elements as format prints a
+     *  brace array, `{a. b}', where it asked for the cascade's `Array new:
+     *  2' until format printed braces (Bugs10 COMP-12).
      */
     check_string("| c r | c := Object subclass: #Bugs10Comp8 instanceVariableNames: '' "
                  "classVariableNames: '' poolDictionaries: '' category: 'Bugs10-Probe'. "
@@ -26356,7 +26358,7 @@ test_bugs10_lib(void)
                  "r add: (c new run: '{a.b}'); add: (c new run: 'x := a.b := 3. x'); "
                  "add: (Undeclared includesKey: #'a.b'); add: (c new run: 'a:=5. a'); "
                  "add: ((Compiler new format: 'm | a b | a := 1.b := 2. ^{a.b}' in: c "
-                 "notifying: nil) includesSubstring: 'Array new: 2'). "
+                 "notifying: nil) includesSubstring: '{a. b}'). "
                  "c removeFromSystem. ^r asArray printString",
                  "((10 20 ) 10 false 5 true )");
 
