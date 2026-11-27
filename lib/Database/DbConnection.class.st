@@ -429,11 +429,50 @@ DbConnection >> tableExists: tableName [
 	key := tableName asUppercase.
 	lock critical: [answer := tableCache at: key ifAbsent: [nil]].
 	answer notNil ifTrue: [^answer].
+	"The name goes to SQLTables as a search pattern, where `_' is any one
+	 character and `%' any run of them, so the rows are those of every table
+	 the name matches as a pattern, and only one whose own name is the name
+	 asked about answers true: see rowsOf:namingTable: (Bugs10 FILES-8)."
 	answer := self readingCatalogue: [
-		(DbCursor on: (Odbc connection: handle tablesIn: nil
-			like: tableName types: nil)) fetchOne notNil].
+		(self
+			rowsOf: (DbCursor on: (Odbc connection: handle tablesIn: nil
+				like: tableName types: nil)) fetchAll
+			namingTable: tableName) notEmpty].
 	lock critical: [tableCache at: key put: answer].
 	^answer
+]
+
+{ #category : 'private' }
+DbConnection >> rowsOf: aCollection namingTable: tableName [
+	"The rows of a catalogue answer -- SQLTables' or SQLColumns' -- that are
+	 about the table called tableName, and not about another table its name
+	 matched as a pattern.
+
+	 The table-name argument of both calls is a pattern value argument in
+	 ODBC: `_' matches any one character and `%' any run, unless the
+	 statement's SQL_ATTR_METADATA_ID is set or the caller escapes them
+	 with the driver's search-pattern escape.  tableExists: and columnsOf:
+	 passed a name unchanged, and `_' is in most table names, so
+	 `tableExists: 'user_log'' answered true where only `userslog' existed
+	 -- and a schema set-up that creates a table when it is missing skipped
+	 the create -- and `columnsOf: 'a_b'' answered the columns of a_b and
+	 axb together, which DbRecord>>checkColumns: then accepted for an
+	 INSERT into a_b (Bugs10 FILES-8).  Filtering the rows here works with
+	 every driver and needs nothing from the primitive; the pattern still
+	 narrows what the driver sends.
+
+	 By name, exactly if any row has the name exactly, and otherwise
+	 ignoring case: a database that keeps unquoted names in upper case
+	 answers EMPLOYEE for employee, which is the same table, and the caches
+	 here are keyed without case for the same reason; only when two tables
+	 differ by case alone does the exact one win."
+
+	| same exact |
+	same := aCollection select:
+		[:each | (each at: 'TABLE_NAME') asString sameAs: tableName asString].
+	exact := same select:
+		[:each | (each at: 'TABLE_NAME') asString = tableName asString].
+	^exact isEmpty ifTrue: [same] ifFalse: [exact]
 ]
 
 { #category : 'catalogue' }
@@ -491,9 +530,13 @@ DbConnection >> columnsOf: tableName [
 	"Before a record's first insert into the table on this connection,
 	 and so the read that held SQLite's lock into the INSERT: see
 	 readingCatalogue: (Bugs10 NET-13)."
+	"Only the rows of the table itself, and not of every table its name
+	 matches as a pattern: see rowsOf:namingTable: (Bugs10 FILES-8)."
 	self readingCatalogue: [
-		(DbCursor on: (Odbc connection: handle columnsIn: nil table: tableName
-				like: nil)) do:
+		(self
+			rowsOf: (DbCursor on: (Odbc connection: handle columnsIn: nil
+				table: tableName like: nil)) fetchAll
+			namingTable: tableName) do:
 			[:each |
 			"SQLColumns names its own columns: COLUMN_NAME, DATA_TYPE,
 			 COLUMN_SIZE, DECIMAL_DIGITS, NULLABLE -- the same five, and in the

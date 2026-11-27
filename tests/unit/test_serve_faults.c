@@ -7756,6 +7756,76 @@ bugs10_net13(void)
 }
 
 /*
+ *  Bugs10 FILES-8.  tableExists: and columnsOf: handed the table's name to
+ *  SQLTables and SQLColumns, whose table argument is a search pattern, so
+ *  `_' in it matched any character: tableExists: 'user_log' answered true
+ *  where only userslog existed, columnsOf: 'a_b' answered a_b's columns
+ *  and axb's together, and DbRecord>>checkColumns: let axb's column y into
+ *  an INSERT into a_b for the database to refuse.  The answer is
+ *  (tableExists: 'user_log', of '%', of 'A_B', a_b's columns, user_log's
+ *  column count, and what checkColumns: says of y in a_b and of a record of
+ *  user_log).  Before: (true true true ('ID' 'X' 'Y' 'Z' ) 2 'the statement
+ *  would not execute: ... table a_b has no column named Y (1)' 'the
+ *  statement would not execute: ... no such table: user_log (1)' ).
+ */
+static void
+bugs10_files8(void)
+{
+    static char out[65536];
+    const char *dbfile = fixture("bugs10-files8.db");
+    const char *probe = fixture("bugs10-files8.st");
+    char        text[4096];
+    char        batch[2048];
+    int         status;
+
+    unlink(dbfile);
+    snprintf(text, sizeof text,
+            "| db r e1 e2 |\n"
+            "db := [DbConnection open: 'DRIVER=SQLITE3;Database=%s;']\n"
+            "    on: Error do: [:e | nil].\n"
+            "db isNil ifTrue: [^'no sqlite driver'].\n"
+            "db executeImmediate: 'create table userslog (id integer primary key, "
+            "other_col varchar(10))'.\n"
+            "db executeImmediate: 'create table a_b (id integer primary key, "
+            "x varchar(10))'.\n"
+            "db executeImmediate: 'create table axb (id integer primary key, "
+            "y varchar(10), z integer)'.\n"
+            "db commit.\n"
+            "r := Array new: 5.\n"
+            "r at: 1 put: (db tableExists: 'user_log');\n"
+            "  at: 2 put: (db tableExists: '%%');\n"
+            "  at: 3 put: (db tableExists: 'A_B');\n"
+            "  at: 4 put: (db columnsOf: 'a_b') keys asSortedCollection asArray;\n"
+            "  at: 5 put: (db columnsOf: 'user_log') size.\n"
+            "e1 := [(db newRecord: 'a_b') at: 'id' put: 1; at: 'y' put: 'v'; insert.\n"
+            "    'inserted'] on: Error do: [:e | e messageText].\n"
+            "e2 := [(db newRecord: 'user_log') at: 'id' put: 1; insert.\n"
+            "    'inserted'] on: Error do: [:e | e messageText].\n"
+            "db close.\n"
+            "^r , (Array with: e1 with: e2)\n", dbfile);
+    if (write_file(probe, text) != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-8: could not run the server\n");
+    } else if (strstr(out, "==> 'no sqlite driver'"))
+        printf("  skipped Bugs10 FILES-8: no SQLITE3 driver\n");
+    else
+        expect(out, "==> (false false true ('ID' 'X' ) 0 "
+               "'table a_b has no column named ''Y''' "
+               "'there is no table named ''user_log''' )",
+               "Bugs10 FILES-8 a table's name is not a pattern to "
+               "tableExists: and columnsOf:");
+    unlink(probe);
+    unlink(dbfile);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9536,6 +9606,7 @@ main(void)
     bugs10_kernb11();
     bugs10_kernb12();
     bugs10_net13();
+    bugs10_files8();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

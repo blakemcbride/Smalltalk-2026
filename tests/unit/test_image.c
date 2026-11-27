@@ -1383,8 +1383,12 @@
  *
  *  3858 -> 3860 with Bugs10 FILES-6: DbQueryBuilderTest>>
  *  testAnEmptyGroupIsLeftOut and testOnlyEmptyGroupsWriteNoWhere.
+ *
+ *  3860 -> 3861 with Bugs10 FILES-8: DbConnection>>rowsOf:namingTable:,
+ *  which keeps the catalogue rows of the table asked about and not of
+ *  every table its name matches as a pattern.
  */
-#define LIB_METHODS             3860
+#define LIB_METHODS             3861
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4484,8 +4488,12 @@ test_browsing(void)
      *  3614261 -> 3616636 with Bugs10 FILES-6: DbWhereGroup>>isEmpty asking
      *  its groups and writeOn:parameters: passing an empty one over before
      *  its conjunction, two tests, and the comments that say why.
+     *
+     *  3616636 -> 3618762 with Bugs10 FILES-8: DbConnection>>
+     *  rowsOf:namingTable: and tableExists: and columnsOf: asking it, and the
+     *  comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3616636);
+    check_integer("(SourceFiles at: 1) contents size", 3618762);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
