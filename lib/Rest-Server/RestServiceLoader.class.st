@@ -204,10 +204,20 @@ RestServiceLoader >> classFor: aClassPath [
 	 running in it finishes in it; reloadIfChanged:, asked first, marks
 	 the file it could not find as gone, so that whatever is put back at
 	 the path is read again -- even a new file of the old one's size
-	 written in the same second, which its stamp would not tell apart."
+	 written in the same second, which its stamp would not tell apart.
+
+	 WHAT THE NAME HOLDS IS ASKED ABOUT ONLY IF IT IS A CLASS (Bugs10
+	 NET-11).  TonelSource pathOf: sends it name, and a global of the image
+	 that is not a class -- services.Processor, services.Smalltalk,
+	 services.Transcript, services.Disk, from any caller let past the
+	 login -- was `Message not understood: name (sent to a
+	 ProcessorScheduler)' inside this lock, in the reply and as an ERROR
+	 line in the log for every such request.  Anything but a class goes
+	 to load:from:for:, which says there is no file, or that the name is
+	 a global of the image and not a back-end class."
 	class := lock critical: [
 		class := Smalltalk at: className ifAbsent: [nil].
-		(class notNil and: [(TonelSource pathOf: class) = path])
+		((class isKindOf: Behavior) and: [(TonelSource pathOf: class) = path])
 			ifTrue: [
 				TonelSource reloadIfChanged: class.
 				(self fileExistsAt: path)

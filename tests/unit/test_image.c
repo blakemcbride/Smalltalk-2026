@@ -4834,8 +4834,12 @@ test_browsing(void)
      *  3697753 -> 3699211 with Bugs10 NET-10: Qdrant>>request:path:body:
      *  reading:, the readers of collections, search:limit:filter: and at:
      *  moved into it, and the comment that says why.
+     *
+     *  3699211 -> 3699813 with Bugs10 NET-11: RestServiceLoader>>classFor:
+     *  asking TonelSource only about a class, and the comment that says
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3699211);
+    check_integer("(SourceFiles at: 1) contents size", 3699813);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28149,6 +28153,47 @@ test_bugs10_medium(void)
                  "r add: ([q collections] on: Error do: [:e | e class name, ' ', e messageText]). "
                  "^r asArray printString",
                  "('LLMError 200' 'LLMError 200' 'LLMError 200' ('a' ) )");
+
+    /*
+     *  NET-11.  A _class whose last word is a global of the image that is
+     *  not a class -- Processor, Smalltalk, Transcript, Disk -- was asked
+     *  TonelSource pathOf:, which sends it name: `Message not understood:
+     *  name (sent to a ProcessorScheduler)' in the reply and the log.
+     *  Only a class is asked; the rest go to the loader's own answers,
+     *  `No back-end code found' with no file and the global's refusal
+     *  with one.  Before: four MessageNotUnderstoods and Object's
+     *  `No back-end code found'.
+     */
+    {
+        const char *root = st_test_path("bugs10-net11");
+        char        path[1024];
+        char        expression[2048];
+        FILE       *f;
+
+        mkdir(root, 0755);
+        snprintf(path, sizeof path, "%s/services", root);
+        mkdir(path, 0755);
+        snprintf(path, sizeof path, "%s/services/Transcript.class.st", root);
+        if ((f = fopen(path, "w")) != NULL) {
+            fputs("Class {\n\t#name : 'Transcript',\n\t#superclass : 'RestService',\n"
+                  "\t#category : 'services'\n}\n", f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "| l | l := RestServiceLoader on: '%s'. "
+                 "^(#('services.Processor' 'services.Smalltalk' 'services.Disk' "
+                 "'services.Transcript' 'services.Object') collect: [:c | "
+                 "[l classFor: c. 'loaded'] on: Error do: [:e | e class name, ': ', "
+                 "(e messageText copyUpTo: $:)]]) printString", root);
+        check_string(expression,
+                     "('RestError: No back-end code found for services.Processor' "
+                     "'RestError: No back-end code found for services.Smalltalk' "
+                     "'RestError: No back-end code found for services.Disk' "
+                     "'RestError: Transcript is a global of the image, not a back-end class' "
+                     "'RestError: No back-end code found for services.Object' )");
+        snprintf(expression, sizeof expression, "rm -rf '%s'", root);
+        (void) system(expression);
+    }
 
     test_dialect = saved;
 }
