@@ -1440,6 +1440,41 @@ test_bugs10_comp3(void)
     CHECK(code.frame_slots >= 6);
 }
 
+/*
+ *  Bugs10 COMP-4.  A bar written hard against a negative number, or two
+ *  bars written as one, came from the lexer as a binary selector, and the
+ *  C compiler refused source the image's Parser and Pharo read: a block's
+ *  arguments, its temporaries, an inlined block's, a method's, and an
+ *  empty declaration `||'.  Before: every one refused.
+ */
+static void
+test_bugs10_comp4(void)
+{
+    static const char *const good[] = {
+        "zz ^[:a|-1] value: 3",
+        "zz ^[:a :b|-2] value: 1 value: 2",
+        "zz | t |-1 abs. ^t",
+        "zz ^[:a| |t|-1] value: 3",
+        "zz ^[|t|-1] value",
+        "zz ^true ifTrue: [|t|-1]",
+        "zz || ^1",
+        "zz ^[|| 1] value",
+        "zz ^3 |-1"
+    };
+    unsigned    i;
+
+    for (i = 0; i < sizeof good / sizeof good[0]; ++i) {
+        st_compile_context  ctx = context();
+        st_compiled_code    code;
+
+        if (COMPILE_to_bytecodes(good[i], &ctx, &code) != 0) {
+            printf("  COMP-4: `%s' refused: %s\n", good[i], code.error);
+            CHECK(0);
+        }  else
+            CHECK(1);
+    }
+}
+
 int
 main(void)
 {
@@ -1469,6 +1504,7 @@ main(void)
     test_literal_ceiling();
     test_bugs8l_3a();
     test_bugs10_comp3();
+    test_bugs10_comp4();
 
     return ST_TEST_END();
 }

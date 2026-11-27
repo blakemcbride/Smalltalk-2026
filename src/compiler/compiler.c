@@ -521,10 +521,62 @@ accept(st_compiler *c, st_token_kind kind)
  *  follows can only be bars, so the splitting belongs here: take the first
  *  and leave a bar token standing for the second.
  */
+/*
+ *  Whether the token is the binary selector `text', which the lexer makes
+ *  of bars it cannot tell from one.
+ */
+static int
+at_binary(st_compiler *c, const char *text)
+{
+    return at(c, ST_TOK_BINARY) && strcmp(c->token.text, text) == 0;
+}
+
+/*
+ *  Accept a bar that closes a declaration: method or block temporaries,
+ *  an inlined block's, a block's arguments.
+ *
+ *  The lexer makes a bar a binary selector when a binary character
+ *  follows it, and a minus that begins a number is one, so `| t |-1 abs'
+ *  and `[:a|-1]' came here as the selector `|' and the literal -1 --
+ *  right in an expression, where `3 |-1' is `3 | -1', and never what a
+ *  declaration's closing bar is: an expression cannot begin with a
+ *  binary selector, so a `|' where the grammar wants a closing bar is
+ *  that bar whatever the lexer called it.  The C compiler refused all of
+ *  these (`expected | after temporaries') where the image's own Parser
+ *  and Pharo read them, and the two compilers are to accept one language
+ *  (Bugs10 COMP-4).
+ */
+static int
+accept_closing_bar(st_compiler *c)
+{
+    if (accept(c, ST_TOK_BAR))
+        return 1;
+    if (at_binary(c, "|")) {
+        advance(c);
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *  An empty declaration written as one token, `||': taken where a
+ *  declaration may begin, which an expression never does with a binary
+ *  selector -- `foo || ^1' is a method with no temporaries (Bugs10
+ *  COMP-4).
+ */
+static int
+accept_empty_declaration(st_compiler *c)
+{
+    if (!at_binary(c, "||"))
+        return 0;
+    advance(c);
+    return 1;
+}
+
 static int
 accept_argument_bar(st_compiler *c)
 {
-    if (accept(c, ST_TOK_BAR))
+    if (accept_closing_bar(c))
         return 1;
     if (at(c, ST_TOK_BINARY) && strcmp(c->token.text, "||") == 0) {
         c->token.kind        = ST_TOK_BAR;
@@ -2757,7 +2809,9 @@ compile_closure(st_compiler *c)
         return;
     }
     /*  Block-local temporaries, which here really are local.  */
-    if (at(c, ST_TOK_BAR)) {
+    if (accept_empty_declaration(c)) {
+        /*  `[|| ...]': nothing declared (Bugs10 COMP-4)  */
+    }  else if (at(c, ST_TOK_BAR)) {
         compiler_mark   before_temps;
         char            duplicate[sizeof c->token.text];
         char            reserved[sizeof c->token.text];
@@ -2782,7 +2836,7 @@ compile_closure(st_compiler *c)
             declare(c, c->token.text, 0, 0);
             advance(c);
         }
-        if (accept(c, ST_TOK_BAR)) {
+        if (accept_closing_bar(c)) {
             if (reserved[0]) {
                 refuse_reserved_name(c, reserved);
                 c->current_scope = outer_scope;
@@ -3175,7 +3229,9 @@ compile_primary(st_compiler *c, var_ref *out_var)
          *  never enters this at all.
          */
         temp_first = c->name_count;
-        if (at(c, ST_TOK_BAR)) {
+        if (accept_empty_declaration(c)) {
+            /*  `[|| ...]': nothing declared (Bugs10 COMP-4)  */
+        }  else if (at(c, ST_TOK_BAR)) {
             compiler_mark   before_temps;
             char            duplicate[sizeof c->token.text];
             char            reserved[sizeof c->token.text];
@@ -3216,7 +3272,7 @@ compile_primary(st_compiler *c, var_ref *out_var)
                 }
                 advance(c);
             }
-            if (accept(c, ST_TOK_BAR)) {
+            if (accept_closing_bar(c)) {
                 if (reserved[0]) {
                     refuse_reserved_name(c, reserved);
                     return;
@@ -3663,7 +3719,9 @@ compile_inline_block(st_compiler *c)
     unsigned    first_decl    = c->decl_seen;
 
     advance(c);                         /*  past [  */
-    if (at(c, ST_TOK_BAR)) {
+    if (accept_empty_declaration(c)) {
+        /*  `[|| ...]': nothing declared (Bugs10 COMP-4)  */
+    }  else if (at(c, ST_TOK_BAR)) {
         /*
          *  Numbered as the parser meets them, like the real blocks, so the
          *  two passes agree on which group a name is in; rewind_to gives
@@ -3686,7 +3744,7 @@ compile_inline_block(st_compiler *c)
                 declare(c, c->token.text, 0, group);
             advance(c);
         }
-        if (!accept(c, ST_TOK_BAR)) {
+        if (!accept_closing_bar(c)) {
             fail(c, "expected | after an inlined block's temporaries");
             return;
         }
@@ -5144,7 +5202,9 @@ to_bytecodes(st_compiler *c, const char *source, size_t length,
         for (;;) {
             int progress = 0;
 
-            if (at(c, ST_TOK_BAR)) {
+            if (accept_empty_declaration(c)) {
+                progress = 1;           /*  `foo || ^1' (Bugs10 COMP-4)  */
+            }  else if (at(c, ST_TOK_BAR)) {
                 advance(c);
                 while (at(c, ST_TOK_IDENTIFIER)) {
                     /*
@@ -5157,7 +5217,7 @@ to_bytecodes(st_compiler *c, const char *source, size_t length,
                         declare(c, c->token.text, 0, 0);
                     advance(c);
                 }
-                if (!accept(c, ST_TOK_BAR))
+                if (!accept_closing_bar(c))
                     fail(c, "expected | after temporaries");
                 progress = 1;
             }
