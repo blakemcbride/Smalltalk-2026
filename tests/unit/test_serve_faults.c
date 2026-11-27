@@ -8244,6 +8244,69 @@ bugs10_sched11(void)
 }
 
 /*
+ *  Bugs10 INTERP-6.  Three forked processes return off a method frame
+ *  whose sender is not a context: one given 3 for a sender, one given
+ *  nil, and one with a blank MethodContext spliced under it while it
+ *  waited.  The first two were taken for the bottom of the world, the
+ *  third reached it when its blank frame was abandoned, and each ended
+ *  the pool.  Each ends its own process now, with a line on stderr, and
+ *  the rest of the batch runs.  Before: `the image stopped on its own'
+ *  and no 7.
+ */
+static void
+bugs10_interp6(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-interp6.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| c r1 r2 s p |\n"
+        "c := Object subclass: #Bugs10I6 instanceVariableNames: ''\n"
+        "  classVariableNames: '' poolDictionaries: '' category: 'Bugs10'.\n"
+        "c compile: 'inner: v thisContext sender instVarAt: 1 put: v. ^7'\n"
+        "  classified: 'probe' notifying: nil.\n"
+        "c compile: 'outer: v ^(self inner: v) + 1'\n"
+        "  classified: 'probe' notifying: nil.\n"
+        "r1 := Array new: 2. r2 := Array new: 2.\n"
+        "[r1 at: 1 put: ([c new outer: 3] ensure: [r1 at: 2 put: #ran])] fork.\n"
+        "[r2 at: 1 put: ([c new outer: nil] ensure: [r2 at: 2 put: #ran])] fork.\n"
+        "s := Semaphore new.\n"
+        "p := [s wait. 5] fork.\n"
+        "(Delay forMilliseconds: 100) wait.\n"
+        "p suspendedContext instVarAt: 1 put: (MethodContext basicNew: 20).\n"
+        "s signal.\n"
+        "(Delay forMilliseconds: 300) wait.\n"
+        "Smalltalk removeClassNamed: #Bugs10I6.\n"
+        "^r1 printString, r2 printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 INTERP-6: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n3 + 4\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 INTERP-6: could not run the server\n");
+    } else {
+        const char *what = "Bugs10 INTERP-6 a process returning to a sender "
+                           "that is nil or no object ends, not the pool";
+
+        expect(out, "==> '(nil nil )(nil nil )'", what);
+        expect(out, "3 + 4 ==> 7", what);
+        expect(out, "is not a context; the process is ended", what);
+        expect(out, "its sender is nil and it is not the bottom of a process",
+               what);
+    }
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -9181,6 +9244,7 @@ main(void)
     bugs10_sched5();
     bugs10_sched7();
     bugs10_sched11();
+    bugs10_interp6();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

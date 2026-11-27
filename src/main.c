@@ -1955,6 +1955,9 @@ do_run(const char *path, uint64_t max_cycles)
         return 1;
     }
     run_thread = ST_thread_self();
+    /*  The desktop's process is the run's own (Bugs10 INTERP-6).  */
+    ST_interp_set_own_process(OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS,
+                                               SCHED_scheduler()));
     SCHED_set_idle_hook(pump_while_idle);
     SCHED_set_window_wait_hook(window_can_end_a_wait);
     while (st_vm.running) {
@@ -2281,6 +2284,11 @@ serve_worker(st_worker *self, void *user)
          *  terminate from one of them.
          */
         SCHED_publish_active();
+        /*
+         *  The run's own process, whose return off the bottom ends the
+         *  pool; any other process's ends that process (Bugs10 INTERP-6).
+         */
+        ST_interp_set_own_process(st_vm.active_process);
         ST_store_release(&serve_ready, 1);
         ST_interp_run(0);
     }  else  {
@@ -2923,7 +2931,14 @@ evaluate_with(const char *expression, st_oop receiver,
      *  resumed rather than installed (Bugs08 OM-18; see there).
      */
     SCHED_look_at_ready_lists();
+    /*
+     *  The expression's process is the run's own: its return off the
+     *  bottom is the answer, and any other process's is a process ended
+     *  (Bugs10 INTERP-6; see do_return).
+     */
+    ST_interp_set_own_process(st_vm.active_process);
     ST_interp_run(evaluate_budget);
+    ST_interp_set_own_process(ST_OOP_INVALID);
     ST_trace_set(ST_TRACE_OFF, NULL);
     ST_set_suspend_hook(NULL);
     {

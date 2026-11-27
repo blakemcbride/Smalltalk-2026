@@ -677,6 +677,16 @@ st_oop      ST_sender_of(st_oop ctx);
 int         ST_interp_set_max_call_depth(int depth);
 
 /*
+ *  The process whose return off the bottom of its stack ends the run --
+ *  -eval's expression, -startup's, the desktop's or -serve's startup
+ *  process -- counted while it is named.  ST_OOP_INVALID names none, and
+ *  a run that names none ends at any process's bottom that is not a
+ *  forked block's, as a bootstrap and a test harness do (Bugs10
+ *  INTERP-6; see do_return).
+ */
+void        ST_interp_set_own_process(st_oop process);
+
+/*
  *  How many more values the active context can take before ST_push would
  *  overflow it.  A primitive that spreads a run-time Array onto the stack
  *  -- perform:withArguments:, valueWithArguments:, withArgs:executeMethod:

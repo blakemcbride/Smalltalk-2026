@@ -2311,6 +2311,30 @@ ST_interp_set_max_call_depth(int depth)
 }
 
 /*
+ *  The run's own process (Bugs10 INTERP-6): the one process whose return
+ *  off the bottom of its stack is the end of the run rather than of a
+ *  process.  See do_return.  Named by the driver that made or adopted it,
+ *  and counted while named, so that its oop cannot be some later
+ *  process's.  Written by one thread before the others run anything, or
+ *  with none running; read by every worker on a return off a bottom.
+ */
+static st_atomic_ptr    own_process;
+
+void
+ST_interp_set_own_process(st_oop process)
+{
+    st_oop  was;
+
+    if (OM_is_present(process))
+        OM_increase_ref(process);
+    else
+        process = ST_OOP_INVALID;
+    was = (st_oop) ST_exchange_acq_rel(&own_process, (uintptr_t) process);
+    if (OM_is_object(was))
+        OM_decrease_ref(was);
+}
+
+/*
  *  ----------  Walking a sender chain  ----------
  *
  *  A context's sender is an instance variable like any other.
@@ -3138,6 +3162,20 @@ bottom_is_a_process_block(void)
     }
     return 0;
 }
+
+/*
+ *  Whether the process returning off the bottom of its stack is some
+ *  process other than the run's own (Bugs10 INTERP-6; see do_return).
+ *  With no own process named, none is.
+ */
+static int
+bottom_is_not_the_runs_own(void)
+{
+    st_oop  own    = (st_oop) ST_load_acquire(&own_process);
+    st_oop  active = SCHED_active_process();
+
+    return own != ST_OOP_INVALID && OM_is_present(active) && active != own;
+}
 #endif
 
 static void
@@ -3151,8 +3189,14 @@ do_return(st_oop result, st_oop to_context, int from_block)
      *  nil is a live object, so testing reachability alone would let a
      *  return off the bottom of the stack dereference it.  An empty slot in
      *  Smalltalk holds nil, and that is what has to be checked for.
+     *
+     *  nil alone (Bugs10 INTERP-6).  A sender that is no object at all --
+     *  `thisContext sender instVarAt: 1 put: 3', a swapSender: handed a
+     *  count -- was taken for the bottom of the world with nil, and is
+     *  as much not a context as a String is: it goes to the arm below,
+     *  which diagnoses it and ends the process.
      */
-    if (sender == ST_NIL || !OM_is_object(sender)) {
+    if (sender == ST_NIL) {
         /*  The bottom of the world: keep the answer and stop.  */
         if (ST_env_switch("ST_BOTTOM_LOG")) {
             fprintf(stderr, "st2026: returned off the bottom at cycle %llu\n",
@@ -3188,6 +3232,34 @@ do_return(st_oop result, st_oop to_context, int from_block)
                                 "of its stack; the process is ended\n");
             return;
         }
+        /*
+         *  And a method activation at the bottom of any process but the
+         *  run's own is a chain somebody cut (Bugs10 INTERP-6):
+         *  `thisContext sender instVarAt: 1 put: nil' in a forked process,
+         *  or a blank context spliced under a parked one, whose
+         *  abandonment as a CorruptMethod returns to the blank frame's nil
+         *  sender.  Taken for a doIt's bottom, either cleared
+         *  st_vm.running, and under -serve that worker's run ending ended
+         *  the pool -- `the image stopped on its own', exit 1, nothing on
+         *  standard error to say why.  The run's own is the process its
+         *  driver named (ST_interp_set_own_process); a run that names
+         *  none -- the bootstrap's initializers, a test harness's bare
+         *  context -- ends here as it always has.
+         */
+        if (bottom_is_not_the_runs_own()) {
+            char    name[200];
+
+            if (!name_method(st_vm.receiver, st_vm.method, name, sizeof name))
+                snprintf(name, sizeof name, "?");
+            fprintf(stderr, "st2026: cannot return from %s: its sender is "
+                            "nil and it is not the bottom of a process; the "
+                            "process is ended\n", name);
+            ST_report_backtrace();
+            ++st_vm.unhandled_errors;
+            if (!SCHED_end_active())
+                SCHED_suspend_active();
+            return;
+        }
 #endif
         st_vm.return_value = result;
         st_vm.running      = 0;
@@ -3205,10 +3277,12 @@ do_return(st_oop result, st_oop to_context, int from_block)
      *  (see corrupt_method), after the diagnosis set_active_context gave;
      *  a run with no process of its own to end parks as they do, and the
      *  scheduler then finds what else there is to run, or says there is
-     *  nothing.
+     *  nothing.  A sender that is no object -- a SmallInteger -- is one
+     *  more (Bugs10 INTERP-6).
      */
-    if (OM_fetch_class(sender) != ST_CLASS_METHOD_CONTEXT
-     && OM_fetch_class(sender) != ST_CLASS_BLOCK_CONTEXT) {
+    if (!OM_is_object(sender)
+     || (OM_fetch_class(sender) != ST_CLASS_METHOD_CONTEXT
+      && OM_fetch_class(sender) != ST_CLASS_BLOCK_CONTEXT)) {
         char    name[200];
 
         if (!name_method(st_vm.receiver, st_vm.method, name, sizeof name))
@@ -3899,8 +3973,21 @@ corrupt_method(const char *reason)
     /*
      *  Not at the bottom of the world, and only where the image has a
      *  #corruptMethod to send; otherwise nil stands as the answer.
+     *
+     *  And only where the return reached the caller (Bugs10 INTERP-6).  A
+     *  caller that is not a context, or nil under a process that is not
+     *  the run's own, ends the PROCESS in do_return and leaves the run
+     *  going -- and this went on to pop the stack it found and send
+     *  #corruptMethod there: the ended process's own abandoned frame, or
+     *  whichever the switch had made active.  A blank context spliced
+     *  under a parked process did that every other run: the send ran on
+     *  in the dead frame, was abandoned in its turn, and seven hundred
+     *  rounds later the server died of a segmentation fault.  Not nil
+     *  either, which an idle worker's registers hold once the process is
+     *  gone: pushed on, it is a frame of no slots.
      */
-    if (st_vm.running && OM_is_present(selector)
+    if (st_vm.running && caller != ST_NIL && st_vm.active_context == caller
+     && OM_is_present(selector)
      && OM_is_present(lookup_for_vm(selector, receiver))) {
         ST_pop_n(1);
         ST_push(receiver);
