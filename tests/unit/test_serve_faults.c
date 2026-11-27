@@ -7913,6 +7913,67 @@ bugs10_files2(void)
 }
 
 /*
+ *  Bugs10 FILES-4.  Opening a FIFO this user may read and not write
+ *  failed the read-and-write open with EACCES, and the read-only fallback
+ *  then blocked the worker inside open(2), outside any native region,
+ *  until a writer came: the next collection waited for it, and every
+ *  worker with it.  The open does not wait now and refuses a FIFO at once
+ *  with `Illegal seek'.  One process opens it, another collects half a
+ *  second later.  Before: the collection waited for ever -- for as long
+ *  as the open did, 9,991 ms in the audit's run with a writer let in --
+ *  and this server was killed at its time limit.
+ */
+static void
+bugs10_files4(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-files4.st");
+    const char *fifo  = fixture("bugs10-files4-fifo");
+    char        text[2048];
+    char        batch[512];
+    int         status;
+
+    unlink(fifo);
+    if (mkfifo(fifo, 0444) != 0) {
+        printf("  skipped Bugs10 FILES-4: no FIFO could be made\n");
+        return;
+    }
+    snprintf(text, sizeof text,
+        "| r t0 |\n"
+        "[r := [(FileStream oldFileNamed: '%s') next: 5]\n"
+        "    on: Error do: [:e | e messageText]] fork.\n"
+        "(Delay forMilliseconds: 500) wait.\n"
+        "t0 := Time millisecondClockValue.\n"
+        "Smalltalk garbageCollect.\n"
+        "t0 := Time millisecondClockValue - t0.\n"
+        "(Delay forMilliseconds: 200) wait.\n"
+        "^(t0 < 2000 ifTrue: ['prompt'] ifFalse: ['late ', t0 printString]),"
+        " ' ', ((r isString and: [(r indexOfSubCollection: 'Illegal seek'"
+        " startingAt: 1) > 0]) ifTrue: ['refused'] ifFalse: [r printString])\n",
+        fifo);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-4: could not write the probe\n");
+        unlink(fifo);
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-4: could not run the server\n");
+    } else
+        expect(out, "==> 'prompt refused'",
+               "Bugs10 FILES-4 a FIFO is refused at its open, not waited on");
+    unlink(probe);
+    unlink(fifo);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8845,6 +8906,7 @@ main(void)
     bugs10_sched1();
     bugs10_sched2();
     bugs10_files2();
+    bugs10_files4();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

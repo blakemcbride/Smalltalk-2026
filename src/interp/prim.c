@@ -2467,16 +2467,92 @@ st_dir_close(st_dir *d)
 
 typedef struct { DIR *d; } st_dir;
 
+/*
+ *  The file layer's calls into the kernel are made outside the object
+ *  memory, as the database driver's and the socket layer's are (Bugs10
+ *  FILES-4; worker.h, "Blocking outside the object memory").  An open, a
+ *  read or a write that waits -- a hung NFS mount, a FUSE file system, a
+ *  disk that has stopped answering -- otherwise holds its worker out of
+ *  every safepoint, and the first collection any other worker asks for
+ *  waits for it, and every worker with it; and the stop handler only
+ *  sets a flag that parked workers never read, so SIGTERM did nothing
+ *  either.  Every caller passes a path or bytes it has copied into C, and
+ *  builds its answer after.  errno is the call's, kept across the leave,
+ *  which takes a mutex and may wait on a condition.
+ */
+static void
+file_enter_native(void)
+{
+    WORKER_enter_native();
+}
+
+static void
+file_leave_native(void)
+{
+    int     saved = errno;
+
+    WORKER_leave_native();
+    errno = saved;
+}
+
 static int
 st_file_open(const char *path, int mode)
 {
     int         fd;
     struct stat st;
 
+    /*
+     *  Never waiting (Bugs10 FILES-4).  An open of a FIFO for reading
+     *  waits until something opens it for writing, which may be never:
+     *  the read-and-write open below does not wait on Linux, but a FIFO
+     *  this user may read and not write refuses it with EACCES, and the
+     *  read-only fallback then blocked the worker inside open(2) -- a
+     *  collection asked for meanwhile took 9,991 ms, exactly as long as
+     *  the open waited, and SIGTERM could not end the server.  So the
+     *  open does not wait, and what it opened is looked at before it is
+     *  kept.  O_CLOEXEC because nothing this image starts should inherit
+     *  its files.
+     */
+    file_enter_native();
     switch (mode) {
-    case ST_OPEN_RDONLY:    fd = open(path, O_RDONLY);              break;
-    case ST_OPEN_RDWR:      fd = open(path, O_RDWR);                break;
-    default:                fd = open(path, O_RDWR | O_CREAT, 0666); break;
+    case ST_OPEN_RDONLY:
+        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        break;
+    case ST_OPEN_RDWR:
+        fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        break;
+    default:
+        fd = open(path, O_RDWR | O_CREAT | O_NONBLOCK | O_CLOEXEC, 0666);
+        break;
+    }
+    if (fd >= 0 && fstat(fd, &st) != 0) {
+        int     saved = errno;
+
+        close(fd);
+        errno = saved;
+        fd = -1;
+    }
+    file_leave_native();
+    if (fd < 0)
+        return -1;
+    /*
+     *  A FIFO or a socket is refused at once with the sentence its first
+     *  read would have given, `Illegal seek': every read and write here is
+     *  positioned, and neither has positions.  It used to be opened and
+     *  refused a page later -- after the wait, for the FIFO above.  A
+     *  device stays as it was, and keeps the waiting reads and writes the
+     *  descriptor had before.
+     */
+    if (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode)) {
+        close(fd);
+        errno = ESPIPE;
+        return -1;
+    }
+    {
+        int     flags = fcntl(fd, F_GETFL);
+
+        if (flags >= 0)
+            (void) fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
     }
     /*
      *  A directory is not a file, and POSIX will not say so until later.
@@ -2493,9 +2569,9 @@ st_file_open(const char *path, int mode)
      *  outright -- so the two platforms disagreed about where the same
      *  click failed.  Refusing here is what makes them agree, and it is the
      *  honest answer to the question this function was asked: there is no
-     *  file of that name to open.
+     *  file of that name to open.  (The fstat is the one made above.)
      */
-    if (fd >= 0 && fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
+    if (S_ISDIR(st.st_mode)) {
         close(fd);
         errno = EISDIR;
         return -1;
@@ -2789,7 +2865,7 @@ st_file_truncate(int fd, int64_t end)
  *  and would block for more is answered with what it had, as before.
  */
 static int64_t
-st_file_pread(int fd, void *buf, size_t count, int64_t off)
+st_file_pread_here(int fd, void *buf, size_t count, int64_t off)
 {
     char       *at  = (char *) buf;
     size_t      got = 0;
@@ -2829,7 +2905,7 @@ st_file_pread(int fd, void *buf, size_t count, int64_t off)
  *  place the rest -- one cut short by a signal -- has done what was asked.
  */
 static int64_t
-st_file_pwrite(int fd, const void *buf, size_t count, int64_t off)
+st_file_pwrite_here(int fd, const void *buf, size_t count, int64_t off)
 {
     const char *at  = (const char *) buf;
     size_t      put = 0;
@@ -2869,7 +2945,7 @@ st_file_pwrite(int fd, const void *buf, size_t count, int64_t off)
  *  is left at the end of what was written, and that is the answer.
  */
 static int64_t
-st_file_append(int fd, const void *buf, size_t count, size_t *placed)
+st_file_append_here(int fd, const void *buf, size_t count, size_t *placed)
 {
     int     flags = fcntl(fd, F_GETFL);
     ssize_t put;
@@ -2925,6 +3001,44 @@ st_file_append(int fd, const void *buf, size_t count, size_t *placed)
     if (put < 0 || end < 0)
         return -1;
     return (int64_t) end;
+}
+
+/*
+ *  The three above, each outside the object memory (Bugs10 FILES-4; see
+ *  file_enter_native).  The bytes are the caller's C buffer, never an
+ *  object's body.
+ */
+static int64_t
+st_file_pread(int fd, void *buf, size_t count, int64_t off)
+{
+    int64_t     got;
+
+    file_enter_native();
+    got = st_file_pread_here(fd, buf, count, off);
+    file_leave_native();
+    return got;
+}
+
+static int64_t
+st_file_pwrite(int fd, const void *buf, size_t count, int64_t off)
+{
+    int64_t     put;
+
+    file_enter_native();
+    put = st_file_pwrite_here(fd, buf, count, off);
+    file_leave_native();
+    return put;
+}
+
+static int64_t
+st_file_append(int fd, const void *buf, size_t count, size_t *placed)
+{
+    int64_t     end;
+
+    file_enter_native();
+    end = st_file_append_here(fd, buf, count, placed);
+    file_leave_native();
+    return end;
 }
 
 static int
@@ -3808,7 +3922,7 @@ posix_fd_for(st_oop file, int for_writing)
 
         fd = st_file_open(path, ST_OPEN_RDONLY);  /*  readable is enough  */
         read_only = fd >= 0;                      /*  and is all it is  */
-        if (fd < 0)
+        if (fd < 0 && errno != ESPIPE)          /*  a FIFO: its own reason  */
             errno = first;
     }
     if (fd < 0) {
@@ -3929,13 +4043,18 @@ primitive_file_command(void)
          *  name whose directory is there, sending the user after a missing
          *  path when the fault was a permission or a full disk.  For a file
          *  that is there and cannot be opened at all both fail alike.
+         *
+         *  Except a FIFO or a socket, whose own reason is the true one
+         *  (Bugs10 FILES-4): one this user may read and not write fails the
+         *  first open with EACCES, and `Permission denied' would send the
+         *  user after a mode that is not the problem.
          */
         if (fd < 0) {
             int first = errno;
 
             fd = st_file_open(path, ST_OPEN_RDONLY);  /*  readable is enough  */
             read_only = fd >= 0;
-            if (fd < 0)
+            if (fd < 0 && errno != ESPIPE)
                 errno = first;
         }
         if (fd < 0 || posix_own(fd, file) < 0) {
