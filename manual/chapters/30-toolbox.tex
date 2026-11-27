@@ -171,6 +171,6 @@ make test
 make clean && make TSAN=1 test
 \end{sh}
 
-The first takes under a second, the second about ten, and \ct{make test} a few
-minutes. Run them in that order and you will rarely wait for the slow one to
+The first takes under a second, the second under a minute, \ct{make test}
+half an hour or more and the sanitizer run hours. Run them in that order and you will rarely wait for the slow one to
 tell you something the fast one could have.
