@@ -564,9 +564,18 @@
 # past the test's own Error handlers, TestFailure being an Exception.
 # Every row moved by one.
 #
+# pharo-weak and pharo-collections each gain two with Bugs10 TESTS-3.
+# Pharo's HashTableSizesTest is no longer excluded from either: its reason,
+# that the search for the size table does not finish here, was untrue (it
+# finishes under -tests in about seven seconds), and put back it failed,
+# because lib/Collections-Compat's literal table was not the search's
+# answer.  The literal is the search's answer now, and
+# HashTableSizesCompatTest in lib/Collections-Compat-Tests, which both
+# profiles load, compares the two entry by entry.
+#
 # profile               run  passed
 st2026                  622  622
 pharo-announcements     687  687
 pharo-time              1247 1247
-pharo-weak              3283 3283
-pharo-collections       2361 2361
+pharo-weak              3285 3285
+pharo-collections       2363 2363

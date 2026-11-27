@@ -99,7 +99,7 @@ Profile {
 	#name     : 'pharo-weak',
 	#requires : [ 'st2026' ],
 	#dialect  : 'closures',
-	#exclude  : [ 'ManifestCollectionsUnordered', 'HashTableSizesTest',
+	#exclude  : [ 'ManifestCollectionsUnordered',
 	              'ManifestSystemTime', 'VirtualMachine',
 	              'OrderedDictionary', 'OrderedIdentityDictionary',
 	              'KeyedTree', 'KeyedTreeTest' ],

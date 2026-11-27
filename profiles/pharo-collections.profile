@@ -29,9 +29,14 @@ one array of selectors and one of methods, rather than thousands of
 Associations.  So the one class the interpreter cannot afford to have
 change is the one that does not.
 
-HashTableSizesTest is excluded because lib/Collections-Compat replaces the
-table it tests with a literal -- the search that builds it does not finish
-under this interpreter.  KeyedTreeTest is excluded because KeyedTree is,
+HashTableSizesTest runs.  lib/Collections-Compat answers capacities from a
+literal table, because the search that builds Pharo's does not finish in a
+class initializer's budget, and the test compares the literal's atLeast:
+with the search's basicAtLeast: -- which is the check that the literal is
+the search's answer.  It was excluded, on the ground that the search does
+not finish at all, which it does under -tests' budget in seconds; put back,
+it failed, since the literal was not the search's answer, and the literal
+is now (Bugs10 TESTS-3).  KeyedTreeTest is excluded because KeyedTree is,
 and a test whose subject is absent reports ten failures that say nothing.
 
 Collections-Weak and one file of Collections-Support are loaded here, and
@@ -85,7 +90,7 @@ Profile {
 	#name     : 'pharo-collections',
 	#requires : [ 'st2026' ],
 	#dialect  : 'closures',
-	#exclude   : [ 'ManifestCollectionsUnordered', 'HashTableSizesTest',
+	#exclude   : [ 'ManifestCollectionsUnordered',
 	               'OrderedDictionary', 'OrderedIdentityDictionary',
 	               'KeyedTree', 'KeyedTreeTest' ],
 	#supersede : [ 'Set', 'Dictionary', 'IdentityDictionary', 'IdentitySet',

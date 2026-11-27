@@ -57,10 +57,12 @@ a bar, which the rule already accepted.
 
 ## Excluded
 
-`HashTableSizesTest` tests the computed prime table that
-`lib/Collections-Compat` deliberately replaces with a literal — see the
-`Collections-Unordered` provenance for why the search does not finish here. Its
-tests are about an implementation this system does not have.
+`HashTableSizesTest` is not excluded. It compares `atLeast:`, which
+`lib/Collections-Compat` answers from a literal table, with the search's own
+`basicAtLeast:`, and so checks that the literal is the search's answer; it
+was excluded on the ground that the search does not finish here, which it
+does under `-tests` in seconds, and put back it failed until the literal was
+made the search's answer (Bugs10 TESTS-3).
 `ManifestCollectionsUnordered` is lint metadata. `KeyedTree`,
 `OrderedDictionary` and `OrderedIdentityDictionary` name classes that live in
 other packages.

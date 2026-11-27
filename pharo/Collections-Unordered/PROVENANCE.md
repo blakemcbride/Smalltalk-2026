@@ -88,9 +88,14 @@ image. A half-made dictionary is what dumped core, and the nil storm was that
 same nil arriving somewhere far away and being sent something.
 
 `lib/Collections-Compat` writes the table down as a literal instead. A constant
-that takes forty seconds to recompute on every image build is a constant, not a
+that takes seconds to recompute on every image build is a constant, not a
 computation, and the class initializer is now on the loader's skip list with
-that reason.
+that reason. The literal is the search's own answer, all 115 sizes of it
+without the 0 it begins with, and two tests compare it with the search, which
+finishes under `-tests` in about seven seconds: Pharo's `HashTableSizesTest`,
+no longer excluded, and `lib/Collections-Compat-Tests`'
+`HashTableSizesCompatTest` (Bugs10 TESTS-3; the literal first written here was
+not the search's answer and shared 8 of its 52 sizes with it).
 
 Three smaller faults were real and are fixed:
 

@@ -7525,13 +7525,15 @@ never_initialize[] = {
     { "Symbol", "the symbol table is seeded in C; see seed_symbol_table" },
     /*
      *  Searches for primes with good hashing properties, and does not
-     *  finish: two hundred million bytecodes is not enough to get through
-     *  the search under this interpreter, so `sizes' stayed nil, sizeFor:
-     *  answered nil, and every collection made through new: was built with
-     *  a nil capacity.  lib/Collections-Compat writes the table down
-     *  instead -- a constant that takes forty seconds to recompute on every
-     *  image build is a constant, not a computation -- so nothing consults
-     *  this class and running it would only cost the forty seconds again.
+     *  finish in the twenty million bytecodes an initializer is given here
+     *  (it takes about seven seconds under -tests' budget), so `sizes'
+     *  stayed nil, sizeFor: answered nil, and every collection made
+     *  through new: was built with a nil capacity.  lib/Collections-Compat
+     *  writes the table down instead -- the search's own answer, which
+     *  HashTableSizesCompatTest compares with the search (Bugs10 TESTS-3);
+     *  a constant that takes seconds to recompute on every image build is a
+     *  constant, not a computation -- so nothing consults the search, and
+     *  running it would only cost those seconds on every build.
      */
     { "HashTableSizes", "the size table is a literal in "
                         "lib/Collections-Compat; see sizeFor:" },
