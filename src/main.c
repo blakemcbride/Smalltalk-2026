@@ -137,7 +137,8 @@ usage(const char *argv0)
     printf("                        are what `Smalltalk arguments' answers.  The\n");
     printf("                        image's startup is what -bootstrap -startup\n");
     printf("                        gave it; a desktop image serves nothing\n");
-    printf("  -screenshot <f.pbm>   with -run or -bootstrap, write the display\n");
+    printf("  -screenshot <f.pbm>   with -run (before it) or -bootstrap, write\n");
+    printf("                        the display; the run fails if it cannot\n");
     printf("  -inject <script>      post input: m X Y, d CODE, u CODE,\n");
     printf("                        k CODE, W NOTCHES (wheel),\n");
     printf("                        w SLICES (wait), x (expose)\n");
@@ -1918,7 +1919,7 @@ run_inject_script(void)
     inject_script = NULL;
 }
 
-static void write_screenshot(void);
+static int write_screenshot(void);
 
 static int
 do_run(const char *path, uint64_t max_cycles)
@@ -1936,6 +1937,7 @@ do_run(const char *path, uint64_t max_cycles)
      */
     const char *why = "the image stopped";
     int         window_tried = 0;       /*  see the injection below  */
+    int         shot_failed = 0;        /*  see the screenshot below  */
 
     if (!hold_the_changes_file(path))
         return 1;
@@ -2047,10 +2049,13 @@ do_run(const char *path, uint64_t max_cycles)
     /*
      *  Write the display out as a portable bitmap, so what the image drew
      *  can be looked at without a window -- and so a headless run can prove
-     *  it drew anything at all.
+     *  it drew anything at all.  One that was asked for and could not be
+     *  written, or its coverage plane, makes the run a failed one, said at
+     *  the end below (Bugs10 FILES-3, GUI-12).
      */
-    write_screenshot();
-    GFX_write_coverage(shot_path);
+    shot_failed = write_screenshot() != 0;
+    if (GFX_write_coverage(shot_path) != 0)
+        shot_failed = 1;
     {
         unsigned long   damages = 0, presents = 0;
 
@@ -2205,7 +2210,10 @@ do_run(const char *path, uint64_t max_cycles)
     SCHED_timer_stop();
     OM_shutdown();
     /*  A run the scheduler stopped for want of anything to run is a failed run (Bugs6 SCHED-5).  */
-    return st_vm.blocked_verdict ? 1 : 0;
+    if (st_vm.blocked_verdict)
+        return 1;
+    /*  And so is one whose screenshot was asked for and is not there (Bugs10 FILES-3, GUI-12).  */
+    return shot_failed ? 1 : 0;
 }
 
 /*
@@ -3112,8 +3120,20 @@ do_disasm(const char *path, const char *class_name, const char *selector)
  *  anything at all.  Used by -run and by -bootstrap alike: a bootstrapped
  *  image has a Display of its own now, and being able to see what it put
  *  there is the only way to tell drawing from not drawing.
+ *
+ *  Answers 0 when the screenshot was written or none was asked for, and -1
+ *  when one was asked for and is not there, having said why.  It answered
+ *  nothing, and the run that asked for it exited 0 whatever happened: a
+ *  path that could not be opened was one line on standard error, and the
+ *  bitmap went out through fputc and fclose with neither result looked at,
+ *  so on a full disk `wrote /dev/full, 153600 of 307200 pixels are ink' was
+ *  printed over a file that held nothing, and a script that judged the run
+ *  by its status went on to read a file that was not there, or yesterday's
+ *  (Bugs10 FILES-3, GUI-12).  The headless GUI tests judge every run by
+ *  this file, and -eval's answer was given the same check by Bugs08
+ *  FILES-9: what was asked for and did not happen is a failed run.
  */
-static void
+static int
 write_screenshot(void)
 {
     gfx_form    form;
@@ -3121,30 +3141,58 @@ write_screenshot(void)
     int         x;
     int         y;
     long        ink = 0;
+    int         werr = 0;
 
-    if (!shot_path || GFX_display_form() == ST_NIL)
-        return;
-    if (!GFX_form_from_oop(GFX_display_form(), &form))
-        return;
+    if (!shot_path)
+        return 0;
+    /*
+     *  A run with no Display to write -- an image whose Display was never
+     *  set up -- has nothing to show, and that is said rather than passed
+     *  over as though the file had been written.
+     */
+    if (GFX_display_form() == ST_NIL
+     || !GFX_form_from_oop(GFX_display_form(), &form)) {
+        fprintf(stderr, "st2026: cannot write %s: the image has no "
+                        "Display to take it from\n", shot_path);
+        return -1;
+    }
+    errno = 0;
     f = ST_fopen(shot_path, "wb");
     if (!f) {
-        fprintf(stderr, "st2026: cannot write %s\n", shot_path);
-        return;
+        fprintf(stderr, "st2026: cannot write %s%s%s\n", shot_path,
+                errno ? ": " : "", errno ? strerror(errno) : "");
+        return -1;
     }
     fprintf(f, "P1\n%d %d\n", form.width, form.height);
-    for (y = 0; y < form.height; ++y) {
+    for (y = 0; y < form.height && !werr; ++y) {
         for (x = 0; x < form.width; ++x) {
             uint16_t    word = form.bits[(size_t) y * form.raster + (x >> 4)];
             int         bit  = (word >> (15 - (x & 15))) & 1;
 
             ink += bit;
-            fputc(bit ? '1' : '0', f);
-            fputc(x + 1 == form.width ? '\n' : ' ', f);
+            if (fputc(bit ? '1' : '0', f) == EOF
+             || fputc(x + 1 == form.width ? '\n' : ' ', f) == EOF) {
+                werr = errno ? errno : EIO;
+                break;
+            }
         }
     }
-    fclose(f);
+    /*
+     *  The buffered tail goes out at the flush, so the flush and the close
+     *  are where a full disk is usually heard: both are part of the write.
+     */
+    if (!werr && (fflush(f) != 0 || ferror(f)))
+        werr = errno ? errno : EIO;
+    if (fclose(f) != 0 && !werr)
+        werr = errno ? errno : EIO;
+    if (werr) {
+        fprintf(stderr, "st2026: cannot write %s: %s\n", shot_path,
+                strerror(werr));
+        return -1;
+    }
     fprintf(stderr, "st2026: wrote %s, %ld of %d pixels are ink\n",
             shot_path, ink, form.width * form.height);
+    return 0;
 }
 
 static int
@@ -3287,6 +3335,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
 {
     st_bootstrap_result result;
     char                err[512];
+    int                 shot_failed = 0;    /*  see the screenshot below  */
 
     if (BOOT_build_dialects(sources, dialects, count, &result) != 0) {
         fprintf(stderr, "st2026: bootstrap failed: %s\n", result.error);
@@ -3790,8 +3839,15 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
             return 1;
         }
     }
-    write_screenshot();
-    GFX_write_coverage(shot_path);
+    /*
+     *  A screenshot asked for and not written fails the build's run, as it
+     *  fails -run's (Bugs10 FILES-3, GUI-12).  The image asked for with -o
+     *  is still written: it does not depend on the picture, and a build
+     *  that has got this far should not be thrown away for want of one.
+     */
+    shot_failed = write_screenshot() != 0;
+    if (GFX_write_coverage(shot_path) != 0)
+        shot_failed = 1;
     if (out_path) {
 #ifdef ST_OM_MT
         /*
@@ -3893,7 +3949,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
     }
     SCHED_timer_stop();
     OM_shutdown();
-    return 0;
+    return shot_failed ? 1 : 0;
 }
 
 static int
@@ -4687,6 +4743,29 @@ main(int argc, char **argv)
                 return usage_error(argv[0],
                                    "%s takes an image and a number, not `%s'",
                                    argv[i], argv[i + 2]);
+            /*
+             *  And nothing after them.  Options are read left to right and
+             *  this one ends the reading, so a word after the count was
+             *  never seen: `-run desk.image 3000000 -screenshot late.pbm'
+             *  ran, wrote no screenshot and exited 0, and so did `-run
+             *  a.image 5 extra words here' (Bugs10 FILES-3).  Bugs08
+             *  DOCS-8 refused the word in the count's place; this refuses
+             *  the rest, and says where an option belongs.
+             */
+            if (i + 3 < argc)
+                return usage_error(argv[0],
+                                   "%s takes an image and a number and "
+                                   "nothing after them, not `%s'; an option "
+                                   "such as -screenshot goes before %s",
+                                   argv[i], argv[i + 3], argv[i]);
+            /*
+             *  A trace never draws a screenshot, so one asked for with it
+             *  would be dropped as silently (Bugs10 FILES-3).
+             */
+            if (shot_path && strcmp(argv[i], "-run") != 0)
+                return usage_error(argv[0],
+                                   "-screenshot goes with -run or -bootstrap;"
+                                   " %s writes none", argv[i]);
             if (!strcmp(argv[i], "-run"))
                 return do_run(argv[i + 1], limit);
             return do_trace(argv[i + 1],

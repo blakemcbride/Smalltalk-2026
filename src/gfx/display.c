@@ -705,7 +705,7 @@ int     GFX_is_open(void)   { return 0; }
 void    GFX_set_cursor(st_oop form) { (void) form; }
 void    GFX_inject_expose(void) { }
 void    GFX_note_blit(const gfx_blit *b) { (void) b; }
-void    GFX_write_coverage(const char *p) { (void) p; }
+int     GFX_write_coverage(const char *p) { (void) p; return 0; }
 void    GFX_warp_pointer(int x, int y) { warp_locally(x, y); }
 void    GFX_present_if_undoing(const gfx_blit *b) { (void) b; }
 char   *GFX_clipboard_text(void) { return NULL; }
@@ -1831,32 +1831,53 @@ GFX_set_cursor(st_oop form)
  *  into 512 bytes, so a longer one sent the plane to a name cut short
  *  (Bugs09 GUI-4).
  */
-void
+int
 GFX_write_coverage(const char *shot_path)
 {
     char   *path;
     FILE   *f;
     size_t  n;
+    size_t  want;
+    int     werr = 0;
 
     if (!shot_path || !coverage)
-        return;
+        return 0;
     n = strlen(shot_path);
     path = (char *) malloc(n + 5);
     if (!path) {
         fprintf(stderr, "st2026: no memory to name the coverage plane "
                         "beside %s; not written\n", shot_path);
-        return;
+        return -1;
     }
     memcpy(path, shot_path, n + 1);
     if (n > 4 && strcmp(path + n - 4, ".pbm") == 0)
         n -= 4;
     memcpy(path + n, ".cov", 5);
+    /*
+     *  Every failure here is said and answered, as the screenshot's are.
+     *  The open's failure returned without a word, and the fwrite and
+     *  fclose went unchecked, so a full disk left a short plane beside a
+     *  bitmap and the run said nothing of it (Bugs10 GUI-12).
+     */
+    errno = 0;
     f = ST_fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "st2026: cannot write the coverage plane %s%s%s\n",
+                path, errno ? ": " : "", errno ? strerror(errno) : "");
+        free(path);
+        return -1;
+    }
+    want = (size_t) coverage_w * (size_t) coverage_h;
+    errno = 0;
+    if (fwrite(coverage, 1, want, f) != want || fflush(f) != 0 || ferror(f))
+        werr = errno ? errno : EIO;
+    if (fclose(f) != 0 && !werr)
+        werr = errno ? errno : EIO;
+    if (werr)
+        fprintf(stderr, "st2026: cannot write the coverage plane %s: %s\n",
+                path, strerror(werr));
     free(path);
-    if (!f)
-        return;
-    fwrite(coverage, 1, (size_t) coverage_w * (size_t) coverage_h, f);
-    fclose(f);
+    return werr ? -1 : 0;
 }
 
 void

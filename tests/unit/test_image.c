@@ -27361,6 +27361,64 @@ test_bugs10_medium(void)
                  " ^r",
                  "(false Bugs10I2 'a Bugs10I2' )(false Bugs10I2 'a Bugs10I2' )");
 
+#ifdef ST_HAVE_SDL3
+    /*
+     *  FILES-3 and GUI-12.  A screenshot asked for and not written was a
+     *  run that exited 0: `-run img n -screenshot f' never read the option
+     *  after the count, a path that could not be opened was one line on
+     *  standard error, a full disk was reported as `wrote', the coverage
+     *  plane's failures were not said at all, and -bootstrap's screenshot
+     *  was the same.  Now the words after the count are refused (status
+     *  2), and every write that fails is said and fails the run (status
+     *  1).  Six runs of bugs9's image, the last two controls: -screenshot
+     *  after the count; into a directory that is not there; onto
+     *  /dev/full (counted as failed where there is none); beside a
+     *  directory named where the .cov goes; -bootstrap into a directory
+     *  that is not there; and a screenshot that can be written.  Before:
+     *  `files3: 0 0 0+wrote 0 0 0'.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[8192];
+
+            snprintf(command, sizeof command,
+                "D=%s/files3; rm -rf \"$D\"; mkdir -p \"$D/c.cov\";"
+                " R=\"" ST_TEST_TIMEOUT " 120 env SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=640x480 $ST2026\";"
+                " $R -run %s/base.im 200000 -screenshot \"$D/late.pbm\""
+                " >\"$D/a.txt\" 2>&1; a=$?;"
+                " test -f \"$D/late.pbm\" && a=$a+file;"
+                " $R -screenshot /nonexistent-st2026/x.pbm -run %s/base.im"
+                " 200000 >\"$D/b.txt\" 2>&1; b=$?;"
+                " if test -c /dev/full; then"
+                "  $R -screenshot /dev/full -run %s/base.im 200000"
+                "  >\"$D/c.txt\" 2>&1; c=$?;"
+                "  grep -q 'wrote /dev/full' \"$D/c.txt\" && c=$c+wrote;"
+                " else c=1; fi;"
+                " $R -screenshot \"$D/c.pbm\" -run %s/base.im 200000"
+                " >\"$D/d.txt\" 2>&1; d=$?;"
+                " $R -bootstrap -profile " PROFILE
+                " -screenshot /nonexistent-st2026/y.pbm -eval 3"
+                " >\"$D/e.txt\" 2>&1; e=$?;"
+                " $R -screenshot \"$D/ok.pbm\" -run %s/base.im 200000"
+                " >\"$D/f.txt\" 2>&1; f=$?;"
+                " test -s \"$D/ok.pbm\" || f=$f+empty;"
+                " echo \"files3: $a $b $c $d $e $f\"",
+                dir, dir, dir, dir, dir, dir);
+            ++st_test_checks;
+            if (!bugs5_sys_output_has(dir, command, "files3: 2 1 1 1 1 0")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL FILES-3/GUI-12 (Bugs10): a screenshot not"
+                       " written should fail the run (output in %s/out.txt"
+                       " and %s/files3)\n", dir, dir);
+            }
+        }
+    }
+#endif
+
     test_dialect = saved;
 }
 

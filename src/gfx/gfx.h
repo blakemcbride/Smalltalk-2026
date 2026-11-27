@@ -174,8 +174,12 @@ void    GFX_present_if_undoing(const gfx_blit *b);
  */
 void    GFX_note_blit(const gfx_blit *b);
 
-/*  Dump the coverage plane beside a screenshot, for looking at.  */
-void    GFX_write_coverage(const char *shot_path);
+/*
+ *  Dump the coverage plane beside a screenshot, for looking at.  Answers 0
+ *  when it was written or there is none to write, -1 when it could not be,
+ *  having said why (Bugs10 GUI-12).
+ */
+int     GFX_write_coverage(const char *shot_path);
 
 /*  Input events the ring had no room for.  Never allowed to be silent.  */
 unsigned GFX_events_dropped(void);
