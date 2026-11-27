@@ -27684,6 +27684,18 @@ main(void)
 {
     ST_TEST_BEGIN("1983 image");
     /*
+     *  The per-run directories of runs that did not reach their end --
+     *  `<pid>-bugs6-comp9a' and the like -- taken first (Bugs10 TESTS-1;
+     *  see st_test_sweep_dead_runs).
+     */
+    {
+        int swept = st_test_sweep_dead_runs();
+
+        if (swept)
+            printf("  took away %d entr%s left by runs that are not"
+                   " running\n", swept, swept == 1 ? "y" : "ies");
+    }
+    /*
      *  The checks that run the binary say "$ST2026" in their shell
      *  commands, so the one this build made is the one they run (Bugs5
      *  DOCS-4): they named ./st2026, which was whatever was copied there

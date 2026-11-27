@@ -183,6 +183,30 @@ fixtures_remove(void)
     }
 }
 
+/*
+ *  And when the run is ended by a signal (Bugs10 TESTS-1).  fixtures_remove
+ *  was called once, after the last check, so a run stopped by Ctrl-C, by
+ *  the Makefile's thirty-minute limit or by a harness that wanted one
+ *  check left its image, the image's changes and its scripts behind for
+ *  good -- 85 sets in one day, 491 MB.  The handler takes them away and
+ *  ends the run with the signal it was sent, so the status says what it
+ *  said before.  fixtures_remove only formats names it already holds and
+ *  unlinks them, which is as little as a handler can do and still do
+ *  this; what a SIGKILL leaves -- the second signal of timeout -k --
+ *  st_test_sweep_dead_runs takes at the start of the next run.  (While a
+ *  system() runs, the run ignores SIGINT, as system() does: a Ctrl-C then
+ *  ends the command, and the run goes on to its next check, where the
+ *  next Ctrl-C reaches this.  SIGTERM, which timeout sends, is not
+ *  ignored there.)
+ */
+static void
+fixtures_remove_on_signal(int sig)
+{
+    signal(sig, SIG_DFL);
+    fixtures_remove();
+    raise(sig);
+}
+
 static const char *
 find_binary(void)
 {
@@ -9211,6 +9235,130 @@ bugs10_interp4(void)
 }
 
 /*
+ *  Bugs10 TESTS-1: a run's fixtures go however the run ends.  First the
+ *  sweep at the start of a run: entries of st_test_dir named for a pid
+ *  that is no process -- a child that has exited and been reaped -- a
+ *  file and a directory with a file in it, go; one named for a running
+ *  process (this one's parent) and one of this run's own stay.  Then the
+ *  handler: a child of this run, given a fixture of its own and an empty
+ *  table otherwise, sends itself SIGTERM, and must die of it with its
+ *  fixture gone.  Before: the sweep did not exist and every entry stayed,
+ *  and the child died of SIGTERM with its fixture still there.
+ */
+static void
+bugs10_tests1(void)
+{
+    char        dead_file[1024];
+    char        dead_dir[1024];
+    char        dead_inner[1100];
+    char        live_file[1024];
+    char        signalled[1024];
+    const char *own = fixture("bugs10-tests1-own.st");
+    pid_t       child;
+    int         status = 0;
+    long        dead;
+    int         ok;
+
+    child = fork();
+    if (child == 0)
+        _exit(0);
+    if (child < 0 || waitpid(child, &status, 0) != child) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 TESTS-1: cannot make a pid that is gone\n");
+        return;
+    }
+    dead = (long) child;
+    snprintf(dead_file, sizeof dead_file, "%s/%ld-bugs10-tests1.im",
+             st_test_dir(), dead);
+    snprintf(dead_dir, sizeof dead_dir, "%s/%ld-bugs10-tests1-dir",
+             st_test_dir(), dead);
+    snprintf(dead_inner, sizeof dead_inner, "%s/inner.txt", dead_dir);
+    snprintf(live_file, sizeof live_file, "%s/%ld-bugs10-tests1-live.im",
+             st_test_dir(), (long) getppid());
+    (void) mkdir(dead_dir, 0700);
+    ok = write_file(dead_file, "left\n") == 0
+      && write_file(dead_inner, "left\n") == 0
+      && write_file(live_file, "running\n") == 0
+      && write_file(own, "mine\n") == 0;
+    (void) st_test_sweep_dead_runs();
+    ++st_test_checks;
+    if (!ok || access(dead_file, F_OK) == 0 || access(dead_dir, F_OK) == 0
+     || access(live_file, F_OK) != 0 || access(own, F_OK) != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 TESTS-1: the sweep should take a dead run's"
+               " file (%s) and directory (%s) and leave a live run's (%s)"
+               " and this run's (%s)\n",
+               access(dead_file, F_OK) == 0 ? "left" : "gone",
+               access(dead_dir, F_OK) == 0 ? "left" : "gone",
+               access(live_file, F_OK) == 0 ? "kept" : "gone",
+               access(own, F_OK) == 0 ? "kept" : "gone");
+    }
+    unlink(dead_inner);
+    rmdir(dead_dir);
+    unlink(dead_file);
+    unlink(live_file);
+    unlink(own);
+
+    /*
+     *  The child formats its fixture's name before it is forked, into a
+     *  buffer of its own, so that nothing it does between the fork and
+     *  the signal allocates: a run that has had threads may hold the
+     *  allocator's lock in one that does not exist in the child.
+     */
+    snprintf(signalled, sizeof signalled, "%s/", st_test_dir());
+    fflush(stdout);
+    child = fork();
+    if (child == 0) {
+        static char path[1100];
+        char        pid_text[24];
+        int         fd;
+        int         n = 0;
+        long        me = (long) getpid();
+        char        digits[24];
+
+        do
+            digits[n++] = (char) ('0' + me % 10);
+        while ((me /= 10) > 0 && n < (int) sizeof digits);
+        for (fd = 0; fd < n; ++fd)
+            pid_text[fd] = digits[n - 1 - fd];
+        pid_text[n] = '\0';
+        strcpy(path, signalled);
+        strcat(path, pid_text);
+        strcat(path, "-bugs10-tests1-signalled.im");
+        memset(fixtures_made, 0, sizeof fixtures_made);
+        fixtures_made[0].name = "bugs10-tests1-signalled.im";
+        fixtures_made[0].path = path;
+        fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+        if (fd < 0)
+            _exit(4);
+        if (write(fd, "x\n", 2) != 2)
+            _exit(4);
+        close(fd);
+        kill(getpid(), SIGTERM);
+        _exit(3);
+    }
+    ++st_test_checks;
+    if (child < 0 || waitpid(child, &status, 0) != child) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 TESTS-1: cannot run the signalled child\n");
+        return;
+    }
+    snprintf(signalled + strlen(signalled), sizeof signalled - strlen(signalled),
+             "%ld-bugs10-tests1-signalled.im", (long) child);
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGTERM
+     || access(signalled, F_OK) == 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 TESTS-1: a run ended by SIGTERM should die of"
+               " it (%s) with its fixtures gone (%s)\n",
+               WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM
+                   ? "it did" : "it did not",
+               access(signalled, F_OK) == 0 ? "left" : "gone");
+    }
+    unlink(signalled);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -9441,6 +9589,22 @@ main(void)
     int         status;
 
     ST_TEST_BEGIN("serve-faults");
+
+    /*
+     *  What runs that did not reach the end left, taken first; and this
+     *  run's taken however it ends (Bugs10 TESTS-1; see
+     *  fixtures_remove_on_signal).
+     */
+    {
+        int swept = st_test_sweep_dead_runs();
+
+        if (swept)
+            printf("  took away %d entr%s left by runs that are not"
+                   " running\n", swept, swept == 1 ? "y" : "ies");
+    }
+    signal(SIGINT, fixtures_remove_on_signal);
+    signal(SIGTERM, fixtures_remove_on_signal);
+    signal(SIGHUP, fixtures_remove_on_signal);
 
     st2026 = find_binary();
     if (!st2026) {
@@ -10168,6 +10332,7 @@ main(void)
     bugs10_sched10();
     bugs10_files2_sockets();
     bugs10_interp4();
+    bugs10_tests1();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

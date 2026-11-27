@@ -136,6 +136,109 @@ st_test_path(const char *name)
 }
 
 /*
+ *  Take away what runs that are no longer running left in st_test_dir:
+ *  every entry named `<pid>-...' whose pid is not a process, files and
+ *  whole directories alike.  Answers how many entries went.
+ *
+ *  A run removes its own fixtures as it ends -- when it reaches the end.
+ *  One ended by a signal never did, and nothing else ever came for them:
+ *  a Ctrl-C, the Makefile's thirty-minute limit and the SIGKILL that
+ *  follows it, a harness that stops the suite after the check it wanted.
+ *  test_serve_faults left a 6 MB image, its changes and its scripts each
+ *  time, and one day of a fix's iterations left 85 sets of them, 491 MB,
+ *  in build/mt/tests (Bugs10 TESTS-1).  Swept at the start of the next
+ *  run, which is the one moment that covers SIGKILL too.  A pid that is
+ *  running -- another run from this tree, or a process that has been
+ *  given a dead run's number -- keeps its entries: kill(pid, 0) answers
+ *  ESRCH only for a pid nobody has.  The remover never follows a
+ *  symbolic link, so nothing outside the directory can be reached
+ *  through one.  Nothing on Windows, whose suites do not make these.
+ */
+#ifndef _WIN32
+#include <dirent.h>
+#include <errno.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+ST_TEST_UNUSED static int
+st_test_remove_tree_(const char *path)
+{
+    struct stat st;
+
+    if (lstat(path, &st) != 0)
+        return -1;
+    if (S_ISDIR(st.st_mode)) {
+        DIR            *d = opendir(path);
+        struct dirent  *e;
+
+        if (d) {
+            while ((e = readdir(d)) != NULL) {
+                size_t  n;
+                char   *child;
+
+                if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+                    continue;
+                n = strlen(path) + strlen(e->d_name) + 2;
+                child = (char *) malloc(n);
+                if (!child)
+                    continue;
+                snprintf(child, n, "%s/%s", path, e->d_name);
+                (void) st_test_remove_tree_(child);
+                free(child);
+            }
+            closedir(d);
+        }
+        return rmdir(path);
+    }
+    return unlink(path);
+}
+
+ST_TEST_UNUSED static int
+st_test_sweep_dead_runs(void)
+{
+    const char     *dir = st_test_dir();
+    DIR            *d = opendir(dir);
+    struct dirent  *e;
+    int             swept = 0;
+
+    if (!d)
+        return 0;
+    while ((e = readdir(d)) != NULL) {
+        const char *p = e->d_name;
+        long        pid = 0;
+        size_t      n;
+        char       *path;
+
+        if (*p < '1' || *p > '9')
+            continue;
+        while (*p >= '0' && *p <= '9' && pid < 100000000L)
+            pid = pid * 10 + (*p++ - '0');
+        if (*p != '-' || pid <= 1 || pid == st_test_pid())
+            continue;
+        if (kill((pid_t) pid, 0) == 0 || errno != ESRCH)
+            continue;
+        n = strlen(dir) + strlen(e->d_name) + 2;
+        path = (char *) malloc(n);
+        if (!path)
+            continue;
+        snprintf(path, n, "%s/%s", dir, e->d_name);
+        if (st_test_remove_tree_(path) == 0)
+            ++swept;
+        free(path);
+    }
+    closedir(d);
+    return swept;
+}
+#else
+ST_TEST_UNUSED static int
+st_test_sweep_dead_runs(void)
+{
+    return 0;
+}
+#endif
+
+/*
  *  The portable `timeout', for a test that shells out to a command it must
  *  be able to kill.  Stock macOS has no timeout(1) (Bugs5 DOCS-8); the
  *  script uses timeout or gtimeout when there is one and a watchdog of its
