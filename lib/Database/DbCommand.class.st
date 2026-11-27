@@ -155,8 +155,12 @@ DbCommand >> execute: sqlString [
 
 { #category : 'executing' }
 DbCommand >> execute: sqlString with: anArrayOfValues [
+	"The connection is told a statement runs, so that a catalogue read
+	 after it leaves the transaction alone (Bugs10 NET-13); query:with:
+	 tells it the same."
 	self prepare: sqlString.
 	self bindAll: anArrayOfValues.
+	connection noteStatement.
 	Odbc execute: statement.
 	^Odbc rowCount: statement
 ]
@@ -172,6 +176,7 @@ DbCommand >> query: sqlString with: anArrayOfValues [
 
 	self prepare: sqlString.
 	self bindAll: anArrayOfValues.
+	connection noteStatement.
 	Odbc execute: statement.
 	cursor := DbCursor on: statement command: self.
 	cursor tableName: (self tableNameIn: sqlString).

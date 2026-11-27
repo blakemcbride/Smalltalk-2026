@@ -279,7 +279,13 @@ before it reads, and never reads a row and then writes it back; the demo's
 together and lets them go while it waits, so a second writer waits for the
 first one's commit and no longer. Give the connection string a busy timeout
 that says how long that may be — the demo's is `Timeout=5000`, five
-seconds.
+seconds. A record's first `insert` into a table on a connection reads the
+catalogue first, to check its column names, and that read was a read in
+exactly this sense: two users pressing Add at once after a start, each on a
+connection that had not inserted into the table yet, and one was refused
+(Bugs10 NET-13). A catalogue read that finds the transaction has run no
+statement yet ends it when it is done, so the `INSERT` after it starts with
+no lock held.
 
 `lib/Rest-Server-Live-Tests`, in the `database-live` profile with the rest of
 that kind, watches a row inserted by a request that returned stay and a row

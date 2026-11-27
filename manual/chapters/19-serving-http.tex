@@ -498,7 +498,10 @@ statement---\ct{update phone set ... where rec_id = ?}, and the row count
 says whether the row was there---or write before you read, as the demo's
 \ct{Crud} and \ct{Users} do. A lone \ct{update} waits only for the other
 writer's commit, and \ct{Timeout=5000} in the connection string, as the
-demo's \ct{server.json} has it, bounds that wait at five seconds.
+demo's \ct{server.json} has it, bounds that wait at five seconds. The
+catalogue read a record makes before its first \ct{insert} on a connection
+is not a read of this kind: made before the transaction has run a statement,
+it ends that transaction when it is done.
 
 \subsection{Startup}
 

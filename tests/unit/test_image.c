@@ -1371,8 +1371,12 @@
  *  3847 -> 3853 with Bugs10 NET-1: TonelSource class>>textOf:,
  *  TonelSource>>recordStamp:at:text: and isChangedOnDisk:at:, and in
  *  TonelSourceTest waitForANewSecond and its two tests.
+ *
+ *  3853 -> 3855 with Bugs10 NET-13: DbConnection>>noteStatement and
+ *  readingCatalogue:, which ends a transaction holding nothing but a
+ *  catalogue read.
  */
-#define LIB_METHODS             3853
+#define LIB_METHODS             3855
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4451,8 +4455,13 @@ test_browsing(void)
      *  3602486 -> 3607932 with Bugs10 NET-1: TonelSource keeping the text
      *  beside a stamp of the second still running and comparing it, its
      *  two tests, and the comments that say why.
+     *
+     *  3607932 -> 3611386 with Bugs10 NET-13: DbConnection noting the
+     *  statements of its open transaction and ending one that holds only
+     *  a catalogue read, DbCommand telling it, and the comments that say
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3607932);
+    check_integer("(SourceFiles at: 1) contents size", 3611386);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

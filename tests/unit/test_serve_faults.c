@@ -7694,6 +7694,68 @@ bugs10_kernb12(void)
 }
 
 /*
+ *  Bugs10 NET-13.  DbRecord>>insert checks its column names against the
+ *  catalogue, and on a connection that had not been asked about the table
+ *  yet that read ran inside the transaction the INSERT then wrote in: on
+ *  SQLite each of two first inserts on two connections held SHARED from
+ *  the read and wanted to write, and one was refused `database is locked'
+ *  after the busy timeout -- two users of the demo pressing Add at once.
+ *  A catalogue read made before the transaction has run a statement now
+ *  ends that transaction when it is done.  Connection A inserts and holds
+ *  its write uncommitted; B's first insert, on a worker of its own, must
+ *  wait for A's commit and then succeed.  The answer is (B's outcome, rows
+ *  in the table).  Before: ('the statement would not execute: SQLExecute:
+ *  [HY000] [SQLite]database is locked (5)' 1 ).
+ */
+static void
+bugs10_net13(void)
+{
+    static char out[65536];
+    const char *dbfile = fixture("bugs10-net13.db");
+    const char *probe = fixture("bugs10-net13.st");
+    char        text[4096];
+    char        batch[2048];
+    int         status;
+
+    unlink(dbfile);
+    snprintf(text, sizeof text,
+            "| cs a b r done n |\n"
+            "cs := 'DRIVER=SQLITE3;Database=%s;Timeout=5000;'.\n"
+            "a := [DbConnection open: cs] on: Error do: [:e | nil].\n"
+            "a isNil ifTrue: [^'no sqlite driver'].\n"
+            "a execute: 'CREATE TABLE t (x INTEGER)'. a commit. a close.\n"
+            "a := DbConnection open: cs. b := DbConnection open: cs.\n"
+            "(a newRecord: 't') at: 'x' put: 1; insert.\n"
+            "done := Semaphore new.\n"
+            "[r := [(b newRecord: 't') at: 'x' put: 2; insert. b commit. #ok]\n"
+            "    on: Error do: [:e | [b rollback] on: Error do: [:x | nil]. e messageText].\n"
+            "  done signal] fork.\n"
+            "(Delay forMilliseconds: 300) wait.\n"
+            "a commit. done wait.\n"
+            "n := (a fetchAll: 'SELECT x FROM t') size.\n"
+            "a close. b close.\n"
+            "^Array with: r with: n\n", dbfile);
+    if (write_file(probe, text) != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             probe);
+    status = serve(batch, 4, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 NET-13: could not run the server\n");
+    } else if (strstr(out, "==> 'no sqlite driver'"))
+        printf("  skipped Bugs10 NET-13: no SQLITE3 driver\n");
+    else
+        expect(out, "==> (ok 2 )",
+               "Bugs10 NET-13 a second connection's first insert waits for "
+               "the first one's commit, and is not refused");
+    unlink(probe);
+    unlink(dbfile);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9465,6 +9527,7 @@ main(void)
     bugs10_kernb4();
     bugs10_kernb11();
     bugs10_kernb12();
+    bugs10_net13();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

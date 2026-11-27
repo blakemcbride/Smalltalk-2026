@@ -21,12 +21,23 @@ opens inside a transaction and nothing is durable until commit.  This is
 Kiss's behaviour and it is the safe direction -- a program that forgets to
 commit loses work it did not mean to keep, where autocommit loses the ability
 to undo work it did not mean to do.
+
+A CATALOGUE READ DOES NOT OPEN THE CALLER'S TRANSACTION (Bugs10 NET-13).  With
+autocommit off, a read of the catalogue -- the columns a record checks its
+names against before its first insert into a table, the primary keys, whether
+a table exists -- runs in the transaction the statements after it write in,
+and on SQLite a read takes a lock that is held to the transaction's end: two
+connections each reading the catalogue and then inserting were two readers
+that both wanted to write, and one was refused `database is locked' after the
+busy timeout.  So the connection notes whether its open transaction has run a
+statement yet (working), and a catalogue read made while it has not ends that
+transaction, with a rollback that has nothing to undo, when the read is done.
 "
 Class {
 	#name : 'DbConnection',
 	#superclass : 'Object',
 	#instVars : [ 'handle', 'kind', 'lock', 'primaryKeyCache', 'columnCache',
-	              'tableCache', 'commands', 'schemaGraph' ],
+	              'tableCache', 'commands', 'schemaGraph', 'working' ],
 	#category : 'Database'
 }
 
@@ -63,6 +74,7 @@ DbConnection >> setHandle: aHandle [
 	columnCache := Dictionary new.
 	tableCache := Dictionary new.
 	commands := OrderedCollection new.
+	working := false.
 	Odbc connection: handle autoCommit: false
 ]
 
@@ -156,6 +168,7 @@ DbConnection >> commit [
 	handle isNil ifTrue: [^DbError signal: 'commit on a closed connection'].
 	refused := nil.
 	[Odbc commit: handle] on: DbError do: [:e | refused := e messageText. e return: nil].
+	working := false.
 	refused isNil ifTrue: [^self].
 	closed := self abandonTransaction.
 	^DbError signal: refused, (closed
@@ -181,6 +194,7 @@ DbConnection >> rollback [
 	handle isNil ifTrue: [^self].
 	refused := nil.
 	[Odbc rollback: handle] on: DbError do: [:e | refused := e messageText. e return: nil].
+	working := false.
 	refused isNil ifTrue: [^self].
 	self closeQuietly.
 	^DbError signal: refused, '; the connection has been closed'
@@ -224,10 +238,49 @@ DbConnection >> abandonTransaction [
 	 connection, which ends it as surely (see rollback).  Answer whether
 	 the connection was closed."
 	handle isNil ifTrue: [^true].
+	working := false.
 	[Odbc rollback: handle] on: DbError do: [:e |
 		self closeQuietly.
 		^true].
 	^false
+]
+
+{ #category : 'private' }
+DbConnection >> noteStatement [
+	"A statement is about to run in the open transaction: from now until
+	 it ends, a catalogue read is part of the caller's work and leaves the
+	 transaction alone (Bugs10 NET-13).  Sent by DbCommand before every
+	 execution, and by executeImmediate: and importedKeysOf:."
+	working := true
+]
+
+{ #category : 'private' }
+DbConnection >> readingCatalogue: aBlock [
+	"Answer aBlock's value, a read of the catalogue that reads its cursor
+	 to the end, and then -- when the open transaction had run no
+	 statement before it -- end that transaction (Bugs10 NET-13).
+
+	 With autocommit off the read opened the transaction the caller's
+	 statements then ran in, and on SQLite a read holds a SHARED lock to
+	 the transaction's end: DbRecord>>insert checks its column names
+	 against the catalogue the first time a connection inserts into a
+	 table, so two such first inserts at once, on two pooled connections,
+	 were two readers that both wanted to write, and one was refused
+	 `database is locked' after the busy timeout -- two users pressing
+	 Add at once after a start, 6 of 90 adds from six sessions.  A
+	 rollback ends a transaction that holds nothing but this read, with
+	 nothing to undo, and the INSERT after it starts holding no lock and
+	 waits for the other writer's commit and no longer, as two one-statement
+	 updates do.  A transaction that has run a statement is left alone:
+	 its reads are the caller's, and ending it would throw away work or a
+	 read the caller relies on.  A refused rollback is let pass: the read
+	 was made, and the lock it holds is what there was before."
+	| idle answer |
+	idle := working not.
+	answer := aBlock value.
+	(idle and: [handle notNil]) ifTrue: [
+		[Odbc rollback: handle] on: DbError do: [:e | e return: nil]].
+	^answer
 ]
 
 { #category : 'private' }
@@ -240,7 +293,10 @@ DbConnection >> closeQuietly [
 
 { #category : 'transactions' }
 DbConnection >> autoCommit: aBoolean [
-	Odbc connection: handle autoCommit: aBoolean
+	"Switching autocommit on commits what is open, and off begins nothing,
+	 so either way no statement is pending (Bugs10 NET-13)."
+	Odbc connection: handle autoCommit: aBoolean.
+	working := false
 ]
 
 { #category : 'transactions' }
@@ -308,6 +364,7 @@ DbConnection >> executeImmediate: sqlString [
 	"Run one statement with no prepare at all -- DDL, and anything the
 	 driver will not let you prepare."
 
+	self noteStatement.
 	^Odbc connection: handle executeDirect: sqlString
 ]
 
@@ -372,8 +429,9 @@ DbConnection >> tableExists: tableName [
 	key := tableName asUppercase.
 	lock critical: [answer := tableCache at: key ifAbsent: [nil]].
 	answer notNil ifTrue: [^answer].
-	answer := (DbCursor on: (Odbc connection: handle tablesIn: nil
-			like: tableName types: nil)) fetchOne notNil.
+	answer := self readingCatalogue: [
+		(DbCursor on: (Odbc connection: handle tablesIn: nil
+			like: tableName types: nil)) fetchOne notNil].
 	lock critical: [tableCache at: key put: answer].
 	^answer
 ]
@@ -388,9 +446,10 @@ DbConnection >> tableNames [
 
 	| names |
 	names := OrderedCollection new.
-	(DbCursor on: (Odbc connection: handle tablesIn: nil like: nil
-			types: 'TABLE')) do:
-		[:each | names add: (each at: 'TABLE_NAME')].
+	self readingCatalogue: [
+		(DbCursor on: (Odbc connection: handle tablesIn: nil like: nil
+				types: 'TABLE')) do:
+			[:each | names add: (each at: 'TABLE_NAME')]].
 	^names asArray
 ]
 
@@ -408,8 +467,9 @@ DbConnection >> primaryKeysOf: tableName [
 	key := tableName asUppercase.
 	lock critical: [answer := primaryKeyCache at: key ifAbsent: [nil]].
 	answer notNil ifTrue: [^answer].
-	rows := (DbCursor on: (Odbc connection: handle primaryKeysIn: nil
-			table: tableName)) fetchAll.
+	rows := self readingCatalogue: [
+		(DbCursor on: (Odbc connection: handle primaryKeysIn: nil
+			table: tableName)) fetchAll].
 	answer := ((rows asSortedCollection:
 			[:a :b | (a at: 'KEY_SEQ') <= (b at: 'KEY_SEQ')])
 		collect: [:each | each at: 'COLUMN_NAME']) asArray.
@@ -428,19 +488,23 @@ DbConnection >> columnsOf: tableName [
 	lock critical: [answer := columnCache at: key ifAbsent: [nil]].
 	answer notNil ifTrue: [^answer].
 	answer := Dictionary new.
-	(DbCursor on: (Odbc connection: handle columnsIn: nil table: tableName
-			like: nil)) do:
-		[:each |
-		"SQLColumns names its own columns: COLUMN_NAME, DATA_TYPE,
-		 COLUMN_SIZE, DECIMAL_DIGITS, NULLABLE -- the same five, and in the
-		 same meanings, that describing a result set answers."
-		info := DbColumnInfo fromArray: (Array
-			with: (each at: 'COLUMN_NAME')
-			with: (each at: 'DATA_TYPE')
-			with: (each at: 'COLUMN_SIZE' ifAbsent: [0])
-			with: ((each at: 'DECIMAL_DIGITS' ifAbsent: [0]) ifNil: [0])
-			with: (each at: 'NULLABLE' ifAbsent: [1])).
-		answer at: info name asUppercase put: info].
+	"Before a record's first insert into the table on this connection,
+	 and so the read that held SQLite's lock into the INSERT: see
+	 readingCatalogue: (Bugs10 NET-13)."
+	self readingCatalogue: [
+		(DbCursor on: (Odbc connection: handle columnsIn: nil table: tableName
+				like: nil)) do:
+			[:each |
+			"SQLColumns names its own columns: COLUMN_NAME, DATA_TYPE,
+			 COLUMN_SIZE, DECIMAL_DIGITS, NULLABLE -- the same five, and in the
+			 same meanings, that describing a result set answers."
+			info := DbColumnInfo fromArray: (Array
+				with: (each at: 'COLUMN_NAME')
+				with: (each at: 'DATA_TYPE')
+				with: (each at: 'COLUMN_SIZE' ifAbsent: [0])
+				with: ((each at: 'DECIMAL_DIGITS' ifAbsent: [0]) ifNil: [0])
+				with: (each at: 'NULLABLE' ifAbsent: [1])).
+			answer at: info name asUppercase put: info]].
 	lock critical: [columnCache at: key put: answer].
 	^answer
 ]
@@ -502,8 +566,13 @@ DbConnection >> schemaGraph: aGraph [
 
 { #category : 'catalogue' }
 DbConnection >> importedKeysOf: tableName [
-	"A cursor over the foreign keys pointing out of one table."
+	"A cursor over the foreign keys pointing out of one table.
 
+	 Counted as a statement (Bugs10 NET-13): the cursor is the caller's
+	 to read, and a catalogue read made while it is open must not end
+	 the transaction it is reading in."
+
+	self noteStatement.
 	^DbCursor on: (Odbc connection: handle importedKeysIn: nil table: tableName)
 ]
 
