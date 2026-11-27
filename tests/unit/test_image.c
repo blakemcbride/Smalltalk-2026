@@ -1434,8 +1434,12 @@
  *
  *  3888 -> 3889 with Bugs10 KERNA-8: St80NumberTest>>
  *  testLogOfALargePowerOfTenIsWhole.
+ *
+ *  3889 -> 3892 with Bugs10 KERNA-9: ReadStream>>size and isEmpty, which
+ *  answer for the elements streamed over, and St80TextTest>>
+ *  testAReadStreamKnowsItsSize.
  */
-#define LIB_METHODS             3889
+#define LIB_METHODS             3892
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3780,8 +3784,11 @@ test_sunit(void)
      *
      *  605 -> 606 with Bugs10 KERNA-8: St80NumberTest>>
      *  testLogOfALargePowerOfTenIsWhole.
+     *
+     *  606 -> 607 with Bugs10 KERNA-9: St80TextTest>>
+     *  testAReadStreamKnowsItsSize.
      */
-    check_integer("TestCase allTests tests size", 606);
+    check_integer("TestCase allTests tests size", 607);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4617,8 +4624,11 @@ test_browsing(void)
      *  3649663 -> 3652527 with Bugs10 KERNA-8: Integer>>log split as frexp
      *  splits and checked at a power of ten, Fraction>>log as a difference
      *  of the terms' logs, their comments, and the test.
+     *
+     *  3652527 -> 3654624 with Bugs10 KERNA-9: ReadStream>>size and
+     *  isEmpty, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3652527);
+    check_integer("(SourceFiles at: 1) contents size", 3654624);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

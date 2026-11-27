@@ -249,3 +249,25 @@ St80TextTest >> testCopiesOfATextKeepItsEmphasis [
 	self assert: '' asText reverse size equals: 0.
 	self assert: (t runs asArray) equals: #(2 2 1 1 1 1)
 ]
+
+{ #category : 'bugs10' }
+St80TextTest >> testAReadStreamKnowsItsSize [
+	"A ReadStream had no size, so Object>>size answered 0 whatever it
+	 streamed over, and it inherited isEmpty as `position = 0', which a
+	 full stream nobody had read answered true and an exhausted one false
+	 (Bugs10 KERNA-9).  Its size is its readLimit, its emptiness that this
+	 is 0, as its contents are; the write streams answer as they did."
+	| s |
+	self deny: (ReadStream on: 'abc') isEmpty.
+	s := ReadStream on: 'abc'.
+	s next; next; next.
+	self deny: s isEmpty.
+	self assert: s size equals: 3.
+	self assert: (ReadStream on: '') isEmpty.
+	self assert: (ReadStream on: 'abc') size equals: 3.
+	self assert: (ReadStream on: #(1 2 3) asOrderedCollection) size equals: 3.
+	self assert: (ReadWriteStream with: 'abc') size equals: 3.
+	self assert: (WriteStream with: 'abc') size equals: 3.
+	self assert: (WriteStream on: String new) isEmpty.
+	self deny: ((WriteStream on: String new) nextPut: $a; isEmpty)
+]

@@ -15,6 +15,9 @@ over a Text the loop also dropped the emphasis, which a nextPut: into a
 Text cannot carry (Bugs10 KERNA-7).  copyFrom:to: is index-aware for every
 SequenceableCollection, an OrderedCollection's included, and it is one send
 where the loop was one per element.
+
+A ReadStream's size is its readLimit and it is empty when that is 0, as its
+contents are (Bugs10 KERNA-9).
 "
 Extension { #name : 'ReadStream' }
 
@@ -75,4 +78,33 @@ ReadStream >> through: anObject [
 		whileTrue: [end := end + 1].
 	position := end min: readLimit.
 	^collection copyFrom: start to: position
+]
+
+{ #category : '*Streams-Protocol' }
+ReadStream >> size [
+	"How many elements I stream over: my readLimit, as Pharo answers.
+
+	 Neither PositionableStream nor ReadStream had a size, so Object>>size
+	 answered -- the number of indexed fields, which for a stream is 0 --
+	 and `(ReadStream on: 'abc') size' was 0 where a WriteStream or a
+	 ReadWriteStream over the same three characters answered 3: `aStream
+	 size - aStream position', the usual how-much-is-left, was negative,
+	 and `1 to: aStream size do:' ran no times (Bugs10 KERNA-9).  contents
+	 is the elements up to readLimit, and size is how many that is."
+	^readLimit
+]
+
+{ #category : '*Streams-Protocol' }
+ReadStream >> isEmpty [
+	"Whether I stream over no elements at all, read or not.
+
+	 PositionableStream>>isEmpty is `position = 0', the question 1983's own
+	 callers ask of a WriteStream -- has anything been put on it -- and for
+	 a ReadStream the opposite of the truth: a full stream nobody had read
+	 said it was empty, and one read to the end said it was not (Bugs10
+	 KERNA-9).  Its comment says `Answer whether the receiver has no
+	 elements', and a ReadStream's elements are its contents, readLimit of
+	 them, whatever its position.  The write streams keep the inherited
+	 one."
+	^readLimit = 0
 ]

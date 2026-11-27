@@ -374,7 +374,11 @@ ManualExamples >> readStreams [
 	"([:s | s next. s reset. s next] value: (ReadStream on: #(7 8))) >>> 7"
 	"collect: on a stream is eager: a ReadStream on an Array of the results"
 	"(((ReadStream on: #(1 2 3)) collect: [:x | x * 2]) upToEnd) >>> #(2 4 6)"
-	"(ReadStream on: #(1 2 3)) size >>> 0"
+	"size is the number of elements read over, whatever the position"
+	"(ReadStream on: #(1 2 3)) size >>> 3"
+	"([:s | s next. s size - s position] value: (ReadStream on: 'abc')) >>> 2"
+	"([:s | s next. s isEmpty] value: (ReadStream on: 'abc')) >>> false"
+	"(ReadStream on: '') isEmpty >>> true"
 	"([:s | s next] value: (ReadStream on: #(1 2 3 4))) >>> 1"
 	"([:s | s next. s peek. s skip: 1. s next. s atEnd] value: (ReadStream on: #(1 2 3 4))) >>> false"
 	^self

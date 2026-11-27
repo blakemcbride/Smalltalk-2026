@@ -129,9 +129,21 @@ is eager: it drains the receiver and answers a \ct{ReadStream} on an
 \end{st}
 
 \ct{select:}, \ct{reject:}, \ct{detect:}, \ct{inject:into:} and
-\ct{includes:} are not there at all, and \ct{size} on a \ct{ReadStream}
-answers zero rather than the size of what it reads---ask its \ct{contents}
-for that. Read into a collection first, or use \ct{do:}.
+\ct{includes:} are not there at all. Read into a collection first, or use
+\ct{do:}.
+
+\ct{size} on a \ct{ReadStream} is the number of elements it reads over,
+whatever its position, and \ct{isEmpty} answers whether there are none;
+\ct{size - position} is how many are left.
+
+\begin{st}
+| s |
+s := ReadStream on: 'abc'.
+s next.
+s size              "3"
+s size - s position "2"
+s isEmpty           "false"
+\end{st}
 
 \section{Files}
 

@@ -498,9 +498,14 @@
 # power of ten past 2^1000, and of its reciprocal, is its exponent.  Every
 # profile loads Library-Tests, so every row moved by one.
 #
+# St80TextTest adds one with Bugs10 KERNA-9: a ReadStream's size is the
+# number of elements it streams over and it is empty only when there are
+# none, read or not.  Every profile loads Library-Tests, so every row moved
+# by one.
+#
 # profile               run  passed
-st2026                  606  606
-pharo-announcements     671  671
-pharo-time              1230 1230
-pharo-weak              3267 3267
-pharo-collections       2345 2345
+st2026                  607  607
+pharo-announcements     672  672
+pharo-time              1231 1231
+pharo-weak              3268 3268
+pharo-collections       2346 2346
