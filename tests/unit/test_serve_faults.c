@@ -9283,9 +9283,16 @@ main(void)
      *  thousand-word object, each written in full, ended in `malloc():
      *  corrupted top size'.  Each copy must come back whole, and the
      *  loop must leave a heap that still answers the next line.
+     *
+     *  The migration half asked the word class's superclass to grow a
+     *  named instance variable.  Bugs10 KERNB-10 refuses that, as it
+     *  refuses a word class that names one when defined -- a word object
+     *  has no room for a named field, and the migration this checked
+     *  made one anyway -- so the probe now expects the refusal, and the
+     *  objects whole after it: `words whole refused'.
      */
     if (write_file(WORDS,
-            "| base cls w c k ok |\n"
+            "| base cls w c k ok r |\n"
             "base := Object subclass: #Bugs5WordBase instanceVariableNames: "
             "'' classVariableNames: '' poolDictionaries: '' "
             "category: 'Bugs5'.\n"
@@ -9301,10 +9308,11 @@ main(void)
             "c := w shallowCopy. k := w keep: 700.\n"
             "1 to: 2000 do: [:j | | d | d := w shallowCopy. "
             "1 to: 1000 do: [:i | d basicAt: i put: 16r4141]].\n"
-            "base addInstVarName: 'zz'.\n"
+            "r := [base addInstVarName: 'zz'. 'migrated'] "
+            "on: Error do: [:e | e return: 'refused'].\n"
             "^((ok value: c value: 1000) and: [(ok value: k value: 700) "
             "and: [ok value: w value: 1000]]) "
-            "ifTrue: ['words whole'] ifFalse: ['halved']\n") == 0) {
+            "ifTrue: ['words whole ', r] ifFalse: ['halved']\n") == 0) {
         char        batch[512];
 
         snprintf(batch, sizeof batch,
@@ -9316,7 +9324,7 @@ main(void)
             ++st_test_failures;
             printf("  FAIL OM-4: could not run the server\n");
         } else {
-            expect(out, "==> 'words whole'", "OM-4 word object copies");
+            expect(out, "==> 'words whole refused'", "OM-4 word object copies");
             expect(out, "3 + 4 ==> 7", "OM-4 the heap survived");
         }
     }
