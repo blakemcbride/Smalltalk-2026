@@ -242,6 +242,17 @@ free_chunk_add(unsigned segment, uint16_t location, uint32_t words)
  *  the two rules a chunk must obey: it cannot start at location 0, which is
  *  the list terminator, and it needs at least two words to hold its own size
  *  and link.  A chunk longer than a word can express is split.
+ *
+ *  A word expresses 65,535, and that is the cap.  It was 65,534, one short
+ *  of what the comment says and of what instantiate admits: an empty
+ *  segment runs from location 1 to its end, 65,535 words, and was made one
+ *  chunk of 65,534 and a one-word tail too small to keep, so no segment
+ *  could ever hold an object of 65,535 words with its header.  `Array
+ *  new: 65533' found no chunk, compacted every segment, collected,
+ *  compacted again and failed into primitiveFailed with twelve segments of
+ *  the Xerox image empty, while `Array new: 65532' succeeded (Bugs10
+ *  BB-1).  A chunk of 65,535 at location 1 ends exactly at the segment's
+ *  end, and chunk_alloc's remainder arithmetic is unchanged by it.
  */
 static void
 release_gap(unsigned segment, uint32_t from, uint32_t to)
@@ -251,8 +262,8 @@ release_gap(unsigned segment, uint32_t from, uint32_t to)
     while (to > from + 1) {
         uint32_t    words = to - from;
 
-        if (words > 65534)
-            words = 65534;
+        if (words > 65535)
+            words = 65535;
         free_chunk_add(segment, (uint16_t) from, words);
         from += words;
     }

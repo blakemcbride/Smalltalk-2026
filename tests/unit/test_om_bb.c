@@ -1102,6 +1102,37 @@ test_compaction(void)
     free(live);
 }
 
+/*
+ *  Bugs10 BB-1.  The largest object instantiate admits, 65,535 words with
+ *  its header, could never be allocated: release_gap cut every free chunk
+ *  at 65,534, so an empty segment -- the Xerox image leaves twelve of them
+ *  -- was one chunk a word too short, and `Array new: 65533' compacted,
+ *  collected, compacted again and failed.  It is allocated now, and one
+ *  word more is still refused, as a size field cannot hold it.  Before:
+ *  the first allocation answered no object.
+ */
+static void
+test_bugs10_bb1(void)
+{
+    uint32_t    before = OM_core_left();
+    st_oop      a;
+    st_oop      w;
+
+    a = OM_instantiate_pointers(ST_CLASS_ARRAY, 65533);
+    CHECK(OM_is_object(a));
+    if (OM_is_object(a)) {
+        CHECK_EQ_INT(OM_fetch_word_length(a), 65533);
+        CHECK_EQ_INT(OM_fetch_pointer(65532, a), ST_NIL);
+        OM_deallocate(a);
+    }
+    w = OM_instantiate_words(ST_CLASS_ARRAY, 65533);
+    CHECK(OM_is_object(w));
+    if (OM_is_object(w))
+        OM_deallocate(w);
+    CHECK(!OM_is_object(OM_instantiate_pointers(ST_CLASS_ARRAY, 65534)));
+    CHECK_EQ_INT(OM_core_left(), before);
+}
+
 int
 main(void)
 {
@@ -1133,6 +1164,7 @@ main(void)
     test_bugs7f_om();
     test_crossing_object_release();
     test_compaction();
+    test_bugs10_bb1();
 
     status = ST_TEST_END();
     OM_shutdown();
