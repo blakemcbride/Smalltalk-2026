@@ -26705,9 +26705,11 @@ test_bugs10_lib(void)
      *  Parser>>braceExpression builds for it, `(Array new: 2) at: 1 put:
      *  ...; yourself', and a method of 61 strings in braces formatted to
      *  text refused as `more than 63 literals referenced'.  It prints the
-     *  braces now, and the formatted text compiles.
+     *  braces now, and the formatted text compiles.  The first expression
+     *  is written with its caret, as the caret in its string makes the
+     *  harness take it for a method body.
      */
-    check_string("Compiler new format: 'm ^{1. 2} , {3 + 4. {}. 5 foo; bar}' "
+    check_string("^Compiler new format: 'm ^{1. 2} , {3 + 4. {}. 5 foo; bar}' "
                  "in: Object notifying: nil",
                  "m\r\t^{1. 2} , {3 + 4. {}. 5 foo; bar}");
     check_string("| s f | s := WriteStream on: String new. s nextPutAll: 'zzNear ^{'. "
