@@ -1474,8 +1474,11 @@
  *  seven typed accessors' ifOutside: forms, which hand on the size an
  *  index was refused against, outOfRange:size:, and JSONArrayTest>>
  *  testAnIndexOutsideNamesTheSizeItWasRefusedAgainst.
+ *
+ *  3922 -> 3923 with Bugs10 KERNA-20's St80CollectionTest>>
+ *  testAnAssociationKeyedByAnOperatorStores.
  */
-#define LIB_METHODS             3922
+#define LIB_METHODS             3923
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3851,8 +3854,11 @@ test_sunit(void)
      *
      *  615 -> 616 with Bugs10 KERNA-19's JSONArrayTest>>
      *  testAnIndexOutsideNamesTheSizeItWasRefusedAgainst.
+     *
+     *  616 -> 617 with Bugs10 KERNA-20's St80CollectionTest>>
+     *  testAnAssociationKeyedByAnOperatorStores.
      */
-    check_integer("TestCase allTests tests size", 616);
+    check_integer("TestCase allTests tests size", 617);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4722,8 +4728,12 @@ test_browsing(void)
      *  reading the size under the lock that refused (at:ifOutside:, the
      *  typed accessors' ifOutside: forms, outOfRange:size:), their
      *  comments, and the test.
+     *
+     *  3675428 -> 3677018 with Bugs10 KERNA-20: Association>>storeOn:
+     *  writing a space after a key whose text ends in a binary-selector
+     *  character, its comment, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3675428);
+    check_integer("(SourceFiles at: 1) contents size", 3677018);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

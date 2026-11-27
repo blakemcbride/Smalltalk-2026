@@ -537,7 +537,20 @@ Association >> storeOn: aStream [
 	 changing."
 	| stored |
 	aStream nextPut: $(.
-	key storeOn: aStream.
+	stored := String streamContents: [:each | key storeOn: each].
+	aStream nextPutAll: stored.
+	"
+	 A space after a key whose text ends in a binary-selector character,
+	 the characters both compilers' scanners take greedily into one
+	 selector: a binary Symbol stored as `#+' followed by `->' is the one
+	 literal `#+->', and the parenthesis then finds 1 with no message to
+	 carry it, so `(#+->1)', and every Dictionary keyed by an operator --
+	 an operator table, a dispatch by selector -- stored to text that did
+	 not read back: `expected )' (Bugs10 KERNA-20).  `(#a->1)' is left
+	 as it was.
+	"
+	(stored isEmpty not and: ['+-*/~<>=&|@%,?!\' includes: stored last])
+		ifTrue: [aStream nextPut: $ ].
 	aStream nextPutAll: '->'.
 	stored := String streamContents: [:each | value storeOn: each].
 	"

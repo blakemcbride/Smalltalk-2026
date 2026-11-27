@@ -545,9 +545,12 @@
 # size it was refused against.  Every profile loads Json-Tests through
 # st2026, so every row moved by one.
 #
+# St80CollectionTest adds one with Bugs10 KERNA-20: an Association keyed by
+# an operator stores to text that reads back.  Every row moved by one.
+#
 # profile               run  passed
-st2026                  616  616
-pharo-announcements     681  681
-pharo-time              1241 1241
-pharo-weak              3277 3277
-pharo-collections       2355 2355
+st2026                  617  617
+pharo-announcements     682  682
+pharo-time              1242 1242
+pharo-weak              3278 3278
+pharo-collections       2356 2356

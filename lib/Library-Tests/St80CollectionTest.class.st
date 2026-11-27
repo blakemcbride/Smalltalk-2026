@@ -975,3 +975,21 @@ St80CollectionTest >> testKeysSortedSafelySortsKeysOfAnyKind [
 	d at: #b put: 1; at: 'a' put: 2; at: #c put: 3.
 	self assert: d keysSortedSafely equals: #('a' #b #c)
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testAnAssociationKeyedByAnOperatorStores [
+	"Association>>storeOn: wrote a binary Symbol key straight before `->',
+	 and `#+->' is one literal, so `(#+->1)' and every Dictionary keyed
+	 by an operator stored to text that did not read back (Bugs10
+	 KERNA-20).  A space keeps the key's text its own."
+	| d |
+	#(#+ #- #* #/ #// #\\ #< #<= #> #>= #= #~= #== #~~ #-> #, #@ #& #| #%) do: [:k |
+		{k -> 1. k -> -2. k -> k} do: [:a |
+			self assert: (Compiler evaluate: a storeString) equals: a]].
+	self assert: (#a -> 1) storeString equals: '(#a->1)'.
+	self assert: (Compiler evaluate: ($+ -> 1) storeString) equals: $+ -> 1.
+	self assert: (Compiler evaluate: ((1 -> 2) -> 3) storeString) equals: (1 -> 2) -> 3.
+	d := IdentityDictionary new at: #= put: 1; at: #+ put: 2; yourself.
+	self assert: ((Compiler evaluate: d storeString) at: #=) equals: 1.
+	self assert: ((Compiler evaluate: d storeString) at: #+) equals: 2
+]
