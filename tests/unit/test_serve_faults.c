@@ -7935,6 +7935,7 @@ bugs10_files11(void)
     const char *file = fixture("bugs10-files11.txt");
     const char *link = fixture("bugs10-files11-link.txt");
     const char *probe = fixture("bugs10-files11.st");
+    const char *target;
     char        part[1100];
     char        text[4096];
     char        batch[2048];
@@ -7965,7 +7966,15 @@ bugs10_files11(void)
     }
     fclose(f);
     free(big);
-    if (chmod(file, 0751) != 0 || symlink(file, link) != 0) {
+    /*
+     *  The link names the file's own name: a link's target is read from
+     *  the link's directory, and the fixture paths are relative to the
+     *  directory the suite runs in, so `symlink(file, link)' made a link to
+     *  build/mt/tests/build/mt/tests/..., which opened nothing.
+     */
+    target = strrchr(file, '/');
+    target = target != NULL ? target + 1 : file;
+    if (chmod(file, 0751) != 0 || symlink(target, link) != 0) {
         printf("  skipped Bugs10 FILES-11: no mode or symbolic link here\n");
         unlink(file);
         return;
