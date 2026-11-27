@@ -1394,8 +1394,11 @@
  *
  *  3863 -> 3864 with Bugs10 GUI-2: ScrollController>>controlInitialize,
  *  1983's, throwing away the notches turned before it took control.
+ *
+ *  3864 -> 3865 with Bugs10 GUI-5: ParagraphEditor>>backspaceOverSelection,
+ *  which processKeyboard sends for a Backspace over a selection.
  */
-#define LIB_METHODS             3864
+#define LIB_METHODS             3865
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4511,8 +4514,12 @@ test_browsing(void)
      *  3621965 -> 3623146 with Bugs10 GUI-2: ScrollController>>
      *  controlInitialize restated with the wheel's count emptied first, and the
      *  comment that says why.
+     *
+     *  3623146 -> 3624884 with Bugs10 GUI-5: ParagraphEditor>>
+     *  backspaceOverSelection, processKeyboard sending it, and the comments
+     *  that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3623146);
+    check_integer("(SourceFiles at: 1) contents size", 3624884);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26509,6 +26516,64 @@ test_bugs10_lib(void)
         }
     }
 #endif
+
+    /*
+     *  GUI-5.  1983's backspace: widened the selection one character to
+     *  the left whether or not there was one, so Backspace over a
+     *  selection took the character before it too.  processKeyboard takes
+     *  a Backspace over a selection itself now, and backspace: is left to
+     *  the caret, where two queued in one pass still take two.  An editor
+     *  on `hello world' is given Backspace through the input state with
+     *  `world' selected, with `llo' selected, with the caret at the end,
+     *  and twice with the caret at the end.  Before: ('hello' 'h world'
+     *  'hello worl' 'hello wor' ).
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs10g5-XXXXXX";
+        char        command[4096];
+        char        path[512];
+        char        text[16384];
+        FILE       *f;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL GUI-5 (Bugs10): no temporary directory\n");
+        } else {
+            snprintf(path, sizeof path, "%s/g5.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("| r |\n"
+                      "r := OrderedCollection new.\n"
+                      "#(#(7 11 1) #(3 5 1) #(12 11 1) #(12 11 2)) do: [:c |\n"
+                      "  | holder top v ed st n |\n"
+                      "  holder := StringHolder new. holder contents: 'hello world'.\n"
+                      "  top := StandardSystemView new. top model: holder.\n"
+                      "  top label: 'W'. top borderWidth: 1.\n"
+                      "  v := StringHolderView container: holder. top addSubView: v.\n"
+                      "  top window: (0@0 extent: 200@100)\n"
+                      "    viewport: (50@50 extent: 300@200). top display.\n"
+                      "  ed := v controller. ed selectFrom: (c at: 1) to: (c at: 2).\n"
+                      "  st := InputSensor classPool at: #CurrentInputState.\n"
+                      "  (c at: 3) timesRepeat: [st keyAt: 8 put: 1. st keyAt: 8 put: 0].\n"
+                      "  n := 0.\n"
+                      "  [Sensor keyboardPressed and: [n < 50]]\n"
+                      "    whileTrue: [ed processKeyboard. n := n + 1].\n"
+                      "  r add: ed text string].\n"
+                      "^r asArray printString\n", f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile " PROFILE " -eval"
+                     " \"(Compiler evaluate: (FileStream oldFileNamed: '%s')"
+                     " contentsOfEntireFile) displayNl\"", path);
+            bugs7f_shell(dir, command, text, sizeof text);
+            bugs7f_expect(text, "('hello ' 'he world' 'hello worl' 'hello wor' )",
+                          "GUI-5 (Bugs10) Backspace over a selection takes the"
+                          " selection and nothing before it");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = saved;
 }

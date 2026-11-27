@@ -62,7 +62,24 @@ ParagraphEditor >> processKeyboard [
 	 is read past the one key and UndoSelection is left as the last edit
 	 made it.  Delete is an edit and still goes through readKeyboard, as
 	 does any key while a type-in is open, which readKeyboard leaves
-	 UndoSelection alone for."
+	 UndoSelection alone for.
+
+	 And Backspace over a selection takes the selection and nothing more
+	 (Bugs10 GUI-5).  1983's backspace: widens the selection one character
+	 to the left and lets the end of readKeyboard replace what it covers
+	 with what was typed, which for a caret is the character before it --
+	 and for a selection was the selection and the character before it:
+	 `hello world' with `world' selected and Backspace left `hello', where
+	 Delete, and every editor since, leaves `hello '; in a code pane the
+	 lost character is the space, the parenthesis or the # before what
+	 was selected.  backspace: cannot tell a selection from one it has
+	 widened itself: in readKeyboard's fast-echo loop, which runs from a
+	 caret, a second Backspace queued behind the first finds the first's
+	 widening and must widen again.  Here, before readKeyboard, a
+	 selection is the user's, so a Backspace over one is taken here and
+	 does what readKeyboard does for any key over a selection, with
+	 nothing typed: the selection is replaced by nothing, kept for undo
+	 when no type-in is open, and the caret left where it began."
 	| which |
 	sensor keyboardPressed ifFalse: [^self].
 	beginTypeInBlock isNil ifTrue: [
@@ -70,7 +87,26 @@ ParagraphEditor >> processKeyboard [
 		(which between: 1 and: 6) ifTrue: [
 			self deselect.
 			^self moveCursor: which typeIn: (WriteStream on: (String new: 0))]].
+	(startBlock ~= stopBlock
+		and: [(Keyboard at: sensor keyboardPeek asciiValue + 1) == #backspace:])
+			ifTrue: [^self backspaceOverSelection].
 	self readKeyboard
+]
+
+{ #category : '*Keyboard-Map' }
+ParagraphEditor >> backspaceOverSelection [
+	"Take away the selection for a Backspace, and nothing before it: what
+	 readKeyboard does for a key over a selection, with nothing typed
+	 (see processKeyboard, Bugs10 GUI-5)."
+
+	beginTypeInBlock isNil ifTrue: [
+		UndoSelection := self selection.
+		beginTypeInBlock := startBlock copy].
+	sensor keyboard.				"flush the Backspace"
+	self deselect.
+	self replaceSelectionWith: (Text string: '' emphasis: emphasisHere).
+	startBlock := stopBlock copy.
+	self selectAndScroll
 ]
 
 { #category : '*Keyboard-Map' }
