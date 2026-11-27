@@ -4587,9 +4587,27 @@ append_method_class_literal(st_compiler *c)
  *  The depth is measured by walking the finished bytecodes and applying each
  *  one's effect on the stack.  Doing it afterwards rather than while emitting
  *  keeps the arithmetic in one place, where it can be read against Chapter 28
- *  instead of being spread over every emit site.  Jumps are ignored: the
- *  compiler only ever generates branches whose arms leave the stack at the
- *  same depth, so a straight walk gives the true maximum.
+ *  instead of being spread over every emit site.
+ *
+ *  The walk follows the jumps.  It used to ignore them, on the premise
+ *  that the compiler only generates branches whose arms leave the stack
+ *  at the same depth, so a straight walk gives the true maximum -- and
+ *  the premise is the wrong way round: because the arms leave the stack
+ *  at the same depth, walking them one after the other counts the first
+ *  arm's value and then the second's on top of it.  `x := c ifTrue: [1]
+ *  ifFalse: [2]' is push c, jumpFalse L1, push 1, jump L2, L1: push 2,
+ *  L2: popInto x, and the straight walk left the statement one higher
+ *  than it began -- every inlined ifTrue:, ifFalse:, and: and or: left a
+ *  phantom slot that nothing took back.  A method of 256 statements `a
+ *  isNil ifTrue: [a := 1].', whose real depth is 2, was refused as
+ *  needing 258 frame slots, and a method of n of them got a context of
+ *  about n slots at every call (Bugs10 COMP-3; Bugs3 B29 had fixed the
+ *  other half, the stores counted as pushes).  So the depth at each jump
+ *  is carried to its target, the code after an unconditional jump or a
+ *  return is entered at the depth some jump brought to it, and only code
+ *  that no jump reaches goes on from where the walk was, which keeps the
+ *  answer an upper bound wherever this reading of the flow is not the
+ *  whole story.
  *
  *  Block bodies are walked too, and that is not obvious enough to leave
  *  unsaid.  A closure's body is emitted inside its home method's bytecodes
@@ -4612,11 +4630,29 @@ max_stack_depth_range(const st_compiled_code *code, unsigned from, unsigned to)
     int         depth = 0;
     int         highest = 0;
     unsigned    i;
+    /*
+     *  arriving[k]: one more than the deepest stack a jump brings to
+     *  from + k, or 0 for none.  Without the memory for it the walk is
+     *  the straight one it used to be, which over-counts and is safe.
+     */
+    int        *arriving = to > from
+                         ? (int *) calloc((size_t) (to - from), sizeof (int))
+                         : NULL;
+    int         reachable = 1;
 
     for (i = from; i < to; ++i) {
         uint8_t     b = code->bytecodes[i];
         int         effect = 0;
+        int         ends = 0;           /*  no fall-through after this  */
+        long        target = -1;        /*  where a jump goes  */
 
+        if (arriving && arriving[i - from]) {
+            int there = arriving[i - from] - 1;
+
+            if (!reachable || there > depth)
+                depth = there;
+            reachable = 1;
+        }
         if (b >= 96 && b <= 111) {
             /*
              *  Pop and store into receiver variable or temporary 0..7.
@@ -4636,8 +4672,10 @@ max_stack_depth_range(const st_compiled_code *code, unsigned from, unsigned to)
             effect = 1;
         }  else if (b <= 124) {
             effect = 0;                 /*  returns end the walk anyway  */
+            ends   = 1;
         }  else if (b == 125) {
             effect = 0;                 /*  return from block            */
+            ends   = 1;
         }  else if (b == 128) {
             ++i;                        /*  extended push                */
             effect = 1;
@@ -4707,11 +4745,29 @@ max_stack_depth_range(const st_compiled_code *code, unsigned from, unsigned to)
             effect = 1 - (int) (counts >> 4);
             i += 3 + block_size;
         }  else if (b >= 144 && b <= 175) {
+            /*
+             *  Blue Book offsets, from the instruction after the jump:
+             *  144-151 jump 1-8, 152-159 pop and jump on false 1-8,
+             *  160-167 jump (b - 164) * 256 + the next byte, 168-171 and
+             *  172-175 pop and jump on true and on false (b & 3) * 256 +
+             *  the next byte.
+             */
+            if (b < 152)
+                target = (long) i + 1 + (b - 143);
+            else if (b < 160)
+                target = (long) i + 1 + (b - 151);
+            else if (b < 168)
+                target = (long) i + 2
+                       + ((long) b - 164) * 256 + code->bytecodes[i + 1];
+            else
+                target = (long) i + 2
+                       + (long) (b & 3) * 256 + code->bytecodes[i + 1];
             if (b >= 160)
                 ++i;                    /*  long jumps carry a byte      */
             /*  A conditional jump pops its condition.  */
             effect = (b >= 152 && b <= 159) ? -1
                    : ((b >= 168 && b <= 175) ? -1 : 0);
+            ends   = b < 152 || (b >= 160 && b < 168);
         }  else if (b >= 176) {
             /*  Arithmetic and special selectors: one argument except the
              *  unary ones, which take none.  */
@@ -4728,7 +4784,18 @@ max_stack_depth_range(const st_compiled_code *code, unsigned from, unsigned to)
             highest = depth;
         if (depth < 0)
             depth = 0;
+        /*
+         *  A forward jump within the range carries its depth to its
+         *  target; a backward one is a loop's, whose head the walk has
+         *  already been through at the depth the fall-through gave it.
+         */
+        if (arriving && target > (long) i && target < (long) to
+         && arriving[target - from] < depth + 1)
+            arriving[target - from] = depth + 1;
+        if (ends)
+            reachable = 0;
     }
+    free(arriving);
     return (unsigned) highest;
 }
 

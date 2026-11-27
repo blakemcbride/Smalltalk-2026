@@ -1390,6 +1390,56 @@ test_bugs8l_3a(void)
     }
 }
 
+/*
+ *  Bugs10 COMP-3.  The frame-size walk ignored jumps and counted both
+ *  arms of every inlined conditional, so each conditional statement left
+ *  a slot behind: 256 statements `a isNil ifTrue: [a := 1].', whose real
+ *  depth is 2, were refused as needing 258 frame slots, and 40 value
+ *  conditionals asked for a frame of 42.  The walk carries the depth
+ *  along each jump now.  Before: refused, and 42.
+ */
+static void
+test_bugs10_comp3(void)
+{
+    st_compile_context  ctx = context();
+    st_compiled_code    code;
+    static char         source[16384];
+    unsigned            i;
+    int                 n;
+
+    n = snprintf(source, sizeof source, "zzMany | a | a := 0.");
+    for (i = 0; i < 256; ++i)
+        n += snprintf(source + n, sizeof source - (size_t) n,
+                      " a isNil ifTrue: [a := 1].");
+    snprintf(source + n, sizeof source - (size_t) n, " ^a");
+    if (COMPILE_to_bytecodes(source, &ctx, &code) != 0) {
+        printf("  COMP-3: 256 conditionals refused: %s\n", code.error);
+        CHECK(0);
+    }  else
+        CHECK(code.frame_slots <= 4);
+
+    n = snprintf(source, sizeof source, "zz: x | a |");
+    for (i = 0; i < 40; ++i)
+        n += snprintf(source + n, sizeof source - (size_t) n,
+                      " a := x ifTrue: [1] ifFalse: [2].");
+    snprintf(source + n, sizeof source - (size_t) n,
+             " ^(x and: [a > 1]) or: [a isNil]");
+    ctx = context();
+    if (COMPILE_to_bytecodes(source, &ctx, &code) != 0) {
+        printf("  COMP-3: 40 value conditionals refused: %s\n", code.error);
+        CHECK(0);
+    }  else  {
+        CHECK(code.frame_slots <= 5);
+        CHECK(!code.needs_large_context);
+    }
+
+    /*  A real depth inside an arm is still counted: three deep in one.  */
+    ctx = context();
+    CHECK_EQ_INT(COMPILE_to_bytecodes("zz: x ^x ifTrue: [1] ifFalse: "
+                                      "[{1. 2. 3 + (4 * 5)}]", &ctx, &code), 0);
+    CHECK(code.frame_slots >= 6);
+}
+
 int
 main(void)
 {
@@ -1418,6 +1468,7 @@ main(void)
     test_what_reading_pharo_found();
     test_literal_ceiling();
     test_bugs8l_3a();
+    test_bugs10_comp3();
 
     return ST_TEST_END();
 }
