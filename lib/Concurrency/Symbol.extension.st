@@ -24,6 +24,9 @@ The table also GROWS here.  Serialising interning made it correct;
 1983's fixed 512 buckets made it quadratic, and a program that interns
 symbols at run time -- a parser, a compiler, dynamic selectors -- slowed
 down as the image filled up.  See growTable, and Bugs4 COLL-1.
+
+And a Symbol is made only here: Symbol new: and new are refused, since
+they made Symbols the table never held (Bugs10 KERNA-10).
 "
 Extension { #name : 'Symbol' }
 
@@ -65,12 +68,16 @@ Symbol class >> basicIntern: aString [
 	 once.  Asking on every insert into an ALREADY long bucket would turn a
 	 run of hash collisions -- twelve names that happen to land together,
 	 or are made to -- into a walk of the whole table per intern, for a
-	 table growTable would rightly refuse to grow."
+	 table growTable would rightly refuse to grow.
+
+	 The new Symbol is made with basicNew:, not 1983's new:, because new:
+	 is refused below: it is the one way to make a Symbol that is not in
+	 the table (Bugs10 KERNA-10)."
 	| sym index bucket |
 	self hasInterned: aString ifTrue: [:existing | ^existing].
 	sym := (aString isMemberOf: Symbol)
 		ifTrue: [aString]
-		ifFalse: [(Symbol new: aString size) string: aString].
+		ifFalse: [(Symbol basicNew: aString size) string: aString].
 	index := aString stringhash \\ USTable size + 1.
 	bucket := USTable at: index.
 	USTable at: index put: (bucket copyWith: sym).
@@ -179,4 +186,29 @@ Symbol class >> rehash [
 	LibraryLocks holdingSymbols: [
 		USTable := USTable collect: [:each | Array new: 0].
 		Symbol allInstancesDo: [:sym | self basicIntern: sym]]
+]
+
+{ #category : '*Concurrency' }
+Symbol class >> new: size [
+	"Refused: a Symbol is made by interning a String, never by size.
+
+	 1983's new: is Behavior's, public and unguarded, because its own
+	 intern: built through it.  So any program could make a Symbol of size
+	 zero bytes that is not in the table -- two of them are neither == nor
+	 = -- and the private string: then gave it any spelling, after which
+	 the write protection sealed it as though it were the real one:
+	 `(Symbol new: 4) string: 'size'' printed as size, answered asSymbol
+	 with itself, was not understood by `'xyz' perform:', and an
+	 IdentityDictionary keyed by #size did not find it (Bugs10 KERNA-10).
+	 Uniqueness is what ==, method lookup and every identity-keyed table
+	 rest on.  Pharo's new: is shouldNotImplement, and so is this;
+	 basicIntern: builds with basicNew:, and asSymbol, intern: and
+	 internCharacter: are the ways to get one."
+	^self shouldNotImplement
+]
+
+{ #category : '*Concurrency' }
+Symbol class >> new [
+	"Refused, as new: is, for the same reason (Bugs10 KERNA-10)."
+	^self shouldNotImplement
 ]

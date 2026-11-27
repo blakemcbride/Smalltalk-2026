@@ -503,9 +503,13 @@
 # none, read or not.  Every profile loads Library-Tests, so every row moved
 # by one.
 #
+# St80TextTest adds one with Bugs10 KERNA-10: Symbol new: and new are
+# refused, and interning still makes each new Symbol the table holds.  Every
+# profile loads Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  607  607
-pharo-announcements     672  672
-pharo-time              1231 1231
-pharo-weak              3268 3268
-pharo-collections       2346 2346
+st2026                  608  608
+pharo-announcements     673  673
+pharo-time              1232 1232
+pharo-weak              3269 3269
+pharo-collections       2347 2347

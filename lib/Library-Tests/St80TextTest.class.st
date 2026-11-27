@@ -271,3 +271,23 @@ St80TextTest >> testAReadStreamKnowsItsSize [
 	self assert: (WriteStream on: String new) isEmpty.
 	self deny: ((WriteStream on: String new) nextPut: $a; isEmpty)
 ]
+
+{ #category : 'bugs10' }
+St80TextTest >> testNoSymbolIsMadeOutsideTheTable [
+	"Symbol new: and new answered Symbols that were not in the symbol
+	 table, and string: gave one any spelling: a second #size that was
+	 neither == nor = to the first, not understood by perform: and not
+	 found in an IdentityDictionary keyed by the real one (Bugs10
+	 KERNA-10).  Both are refused; interning still makes new Symbols, and
+	 each is the one the table holds."
+	| name |
+	self should: [Symbol new: 4] raise: Error.
+	self should: [Symbol new] raise: Error.
+	name := 'testNoSymbolIsMadeOutsideTheTable', 'Probe'.
+	self assert: name asSymbol == name asSymbol.
+	self assert: name asSymbol == (Symbol intern: name copy).
+	self assert: name asSymbol size equals: name size.
+	self assert: (Symbol internCharacter: $q) == #q.
+	self assert: #abc copy == #abc.
+	self assert: (#abc , 'd') equals: 'abcd'
+]

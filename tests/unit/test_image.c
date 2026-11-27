@@ -1438,8 +1438,12 @@
  *  3889 -> 3892 with Bugs10 KERNA-9: ReadStream>>size and isEmpty, which
  *  answer for the elements streamed over, and St80TextTest>>
  *  testAReadStreamKnowsItsSize.
+ *
+ *  3892 -> 3895 with Bugs10 KERNA-10: Symbol class>>new: and new, which
+ *  refuse to make a Symbol the table does not hold, and St80TextTest>>
+ *  testNoSymbolIsMadeOutsideTheTable.
  */
-#define LIB_METHODS             3892
+#define LIB_METHODS             3895
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3787,8 +3791,11 @@ test_sunit(void)
      *
      *  606 -> 607 with Bugs10 KERNA-9: St80TextTest>>
      *  testAReadStreamKnowsItsSize.
+     *
+     *  607 -> 608 with Bugs10 KERNA-10: St80TextTest>>
+     *  testNoSymbolIsMadeOutsideTheTable.
      */
-    check_integer("TestCase allTests tests size", 607);
+    check_integer("TestCase allTests tests size", 608);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4627,8 +4634,11 @@ test_browsing(void)
      *
      *  3652527 -> 3654624 with Bugs10 KERNA-9: ReadStream>>size and
      *  isEmpty, and the test.
+     *
+     *  3654624 -> 3656635 with Bugs10 KERNA-10: Symbol class>>new: and new
+     *  refused, basicIntern: building with basicNew:, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3654624);
+    check_integer("(SourceFiles at: 1) contents size", 3656635);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
