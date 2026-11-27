@@ -56,7 +56,17 @@ uint32_t    st_om_image_ot_words;
  *  with no stop in flight has nothing in it -- so the version says how
  *  many slots to read, rather than which images to refuse.
  */
-#define IMAGE_VERSION   7
+/*
+ *  7 -> 8: after the VM-state slots, two 64-bit words: the wide
+ *  millisecond clock and the wall clock (milliseconds since 1901, UTC),
+ *  read together as the image is written, so that the loader can make the
+ *  clock read on from where it stood (ST_time_ms_continue; Bugs10
+ *  SCHED-10).  Images of versions 6 and 7 are still read: they carry no
+ *  clock, and the loader leaves it as it was, which is what every image
+ *  had before.
+ */
+#define IMAGE_VERSION   8
+#define IMAGE_VERSION_NO_CLOCK      7
 #define IMAGE_VERSION_SEVEN_SLOTS   6
 
 static void
@@ -266,6 +276,17 @@ write_objects(const char *tmp, const char *path, char *errbuf, size_t errlen)
                 return -1;
             }
         }
+    }
+    /*
+     *  The clock, for the run that resumes this file to read on from
+     *  (Bugs10 SCHED-10; see ST_time_ms_wide).  At the safepoint, with
+     *  nothing running, so the reading is as late as any the image kept.
+     */
+    if (write_u64(f, (uint64_t) ST_time_ms_wide()) != 0
+     || write_u64(f, (uint64_t) ST_time_smalltalk_ms()) != 0) {
+        fail(errbuf, errlen, "%s: cannot write the header", path);
+        fclose(f);
+        return -1;
     }
     for (index = 1; index < st_om_table_limit; ++index) {
         om_header  *head = OM_table_get(index);
@@ -713,6 +734,9 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
     uint32_t    version;
     uint32_t    limit;
     uint32_t    index;
+    uint64_t    saved_ms      = 0;
+    uint64_t    saved_wall_ms = 0;
+    int         has_clock     = 0;
 
     if (errbuf && errlen)
         errbuf[0] = '\0';
@@ -731,7 +755,8 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
     }
     version = 0;
     if (read_u32(f, &version) != 0
-     || (version != IMAGE_VERSION && version != IMAGE_VERSION_SEVEN_SLOTS)) {
+     || (version != IMAGE_VERSION && version != IMAGE_VERSION_NO_CLOCK
+      && version != IMAGE_VERSION_SEVEN_SLOTS)) {
         fail(errbuf, errlen, "%s: image version %u, expected %u", path,
              version, IMAGE_VERSION);
         fclose(f);
@@ -760,6 +785,14 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
             }
             st_om_vm_state[slot] = (st_oop) value;
         }
+    }
+    if (version >= IMAGE_VERSION) {
+        if (read_u64(f, &saved_ms) != 0 || read_u64(f, &saved_wall_ms) != 0) {
+            fail(errbuf, errlen, "%s: truncated header", path);
+            fclose(f);
+            return -1;
+        }
+        has_clock = 1;
     }
 
     if (OM_init() != 0) {
@@ -909,5 +942,11 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
      */
     OM_rebuild_free_chain();
     OM_collect();
+    /*
+     *  Last, once the image is known to be whole: a load that fails leaves
+     *  the clock as it was (Bugs10 SCHED-10; see ST_time_ms_wide).
+     */
+    if (has_clock)
+        ST_time_ms_continue((int64_t) saved_ms, (int64_t) saved_wall_ms);
     return 0;
 }

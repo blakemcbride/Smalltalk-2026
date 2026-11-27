@@ -837,6 +837,13 @@ test_snapshot_never_destroys_the_old_image(void)
 }
 
 /*
+ *  The two clock words (the millisecond clock and the wall clock) that
+ *  follow the VM-state slots in an image of format 8 (Bugs10 SCHED-10;
+ *  see image_mt.c).
+ */
+#define IMAGE_CLOCK_BYTES   16
+
+/*
  *  Where object `want' begins in an image file, walking the format the
  *  writer uses: the header, then per index a present byte and, when set,
  *  class (8), size (4), flags (4), hash (4) and the body.  Answers the
@@ -854,7 +861,7 @@ find_object(const unsigned char *img, size_t len, uint32_t want, long *body)
         return -1;
     limit = (uint32_t) img[off] | ((uint32_t) img[off + 1] << 8)
           | ((uint32_t) img[off + 2] << 16) | ((uint32_t) img[off + 3] << 24);
-    off += 4 + ST_VM_STATE_SLOTS * 8;
+    off += 4 + ST_VM_STATE_SLOTS * 8 + IMAGE_CLOCK_BYTES;
     for (index = 1; index < limit && off < len; ++index) {
         unsigned char   present = img[off++];
         uint32_t        size;
@@ -1037,7 +1044,7 @@ test_corrupt_image_is_refused(void)
      */
     memcpy(copy, good, len);
     {
-        size_t  first = 16 + 8 * ST_VM_STATE_SLOTS;
+        size_t  first = 16 + 8 * ST_VM_STATE_SLOTS + IMAGE_CLOCK_BYTES;
 
         copy[first] = 0;
         memmove(copy + first + 1, copy + first + 21, len - first - 21);

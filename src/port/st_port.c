@@ -923,10 +923,61 @@ ST_time_ms_clock(void)
  *  compares the arming target against the narrow one have to be reading
  *  one counter, or the disagreement is the eight-hour one all over again.
  */
+/*
+ *  What the image's clock is ahead of (or behind) this host's monotonic
+ *  one: zero in a run that did not load a saved image, and in a run that
+ *  did, whatever makes the clock read on from where it stood when that
+ *  image was written.
+ *
+ *  The monotonic clock counts from when the MACHINE booted, and an image
+ *  keeps readings of it -- RestUserData's last access and last login
+ *  check, a Monitor's deadline, every Delay's resumption time -- across a
+ *  snapshot.  Resumed after a reboot, or on a machine up for less time,
+ *  every one of those readings was ahead of the new clock by the
+ *  difference in uptimes: a session saved three seconds idle read
+ *  -199,994 seconds idle after a resume on a clock 200,000 seconds back,
+ *  was never purged, and its two-minute login re-check -- what logs out a
+ *  user disabled meanwhile -- could not run for 55 hours; on a machine up
+ *  for longer, every session was purged at once.  The manual promises a
+ *  clock that never goes backwards, and Bugs5 NET-6 had moved those
+ *  readings onto this clock on the strength of it (Bugs10 SCHED-10).
+ *
+ *  So the snapshot carries the clock: the writer stores its reading and
+ *  the wall clock beside it, and the loader sets this offset so that the
+ *  clock goes on from the stored reading plus the wall clock's measure of
+ *  the time the file sat on disk -- the only measure that spans two
+ *  machines.  Delay's postSnapshot:, which moves every pending Delay by
+ *  how far the millisecond clock moved less how far the wall clock did,
+ *  measures a step of about nothing, as it should: the clock has done
+ *  the carrying.  An image written before the format carried the clock
+ *  loads with the offset at zero, as every image did.
+ *
+ *  Set once, by the loader, before any other thread exists -- a worker,
+ *  the timer, the I/O thread -- and only read after, so a plain variable
+ *  is enough: creating each of those threads orders the store before its
+ *  every read.
+ */
+static int64_t  ms_clock_offset;
+
 int64_t
 ST_time_ms_wide(void)
 {
-    return ST_time_monotonic_ns() / 1000000;
+    return ST_time_monotonic_ns() / 1000000 + ms_clock_offset;
+}
+
+void
+ST_time_ms_continue(int64_t saved_ms, int64_t saved_wall_ms)
+{
+    int64_t away = ST_time_smalltalk_ms() - saved_wall_ms;
+
+    /*
+     *  A wall clock behind the writer's -- another machine set wrong, or
+     *  stepped back since -- is no time away rather than negative time,
+     *  which would take the clock below the readings the image kept.
+     */
+    if (away < 0)
+        away = 0;
+    ms_clock_offset = saved_ms + away - ST_time_monotonic_ns() / 1000000;
 }
 
 /*  ----------  Files  ----------  */

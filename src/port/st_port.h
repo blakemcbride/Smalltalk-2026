@@ -169,6 +169,17 @@ int64_t ST_time_monotonic_ns(void);
 uint32_t ST_time_ms_clock(void);
 int64_t  ST_time_ms_wide(void);
 
+/*
+ *  Carry the millisecond clock across a snapshot: from now on both widths
+ *  read on from `saved_ms', the wide clock's reading when the image being
+ *  loaded was written, plus the time since `saved_wall_ms', the wall clock
+ *  (ST_time_smalltalk_ms) at that same moment -- floored at none, so that
+ *  a host whose wall clock is behind the writer's does not take the clock
+ *  backwards.  Called by the image loader before any thread but the
+ *  caller exists.  See ST_time_ms_wide (Bugs10 SCHED-10).
+ */
+void     ST_time_ms_continue(int64_t saved_ms, int64_t saved_wall_ms);
+
 /*  Milliseconds since the Smalltalk-80 epoch (1 January 1901).  */
 int64_t ST_time_smalltalk_ms(void);
 

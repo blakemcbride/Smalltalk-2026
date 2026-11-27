@@ -180,6 +180,13 @@ Two rules came out of building it, both learned by getting them wrong:
   millisecond clock and were eight hours apart. The image computed a deadline on
   one and the VM compared it against the other. `ST_time_ms_clock` is now the
   only source, and primitive 240 stays the wall clock that dates are read from.
+  The clock is also carried across a snapshot: the image file (format 8) holds
+  its reading and the wall clock's, and the loader offsets the clock so that a
+  resumed image reads on from the saved reading plus the wall clock's time
+  away. The host's monotonic counter starts near zero at every boot, so without
+  that every reading an image kept -- a session's last access, a deadline --
+  was ahead of the clock it was resumed on by the difference in uptimes
+  (Bugs10 SCHED-10).
 
 ## The safepoint's contract, and one way it was broken
 

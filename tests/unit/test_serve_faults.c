@@ -8957,6 +8957,98 @@ bugs10_interp6(void)
 }
 
 /*
+ *  Bugs10 SCHED-10.  The millisecond clock is the host's monotonic one,
+ *  which counts from when the machine booted, and nothing carried it
+ *  across a snapshot: an image resumed on a machine up for less time read
+ *  a clock below every reading it had kept, and a Rest-Server session
+ *  saved three seconds idle read -199,994 seconds idle and was never
+ *  purged.  The image is saved here with a reading of the clock, and
+ *  resumed in a Linux time namespace whose monotonic clock is all but
+ *  this machine's uptime behind -- a machine booted a few seconds ago --
+ *  and the clock must read on from the saved reading, by no more than a
+ *  minute, with a Delay still timed right.  Skipped where unshare(1) or
+ *  an unprivileged time namespace is not to be had, or where this
+ *  machine has not been up a minute.  Before: `sched10 false false
+ *  delay true' -- the clock all but the machine's uptime below the
+ *  saved reading.
+ */
+static void
+bugs10_sched10(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-sched10.st");
+    const char *snap  = fixture("bugs10-sched10");
+    char        image[1024];
+    char        changes[1024];
+    char        text[2048];
+    char        batch[1024];
+    char        command[2048];
+    struct timespec now;
+    long long   back;
+    int         status;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    back = (long long) now.tv_sec - 5;
+    if (back < 60) {
+        printf("  skipped Bugs10 SCHED-10: this machine has not been up a "
+               "minute\n");
+        return;
+    }
+    snprintf(command, sizeof command,
+             "unshare --user --map-root-user --time --monotonic=-%lld true"
+             " >/dev/null 2>&1", back);
+    if (run(command, out, sizeof out) != 0) {
+        printf("  skipped Bugs10 SCHED-10: no unprivileged time namespace\n");
+        return;
+    }
+    snprintf(image, sizeof image, "%s.im", snap);
+    snprintf(changes, sizeof changes, "%s.im.changes", snap);
+    unlink(image);
+    snprintf(text, sizeof text,
+        "| before after w |\n"
+        "before := Time millisecondClockValue.\n"
+        "(Smalltalk snapshotAs: '%s' thenQuit: true) ifTrue: [^'saved'].\n"
+        "after := Time millisecondClockValue.\n"
+        "w := Time utcMicroseconds.\n"
+        "(Delay forMilliseconds: 300) wait.\n"
+        "w := Time utcMicroseconds - w // 1000.\n"
+        "^'sched10 ', (after >= before) printString, ' ', "
+        "((after - before) between: 0 and: 60000) printString, ' delay ', "
+        "(w between: 250 and: 5000) printString\n", snap);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-10: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0 || access(image, R_OK) != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-10: could not save the probe's image\n");
+    } else {
+        snprintf(command, sizeof command,
+                 "unshare --user --map-root-user --time --monotonic=-%lld "
+                 ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+                 " %s -serve %s -workers 2 2>&1", back, st2026, image);
+        status = run(command, out, sizeof out);
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL Bugs10 SCHED-10: could not resume the image\n");
+        } else
+            expect(out, "==> 'sched10 true true delay true'",
+                   "Bugs10 SCHED-10 the clock reads on across a resume on a "
+                   "machine booted since");
+    }
+    unlink(probe);
+    unlink(image);
+    unlink(changes);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -9911,6 +10003,7 @@ main(void)
     bugs10_sched7();
     bugs10_sched11();
     bugs10_interp6();
+    bugs10_sched10();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

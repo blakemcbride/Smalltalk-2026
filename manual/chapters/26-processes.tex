@@ -248,6 +248,12 @@ never goes backwards, and it does not wrap, so two readings may simply be
 subtracted however far apart they are. It counts from an arbitrary moment
 and says nothing about the date; \ct{Time now} is for that.
 
+A saved image carries the clock. Resumed---on the same machine after a
+reboot, or on another one---it reads on from where it stood when the image
+was written, plus the time the file spent on disk as the wall clock measures
+it, so a reading the image kept is still comparable with every reading made
+after the resume: a session's idle time, a deadline, a \ct{Delay}.
+
 \begin{stwarn}
 \ct{Time} and \ct{Date} are 1983's in the \ct{st2026} profile. The
 \ct{pharo-time} profile supersedes them with Pharo's Chronology package,
