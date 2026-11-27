@@ -18353,6 +18353,12 @@ test_bugs8_lib(void)
      *  (an OrderedCollection, and a Text keeping its emphasis).  Before:
      *  (1000 4000 true 2000 (1 2 7 7 1 2 7 ) 202500 2500 (13 10 120 ) ),
      *  and the second as it is now.
+     *
+     *  The second's last answer was true -- nothing matched, so the
+     *  rewrite answered the receiver -- and Bugs10 KERNA-4 found that to
+     *  be the fault it is: a `copy' that is the original, so writing into
+     *  it wrote into the receiver.  copyReplaceAll:with: answers a copy
+     *  always, and the receiver is not it: false.
      */
     check_string("| c big r n s lf | "
                  "c := Array variableSubclass: #Bugs8K10Array instanceVariableNames: '' "
@@ -18385,7 +18391,7 @@ test_bugs8_lib(void)
                  "  ((1 to: e size) collect: [:i | e emphasisAt: i]) asArray. "
                  "  (s copyReplaceAll: 'x' with: 'y') == s} printString",
                  "('bb' 'aaba' '' 'sYm' (1 2 0 5 6 ) an OrderedCollection(1 9 1 9 ) "
-                 "a ByteArray(1 5 5 3 5 5 ) Text 'axyz axyz' (2 1 1 1 1 1 1 1 1 ) true )");
+                 "a ByteArray(1 5 5 3 5 5 ) Text 'axyz axyz' (2 1 1 1 1 1 1 1 1 ) false )");
 
     /*
      *  KERNA-11.  A Set, Bag or Dictionary copied from another in that
