@@ -26645,9 +26645,11 @@ test_bugs10_lib(void)
      *  read an underscore as the left arrow and stopped a closure-dialect
      *  selector at it.  It reads one as a letter in the pattern now, and a
      *  1983 body's assignment after the pattern is no part of it.  Before:
-     *  (under under under at:put: ).
+     *  (under under under at:put: ).  The caret in front is the harness's:
+     *  an expression with a caret anywhere in it, a string's included, is
+     *  taken as a method body.
      */
-    check_string("(#('under_score: a_b ^a_b * 2' 'under_bar ^2' 'under ^3' "
+    check_string("^(#('under_score: a_b ^a_b * 2' 'under_bar ^2' 'under ^3' "
                  "'at: i put: x x _ 3') collect: [:s | Parser new parseSelector: s]) "
                  "printString",
                  "(under_score: under_bar under at:put: )");
