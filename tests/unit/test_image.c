@@ -1403,8 +1403,11 @@
  *
  *  3866 -> 3867 with Bugs10 COMP-6: Decompiler>>send:super:numArgs:,
  *  1983's, reading a cascade to super as a cascade.
+ *
+ *  3867 -> 3868 with Bugs10 COMP-9: Parser>>parseSelector:, 1983's,
+ *  reading an underscore in the pattern as a letter.
  */
-#define LIB_METHODS             3867
+#define LIB_METHODS             3868
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4536,8 +4539,12 @@ test_browsing(void)
      *  3627207 -> 3629505 with Bugs10 COMP-6: Decompiler>>send:super:numArgs:
      *  restated with the cascade's flag asked about before super, and the
      *  comment that says why.
+     *
+     *  3629505 -> 3631062 with Bugs10 COMP-9: Parser>>parseSelector:
+     *  restated with an underscore a letter in the pattern, and the comment
+     *  that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3629505);
+    check_integer("(SourceFiles at: 1) contents size", 3631062);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26612,6 +26619,19 @@ test_bugs10_lib(void)
                  "on: Error do: [:e | e messageText]",
                  "n\r\t^(super yourself; hash) + 1");
     evaluate("(Smalltalk at: #Bugs10C6) removeFromSystem. ^nil");
+
+    /*
+     *  COMP-9.  Parser>>parseSelector:, which the ChangeScanner, the
+     *  Debugger's accept, conflictCodeFor: and makeSelectorBoldIn: ask,
+     *  read an underscore as the left arrow and stopped a closure-dialect
+     *  selector at it.  It reads one as a letter in the pattern now, and a
+     *  1983 body's assignment after the pattern is no part of it.  Before:
+     *  (under under under at:put: ).
+     */
+    check_string("(#('under_score: a_b ^a_b * 2' 'under_bar ^2' 'under ^3' "
+                 "'at: i put: x x _ 3') collect: [:s | Parser new parseSelector: s]) "
+                 "printString",
+                 "(under_score: under_bar under at:put: )");
 
     test_dialect = saved;
 }

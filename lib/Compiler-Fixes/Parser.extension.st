@@ -349,3 +349,38 @@ Parser >> rememberPragmas: specs [
 	state := AdditionalMethodState new pragmaSpecs: specs asArray.
 	encoder litIndex: state
 ]
+
+{ #category : '*Compiler-Fixes' }
+Parser >> parseSelector: aString [
+	"Answer with the selector for this method string -- 1983's, with an
+	 underscore read as a letter in the pattern, as the C compiler reads
+	 one in the closure dialect, which every file in lib/ and pharo/ is
+	 written in (Bugs10 COMP-9).
+
+	 To 1983's type table an underscore is the left arrow, so
+	 `under_score: a_b ^a_b * 2' was read as the unary selector `under'
+	 followed by an assignment, and every tool that names a method from
+	 its source named it wrongly: the ChangeScanner listed `under_score:',
+	 `under_bar' and `under' all as `under', grouped them as versions of
+	 one method and compared each with the system's `under'; the
+	 Debugger's accept said `selector must not change' for any method with
+	 an underscore in its name; and conflictCodeFor: and
+	 makeSelectorBoldIn: stopped the pattern at the underscore.
+	 Scanner>>scanPattern: made the same change for TonelWriter (Bugs6
+	 COMP-14); this is the parser every other tool asks.
+
+	 Only the pattern is read here, and no pattern of 1983's dialect has
+	 an underscore in it or against it -- a selector, an argument or a
+	 binary operator followed by an assignment arrow is not Smalltalk --
+	 so the same reading is right for both dialects.  The table is a
+	 class variable, so this parser takes a copy and changes its own, and
+	 only when the text has an underscore."
+
+	(aString includes: $_) ifTrue: [
+		typeTable := typeTable copy.
+		typeTable at: $_ asciiValue put: #xLetter].
+	^self
+		initPattern: aString
+		notifying: nil
+		return: [:pattern | pattern at: 1]
+]
