@@ -7558,6 +7558,71 @@ bugs10_kernb4(void)
 }
 
 /*
+ *  Bugs10 KERNB-11.  A compile that failed on an unknown name put `name ->
+ *  nil' into Undeclared without asking Smalltalk, which another worker
+ *  may have given the name since the compile looked: two bindings for one
+ *  name, and the next removeKey: handed the real one to Undeclared's add:,
+ *  which kept the stale one and dropped it -- every method compiled in the
+ *  race then answered nil through any later declaration.  The store asks
+ *  Smalltalk and Undeclared under the globals lock now, and removeKey:
+ *  drops a stale entry before it files the binding.  Two hundred rounds of
+ *  a compile racing `Smalltalk at:put:' of the name it uses, each then
+ *  removed and declared again; the answer is (rounds that left the name
+ *  in Undeclared, methods that did not answer the new value).  Before:
+ *  about (180 180 ).
+ */
+static void
+bugs10_kernb11(void)
+{
+    static char out[65536];
+    const char *setup = fixture("bugs10-kernb11-setup.st");
+    const char *race = fixture("bugs10-kernb11-race.st");
+    char        batch[2048];
+    int         status;
+
+    if (write_file(setup,
+            "Object subclass: #Kb11Probe instanceVariableNames: '' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Kb11Probe'.\n"
+            "^Kb11Probe printString\n") != 0
+     || write_file(race,
+            "| stale wrong r next |\n"
+            "stale := 0. wrong := 0. r := 12345.\n"
+            "next := [r := (r * 1103515245 + 12345) \\\\ 2147483648. r // 65536].\n"
+            "1 to: 200 do: [:i | | go done name sel k sym |\n"
+            "  go := Semaphore new. done := Semaphore new.\n"
+            "  name := 'Kb11G', i printString. sel := ('kb11a', i printString) asSymbol.\n"
+            "  k := next value \\\\ 3000.\n"
+            "  [go wait. Kb11Probe compile: sel, ' ^', name classified: 'x'. done signal] fork.\n"
+            "  [go wait. 1 to: k do: [:j | j * j]. Smalltalk at: name asSymbol put: i.\n"
+            "    done signal] fork.\n"
+            "  go signal; signal. done wait; wait.\n"
+            "  sym := name asSymbol.\n"
+            "  (Undeclared includesKey: sym) ifTrue: [stale := stale + 1].\n"
+            "  Smalltalk removeKey: sym. Smalltalk at: sym put: 1000 + i.\n"
+            "  (Kb11Probe new perform: sel) = (1000 + i) ifFalse: [wrong := wrong + 1]].\n"
+            "^Array with: stale with: wrong\n") != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             setup, race);
+    status = serve(batch, 8, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-11: could not run the server\n");
+    } else {
+        expect(out, "contentsOfEntireFile ==> 'Kb11Probe'",
+               "Bugs10 KERNB-11 the probe class is defined");
+        expect(out, "contentsOfEntireFile ==> (0 0 )",
+               "Bugs10 KERNB-11 a compile racing a declaration leaves one "
+               "binding, and its method sees the name declared again");
+    }
+    unlink(setup);
+    unlink(race);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9327,6 +9392,7 @@ main(void)
     bugs10_kernb5();
     bugs10_net12();
     bugs10_kernb4();
+    bugs10_kernb11();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

@@ -144,7 +144,7 @@ Compiler class >> compileSource: code for: aBehavior noPattern: aBoolean declari
 	 already declared ends it -- otherwise a variable that cannot be
 	 declared for some other reason would spin."
 
-	| source answer name sym declared |
+	| source answer name sym declared fresh |
 	source := self sourceTextOf: code.
 	declared := Set new.
 	[true] whileTrue: [
@@ -164,7 +164,6 @@ Compiler class >> compileSource: code for: aBehavior noPattern: aBoolean declari
 		(mayDeclare not or: [name isNil or: [declared includes: name]])
 			ifTrue: [^answer].
 		declared add: name.
-		Transcript show: ' (' , name , ' is Undeclared) '.
 		"Under the lock Smalltalk's writers hold.  Undeclared is a plain
 		 Dictionary written from every worker that compiles, and two
 		 stores at once -- both finding the same empty slot, or one
@@ -180,9 +179,28 @@ Compiler class >> compileSource: code for: aBehavior noPattern: aBoolean declari
 		 the Symbol lock, and the compile above takes the globals lock
 		 inside the Symbol lock (associationFor: reads Smalltalk), so
 		 interning inside this one is the two locks in the other order:
-		 eight workers compiling stood still on the first try."
+		 eight workers compiling stood still on the first try.
+
+		 And the name is stored only if neither dictionary has it by now,
+		 asked under the same lock (Bugs10 KERNB-11).  The compile looked
+		 and the store came after, with the Transcript line and the
+		 interning between them and no question asked, so another worker's `Smalltalk at: #X
+		 put:' -- or a class definition, the same move -- often found
+		 nothing in Undeclared to adopt and made a fresh binding in
+		 Smalltalk, and this put a second `X -> nil' into Undeclared
+		 beside it: 280 rounds of 300 on eight workers.  The retry bound
+		 to Smalltalk's, so nothing looked wrong until the next removeKey:
+		 handed the real binding to Undeclared's add:, which kept the
+		 stale one and dropped it, and every method compiled in the race
+		 answered nil through any later declaration of the name.  When
+		 one of them has it, the retry finds it there; the Transcript line
+		 is for a name this declared."
 		sym := name asSymbol.
-		LibraryLocks holdingGlobals: [Undeclared at: sym put: nil]]
+		fresh := LibraryLocks holdingGlobals: [
+			((Smalltalk includesKey: sym) or: [Undeclared includesKey: sym])
+				ifTrue: [false]
+				ifFalse: [Undeclared at: sym put: nil. true]].
+		fresh ifTrue: [Transcript show: ' (' , name , ' is Undeclared) ']]
 ]
 
 { #category : '*Compiler-Fixes' }

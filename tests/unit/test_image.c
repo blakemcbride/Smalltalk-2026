@@ -4431,8 +4431,13 @@ test_browsing(void)
      *  3597075 -> 3598522 with Bugs10 KERNB-10: the definition funnel
      *  and layoutOfSubclassesOf:isRefusedUnder: refusing named fields in
      *  a byte or word class, and the comments that say why.
+     *
+     *  3598522 -> 3600804 with Bugs10 KERNB-11: the compile's store into
+     *  Undeclared and Encoder>>declareUndeclared: asking Smalltalk first,
+     *  lockedRemoveKey: dropping a stale entry, and the comments that say
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3598522);
+    check_integer("(SourceFiles at: 1) contents size", 3600804);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26358,6 +26363,27 @@ test_bugs10_lib(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  KERNB-11, the second line.  A stale `name -> nil' in Undeclared
+     *  beside Smalltalk's binding -- what a compile racing a declaration
+     *  left there, and what this puts there by hand -- took the real
+     *  binding's place at the next removeKey:, whose `Undeclared add:'
+     *  kept the stale Association and dropped the one every method holds.
+     *  removeKey: drops the stale entry first now, and the method sees the
+     *  name declared again.  The race itself is bugs10_kernb11 in
+     *  test_serve_faults.  Before: (false nil ).
+     */
+    check_string("| r | r := OrderedCollection new. Smalltalk at: #Kb11Z put: 5. "
+                 "r add: (Undeclared includesKey: #Kb11Z). "
+                 "Undeclared at: #Kb11Z put: nil. "
+                 "Object compile: 'kb11z ^Kb11Z' classified: 'x'. "
+                 "Smalltalk removeKey: #Kb11Z. Smalltalk at: #Kb11Z put: 7. "
+                 "r add: nil kb11z. Object removeSelector: #kb11z. "
+                 "Smalltalk removeKey: #Kb11Z. "
+                 "Undeclared removeKey: #Kb11Z ifAbsent: [nil]. "
+                 "^r asArray printString",
+                 "(false 7 )");
 
     test_dialect = saved;
 }

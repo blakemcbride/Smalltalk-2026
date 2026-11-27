@@ -261,13 +261,26 @@ SystemDictionary >> lockedRemoveKey: key [
 	 (super: the one on this class takes the lock this already holds),
 	 which both Dictionaries answer alike; what removeKey:ifAbsent:
 	 answers is the Association here and the VALUE under
-	 profiles/pharo-collections."
+	 profiles/pharo-collections.
+
+	 An entry Undeclared already holds for key is dropped first (Bugs10
+	 KERNB-11).  Dictionary>>add:, 1983's and Pharo's, keeps an
+	 Association it finds under the key and copies the value into it, so
+	 with a stale `key -> nil' there the binding handed over was lost:
+	 every method compiled against it -- every method naming the global
+	 -- answered nil through any later declaration, which adopts the
+	 stale one.  Nothing is bound to that entry: while I hold the name
+	 every compile finds my binding before it looks in Undeclared, and a
+	 name declared while it waited there is adopted out of it.  It got
+	 there by a compile that stored it without asking me, which the
+	 compilers no longer do; this is the second line."
 	| binding old |
 	binding := super associationAt: key ifAbsent: [nil].
 	binding isNil ifTrue: [^nil].
 	super removeKey: key ifAbsent: [nil].
 	old := binding value.
 	binding value: nil.
+	Undeclared removeKey: key ifAbsent: [nil].
 	Undeclared add: binding.
 	^key -> old
 ]

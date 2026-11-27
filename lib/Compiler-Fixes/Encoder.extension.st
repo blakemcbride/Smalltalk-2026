@@ -141,15 +141,23 @@ Encoder >> declareUndeclared: name [
 	"1983's, with the store into Undeclared under the globals lock, like
 	 the one in Compiler class>>compileSource:for:noPattern:declaringUndeclared:
 	 (Bugs6 KERNB-6).  The Transcript line stays outside the lock, as it
-	 takes a lock of its own."
+	 takes a lock of its own.
+
+	 Smalltalk is asked first, under the same lock (Bugs10 KERNB-11): the
+	 Encoder looked for the name before this, unlocked, and another
+	 worker may have declared it since, with a binding of its own that
+	 found nothing here to adopt.  A second `name -> nil' in Undeclared
+	 beside it was the binding the next removeKey: lost; see Compiler
+	 class>>compileSource:for:noPattern:declaringUndeclared:."
 	| sym binding fresh |
 	sym := name asSymbol.
 	fresh := false.
 	binding := LibraryLocks holdingGlobals: [
-		Undeclared associationAt: sym ifAbsent: [
-			fresh := true.
-			Undeclared at: sym put: nil.
-			Undeclared associationAt: sym]].
+		(Smalltalk associationAt: sym ifAbsent: [nil]) ifNil: [
+			Undeclared associationAt: sym ifAbsent: [
+				fresh := true.
+				Undeclared at: sym put: nil.
+				Undeclared associationAt: sym]]].
 	fresh ifTrue: [Transcript show: ' (' , name , ' is Undeclared) '].
 	^self global: binding name: sym
 ]
