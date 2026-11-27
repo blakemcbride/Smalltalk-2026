@@ -440,3 +440,30 @@ St80NumberTest >> testLogOfALargePowerOfTenIsWhole [
 	self assert: (2 raisedTo: 1100) log equals: 331.1329952303793.
 	self assert: ((10 raisedTo: 500) / 7) log equals: 499.15490195998575
 ]
+
+{ #category : 'bugs10' }
+St80NumberTest >> testAFloatToAnIntegerPowerIsPow [
+	"A Float raised to an Integer went through repeated squaring and a
+	 reciprocal: `2.0 raisedTo: -1074' was 0.0, `10.0 raisedTo: 308' was
+	 1.0000000000000006e308, and a power and the same power as a Float
+	 were two Floats (Bugs10 KERNA-21).  And asFraction of a subnormal
+	 raised `an infinity has no truncated value'."
+	self assert: (2.0 raisedTo: -1074) equals: 5.0e-324.
+	self assert: (10.0 raisedTo: -310) equals: 1.0e-310.
+	self assert: (10.0 raisedTo: 308) equals: 1.0e308.
+	self assert: (1.1 raisedTo: -1959) equals: (1.1 raisedTo: -1959.0).
+	-323 to: 308 by: 7 do: [:n |
+		self assert: (10.0 raisedTo: n) equals: (10.0 raisedTo: n asFloat)].
+	self assert: (2.0 raisedTo: 10) equals: 1024.0.
+	self assert: (-2.0 raisedTo: 3) equals: -8.0.
+	self assert: (-1.0 raisedTo: (2 raisedTo: 60) + 1) equals: -1.0.
+	self assert: (2.0 raisedTo: 0) equals: 1.
+	self should: [0.0 raisedTo: -1] raise: ZeroDivide.
+	self assert: (2 raisedTo: 10) equals: 1024.
+	self assert: ((1/2) raisedTo: 2) equals: 1/4.
+	self assert: 5.0e-324 asFraction equals: 5.0e-324 asExactFraction.
+	self assert: 1.0e-310 asFraction equals: 1.0e-310 asExactFraction.
+	self assert: ((1/3) coerce: 1.0e-310) equals: 1.0e-310 asExactFraction.
+	self assert: 0.3333333333333333 asFraction equals: 1/3.
+	self assert: 3.75 asFraction equals: 15/4
+]

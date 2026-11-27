@@ -572,15 +572,37 @@ Float >> raisedTo: aNumber [
 	 do -- so `10 raisedTo: 2.0' answered 100.00000000000004 and
 	 `2 raisedTo: 0.5' was not equal to `2 sqrt'.  Both are exact now.
 
-	 An integer exponent still goes to raisedToInteger:, which is exact by
-	 repeated squaring and does not lose the receiver's kind: `2 raisedTo:
-	 10' must answer the Integer 1024, not the Float.  Only the case 1983
-	 sent through logarithms comes here.
+	 An integer exponent goes to pow too.  It went to raisedToInteger:,
+	 repeated squaring, which is exact for an Integer or a Fraction (whose
+	 raisedTo: is Number's, and still does) and is not for me: every
+	 squaring and product rounds, and a negative exponent takes the
+	 reciprocal of the positive power, which is already an infinity when
+	 the answer is under 2^-1024.  So `2.0 raisedTo: -1074' and `10.0
+	 raisedTo: -310' answered 0.0 for numbers a Float holds, `10.0
+	 raisedTo: 308' was 1.0000000000000006e308, 522 of the 632 powers of
+	 ten missed their literals, and `x raisedTo: n' and `x raisedTo: n
+	 asFloat' were two Floats (Bugs10 KERNA-21).  pow is correctly rounded
+	 where those are exact, and the two exponents now give one answer.
+
+	 raisedToInteger: keeps what pow cannot do as well.  A 0 exponent
+	 answers 1983's Integer 1.  An exponent past 2^53 has no exact Float,
+	 and asFloat could lose the parity that decides the sign of a negative
+	 receiver's power.  A zero receiver with a negative exponent raises
+	 ZeroDivide as it did, where the primitive declines and the fallback
+	 would take a logarithm of zero; and a NaN or an infinity is left to
+	 the arithmetic it always had, since pow of a NaN is a NaN, which the
+	 primitive declines as no real answer.
 
 	 The primitive declines a negative receiver with a fractional exponent,
 	 where there is no real answer, and 0 raised to a negative power; the
 	 body below is then 1983's, unchanged, and raises what it always did."
-	aNumber isInteger ifTrue: [^self raisedToInteger: aNumber].
+	aNumber isInteger ifTrue: [
+		(aNumber = 0
+		 or: [self isFinite not
+		 or: [self = 0.0
+		 or: [aNumber abs > 9007199254740992]]])
+			ifTrue: [^self raisedToInteger: aNumber].
+		^self primRaisedTo: aNumber asFloat].
 	^self primRaisedTo: aNumber asFloat
 ]
 
@@ -862,4 +884,43 @@ Float >> \\ aNumber [
 	r := self rem: aNumber.
 	(r ~= 0.0 and: [(r < 0.0) ~= (aNumber < 0.0)]) ifTrue: [^r + aNumber].
 	^r
+]
+
+{ #category : '*Kernel-Protocol' }
+Float >> asFraction [
+	"A Fraction near me, by continued fractions: 1983's, with one guard.
+
+	 The method takes the reciprocal of my fractional part, and for a
+	 subnormal under 2^-1024 that is an infinity, whose truncated raised
+	 `an infinity has no truncated value' for a finite receiver: `5.0e-324
+	 asFraction', `1.0e-310 asFraction', and with them `(1/3) coerce:
+	 1.0e-310', since Fraction>>coerce: is asFraction (Bugs10 KERNA-21).
+	 Such a receiver has no continued fraction this method can take, and
+	 its answer is the exact Fraction it is, as Pharo's.  Every other
+	 receiver gets 1983's answer, digit for digit; see asExactFraction for
+	 why the approximation stays."
+	| num1 denom1 num2 denom2 int frac newD temp |
+	num1 := self truncated.
+	denom1 := 1.
+	num2 := 1.
+	denom2 := 0.
+	int := num1.
+	frac := self fractionPart.
+	[frac = 0] whileFalse: [
+		newD := 1.0 / frac.
+		newD isFinite ifFalse: [^self asExactFraction].
+		int := newD truncated.
+		frac := newD fractionPart.
+		temp := num2.
+		num2 := num1.
+		num1 := num1 * int + temp.
+		temp := denom2.
+		denom2 := denom1.
+		denom1 := int * denom1 + temp.
+		10000.0 < denom1 ifTrue: [
+			num2 = 0.0 ifTrue: [^Fraction numerator: num1 denominator: denom1].
+			^Fraction numerator: num2 denominator: denom2]].
+	denom1 = 1
+		ifTrue: [^num1]
+		ifFalse: [^Fraction numerator: num1 denominator: denom1]
 ]

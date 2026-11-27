@@ -548,9 +548,12 @@
 # St80CollectionTest adds one with Bugs10 KERNA-20: an Association keyed by
 # an operator stores to text that reads back.  Every row moved by one.
 #
+# St80NumberTest adds one with Bugs10 KERNA-21: a Float to an Integer power
+# is pow's, and a subnormal has a Fraction.  Every row moved by one.
+#
 # profile               run  passed
-st2026                  617  617
-pharo-announcements     682  682
-pharo-time              1242 1242
-pharo-weak              3278 3278
-pharo-collections       2356 2356
+st2026                  618  618
+pharo-announcements     683  683
+pharo-time              1243 1243
+pharo-weak              3279 3279
+pharo-collections       2357 2357

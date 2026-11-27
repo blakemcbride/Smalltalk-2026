@@ -1477,8 +1477,12 @@
  *
  *  3922 -> 3923 with Bugs10 KERNA-20's St80CollectionTest>>
  *  testAnAssociationKeyedByAnOperatorStores.
+ *
+ *  3923 -> 3925 with Bugs10 KERNA-21: Float>>asFraction, 1983's restated
+ *  with a subnormal answered exactly, and St80NumberTest>>
+ *  testAFloatToAnIntegerPowerIsPow.
  */
-#define LIB_METHODS             3923
+#define LIB_METHODS             3925
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3857,8 +3861,11 @@ test_sunit(void)
      *
      *  616 -> 617 with Bugs10 KERNA-20's St80CollectionTest>>
      *  testAnAssociationKeyedByAnOperatorStores.
+     *
+     *  617 -> 618 with Bugs10 KERNA-21's St80NumberTest>>
+     *  testAFloatToAnIntegerPowerIsPow.
      */
-    check_integer("TestCase allTests tests size", 617);
+    check_integer("TestCase allTests tests size", 618);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4732,8 +4739,12 @@ test_browsing(void)
      *  3675428 -> 3677018 with Bugs10 KERNA-20: Association>>storeOn:
      *  writing a space after a key whose text ends in a binary-selector
      *  character, its comment, and the test.
+     *
+     *  3677018 -> 3680898 with Bugs10 KERNA-21: Float>>raisedTo: sending an
+     *  Integer exponent to pow, Float>>asFraction restated, their comments,
+     *  and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3677018);
+    check_integer("(SourceFiles at: 1) contents size", 3680898);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
