@@ -97,19 +97,19 @@ patterns and compiles them to jumps, creating no block and sending no message:
 \ctp{ifTrue:} \ctp{ifFalse:} \ctp{ifTrue:ifFalse:} \ctp{ifFalse:ifTrue:}\\
 \ctp{and:} \ctp{or:}\\
 \ctp{whileTrue:} \ctp{whileFalse:} \ctp{whileTrue} \ctp{whileFalse}\\
-\ctp{to:do:} \ctp{to:by:do:}\\
 \bottomrule
 \end{tabular}
 \end{center}
 
-Everything else---\ct{do:}, \ct{timesRepeat:}, \ct{detect:}, all of
-it---is a genuine message send with a genuine block. That is usually fine, and
+Everything else---\ct{to:do:}, \ct{to:by:do:}, \ct{do:}, \ct{timesRepeat:},
+\ct{detect:}, all of it---is a genuine message send with a genuine block. That is usually fine, and
 where it is not, the fix is a better algorithm rather than a special form.
 
 \begin{stnote}
 Inlining is why the receiver of an \ct{ifTrue:} must really be a Boolean. The
 jump bytecode tests for \ct{true} and \ct{false} and complains if it finds
-anything else, so a nil receiver reports \ct{must be a boolean} rather than
+anything else, so a nil receiver raises \ct{NonBooleanReceiver}, saying
+\ct{nil is not a Boolean, so it cannot decide a conditional}, rather than
 \ct|doesNotUnderstand: #ifTrue:|. When you see that message, the usual cause
 is an uninitialised instance variable.
 \end{stnote}
