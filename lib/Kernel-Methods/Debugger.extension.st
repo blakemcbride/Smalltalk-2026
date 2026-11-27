@@ -207,11 +207,18 @@ Debugger >> step [
 
 { #category : '*Kernel-Methods-Fixes' }
 Debugger >> reachedBy: aContextOrNil [
-	"The simulation of a step ended in aContext, below the frame that was
-	 stepped, or (nil) returned past the bottom of the process.  Show the
-	 one, or say the other."
+	"The simulation of a step ended in aContext -- below the frame that was
+	 stepped, or above it where it stopped short of an unhandled error or
+	 a notifier -- or (nil) returned past the bottom of the process.  Show
+	 the one, or say the other."
 	aContextOrNil isNil ifTrue: [
 		^self notify: 'The process has run to its end.'].
-	aContextOrNil stepToSendOrReturn.
+	"Not a frame where the step stopped short of an unhandled error or a
+	 notifier (Bugs10 GUI-10): it is shown at its first bytecode, as the
+	 simulation left it, since a step to its first send would run part of
+	 it for real -- openContext:label:contents: sets ErrorRecursion before
+	 its first send, and the next notifier anywhere would then stop the
+	 image."
+	aContextOrNil stopsSimulation ifFalse: [aContextOrNil stepToSendOrReturn].
 	self resetContext: aContextOrNil
 ]

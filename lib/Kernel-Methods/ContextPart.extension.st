@@ -77,6 +77,23 @@ callee's exception was handled below it, and then stepped that frame,
 which was no longer on the stack; it answers the frame the simulation
 reached instead, and the Debugger goes on from there.
 
+And it stops short of two places where the callee's own course is run for
+real (Bugs10 GUI-10): the unhandled default action of an Error, and the
+opening of a notifier by halt, halt: or notify:.  Both end in NotifierView
+class>>openContext:label:contents:, whose last line, `Processor
+activeProcess suspend', is a process primitive.  So it suspended the
+Debugger's own process, which is the desktop's, in the middle of `step'.
+The desktop went on in a new process behind a notifier whose stack was the
+debugged process's.  The Debugger still showed the stepped frame at its
+send, with the send half done: its receiver and argument popped, the
+callee's frames above it.  `proceed' there resumed that frame with nothing
+pushed for the send's answer, so `t := n foo' popped the slot below the
+stack and t read back as `Smalltalk'.  An unhandled error is the most
+ordinary thing to step over.  completeCallee: now answers the frame that
+would do it, at its first bytecode, and the Debugger shows it on top of the
+stack.  What went wrong is below it, and `proceed' lets the error go on for
+real in the debugged process, which opens its notifier and stops there.
+
 And until now NO primitive ran, closures or not.  tryPrimitiveFor: opened
 with a `fast check' that the method's flags were under 4 --
 `(method objectAt: 1) > 0' -- which on the Alto, where the header was a
@@ -520,15 +537,35 @@ ContextPart >> completeCallee: aContext [
 	 a ^ from a block whose home lies below), or nil when it returned past
 	 the bottom of the stack.  1983's stopped there too, and then stepped
 	 the receiver, which was no longer on the stack.  See the comment
-	 above."
+	 above.
+
+	 Or the frame of an unhandled error's default action, or of a notifier
+	 being opened, at its first bytecode, which the simulation does not
+	 run (Bugs10 GUI-10; see stopsSimulation and the comment above)."
 	| ctxt current |
 	self class initPrimitives.
 	ctxt := aContext.
-	[ctxt notNil and: [ctxt == current or: [ctxt hasSender: self]]]
+	[ctxt notNil
+	 and: [ctxt stopsSimulation not
+	 and: [ctxt == current or: [ctxt hasSender: self]]]]
 		whileTrue:
 			[current := ctxt.
 			ctxt := ctxt step].
 	ctxt == self ifFalse: [^ctxt].
 	self stepToSendOrReturn.
 	^self
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
+ContextPart >> stopsSimulation [
+	"Whether I am a frame that a Debugger's step stops at rather than
+	 simulates (Bugs10 GUI-10; see the comment above): an Error's
+	 unhandled default action, or NotifierView's opening of a notifier for
+	 halt, halt: or notify:.  Both suspend the process running them, and
+	 under simulation that is the Debugger's.  Asked of a frame the
+	 simulation has just entered, before any of its bytecodes have run."
+	| method |
+	method := self method.
+	^method == (Error compiledMethodAt: #unhandledErrorDefaultAction)
+		or: [method == (NotifierView class compiledMethodAt: #openContext:label:contents:)]
 ]

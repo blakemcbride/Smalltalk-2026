@@ -79,6 +79,12 @@ What makes this different from a debugger in another language:
   \ct{nil} and carry on.
 \item \ct{proceed} resumes from where the error was raised, so once you have
   fixed the cause you continue rather than starting over.
+\item \ct{step} on the stack's menu runs the selected frame to its next
+  message, carrying out the one it is at; \ct{send} goes into that message
+  instead. A step over a message whose error nothing handles stops at the
+  error: the frame of its default action is on top of the stack, with what
+  raised it below. \ct{proceed} from there lets the error go on, and its own
+  notifier opens.
 \end{itemize}
 
 Control-c stops whatever the desktop is running---a do-it that does not come

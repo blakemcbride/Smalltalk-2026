@@ -1311,8 +1311,11 @@
  *  3821 -> 3823 with Bugs10 GUI-6: ProcessHandle class>>on:at:interrupted:
  *  and ProcessHandle>>resumeProcess, so that proceeding a process that was
  *  not the desktop's leaves the desktop's own process running.
+ *
+ *  3823 -> 3824 with Bugs10 GUI-10: ContextPart>>stopsSimulation, the
+ *  frames a Debugger's step stops at rather than run for real.
  */
-#define LIB_METHODS             3823
+#define LIB_METHODS             3824
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4267,8 +4270,12 @@ test_browsing(void)
      *  3552283 -> 3554201 with Bugs10 GUI-6: ProcessHandle class>>
      *  on:at:interrupted: and ProcessHandle>>resumeProcess, which give the
      *  desktop back only to the desktop's own process.
+     *
+     *  3554201 -> 3555540 with Bugs10 GUI-10: ContextPart>>stopsSimulation
+     *  and completeCallee: and Debugger>>reachedBy: stopping a step at an
+     *  unhandled error or a notifier's opening.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3554201);
+    check_integer("(SourceFiles at: 1) contents size", 3555540);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25930,6 +25937,25 @@ test_bugs10_high(void)
             }
         }
     }
+
+    /*
+     *  GUI-10.  The Debugger's `step' over a send simulates the callee to
+     *  its end, and a callee whose error nothing handled ran its default
+     *  action in the simulation: the report and the count happened for
+     *  real, and on the desktop NotifierView's `Processor activeProcess
+     *  suspend' suspended the Debugger's own process mid-step, after which
+     *  `proceed' resumed the stepped frame with the send's answer missing.
+     *  completeCallee: now stops at the frame of the unhandled default
+     *  action, before it runs.  Before: the simulated error was reported
+     *  and counted as this run's own, the block went on, and the answer was
+     *  the stepped frame, `[] in UndefinedObject>>unboundMethod'.
+     */
+    check_string("| ctx callee | "
+                 "ctx := [nil foo. 7] asContext. "
+                 "ctx stepToSendOrReturn. "
+                 "callee := ctx step. "
+                 "^(ctx completeCallee: callee) printString",
+                 "MessageNotUnderstood(Error)>>unhandledErrorDefaultAction");
 
 #ifdef ST_HAVE_SDL3
     /*
