@@ -108,9 +108,19 @@ PasswordHash class >> verify: aPassword against: aStoredString [
 { #category : 'testing' }
 PasswordHash class >> isHashed: aStoredString [
 	"Whether the stored value is in this format at all, as opposed to a
-	 plain-text password from before hashing was introduced."
+	 plain-text password from before hashing was introduced.
 
-	^aStoredString notNil and: [aStoredString startsWith: self prefix]
+	 A STORED VALUE THAT IS NOT A STRING IS NOT A HASH (Bugs10 FILES-7).
+	 Bugs06 FILES-10 found `verify: 'x' against: 42' raising startsWith:
+	 and fixed verify:against: alone; this and needsRehash:, through
+	 partsOf:, still sent startsWith: to whatever they were given, so an
+	 Integer from a mistyped column raised MessageNotUnderstood where the
+	 class comment's rule -- a value in the wrong shape is one nothing on
+	 this system wrote -- says it is simply not this format: a migration
+	 from plain-text passwords asks this of every row.  A ByteArray from a
+	 BLOB column is false here too, as it was by accident."
+
+	^aStoredString isString and: [aStoredString startsWith: self prefix]
 ]
 
 { #category : 'testing' }

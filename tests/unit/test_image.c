@@ -4838,8 +4838,12 @@ test_browsing(void)
      *  3699211 -> 3699813 with Bugs10 NET-11: RestServiceLoader>>classFor:
      *  asking TonelSource only about a class, and the comment that says
      *  why.
+     *
+     *  3699813 -> 3700756 with Bugs10 FILES-7: PasswordHash class>>
+     *  isHashed: asking isString, its comment, and PasswordHashTest's
+     *  checks of a value that is not a String.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3699813);
+    check_integer("(SourceFiles at: 1) contents size", 3700756);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

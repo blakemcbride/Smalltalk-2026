@@ -78,7 +78,11 @@ PasswordHashTest >> testIsHashed [
 	self deny: (PasswordHash isHashed: 'password').
 	self deny: (PasswordHash isHashed: '').
 	self deny: (PasswordHash isHashed: nil).
-	self deny: (PasswordHash isHashed: 'PBKDF2$1$a$b')
+	self deny: (PasswordHash isHashed: 'PBKDF2$1$a$b').
+	"A value that is not a String is not a hash, and says so rather than
+	 raising startsWith: (Bugs10 FILES-7)."
+	self deny: (PasswordHash isHashed: 5).
+	self deny: (PasswordHash isHashed: 'pbkdf2$1$a$b' asByteArray)
 ]
 
 { #category : 'tests - shape' }
@@ -90,7 +94,9 @@ PasswordHashTest >> testNeedsRehash [
 	self deny: (PasswordHash needsRehash: 'pbkdf2$600000$YQ$YQ').
 	self deny: (PasswordHash needsRehash: 'pbkdf2$700000$YQ$YQ').
 	self assert: (PasswordHash needsRehash: 'pbkdf2$abc$YQ$YQ').
-	self assert: (PasswordHash needsRehash: 'pbkdf2$600000$YQ')
+	self assert: (PasswordHash needsRehash: 'pbkdf2$600000$YQ').
+	"Not in this format, so it needs rehashing (Bugs10 FILES-7)."
+	self assert: (PasswordHash needsRehash: 5)
 ]
 
 { #category : 'tests - refusals' }
