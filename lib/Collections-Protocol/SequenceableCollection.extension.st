@@ -827,7 +827,23 @@ SequenceableCollection >> copyReplaceAll: oldSubCollection with: newSubCollectio
 	 OrderedCollection and RunArray have their own shape) is still asked
 	 for one replacement per match, the last match first so that the
 	 indices before it still hold; that is 1983's cost for those, and the
-	 same answer."
+	 same answer.
+
+	 AND THE ANSWER IS ALWAYS A COPY (Bugs10 KERNA-4).  1983's loop began
+	 with the receiver and answered it unchanged when the search found
+	 nothing, and the rewrite above kept that as `matches isEmpty ifTrue:
+	 [^self]'.  So whether the answer could be written into depended on
+	 the data: `t := s copyReplaceAll: 'x' with: 'y'. t at: 1 put: $J'
+	 turned s from 'hello' into 'Jello', a buffer cleaned by this method
+	 and then edited in place was the caller's own whenever the pattern
+	 happened not to occur, and a Symbol answered a Symbol when nothing
+	 matched and a String when something did.  Every other copy... message
+	 in the library answers a new object, and Pharo's does here.  So with
+	 no match the general path runs all the same -- species new: and one
+	 replaceFrom:to:with:startingAt: of the whole, a String for a Symbol
+	 as when something matched -- and a class with its own
+	 copyReplaceFrom:to:with: answers its own copy, which for a Text is a
+	 deepCopy, so that the copy's characters are not the original's."
 	| oldSize newSize matches from to answer |
 	oldSubCollection isCollection
 		ifFalse: [^self error: 'copyReplaceAll: needs a collection to look for, not ' , oldSubCollection class name].
@@ -839,10 +855,10 @@ SequenceableCollection >> copyReplaceAll: oldSubCollection with: newSubCollectio
 	from := 1.
 	[(from := self indexOfSubCollection: oldSubCollection startingAt: from) > 0]
 		whileTrue: [matches addLast: from. from := from + oldSize].
-	matches isEmpty ifTrue: [^self].
 	(self class whichClassIncludesSelector: #copyReplaceFrom:to:with:)
 			== SequenceableCollection
 		ifFalse: [
+			matches isEmpty ifTrue: [^self copy].
 			answer := self.
 			matches reverseDo: [:match |
 				answer := answer copyReplaceFrom: match to: match + oldSize - 1 with: newSubCollection].

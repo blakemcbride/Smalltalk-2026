@@ -442,9 +442,14 @@
 # still finds it after other elements are removed.  Every profile loads
 # Library-Tests, so every row moved by one.
 #
+# St80CollectionTest adds one with Bugs10 KERNA-4: copyReplaceAll:with:
+# answers a new object when nothing matches, a String for a Symbol, and
+# writing into it leaves the receiver alone.  Every profile loads
+# Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  590  590
-pharo-announcements     655  655
-pharo-time              1214 1214
-pharo-weak              3251 3251
-pharo-collections       2329 2329
+st2026                  591  591
+pharo-announcements     656  656
+pharo-time              1215 1215
+pharo-weak              3252 3252
+pharo-collections       2330 2330

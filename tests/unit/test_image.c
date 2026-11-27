@@ -1345,8 +1345,11 @@
  *
  *  3836 -> 3837 with Bugs10 COMP-8: Scanner>>xLetter, which ends a word
  *  at a period and before `:='.
+ *
+ *  3837 -> 3838 with Bugs10 KERNA-4: St80CollectionTest>>
+ *  testCopyReplaceAllAnswersACopyWhenNothingMatches.
  */
-#define LIB_METHODS             3837
+#define LIB_METHODS             3838
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3652,8 +3655,11 @@ test_sunit(void)
      *  589 -> 590 with Bugs10 KERNA-15's one in St80CollectionTest: an
      *  IdentitySet holding nil still finds it after other elements are
      *  removed.
+     *
+     *  590 -> 591 with Bugs10 KERNA-4's one in St80CollectionTest:
+     *  copyReplaceAll:with: answers a new object when nothing matches.
      */
-    check_integer("TestCase allTests tests size", 590);
+    check_integer("TestCase allTests tests size", 591);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4370,8 +4376,12 @@ test_browsing(void)
      *
      *  3581242 -> 3583354 with Bugs10 COMP-8: Scanner>>xLetter without
      *  1983's embedded period, and its comment.
+     *
+     *  3583354 -> 3585553 with Bugs10 KERNA-4: copyReplaceAll:with:
+     *  answering a copy when nothing matches, its comment, and
+     *  St80CollectionTest's test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3583354);
+    check_integer("(SourceFiles at: 1) contents size", 3585553);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

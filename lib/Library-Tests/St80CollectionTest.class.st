@@ -774,3 +774,33 @@ St80CollectionTest >> testAnIdentitySetKeepsNilThroughRemovals [
 		((t includes: nil) and: [t size = 1]) ifFalse: [bad := bad + 1]].
 	self assert: bad equals: 0
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testCopyReplaceAllAnswersACopyWhenNothingMatches [
+	"copyReplaceAll:with: answered the receiver itself when the pattern
+	 did not occur, so writing into the `copy' wrote into the original --
+	 'hello' became 'Jello' -- and a Symbol answered a Symbol when nothing
+	 matched and a String when something did (Bugs10 KERNA-4).  The answer
+	 is a new object every time, of the kind a match would have made."
+	| s t |
+	s := 'hello' copy.
+	t := s copyReplaceAll: 'x' with: 'y'.
+	self deny: t == s.
+	t at: 1 put: $J.
+	self assert: s equals: 'hello'.
+	self assert: t equals: 'Jello'.
+	s := #(1 2 3).
+	t := s copyReplaceAll: #(9) with: #(8).
+	self deny: t == s.
+	self assert: t equals: #(1 2 3).
+	s := #(1 2 3) asOrderedCollection.
+	self deny: (s copyReplaceAll: #(9) with: #(8)) == s.
+	self assert: (s copyReplaceAll: #(9) with: #(8)) asArray equals: #(1 2 3).
+	self assert: (#abc copyReplaceAll: 'x' with: 'y') class equals: String.
+	self assert: (#abc copyReplaceAll: 'a' with: 'y') class equals: String.
+	s := 'hello' asText.
+	t := s copyReplaceAll: 'x' with: 'y'.
+	t at: 1 put: $J.
+	self assert: s asString equals: 'hello'.
+	self assert: t asString equals: 'Jello'
+]
