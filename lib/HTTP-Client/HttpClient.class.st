@@ -418,16 +418,23 @@ HttpClient >> write: aMethod url: aUrl body: aStringOrNil contentType: aTypeOrNi
 	 (Bugs08 NET-20).  Those the caller's loop below then leaves out."
 	ours := OrderedCollection withAll: #('host' 'user-agent' 'accept').
 	(aStringOrNil notNil and: [aTypeOrNil notNil]) ifTrue: [ours add: 'content-type'].
+	"EVERY VALUE GOES OUT AS TEXT, asString, which is what
+	 checkHeaderName:value: looked at (Bugs10 NET-9).  The value itself
+	 was handed to nextPutAll:, and a number -- headerAt: 'X-N' put: 5 --
+	 has no elements to copy: the request carried `X-N: ' with nothing
+	 after it, and no error anywhere.  HttpResponse writes asString at
+	 the wire, so the same call on the server's side sent `5'; this is
+	 that, and for the three defaults a caller may override as well."
 	aStream nextPutAll: aMethod; space; nextPutAll: aUrl path; nextPutAll: ' HTTP/1.1'; nextPutAll: crlf;
-		nextPutAll: 'Host: '; nextPutAll: ((self headerValueAt: 'Host') ifNil: [aUrl hostHeader]); nextPutAll: crlf;
-		nextPutAll: 'User-Agent: '; nextPutAll: ((self headerValueAt: 'User-Agent') ifNil: ['Smalltalk-2026']); nextPutAll: crlf;
-		nextPutAll: 'Accept: '; nextPutAll: ((self headerValueAt: 'Accept') ifNil: ['*/*']); nextPutAll: crlf;
+		nextPutAll: 'Host: '; nextPutAll: ((self headerValueAt: 'Host') ifNil: [aUrl hostHeader]) asString; nextPutAll: crlf;
+		nextPutAll: 'User-Agent: '; nextPutAll: ((self headerValueAt: 'User-Agent') ifNil: ['Smalltalk-2026']) asString; nextPutAll: crlf;
+		nextPutAll: 'Accept: '; nextPutAll: ((self headerValueAt: 'Accept') ifNil: ['*/*']) asString; nextPutAll: crlf;
 		nextPutAll: 'Connection: close'; nextPutAll: crlf.
 	headers do: [:pair |
 		(ours includes: pair key asLowercase) ifFalse: [
-			aStream nextPutAll: pair key; nextPutAll: ': '; nextPutAll: pair value; nextPutAll: crlf]].
+			aStream nextPutAll: pair key; nextPutAll: ': '; nextPutAll: pair value asString; nextPutAll: crlf]].
 	aStringOrNil notNil ifTrue: [
-		aTypeOrNil notNil ifTrue: [aStream nextPutAll: 'Content-Type: '; nextPutAll: aTypeOrNil; nextPutAll: crlf].
+		aTypeOrNil notNil ifTrue: [aStream nextPutAll: 'Content-Type: '; nextPutAll: aTypeOrNil asString; nextPutAll: crlf].
 		aStream nextPutAll: 'Content-Length: '; nextPutAll: aStringOrNil size printString; nextPutAll: crlf].
 	aStream nextPutAll: crlf.
 	aStringOrNil notNil ifTrue: [aStream nextPutAll: aStringOrNil].

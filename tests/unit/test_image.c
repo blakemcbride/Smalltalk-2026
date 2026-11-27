@@ -4823,8 +4823,12 @@ test_browsing(void)
      *  3696320 -> 3697241 with Bugs10 NET-8: HttpServer>>dispatch: asking
      *  whether the handler answered an HttpResponse, and the comment that
      *  says why.
+     *
+     *  3697241 -> 3697753 with Bugs10 NET-9: HttpClient>>write:url:body:
+     *  contentType:on: writing every header value asString, and the comment
+     *  that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3697241);
+    check_integer("(SourceFiles at: 1) contents size", 3697753);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28081,6 +28085,28 @@ test_bugs10_medium(void)
                  "on: NetError do: [:e | 'no reply']]] ensure: [srv stop]. "
                  "^r printString",
                  "(200 500 500 )");
+
+    /*
+     *  NET-9.  HttpClient checked a header's value as text and wrote the
+     *  value itself, and a number has no elements for nextPutAll: to
+     *  copy: `headerAt: 'X-N' put: 5' went out as `X-N: ', and an Accept
+     *  given as a number the same.  Every value goes out asString, as
+     *  HttpResponse's do.  Before: `('Accept: ' 'X-N: ' 'X-S: five' )'.
+     */
+    check_string("| crlf l req lines | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 5. "
+                 "[[ | s b n | s := l accept. b := String new: 4000. "
+                 "n := s receiveInto: b timeout: 3000. req := b copyFrom: 1 to: n. "
+                 "s send: 'HTTP/1.1 200 OK', crlf, 'Content-Length: 0', crlf, crlf. s close] "
+                 "ensure: [l close]] fork. "
+                 "(HttpClient new readTimeout: 3000; headerAt: 'X-N' put: 5; headerAt: 'X-S' "
+                 "put: 'five'; headerAt: 'Accept' put: 7; yourself) get: 'http://127.0.0.1:', "
+                 "l localPort printString, '/'. "
+                 "lines := (req substrings: crlf) select: [:x | (x beginsWith: 'X-') "
+                 "or: [x beginsWith: 'Accept']]. "
+                 "^lines asArray printString",
+                 "('Accept: 7' 'X-N: 5' 'X-S: five' )");
 
     test_dialect = saved;
 }
