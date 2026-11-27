@@ -63,3 +63,27 @@ St80ExceptionTest >> ensureReturningThrough: log [
 	[log add: 1. 1] ensure: [log add: 2. ^#nlr].
 	^#fell
 ]
+
+{ #category : 'private' }
+St80ExceptionTest >> signalAndReturnFromTheEnsure [
+	"An Error whose handler's return: runs this ensure: block, which
+	 returns from here, inside the handler's protected block."
+	[Error signal: 'a'] ensure: [^5]
+]
+
+{ #category : 'bugs10' }
+St80ExceptionTest >> testAHandlerLeftByAReturnOutOfAnEnsureListensAgain [
+	"runHandler put its on:do: back in service only when the handler fell
+	 off its end, so a `^' out of an ensure: block the handler's return:
+	 ran left it deaf for the rest of its protected block, and the next
+	 Error there went past it (Bugs10 KERNB-9)."
+	| r |
+	r := [[| v | v := self signalAndReturnFromTheEnsure. Error signal: 'b'. v]
+			on: Error do: [:e | e return: e messageText]]
+		on: Error do: [:e | e return: 'not caught inside: ', e messageText].
+	self assert: r equals: 'b'.
+	r := [[self signalAndReturnFromTheEnsure + 1]
+			on: Error do: [:e | e return: e messageText]]
+		on: Error do: [:e | e return: 'outer'].
+	self assert: r equals: 6
+]

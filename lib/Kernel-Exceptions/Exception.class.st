@@ -207,6 +207,16 @@ Exception >> findHandlerFrom: aContext [
 ]
 
 { #category : 'private' }
+Exception >> runHandler: aBlock of: aFrame [
+	"aBlock, the handler of the on:do: aFrame, run with me; aFrame back in
+	 service if it is cut short (Bugs10 KERNB-9; see runHandler)."
+	^[aBlock numArgs = 0
+		ifTrue: [aBlock value]
+		ifFalse: [aBlock value: self]]
+			ifCurtailed: [aFrame handlerIsActive: true]
+]
+
+{ #category : 'private' }
 Exception >> runHandler [
 	"Run the handler with its on:do: turned off, so that anything IT
 	 signals goes to the next handler out rather than back to this one.
@@ -224,15 +234,28 @@ Exception >> runHandler [
 	 handler ran, this frame that goes back into service, and this frame
 	 that answers (Bugs6 KERNB-4).  The second temporary is also what
 	 findHandlerFrom: and resume: read to learn which on:do: a running
-	 handler belongs to."
+	 handler belongs to.
+
+	 The frame goes back into service however the handler is left, not
+	 only when it falls off the end: runHandler:of: runs it inside an
+	 ifCurtailed:.  The way out the statement after it missed is a `^'
+	 out of an ensure: block that the handler's return: runs, to a method
+	 inside the protected block: the handler's frames are gone, the
+	 protected block goes on, and its on:do: was left out of service for
+	 the rest of it, so the next exception of its class there went to the
+	 next handler out, or none: `[v := self ensRet. Error signal: ''b''] on:
+	 Error do: [...]', ensRet being `[Error signal: ''a''] ensure: [^5]',
+	 did not catch `b' (Bugs10 KERNB-9).  Squeak and Pharo put the frame
+	 back in an unwind block the same way.  The block is in another
+	 method because a block here that named frame or block, both
+	 assigned, would move them into a vector, and the second and third
+	 temporaries would no longer be the frame and nil."
 	| block frame notAHandler result |
 	<primitive: 199>
 	frame := handlerContext.
 	block := frame tempAt: 2.
 	frame handlerIsActive: false.
-	result := block numArgs = 0
-		ifTrue: [block value]
-		ifFalse: [block value: self].
+	result := self runHandler: block of: frame.
 	frame handlerIsActive: true.
 	handlerContext := frame.
 	"Falling off the end of a handler answers its value, like Pharo."

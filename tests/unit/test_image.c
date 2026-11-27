@@ -1488,8 +1488,13 @@
  *
  *  3928 -> 3929 with Bugs10 KERNB-7's MonitorTest>>
  *  testATimedWaitOutlastsAResumedException.
+ *
+ *  3929 -> 3932 with Bugs10 KERNB-9: Exception>>runHandler:of:, which
+ *  runs a handler with its on:do: put back if it is cut short, and
+ *  St80ExceptionTest>>signalAndReturnFromTheEnsure and
+ *  testAHandlerLeftByAReturnOutOfAnEnsureListensAgain.
  */
-#define LIB_METHODS             3929
+#define LIB_METHODS             3932
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3878,8 +3883,11 @@ test_sunit(void)
      *
      *  619 -> 620 with Bugs10 KERNB-7's MonitorTest>>
      *  testATimedWaitOutlastsAResumedException.
+     *
+     *  620 -> 621 with Bugs10 KERNB-9's St80ExceptionTest>>
+     *  testAHandlerLeftByAReturnOutOfAnEnsureListensAgain.
      */
-    check_integer("TestCase allTests tests size", 620);
+    check_integer("TestCase allTests tests size", 621);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4764,8 +4772,11 @@ test_browsing(void)
      *
      *  3682500 -> 3684635 with Bugs10 KERNB-7: Monitor>>waitUntil:within:
      *  going round its loop on every wake, its comment, and the test.
+     *
+     *  3684635 -> 3686729 with Bugs10 KERNB-9: Exception>>runHandler:of:,
+     *  runHandler's comment, and the test and its helper.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3684635);
+    check_integer("(SourceFiles at: 1) contents size", 3686729);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -557,9 +557,12 @@
 # MonitorTest adds one with Bugs10 KERNB-7: a timed wait outlasts a resumed
 # exception.  Every row moved by one.
 #
+# St80ExceptionTest adds one with Bugs10 KERNB-9: a handler left by a `^'
+# out of an ensure: its return: ran listens again.  Every row moved by one.
+#
 # profile               run  passed
-st2026                  620  620
-pharo-announcements     685  685
-pharo-time              1245 1245
-pharo-weak              3281 3281
-pharo-collections       2359 2359
+st2026                  621  621
+pharo-announcements     686  686
+pharo-time              1246 1246
+pharo-weak              3282 3282
+pharo-collections       2360 2360
