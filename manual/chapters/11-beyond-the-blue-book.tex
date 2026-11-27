@@ -117,9 +117,10 @@ pragma is stored and otherwise ignored, which is exactly what you want---the
 meaning belongs to whatever framework reads them.
 
 \begin{stnote}[One real limit]
-Binary selectors are scanned greedily up to two characters, so a closing
-\ct{>} immediately followed by another binary character arrives as one token
-and the pragma is not recognised. In practice pragmas end lines and this never
+Binary selectors are scanned greedily---in this dialect a run of binary
+characters is one selector however long it is, and in the Blue Book dialect
+it stops at two---so a closing \ct{>} immediately followed by another binary
+character arrives as one token and the pragma is not recognised. In practice pragmas end lines and this never
 comes up, but the limit is real.
 \end{stnote}
 
@@ -203,13 +204,15 @@ Classes you type into a Browser get no such help. Write the constructor.
 \subsection{Scaled decimals}
 
 \ct{1.23s2} is not implemented and will not be, and the reason is worth
-knowing. The other five extensions were clean \emph{syntax errors} before, so
-adding them could not take meaning away from anything. \ct{1.23s2} already
+knowing. The other five extensions are \emph{syntax errors} in the 1983
+grammar, so adding them takes meaning away from nothing. \ct{1.23s2}
 parses: a unary selector needs no space before it, so \ct{3factorial} is
 \ct{3 factorial} and \ct{1.23s2} is \ct{1.23 s2} by the same rule. It is the
 only one of the six with an existing meaning to take away, there is no
 \ct{ScaledDecimal} class for it to answer, and \ct{Float} does not implement
-\ct{s2}, so you get a doesNotUnderstand and \ct{nil}.
+\ct{s2}, so running it raises \ct{MessageNotUnderstood}, as any send nothing
+implements does: a handler can catch it, and under \ct{-eval} with none the
+error is reported and the exit status is 1.
 
 \subsection{The tool ecosystem}
 
@@ -229,8 +232,9 @@ closures, \ctp{ensure:}, exceptions & yes, in the \ctp{closures} dialect\\
 traits & yes, flattened at load, \ctp{+} only\\
 \ctp{new} sends \ctp{initialize} & for loaded packages, synthesised
   and reported; not automatic for classes you type in\\
-\ctp{1.23s2} & no, and it silently answers \ctp{nil}\\
-\ct|#(true)| & a Symbol, not \ctp{true}\\
+\ctp{1.23s2} & no; it parses as \ctp{1.23 s2} and raises
+  \ctp{MessageNotUnderstood}\\
+\ct|#(true)| & the Boolean \ctp{true}, as in Pharo\\
 \ct|#foo printString| & \ct|'foo'|, not \ct|'#foo'|\\
 \ctp{Ctrl-D}, \ctp{Ctrl-P} & no; \ctp{do it} and \ctp{print it} are in the
   middle-button menu\\

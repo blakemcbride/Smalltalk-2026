@@ -57,8 +57,8 @@ Integers are arbitrary precision and promote themselves. \ct{100 factorial} is
 Pharo's \ct{1.23s2} is not implemented, deliberately. It already parses here
 as \ct{1.23 s2}---a unary message send to a Float---by exactly the same rule
 that makes \ct{3 factorial} work without a space. Since \ct{Float} does not
-implement \ct{s2}, you get a doesNotUnderstand and \ct{nil}, not a syntax
-error. If you need exact decimals, use \ct{Fraction}.
+implement \ct{s2}, running it raises \ct{MessageNotUnderstood}; it is not a
+syntax error. If you need exact decimals, use \ct{Fraction}.
 \end{stnote}
 
 \subsection{Characters}

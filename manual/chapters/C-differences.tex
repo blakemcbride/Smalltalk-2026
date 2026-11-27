@@ -17,7 +17,7 @@ closures, \ctp{ensure:}, exceptions & present, in the \ctp{closures} dialect\\
 \ct|{ }| \ct|#[ ]| block temps, pragmas & present\\
 traits & present; flattened at load time, \ctp{+} composition only\\
 \ctp{1.23s2} & \textbf{not implemented.} It parses as \ctp{1.23 s2}, a unary
-  send, and answers \ctp{nil}\\
+  send \ctp{Float} does not understand, and raises \ctp{MessageNotUnderstood}\\
 \ct|1e3| & a \ctp{Float}, \ctp{1000.0}, not the \ctp{SmallInteger} \ctp{1000}.
   An exponent makes a literal a Float whatever the mantissa looks like\\
 \ct|#(true false nil)| & the three objects, as in Pharo\\
