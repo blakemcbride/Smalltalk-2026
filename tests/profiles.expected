@@ -424,9 +424,14 @@
 # them is refused.  Every profile loads Database-Tests, so every row moved by
 # four.
 #
+# TonelReaderTest adds one with Bugs10 COMP-5: re-reading a superclass's file
+# decides its subclass's synthesized new again, so the subclass's initialize
+# runs once whichever file was read last.  Every profile loads Tonel-Tests, so
+# every row moved by one.
+#
 # profile               run  passed
-st2026                  586  586
-pharo-announcements     651  651
-pharo-time              1210 1210
-pharo-weak              3247 3247
-pharo-collections       2325 2325
+st2026                  587  587
+pharo-announcements     652  652
+pharo-time              1211 1211
+pharo-weak              3248 3248
+pharo-collections       2326 2326

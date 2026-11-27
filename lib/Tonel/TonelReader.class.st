@@ -914,8 +914,13 @@ TonelReader >> load [
 	"Read the whole file, then act on it.  Answer the class defined or
 	 extended, or nil for a Package.  The class comment says what is
 	 promised: every method compiles before any is installed or removed;
-	 and a refusal nobody handles ends the load there, answering nil."
-	^self reading: [ | comment type header methods name |
+	 and a refusal nobody handles ends the load there, answering nil.
+
+	 Whether the class's new sends initialize is asked before the file
+	 acts as well as after, because the answer is inherited: when the load
+	 changes it, every subclass whose new comes down from this class is
+	 decided again (settleSubclassesOf:initializedBefore:, Bugs10 COMP-5)."
+	^self reading: [ | comment type header methods name prior before |
 		comment := self readComment.
 		self skipSeparators.
 		type := self readWord.
@@ -929,9 +934,14 @@ TonelReader >> load [
 		methods := self readMethods.
 		methodsRead := methods asArray.
 		methods do: [:each | (each at: 1) asSymbol = name asSymbol ifTrue: [categoriesRead add: (each at: 3)]].
+		prior := Smalltalk at: name asSymbol ifAbsent: [nil].
+		before := (prior isKindOf: Behavior)
+			ifTrue: [self newInitializes: prior]
+			ifFalse: [nil].
 		type = 'Class'
 			ifTrue: [self loadClass: header comment: comment methods: methods]
 			ifFalse: [self loadExtension: name asSymbol methods: methods].
+		self settleSubclassesOf: definedClass initializedBefore: before.
 		definedClass]
 ]
 
@@ -1028,8 +1038,16 @@ TonelReader >> inheritedNewInitializes: aClass [
 	 The question src/boot/bootstrap.c's inherited_new_initializes asks,
 	 the same way: new is a special selector, so only `super new' puts it
 	 among a method's literals."
+	^aClass superclass notNil and: [self newInitializes: aClass superclass]
+]
+
+{ #category : 'loading' }
+TonelReader >> newInitializes: aClass [
+	"Whether `aClass new' sends initialize: inheritedNewInitializes:'s
+	 walk, begun at aClass itself rather than above it, so that its own
+	 new, when it has one, is the first asked."
 	| class method |
-	class := aClass superclass.
+	class := aClass.
 	[class notNil] whileTrue: [
 		(class class includesSelector: #new) ifTrue: [
 			method := class class compiledMethodAt: #new.
@@ -1037,6 +1055,56 @@ TonelReader >> inheritedNewInitializes: aClass [
 			(method refersToLiteral: #new) ifFalse: [^false]].
 		class := class superclass].
 	^false
+]
+
+{ #category : 'loading' }
+TonelReader >> settleSubclassesOf: aClass initializedBefore: aBooleanOrNil [
+	"Decide again, by settleInitializingNewOf:'s rule, every subclass of
+	 aClass whose class-side new comes down from it, when the file just
+	 read has changed whether aClass's new sends initialize.
+	 aBooleanOrNil is the answer before the file acted, nil for a class
+	 the image did not have.
+
+	 The rule is per class but its answer is inherited, and deciding it
+	 for the class read alone left the subclasses -- whose files did not
+	 change and were not read -- with the decision made against the
+	 superclass the file used to describe (Bugs10 COMP-5).  A base
+	 class's file that dropped its plain `new ^self basicNew' gave the
+	 base the synthesized new, and the subclass kept its own synthesized
+	 one over it: initialize twice per instance, the doubling Bugs08
+	 COMP-8 removed.  A base class's file that gained a plain new left
+	 the subclass, which had none of its own because it inherited the
+	 synthesized one, with a new that never sends initialize: every
+	 variable its initialize sets stayed nil.  Reading the same files
+	 fresh, or bootstrapping them, initializes once; a service hierarchy
+	 re-read file by file as it changes (TonelSource, RestServiceLoader)
+	 is where the two came apart.
+
+	 Breadth first, parents before children, as the bootstrap goes
+	 shallowest first, because a parent's decision is its children's
+	 inheritance.  A subclass with a new of its own that ends the walk --
+	 one that sends initialize, the synthesized one included, or one
+	 that does not go on to `super new' -- keeps its subclasses' answers
+	 as they were, and the walk does not go below it.
+
+	 Nothing is done when the answer did not change, so a reload of an
+	 unchanged file touches no other class, and a class the image did
+	 not get from a file (a chunk class, one made in the Browser) is
+	 given a synthesized new only when its new used to send initialize
+	 and has just stopped: it keeps the behaviour it had."
+	| queue |
+	(aBooleanOrNil isNil or: [aClass isNil]) ifTrue: [^self].
+	(self newInitializes: aClass) = aBooleanOrNil ifTrue: [^self].
+	queue := OrderedCollection new.
+	queue addAll: aClass subclasses.
+	[queue isEmpty] whileFalse: [ | each own |
+		each := queue removeFirst.
+		self settleInitializingNewOf: each.
+		own := (each class includesSelector: #new)
+			ifTrue: [each class compiledMethodAt: #new]
+			ifFalse: [nil].
+		(own isNil or: [(own refersToLiteral: #new) and: [(own refersToLiteral: #initialize) not]])
+			ifTrue: [queue addAll: each subclasses]]
 ]
 
 { #category : 'loading' }

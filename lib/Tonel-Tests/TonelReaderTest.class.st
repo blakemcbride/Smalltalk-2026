@@ -13,6 +13,10 @@ Class {
 
 { #category : 'running' }
 TonelReaderTest >> tearDown [
+	"The subclass first, as a class with a subclass is not removed whole."
+	(Smalltalk includesKey: #TonelTestSampleSub) ifTrue: [
+		TonelSource forget: (Smalltalk at: #TonelTestSampleSub).
+		(Smalltalk at: #TonelTestSampleSub) removeFromSystem].
 	(Smalltalk includesKey: #TonelTestSample) ifTrue: [
 		TonelSource forget: (Smalltalk at: #TonelTestSample).
 		(Smalltalk at: #TonelTestSample) removeFromSystem]
@@ -103,6 +107,41 @@ TonelReaderTest >> testAReloadRemovesWhatTheFileNoLongerSays [
 	self assert: (class includesSelector: #setA:).
 	self assert: class instVarNames size equals: 1.
 	self assert: class instVarNames first equals: 'a'
+]
+
+{ #category : 'tests' }
+TonelReaderTest >> testASubclassIsSettledWhenItsSuperclassIsReread [
+	"A subclass's synthesized `new ^super new initialize', or its absence,
+	 is decided against the new it inherits, so re-reading the
+	 superclass's file decides it again.  It was decided for the class
+	 read alone: the base's file dropping its plain new left the
+	 subclass's initialize running twice per instance, and gaining one
+	 left it never running (Bugs10 COMP-5).  Once each, either way, as a
+	 fresh read of the same two files gives."
+	| cr plain bare sub runs |
+	cr := String with: Character cr.
+	plain := 'Class { #name : ''TonelTestSample'', #superclass : ''Object'', #category : ''Tonel-Tests'' }', cr,
+		'{ #category : ''instance creation'' }', cr,
+		'TonelTestSample class >> new [ ^self basicNew ]', cr,
+		'TonelTestSample >> initialize [ ]', cr.
+	bare := 'Class { #name : ''TonelTestSample'', #superclass : ''Object'', #category : ''Tonel-Tests'' }', cr,
+		'TonelTestSample >> initialize [ ]', cr.
+	sub := 'Class { #name : ''TonelTestSampleSub'', #superclass : ''TonelTestSample'', #instVars : [ ''runs'' ], #category : ''Tonel-Tests'' }', cr,
+		'TonelTestSampleSub >> initialize [ runs := (runs ifNil: [0]) + 1 ]', cr,
+		'TonelTestSampleSub >> runs [ ^runs ]', cr.
+	runs := [(Smalltalk at: #TonelTestSampleSub) new runs].
+	TonelReader loadString: plain named: 'base'.
+	TonelReader loadString: sub named: 'sub'.
+	self assert: runs value equals: 1.
+	TonelReader loadString: bare named: 'base'.
+	self assert: runs value equals: 1.
+	self deny: ((Smalltalk at: #TonelTestSampleSub) class includesSelector: #new).
+	TonelReader loadString: plain named: 'base'.
+	self assert: runs value equals: 1.
+	self assert: ((Smalltalk at: #TonelTestSampleSub) class includesSelector: #new).
+	"An unchanged file read again changes nothing below it."
+	TonelReader loadString: plain named: 'base'.
+	self assert: runs value equals: 1
 ]
 
 { #category : 'tests' }

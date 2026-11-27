@@ -1314,8 +1314,13 @@
  *
  *  3823 -> 3824 with Bugs10 GUI-10: ContextPart>>stopsSimulation, the
  *  frames a Debugger's step stops at rather than run for real.
+ *
+ *  3824 -> 3827 with Bugs10 COMP-5: TonelReader>>newInitializes: and
+ *  settleSubclassesOf:initializedBefore:, which decide a subclass's
+ *  synthesized new again when its superclass's file is re-read, and
+ *  TonelReaderTest>>testASubclassIsSettledWhenItsSuperclassIsReread.
  */
-#define LIB_METHODS             3824
+#define LIB_METHODS             3827
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3605,8 +3610,12 @@ test_sunit(void)
      *  keys between one pair of tables, one-column and composite, their
      *  rows together and interleaved, are two edges, and a path through
      *  them is refused.
+     *
+     *  586 -> 587 with Bugs10 COMP-5's one in TonelReaderTest: re-reading
+     *  a superclass's file decides its subclass's synthesized new again,
+     *  so the subclass initializes once whichever file was read last.
      */
-    check_integer("TestCase allTests tests size", 586);
+    check_integer("TestCase allTests tests size", 587);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4274,8 +4283,13 @@ test_browsing(void)
      *  3554201 -> 3555540 with Bugs10 GUI-10: ContextPart>>stopsSimulation
      *  and completeCallee: and Debugger>>reachedBy: stopping a step at an
      *  unhandled error or a notifier's opening.
+     *
+     *  3555540 -> 3560988 with Bugs10 COMP-5: TonelReader>>
+     *  newInitializes: and settleSubclassesOf:initializedBefore:, load
+     *  asking before and after, and TonelReaderTest's test of a re-read
+     *  superclass.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3555540);
+    check_integer("(SourceFiles at: 1) contents size", 3560988);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
