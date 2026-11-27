@@ -88,9 +88,8 @@ Qdrant >> collection [
 { #category : 'collections' }
 Qdrant >> collections [
 	"The names of the collections the server has."
-	| reply |
-	reply := self request: 'GET' path: '/collections' body: nil.
-	^((reply objectAt: 'result') arrayAt: 'collections') asArray collect: [:each | each stringAt: 'name']
+	^self request: 'GET' path: '/collections' body: nil reading: [:reply |
+		((reply objectAt: 'result') arrayAt: 'collections') asArray collect: [:each | each stringAt: 'name']]
 ]
 
 { #category : 'collections' }
@@ -143,20 +142,21 @@ Qdrant >> search: aVector limit: anInteger [
 
 { #category : 'records' }
 Qdrant >> search: aVector limit: anInteger filter: aJSONObjectOrNil [
-	| body reply |
+	| body |
 	body := JSONObject new
 		at: 'vector' put: (JSONArray withAll: aVector);
 		at: 'limit' put: anInteger;
 		yourself.
 	aJSONObjectOrNil notNil ifTrue: [body at: 'filter' put: aJSONObjectOrNil].
-	reply := self request: 'POST' path: self pointsPath, '/search' body: body.
-	^reply arrayAt: 'result'
+	^self request: 'POST' path: self pointsPath, '/search' body: body
+		reading: [:reply | reply arrayAt: 'result']
 ]
 
 { #category : 'records' }
 Qdrant >> at: anId [
 	"The record with that id: its id, vector and payload, as JSON."
-	^(self request: 'GET' path: self pointsPath, '/', (self segment: anId) body: nil) objectAt: 'result'
+	^self request: 'GET' path: self pointsPath, '/', (self segment: anId) body: nil
+		reading: [:reply | reply objectAt: 'result']
 ]
 
 { #category : 'records' }
@@ -225,7 +225,28 @@ Qdrant >> segment: aNameOrId [
 { #category : 'private' }
 Qdrant >> request: aMethod path: aPath body: aJSONObjectOrNil [
 	"The reply's JSON, or an LLMError with the server's words."
-	| reply |
+	^self request: aMethod path: aPath body: aJSONObjectOrNil reading: [:json | json]
+]
+
+{ #category : 'private' }
+Qdrant >> request: aMethod path: aPath body: aJSONObjectOrNil reading: aBlock [
+	"aBlock's value for the reply's JSON, or an LLMError with the server's
+	 words.
+
+	 A 2xx IN THE WRONG SHAPE IS AN LLMError TOO (Bugs10 NET-10).  A body
+	 that is not JSON was made one here (Bugs5 NET-14), and one level in
+	 the readers reached into the document as the four models did before
+	 Bugs08 NET-7: `collections' on a result of null was `Message not
+	 understood: arrayAt: (sent to a UndefinedObject)', and search:limit:
+	 on a result of 7 the parser's JSONError, neither of which an `on:
+	 LLMError do:' catches -- and a gateway's 200 with its own envelope is
+	 how such a reply arrives.  So the reading is done in aBlock, inside
+	 the one wrapper LLM>>reading:do: is for the models: whatever it
+	 raises that is not an LLMError is the reply this client cannot
+	 read, with the status and the body on the exception.  Nothing is
+	 kept on the instance for it, which a Qdrant shared by several
+	 workers could not afford."
+	| reply json |
 	reply := HttpClient new readTimeout: timeoutSeconds * 1000;
 		request: aMethod url: url, aPath
 		body: (aJSONObjectOrNil ifNil: [nil] ifNotNil: [:b | b asJsonString])
@@ -235,9 +256,18 @@ Qdrant >> request: aMethod path: aPath body: aJSONObjectOrNil [
 			signal: 'Qdrant answered ', reply status printString, ': ', reply body].
 	"A 2xx that is not JSON is an LLMError like every other failure here,
 	 not the parser's JSONError (Bugs5 NET-14; see LLM>>documentFrom:)."
-	^[reply json]
+	json := [reply json]
 		on: JSONError
 		do: [:e | e return: ((LLMError new) status: reply status; body: reply body;
 			signal: 'Qdrant answered ', reply status printString,
-				' with a reply that is not JSON: ', e messageText)]
+				' with a reply that is not JSON: ', e messageText)].
+	^[aBlock value: json]
+		on: Error
+		do: [:e |
+			(e isKindOf: LLMError)
+				ifTrue: [e pass]
+				ifFalse: [e return: ((LLMError new) status: reply status; body: reply body;
+					signal: 'Qdrant answered ', reply status printString,
+						' with a reply this client cannot read: ',
+						(e messageText ifNil: [e class name]))]]
 ]

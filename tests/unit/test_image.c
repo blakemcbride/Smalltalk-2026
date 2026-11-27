@@ -1510,8 +1510,11 @@
  *
  *  3939 -> 3940 with Bugs10 NET-7: HttpResponse>>checkReason:, which
  *  refuses a reason phrase holding a line ending or a NUL.
+ *
+ *  3940 -> 3941 with Bugs10 NET-10: Qdrant>>request:path:body:reading:,
+ *  which makes whatever a reader of a 2xx raises an LLMError.
  */
-#define LIB_METHODS             3940
+#define LIB_METHODS             3941
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4827,8 +4830,12 @@ test_browsing(void)
      *  3697241 -> 3697753 with Bugs10 NET-9: HttpClient>>write:url:body:
      *  contentType:on: writing every header value asString, and the comment
      *  that says why.
+     *
+     *  3697753 -> 3699211 with Bugs10 NET-10: Qdrant>>request:path:body:
+     *  reading:, the readers of collections, search:limit:filter: and at:
+     *  moved into it, and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3697753);
+    check_integer("(SourceFiles at: 1) contents size", 3699211);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28107,6 +28114,41 @@ test_bugs10_medium(void)
                  "or: [x beginsWith: 'Accept']]. "
                  "^lines asArray printString",
                  "('Accept: 7' 'X-N: 5' 'X-S: five' )");
+
+    /*
+     *  NET-10.  Qdrant made a 2xx that is not JSON an LLMError and read
+     *  one that is JSON in the wrong shape by reaching into it: a result
+     *  of null to collections was a MessageNotUnderstood and a result of
+     *  7 to search:limit: a JSONError.  Each is an LLMError carrying the
+     *  status, as for the models; a reply in the right shape is read.
+     *  Before: `('MessageNotUnderstood nil' 'JSONError nil' 'LLMError
+     *  200' ('a' ) )'.
+     */
+    check_string("| crlf serve q r | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "serve := [:body | | l | l := ServerSocket listenOn: 0 address: '127.0.0.1' "
+                 "backlog: 5. [[ | s b | s := l accept. b := String new: 4000. "
+                 "s receiveInto: b timeout: 3000. s send: 'HTTP/1.1 200 OK', crlf, "
+                 "'Content-Length: ', body size printString, crlf, crlf, body. s close] "
+                 "ensure: [l close]] fork. l localPort]. "
+                 "r := OrderedCollection new. "
+                 "q := Qdrant new url: 'http://127.0.0.1:', (serve value: '{\"result\":null}') "
+                 "printString; yourself. "
+                 "r add: ([q collections. 'answered'] on: Error do: [:e | e class name, ' ', "
+                 "e status printString]). "
+                 "q := (Qdrant on: 'c') url: 'http://127.0.0.1:', (serve value: "
+                 "'{\"result\":7}') printString; yourself. "
+                 "r add: ([q search: #(1 2) limit: 3. 'answered'] on: Error do: [:e | "
+                 "e class name, ' ', e status printString]). "
+                 "q := (Qdrant on: 'c') url: 'http://127.0.0.1:', (serve value: '[1]') "
+                 "printString; yourself. "
+                 "r add: ([q at: 5. 'answered'] on: Error do: [:e | e class name, ' ', "
+                 "e status printString]). "
+                 "q := Qdrant new url: 'http://127.0.0.1:', (serve value: "
+                 "'{\"result\":{\"collections\":[{\"name\":\"a\"}]}}') printString; yourself. "
+                 "r add: ([q collections] on: Error do: [:e | e class name, ' ', e messageText]). "
+                 "^r asArray printString",
+                 "('LLMError 200' 'LLMError 200' 'LLMError 200' ('a' ) )");
 
     test_dialect = saved;
 }

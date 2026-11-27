@@ -144,6 +144,10 @@ over `HttpClient`'s PUT and DELETE, which were added for it. A collection
 name and a record's id — an Integer or a String — go into the URL as one
 path segment each, percent-encoded, so an id taken from a request names
 that id and nothing else; an empty one, `.` and `..` are an `LLMError`.
+A reply Qdrant answers 2xx with that is not JSON, or is JSON in a shape
+the reader cannot read — a `result` that is null, a number where a list
+belongs — is an `LLMError` with `status` and `body`, as it is for the
+models.
 
 ## TLS
 
