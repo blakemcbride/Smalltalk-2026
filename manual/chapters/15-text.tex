@@ -153,8 +153,9 @@ s contents                        "'1 2 3 4 5 '"
 
 \section{Text and emphasis}
 
-\ct{Text} pairs a String with runs of \ct{TextAttribute}. The editors,
-the Browser's code pane and \ct{Transcript} all deal in Text rather than
+\ct{Text} pairs a String with a \ct{RunArray} of emphasis codes: one
+SmallInteger for each run of characters set alike, \ct{2} for bold. The
+editors, the Browser's code pane and \ct{Transcript} all deal in Text rather than
 String, which is why some methods answer \ct{aText} where you expected a
 string.
 
