@@ -126,7 +126,11 @@ envelope with code -1 and keeps the session, and the next call asks again).
 the same way (`_className.replace(".", "/")`). The first request
 for it reads the file into the image through `TonelSource`, which records the
 file's time and size; every later request compares them and reads the file
-again if either changed. That is Kiss's microservice property — edit the file
+again if either changed. The time is in whole seconds, so a stamp read before
+its second was over comes with the text read beside it, and a request that
+finds the same stamp compares the text on disk too: a second save in the
+second of the first, at the same length, is read as well (Bugs10 NET-1).
+That is Kiss's microservice property — edit the file
 on a running server and the next call runs the new code — with a whole class
 as the unit. Removing the file withdraws the service: a class whose file is
 gone is answered `No back-end code found`, as a service never written is,

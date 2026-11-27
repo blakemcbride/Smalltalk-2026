@@ -461,9 +461,13 @@
 # holding the one finds the other.  Every profile loads Library-Tests, so
 # every row moved by one.
 #
+# TonelSourceTest adds two with Bugs10 NET-1: a second save of the same size
+# in the second of a load is read again, and an accept does not write over
+# it.  Every profile loads Tonel-Tests, so every row moved by two.
+#
 # profile               run  passed
-st2026                  594  594
-pharo-announcements     659  659
-pharo-time              1218 1218
-pharo-weak              3255 3255
-pharo-collections       2333 2333
+st2026                  596  596
+pharo-announcements     661  661
+pharo-time              1220 1220
+pharo-weak              3257 3257
+pharo-collections       2335 2335

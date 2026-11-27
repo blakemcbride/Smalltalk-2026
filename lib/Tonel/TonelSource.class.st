@@ -113,8 +113,18 @@ file, BEFORE the image changes -- the Browser's hooks ask checkChangeTo:
 source: first -- so that the image and the file stay a pair that agree.
 What to do next is the person's choice, and the message says both: load
 the file again, which takes its edits, and then make the change; or forget
-it, which leaves the file alone and stops writing it.  The blind spot is the one
-reloadIfChanged: has: a save in the same second at the same size.
+it, which leaves the file alone and stops writing it.
+
+A STAMP TAKEN IN THE SECOND IT NAMES IS NOT TRUSTED (Bugs10 NET-1).  The time
+is in whole seconds, so a save later in the same second that leaves the size
+alone -- a digit, a constant, a name of the same length -- has the same stamp,
+and both checks passed over it for good: a server went on answering the first
+of two such saves for as long as the file was left alone.  So when the stamp
+is read before its second is over, the text read with it is kept beside it,
+and a check that finds the same stamp compares the text on disk with it.  The
+first check made once that second has passed and finds the same text lets
+the text go: any later save is stamped with a later second.  This is what git
+does with its index for the same reason.
 
 A SOURCE WITH A LINE FEED IN IT IS REFUSED THE SAME WAY.  The file's lines
 end in line feeds and the image's in carriage returns, and both readers turn
@@ -131,7 +141,7 @@ Class {
 	#name : 'TonelSource',
 	#superclass : 'Object',
 	#instVars : [ 'name', 'path', 'modificationTime', 'size', 'type', 'prefix', 'comment',
-	              'categories', 'held', 'foreign' ],
+	              'categories', 'held', 'foreign', 'keptText' ],
 	#classVars : [ 'Lock', 'Registry' ],
 	#category : 'Tonel'
 }
@@ -187,6 +197,18 @@ TonelSource class >> stampFrom: aFile [
 ]
 
 { #category : 'private' }
+TonelSource class >> textOf: pathString [
+	"The file's text as it is on disk, line endings and all, or nil when
+	 there is no such file.  What a load reads, and what a check compares
+	 when the stamp cannot tell (Bugs10 NET-1)."
+	| file stream |
+	file := self fileFor: pathString.
+	file isNil ifTrue: [^nil].
+	stream := file asFileStream.
+	^[stream contentsOfEntireFile] ensure: [stream close]
+]
+
+{ #category : 'private' }
 TonelSource class >> packageNameBeside: pathString [
 	"The name the package.st in pathString's directory declares, or nil
 	 when there is no such file or it is not a Package file."
@@ -232,12 +254,21 @@ TonelSource class >> loadFile: pathString [
 { #category : 'private' }
 TonelSource class >> lockedLoad: pathString [
 	"With the lock held: load, and record the file as it was at the load
-	 -- under the class it defined or extended, one entry per path."
-	| file stamp reader class entries entry |
+	 -- under the class it defined or extended, one entry per path.
+
+	 The clock is read before the stamp and the text after it, and the
+	 text read is the text loaded (Bugs10 NET-1): a save after the stamp
+	 is either stamped with a later second than a stamp taken in an
+	 earlier one, or is in the text kept to compare with, so no order of
+	 the two leaves a save unseen."
+	| file stamp reader class entries entry now contents |
 	file := self fileFor: pathString.
 	file isNil ifTrue: [^TonelError new signal: 'no such file: ', pathString].
+	now := Time utcSeconds.
 	stamp := self stampFrom: file.
-	reader := TonelReader onFile: pathString.
+	contents := self textOf: pathString.
+	contents isNil ifTrue: [^TonelError new signal: 'no such file: ', pathString].
+	reader := TonelReader new setText: contents path: pathString.
 	class := reader load.
 	class isNil ifTrue: [^nil].
 	reader fileType = 'Class' ifTrue: [self forgetClassFilesOf: class name asSymbol besides: pathString].
@@ -258,7 +289,7 @@ TonelSource class >> lockedLoad: pathString [
 		ifFalse: [entry noteType: reader fileType prefix: nil categories: nil comment: nil].
 	entry noteHeldIn: class.
 	self note: entry othersIn: reader besides: class name asSymbol.
-	entry recordStamp: stamp.
+	entry recordStamp: stamp at: now text: contents.
 	^class
 ]
 
@@ -348,19 +379,24 @@ TonelSource class >> reloadIfChanged: aClass [
 	 the deleted file's class once the new file was there.  A write-back
 	 while the file is gone puts it back, as before; one after the new
 	 file has come and before it is read is refused, as for any file
-	 changed on disk."
+	 changed on disk.
+
+	 A stamp equal to the one recorded is not the end of the question
+	 when that one was taken in the second it names: then the text is
+	 compared (isChangedOnDisk:at:, Bugs10 NET-1)."
 
 	^Lock critical: [ | entries reloaded |
 		reloaded := false.
 		entries := self entriesFor: aClass name asSymbol.
 		entries notNil ifTrue: [
-			entries copy do: [:entry | | file stamp |
+			entries copy do: [:entry | | file stamp now |
 				file := self fileFor: entry path.
 				file isNil
 					ifTrue: [entry recordStamp: #(0 -1)]
 					ifFalse: [
+						now := Time utcSeconds.
 						stamp := self stampFrom: file.
-						(stamp notNil and: [stamp ~= entry stamp])
+						(stamp notNil and: [entry isChangedOnDisk: stamp at: now])
 							ifTrue: [self lockedLoad: entry path. reloaded := true]]]].
 		reloaded]
 ]
@@ -707,8 +743,48 @@ TonelSource >> writeOthersWith: writer [
 
 { #category : 'private' }
 TonelSource >> recordStamp: anArrayOrNil [
+	"A stamp with nothing kept beside it: one that settles the question
+	 alone, or one no file has."
 	modificationTime := anArrayOrNil isNil ifTrue: [nil] ifFalse: [anArrayOrNil at: 1].
-	size := anArrayOrNil isNil ifTrue: [nil] ifFalse: [anArrayOrNil at: 2]
+	size := anArrayOrNil isNil ifTrue: [nil] ifFalse: [anArrayOrNil at: 2].
+	keptText := nil
+]
+
+{ #category : 'private' }
+TonelSource >> recordStamp: anArrayOrNil at: seconds text: aStringOrNil [
+	"Record the stamp read at seconds, Time utcSeconds read just before
+	 it, and keep aStringOrNil, the file's text read just after it, when
+	 the stamp cannot settle the question alone: when it was read before
+	 the second it names had passed, and a save later in that second at
+	 the same size would have the same stamp (Bugs10 NET-1)."
+	self recordStamp: anArrayOrNil.
+	(modificationTime notNil and: [seconds <= modificationTime])
+		ifTrue: [keptText := aStringOrNil]
+]
+
+{ #category : 'private' }
+TonelSource >> isChangedOnDisk: aStamp at: seconds [
+	"Whether my file, whose stamp read now is aStamp -- seconds is Time
+	 utcSeconds read just before it -- is not what was last loaded from
+	 it or written to it.
+
+	 A different stamp says so.  The same stamp says the opposite only
+	 when the one recorded was read after its second had passed;
+	 otherwise the text on disk is compared with the text kept beside it
+	 (Bugs10 NET-1).  Stamps are in
+	 whole seconds, and a load in the second of a save, followed in that
+	 second by another save of the same size, had the same stamp as that
+	 second save: the server answered the first save's text for as long
+	 as the file was left alone, and a write-back wrote over the second.
+	 Once a check made after that second finds the same text, the text
+	 is let go: any later save is stamped with a later second."
+	| onDisk |
+	aStamp = self stamp ifFalse: [^true].
+	keptText isNil ifTrue: [^false].
+	onDisk := TonelSource textOf: path.
+	onDisk = keptText ifFalse: [^true].
+	seconds > modificationTime ifTrue: [keptText := nil].
+	^false
 ]
 
 { #category : 'writing back' }
@@ -739,8 +815,13 @@ TonelSource >> writeBack: aClass [
 	 holding an underscore did exactly that (Bugs6 COMP-14), and two
 	 earlier writer faults (Bugs5 COMP-3, FILES-12) would have been caught
 	 the same way.  It costs compiling the class's methods once more,
-	 without installing them, which an accept can afford."
-	| file why text writer |
+	 without installing them, which an accept can afford.
+
+	 The file is recorded as written by its stamp and, when that stamp is
+	 of the second still running, by its text read back (Bugs10 NET-1):
+	 a save of the same size by somebody else later in that second is
+	 then seen by the next check, where the stamp alone passed it."
+	| file why text writer now |
 	(self isExtension and: [prefix isNil]) ifTrue: [^nil].
 	why := self changedOnDiskRefusal.
 	why notNil ifTrue: [^why].
@@ -767,7 +848,9 @@ TonelSource >> writeBack: aClass [
 	foreign notNil ifTrue: [
 		foreign do: [:record | record at: 3 put: (self keysOf: (record at: 1) in: writer written)]].
 	file := TonelSource fileFor: path.
-	file notNil ifTrue: [self recordStamp: (TonelSource stampFrom: file)].
+	file notNil ifTrue: [
+		now := Time utcSeconds.
+		self recordStamp: (TonelSource stampFrom: file) at: now text: (TonelSource textOf: path)].
 	^nil
 ]
 
@@ -784,14 +867,17 @@ TonelSource >> changedOnDiskRefusal [
 	"nil if my file is as it was when it was last loaded or written, or
 	 is not there at all -- a file somebody deleted has nothing on disk
 	 to lose, and writing puts it back.  Otherwise the reason a write
-	 would be refused (Bugs5 FILES-4)."
-	| file stamp |
+	 would be refused (Bugs5 FILES-4).  A stamp of the second still
+	 running when it was taken is not trusted alone; see
+	 isChangedOnDisk:at: (Bugs10 NET-1)."
+	| file stamp now |
 	(self isExtension and: [prefix isNil]) ifTrue: [^nil].
 	modificationTime isNil ifTrue: [^nil].
 	file := TonelSource fileFor: path.
 	file isNil ifTrue: [^nil].
+	now := Time utcSeconds.
 	stamp := TonelSource stampFrom: file.
-	(stamp isNil or: [stamp = self stamp]) ifTrue: [^nil].
+	(stamp isNil or: [(self isChangedOnDisk: stamp at: now) not]) ifTrue: [^nil].
 	^path, ' has changed on disk since it was loaded, and writing ', name,
 		' to it would throw that change away, so nothing was changed.',
 		'  Load it again first -- TonelSource loadFile: ', path printString,

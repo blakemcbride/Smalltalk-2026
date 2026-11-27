@@ -138,6 +138,47 @@ TonelSourceTest >> testReloadWhenTheFileChanges [
 	self deny: (TonelSource reloadIfChanged: class)
 ]
 
+{ #category : 'private' }
+TonelSourceTest >> waitForANewSecond [
+	"Return as the clock starts a second, so that the few file writes and
+	 the load that follow share it."
+	| then |
+	then := Time utcSeconds.
+	[Time utcSeconds = then] whileTrue: [(Delay forMilliseconds: 5) wait]
+]
+
+{ #category : 'tests' }
+TonelSourceTest >> testASecondSaveInTheSameSecondIsSeen [
+	"Bugs10 NET-1.  A save, the load, and a second save of the same size,
+	 all in one second, so the two saves have one stamp.  The load kept
+	 the text it read, its stamp being of the second still running, and
+	 the check compares the text on disk with it.  The second save was
+	 never read: the stamp said nothing had changed, then and for as long
+	 as the file was left alone."
+	| class |
+	self waitForANewSecond.
+	self writeFile: (self sampleAnswering: 1).
+	class := TonelSource loadFile: path.
+	self writeFile: (self sampleAnswering: 7).
+	self assert: (TonelSource reloadIfChanged: class).
+	self assert: class new answer equals: 7.
+	self deny: (TonelSource reloadIfChanged: class)
+]
+
+{ #category : 'tests' }
+TonelSourceTest >> testASaveInTheSecondOfTheLoadIsNotWrittenOver [
+	"Bugs10 NET-1, the write-back's half: the same second save is a
+	 change on disk, and an accept is refused before it writes the image's
+	 text over it."
+	| class |
+	self waitForANewSecond.
+	self writeFile: (self sampleAnswering: 1).
+	class := TonelSource loadFile: path.
+	self writeFile: (self sampleAnswering: 7).
+	self should: [TonelSource checkChangeTo: class source: 'twice ^2'] raise: TonelError.
+	self assert: (self fileContents includesSubstring: '^7')
+]
+
 { #category : 'tests' }
 TonelSourceTest >> testAnAcceptedMethodIsWrittenBack [
 	"compile:classified:notifying: is the Browser's accept."

@@ -1367,8 +1367,12 @@
  *  3846 -> 3847 with Bugs10 KERNB-8: Process>>
  *  isBeingUnwoundByActiveProcess, the walk Monitor>>isUnwinding: made,
  *  which Mutex's re-entry check asks too.
+ *
+ *  3847 -> 3853 with Bugs10 NET-1: TonelSource class>>textOf:,
+ *  TonelSource>>recordStamp:at:text: and isChangedOnDisk:at:, and in
+ *  TonelSourceTest waitForANewSecond and its two tests.
  */
-#define LIB_METHODS             3847
+#define LIB_METHODS             3853
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3686,8 +3690,12 @@ test_sunit(void)
      *
      *  593 -> 594 with Bugs10 KERNA-16's one in St80TextTest: a Text of
      *  more than 32 characters hashes as the String it is equal to.
+     *
+     *  594 -> 596 with Bugs10 NET-1's two in TonelSourceTest: a second
+     *  save of the same size in the second of a load is reloaded, and is
+     *  not written over by an accept.
      */
-    check_integer("TestCase allTests tests size", 594);
+    check_integer("TestCase allTests tests size", 596);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4439,8 +4447,12 @@ test_browsing(void)
      *
      *  3600804 -> 3602486 with Bugs10 KERNB-12: both compiles holding the
      *  globals lock across the C compiler, and the comments that say why.
+     *
+     *  3602486 -> 3607932 with Bugs10 NET-1: TonelSource keeping the text
+     *  beside a stamp of the second still running and comparing it, its
+     *  two tests, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3602486);
+    check_integer("(SourceFiles at: 1) contents size", 3607932);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

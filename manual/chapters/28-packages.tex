@@ -161,7 +161,8 @@ a subclass's \ct{initialize} runs once per instance whichever file was read
 last, as a fresh load of the same files gives. \ct{TonelSource} adds the registry: a class it loaded is written
 back to its file when a method is accepted or removed in the Browser
 (Chapter~\ref{ch:keeping}), and \ct{reloadIfChanged:} compares the file's
-time and size with what it saw last. A class loaded from an extension file
+time and size with what it saw last, and its text too when what it saw last
+was stamped in the second still running. A class loaded from an extension file
 is written back to that file as an extension, holding the methods in the
 categories the file was read with and in any category under its package's
 name---compared without regard to case, so Pharo's \ct{*mystuff} is package
