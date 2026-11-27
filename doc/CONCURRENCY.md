@@ -766,7 +766,13 @@ KERNB-3): a waiter a `signalAll` has woken waits for the lock for as long
 as the signaller stays inside, and an exception that lands then is
 raised once the waiter has the monitor back. Only the wait for the wakeup
 was guarded, and a timeout landing in the take-back reached a handler
-inside the section beside the signaller.
+inside the section beside the signaller. And however many arrive (Bugs10
+KERNB-2): the handler's own take-back waits for the lock too, and runs in
+`Monitor>>takeBack:`, a frame `Process>>deliver:` lets finish before it
+raises anything signalled meanwhile, as it lets an unwind block finish. A
+second exception landing there -- two nested timeouts, a timeout and a
+cancel -- was raised inside the first one's handler, which its `on:do:`
+does not guard, and went to the caller's handler with nothing held.
 A terminator runs its victim's unwind blocks, and one that re-enters a
 Monitor the victim holds is let in as the victim would be (Bugs09
 KERNB-4): `Monitor>>critical:` takes an owner whose stack the active

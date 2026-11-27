@@ -1358,8 +1358,13 @@
  *
  *  3842 -> 3844 with Bugs10 KERNA-16: Text>>hash, which is its String's,
  *  and St80TextTest>>testATextHashesAsTheStringItEquals.
+ *
+ *  3844 -> 3846 with Bugs10 KERNB-2: Monitor>>takeBack:, the frame a
+ *  waiter takes the monitor back in after an exception, and Process>>
+ *  deferringFrameFrom:, which deliver: asks so that a second exception
+ *  waits for it.
  */
-#define LIB_METHODS             3844
+#define LIB_METHODS             3846
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4409,8 +4414,12 @@ test_browsing(void)
      *
      *  3589371 -> 3591284 with Bugs10 KERNA-16: Text>>hash and its
      *  comment, and St80TextTest's test.
+     *
+     *  3591284 -> 3594840 with Bugs10 KERNB-2: the waits' take-back in
+     *  Monitor>>takeBack:, Process>>deferringFrameFrom: and deliver:
+     *  asking it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3591284);
+    check_integer("(SourceFiles at: 1) contents size", 3594840);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26202,6 +26211,29 @@ test_bugs10_lib(void)
                  "notifying: nil) includesSubstring: 'Array new: 2'). "
                  "c removeFromSystem. ^r asArray printString",
                  "((10 20 ) 10 false 5 true )");
+
+    /*
+     *  KERNB-2.  A waiter an exception cuts out of waitForChange takes
+     *  the monitor back in the wait's handler before it lets the
+     *  exception go on, and waits for the mutex while it does; a second
+     *  exception signalled into it then was raised inside that handler,
+     *  which its on:do: does not guard, and the caller's handler ran the
+     *  rest of the section holding nothing.  The take-back is a frame
+     *  deliver: lets finish now.  Two ZeroDivides 50 ms apart while h
+     *  holds the monitor.  Before: (handled false false ).
+     */
+    check_string("| m w h res hgate | m := Monitor new. res := OrderedCollection new. "
+                 "hgate := Semaphore new. "
+                 "w := [m critical: [[m waitUntil: [false]] on: ZeroDivide do: [:e | "
+                 "res add: #handled. e return: nil]. res add: m isHeldByActiveProcess; "
+                 "add: (m instVarAt: 1) owner == Processor activeProcess]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "h := [m critical: [hgate wait]] fork. (Delay forMilliseconds: 50) wait. "
+                 "w signalException: ZeroDivide new. (Delay forMilliseconds: 50) wait. "
+                 "w signalException: ZeroDivide new. (Delay forMilliseconds: 50) wait. "
+                 "hgate signal. (Delay forMilliseconds: 100) wait. "
+                 "^res asArray printString",
+                 "(handled true true )");
 
     test_dialect = saved;
 }

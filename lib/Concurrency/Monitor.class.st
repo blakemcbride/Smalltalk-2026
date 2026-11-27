@@ -197,7 +197,21 @@ Monitor >> waitForChange [
 	 it is used: resumed, this returns as that wakeup; unwound, the
 	 curtailing passes it on.  Once the mutex is held again a
 	 signalException: is put off to the end of the section, and the
-	 stopIfDeferred below raises it there, holding the monitor."
+	 stopIfDeferred below raises it there, holding the monitor.
+
+	 And the handler's take-back is not cut short by a second exception
+	 (Bugs10 KERNB-2).  It waits for the mutex too -- twice, in
+	 abandonWait:of: and in the acquire -- for as long as whoever is in
+	 the monitor stays there, and a handler block is not guarded by its
+	 own on:do:, so a second signalException: landing then went straight
+	 to the caller's handler: two timeouts 50 ms apart, or a timeout and
+	 a cancel, and a handler inside the section ran the rest of the
+	 section holding nothing, `isHeldByActiveProcess' false.  So the
+	 take-back runs inside takeBack:, a frame Process>>deliver: lets
+	 finish before it raises anything signalled meanwhile, as it lets an
+	 unwind block finish: the exception is raised where takeBack:
+	 returns, here, with the monitor held, and goes to the caller's
+	 handler from there."
 	back := abandoned := woken := false.
 	[waiters addLast: mine.
 	 savedDepth := depth.
@@ -214,13 +228,14 @@ Monitor >> waitForChange [
 		on: Exception
 		do: [:e |
 			back ifFalse: [
-				woken ifFalse: [
-					self abandonWait: mine of: me.
-					abandoned := true].
-				mutex owner == me ifFalse: [mutex acquire].
-				owner := me.
-				depth := savedDepth.
-				back := true].
+				self takeBack: [
+					woken ifFalse: [
+						self abandonWait: mine of: me.
+						abandoned := true].
+					mutex owner == me ifFalse: [mutex acquire].
+					owner := me.
+					depth := savedDepth.
+					back := true]].
 			e outer].
 	 me stopIfDeferred]
 		ifCurtailed: [abandoned ifFalse: [self abandonWait: mine of: me]]
@@ -265,7 +280,9 @@ Monitor >> waitForChangeWithin: milliseconds [
 	 as a wait that no signal ended.  The take-back is guarded with the
 	 wait, as in waitForChange (Bugs10 KERNB-3), and an exception that
 	 lands in it keeps the claim: the wake, by a signal or the timer, was
-	 this waiter's, and resumed, this answers which it was."
+	 this waiter's, and resumed, this answers which it was.  And the
+	 handler's take-back is not cut short by a second exception, as in
+	 waitForChange (Bugs10 KERNB-2)."
 	back := abandoned := woken := false.
 	[waiters addLast: mine.
 	 savedDepth := depth.
@@ -284,14 +301,15 @@ Monitor >> waitForChangeWithin: milliseconds [
 		on: Exception
 		do: [:e |
 			back ifFalse: [
-				timer retire.
-				woken ifFalse: [
-					self abandonWait: mine of: me.
-					abandoned := true].
-				mutex owner == me ifFalse: [mutex acquire].
-				owner := me.
-				depth := savedDepth.
-				back := true].
+				self takeBack: [
+					timer retire.
+					woken ifFalse: [
+						self abandonWait: mine of: me.
+						abandoned := true].
+					mutex owner == me ifFalse: [mutex acquire].
+					owner := me.
+					depth := savedDepth.
+					back := true]].
 			e outer].
 	 timer retire.
 	 me stopIfDeferred]
@@ -315,6 +333,27 @@ Monitor >> waitUntil: aConditionBlock within: milliseconds [
 		left <= 0 ifTrue: [^false].
 		(self waitForChangeWithin: left) ifFalse: [^aConditionBlock value]].
 	^true
+]
+
+{ #category : 'private' }
+Monitor >> takeBack: aBlock [
+	"Evaluate aBlock, which takes the monitor back for a waiter that an
+	 exception has cut out of its wait, and answer what it answers.  A
+	 signalException: of the active process while aBlock runs is raised
+	 where this returns, not inside it: Process>>deliver: finds a frame of
+	 this method on the stack it stops and lets it finish, as it lets an
+	 unwind block finish (Process>>deferringFrameFrom:).  A frame of its
+	 own so that the stop can tell it by its method, as it tells
+	 runUnwindBlock and detach:thenDo:.
+
+	 Bugs10 KERNB-2: the take-back waits for the mutex, for as long as
+	 the process inside the monitor stays there, and a second exception
+	 signalled into the waiter then was raised inside its wait's handler,
+	 which that handler's on:do: does not guard, and went to the caller's
+	 handler with the monitor not yet taken back.  A terminate is not put
+	 off: it unwinds out of here, and the waits' ifCurtailed: does what
+	 it does for a waiter terminated anywhere else in them."
+	^aBlock value
 ]
 
 { #category : 'private' }

@@ -734,6 +734,37 @@ Process >> unwindBlockInProgressFrom: aContext [
 ]
 
 { #category : '*Concurrency' }
+Process >> deferringFrameFrom: aContext [
+	"The OUTERMOST frame on my stack, from aContext down, that an
+	 exception signalled into me is to wait for -- one running an unwind
+	 block or a stop of my own (unwindBlockInProgressFrom:), or one of
+	 Monitor>>takeBack: -- or nil.  For deliver: alone; terminate lets
+	 only the first kind finish.
+
+	 Monitor>>takeBack: is a waiter, cut out of its wait by one
+	 exception, taking the monitor back before it lets that exception go
+	 on, and waiting for the mutex while it does.  A second exception
+	 delivered there was raised inside the first one's handler, which its
+	 on:do: does not guard, and reached the caller's handler with the
+	 monitor not taken back: the rest of the section ran holding nothing
+	 (Bugs10 KERNB-2).  Put off until takeBack: returns, it is raised
+	 with the monitor held, as the first one is.  Outermost, as for an
+	 unwind block: the take-back runs Mutex>>critical: and its ensure:,
+	 and an unwind block in progress inside it is part of finishing it;
+	 one outside it finishes it too."
+	| unwinding taking method ctx |
+	unwinding := self unwindBlockInProgressFrom: aContext.
+	method := Monitor compiledMethodAt: #takeBack:.
+	ctx := aContext.
+	[ctx isNil] whileFalse: [
+		ctx method == method ifTrue: [taking := ctx].
+		ctx := ctx sender].
+	taking isNil ifTrue: [^unwinding].
+	(unwinding isNil or: [unwinding hasSender: taking]) ifTrue: [^taking].
+	^unwinding
+]
+
+{ #category : '*Concurrency' }
 Process >> spliceTerminateUnder: aContext [
 	"Make aContext return into a frame that terminates the process
 	 running it, and that frame return to where aContext would have."
@@ -947,8 +978,10 @@ Process >> deliver: anException stoppedAt: where [
 	 Delivered into the middle of Mutex>>release, which is two sends, the
 	 exception's own unwind skipped the disarmed ensure: and the signal
 	 was never sent: a Mutex with an owner long gone, every later
-	 critical: on it blocked for ever."
-	unwinding := self unwindBlockInProgressFrom: suspendedContext.
+	 critical: on it blocked for ever.  A Monitor's take-back after an
+	 exception counts as an unwind block here (Bugs10 KERNB-2); see
+	 deferringFrameFrom:."
+	unwinding := self deferringFrameFrom: suspendedContext.
 	unwinding notNil ifTrue: [^self signal: anException after: unwinding waitingOn: where].
 	section := self criticalSectionFrom: suspendedContext stoppedAt: where.
 	section notNil ifTrue: [^self signal: anException leaving: section].
