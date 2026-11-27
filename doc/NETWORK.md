@@ -83,7 +83,11 @@ file system — with `Odbc`'s contract: the primitive **fails** when its
 arguments were wrong (a bug in `Socket`, and the fallback raises), answers
 **nil** when the operating system said no (`Socket class>>lastError` has its
 words), and answers **false** when a non-blocking call could not complete
-yet.
+yet. `lastError` and `lastErrno` are the asking *process*'s: the words are
+filed under the process that made the failing call, so a process moved to
+another worker between the failure and the question — any process can be,
+when a higher one is made ready — still raises its own failure's `NetError`
+and never another request's.
 
 Handles are small integers — a slot index under a generation counter — never
 descriptors, for the reason `st_odbc.h` gives: an image is written to disk

@@ -9049,6 +9049,82 @@ bugs10_sched10(void)
 }
 
 /*
+ *  Bugs10 FILES-2, sockets.  FILES-2's shape in the socket layer: the
+ *  words of a failed socket call were kept per worker thread and read by
+ *  Socket class>>check: with two more primitives, so a process preempted
+ *  in between raised a NetError with another process's words.  Six
+ *  processes each listen where they cannot, three times in four thousand
+ *  -- the odd ones on a port this probe holds, `Address already in use',
+ *  the even ones on 192.0.2.1, an address no host here has, `Cannot
+ *  assign requested address' -- beside FILES-2's three 1 ms timers at
+ *  userInterruptPriority, and every NetError must carry its own process's
+ *  words.  The words are filed under the process now.  Skipped where the
+ *  host lets a socket bind an address it does not have.  Before:
+ *  `sockets 24000 wrong 9' (and 12, 7).
+ */
+static void
+bugs10_files2_sockets(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-files2-sockets.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| done lock bad total stop held port foreign |\n"
+        "held := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 4.\n"
+        "port := held localPort.\n"
+        "foreign := [(ServerSocket listenOn: 0 address: '192.0.2.1' "
+        "backlog: 4) close. true] on: NetError do: [:e | e return: false].\n"
+        "foreign ifTrue: [held close. ^'binds a foreign address'].\n"
+        "done := Semaphore new. lock := Mutex new. stop := false.\n"
+        "bad := 0. total := 0.\n"
+        "1 to: 3 do: [:t | [[stop] whileFalse: [(Delay forMilliseconds: 1) "
+        "wait. 50 timesRepeat: [t * 3]]] forkAt: Processor "
+        "userInterruptPriority].\n"
+        "1 to: 6 do: [:id | [ | address want myBad myTotal text |\n"
+        "  address := id odd ifTrue: ['127.0.0.1'] ifFalse: ['192.0.2.1'].\n"
+        "  want := id odd ifTrue: ['in use'] ifFalse: ['assign'].\n"
+        "  myBad := 0. myTotal := 0.\n"
+        "  [1 to: 4000 do: [:k |\n"
+        "     text := nil.\n"
+        "     [(ServerSocket listenOn: port address: address backlog: 4) "
+        "close] on: NetError do: [:e | text := e messageText. "
+        "e return: nil].\n"
+        "     myTotal := myTotal + 1.\n"
+        "     (text notNil and: [(text indexOfSubCollection: want "
+        "startingAt: 1) > 0]) ifFalse: [myBad := myBad + 1]]]\n"
+        "   ensure: [lock critical: [bad := bad + myBad.\n"
+        "     total := total + myTotal]. done signal]] "
+        "forkAt: Processor userBackgroundPriority].\n"
+        "6 timesRepeat: [done wait].\n"
+        "stop := true. held close.\n"
+        "^'sockets ', total printString, ' wrong ', bad printString\n")
+        != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-2, sockets: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 3, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-2, sockets: could not run the server\n");
+    } else if (strstr(out, "==> 'binds a foreign address'")) {
+        printf("  skipped Bugs10 FILES-2, sockets: this host binds an "
+               "address it does not have\n");
+    } else
+        expect(out, "==> 'sockets 24000 wrong 0'",
+               "Bugs10 FILES-2, sockets every NetError's words are its own "
+               "process's");
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10004,6 +10080,7 @@ main(void)
     bugs10_sched11();
     bugs10_interp6();
     bugs10_sched10();
+    bugs10_files2_sockets();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

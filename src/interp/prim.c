@@ -3152,7 +3152,8 @@ static _Thread_local int    posix_errno;
  */
 enum {
     NOTE_FILE,
-    NOTE_ODBC
+    NOTE_ODBC,
+    NOTE_SOCKET                         /*  Bugs10 FILES-2, sockets  */
 };
 
 #define NOTES_MAX       256
@@ -8590,6 +8591,8 @@ net_result(long n)
     return OM_int_oop((st_int) n);
 }
 
+static int  net_command_run(st_int command);
+
 #endif  /*  ST_OM_MT  */
 
 static int
@@ -8637,6 +8640,55 @@ primitive_net_command(void)
         return 0;
     }
 #else
+    /*
+     *  What a command's failure said is filed under the process that made
+     *  it, and lastError and lastErrno read the asking process's entry
+     *  (Bugs10 FILES-2, sockets; see failure_note).  The socket layer kept
+     *  them per worker thread, and Socket class>>check: asks for them with
+     *  two more primitives after the one that answered nil: a process
+     *  preempted in between -- by the Delay timer, by another socket's
+     *  semaphore -- was resumed on another worker and raised a NetError
+     *  with that thread's last words, another process's refused bind or
+     *  unknown host, while Socket class>>lastError's comment promised the
+     *  failure "on THIS process".  The layer's own words are cleared
+     *  before each command, so a failure filed is exactly what that
+     *  command said; a command that says nothing leaves the process's
+     *  last failure as it was, which is what the thread's words did, and
+     *  costs a socket's every successful send and receive nothing.
+     */
+    {
+        failure_note    note;
+        const char     *text;
+        int             answered;
+
+        (void) a; (void) b; (void) c;
+        switch (command) {
+        case NET_CMD_LAST_ERROR:
+            note_recall(NOTE_SOCKET, &note);
+            return net_answer(string_from_c(note.text, strlen(note.text)));
+        case NET_CMD_LAST_ERRNO:
+            note_recall(NOTE_SOCKET, &note);
+            return net_answer(OM_int_oop((st_int) note.code));
+        }
+        NET_clear_error();
+        answered = net_command_run(command);
+        text = NET_last_error();
+        if (text[0])
+            note_failure(NOTE_SOCKET, NET_last_errno(), text, NULL);
+        return answered;
+    }
+#endif
+}
+
+#ifdef ST_OM_MT
+/*  Every command but the two that read what a failure said.  */
+static int
+net_command_run(st_int command)
+{
+    st_oop  c   = ST_stack_value(0);
+    st_oop  b   = ST_stack_value(1);
+    st_oop  a   = ST_stack_value(2);
+
     if (command != NET_CMD_AVAILABLE && ST_net_init() != 0)
         return net_answer(ST_NIL);
 
@@ -8644,15 +8696,6 @@ primitive_net_command(void)
 
     case NET_CMD_AVAILABLE:
         return net_answer(NET_available() ? ST_TRUE : ST_FALSE);
-
-    case NET_CMD_LAST_ERROR: {
-        const char *text = NET_last_error();
-
-        return net_answer(string_from_c(text, strlen(text)));
-    }
-
-    case NET_CMD_LAST_ERRNO:
-        return net_answer(OM_int_oop((st_int) NET_last_errno()));
 
     case NET_CMD_LISTEN: {
         char        host[256];
@@ -9017,8 +9060,8 @@ primitive_net_command(void)
     default:
         return 0;
     }
-#endif
 }
+#endif  /*  ST_OM_MT  */
 
 /*  ----------  The database  ----------
  *

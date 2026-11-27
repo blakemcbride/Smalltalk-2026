@@ -203,9 +203,23 @@ tracing(void)
  *  Per thread, because the failure a caller wants explained is the one
  *  their own call just had.  A shared last-error reports another worker's
  *  problem as yours, and only under load.
+ *
+ *  And per thread is only where a call leaves them: a Smalltalk process
+ *  asks for them with a second primitive, and between the two it can be
+ *  preempted and resumed on another worker, whose thread holds another
+ *  process's words.  So primitive 208 clears them before each command and
+ *  files what the command left under the process that made it (Bugs10
+ *  FILES-2, sockets; see prim.c's failure_note).
  */
 static _Thread_local int    last_errno;
 static _Thread_local char   last_text[256];
+
+void
+NET_clear_error(void)
+{
+    last_errno   = 0;
+    last_text[0] = '\0';
+}
 
 static void
 set_error(int code, const char *what)

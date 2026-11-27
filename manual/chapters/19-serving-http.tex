@@ -293,7 +293,8 @@ A real server puts the accept in a loop and forks the reply, which is what
 
 \ct{connectTo:port:} waits until the connection is made and raises
 \ct{NetError}, carrying the system's own words, if the host cannot be reached
-or refuses. A name that resolves to several addresses---\ct{localhost} is
+or refuses---the words of the failure its own process had, whichever worker
+the process has moved to since. A name that resolves to several addresses---\ct{localhost} is
 often \ct{::1} and then \ct{127.0.0.1}---is tried at each in turn, so a
 server listening on one of them is reached whichever the resolver names
 first. \ct{receiveUpTo:} answers what has arrived---at least one byte,

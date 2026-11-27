@@ -144,6 +144,14 @@ int         NET_available(void);
 const char *NET_last_error(void);
 int         NET_last_errno(void);
 
+/*
+ *  Forget the calling thread's last failure, so that what is there after
+ *  a call is that call's alone: primitive 208 clears it before each
+ *  command and files what is left under the process that made the call
+ *  (Bugs10 FILES-2, sockets).
+ */
+void        NET_clear_error(void);
+
 /*  ----------  Listening and connecting  ----------  */
 
 /*
