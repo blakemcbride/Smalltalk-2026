@@ -7465,6 +7465,99 @@ bugs10_net12(void)
 }
 
 /*
+ *  Bugs10 KERNB-4.  Pharo's Announcer kept suspendedCount, the prevented
+ *  set and the stored announcements right only because no process of its
+ *  own priority ran between a read and the store after it: eight workers
+ *  making balanced suspendAllWhile: calls left the count at 79, so every
+ *  later announce: went to nobody, and prevent:during: put back a set
+ *  taken before another worker's prevention began, which left that class
+ *  prevented for good.  The three are changed under a Mutex of the
+ *  announcer's own now (a local edit, pharo/Announcements-Core/
+ *  PROVENANCE.md).  The real Announcer is the pharo-announcements
+ *  profile's, so that image is built here.  Before: (99 0 0 1 ) or
+ *  thereabouts -- the count well above zero, nothing delivered after, and
+ *  the class still prevented.
+ */
+static void
+bugs10_kernb4(void)
+{
+    static char out[65536];
+    const char *image = fixture("bugs10-kernb4.im");
+    const char *setup = fixture("bugs10-kernb4-setup.st");
+    const char *race = fixture("bugs10-kernb4-race.st");
+    char        command[2048];
+    char        batch[2048];
+    char        changes[1024];
+    int         status;
+
+    snprintf(command, sizeof command,
+             "%s -bootstrap -profile profiles/pharo-announcements.profile "
+             "-startup \"$(cat %s)\" -o %s 2>&1", st2026, STARTUP, image);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-4: cannot build the pharo-announcements "
+               "image (exit %d)\n", status);
+        return;
+    }
+    if (write_file(setup,
+            "Object subclass: #Kernb4Sub instanceVariableNames: 'n' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+            "Kernb4Sub compile: 'got: a n := (n ifNil: [0]) + 1' classified: 'x'.\n"
+            "Kernb4Sub compile: 'n ^n ifNil: [0]' classified: 'x'.\n"
+            "Announcement subclass: #Kernb4Ann instanceVariableNames: '' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+            "^Kernb4Sub selectors size\n") != 0
+     || write_file(race,
+            "| a done s r |\n"
+            "r := OrderedCollection new. a := Announcer new. done := Semaphore new.\n"
+            "1 to: 8 do: [:w | [5000 timesRepeat: [a suspendAllWhile: [nil]]. "
+            "done signal] fork].\n"
+            "8 timesRepeat: [done wait].\n"
+            "r add: a suspendedCount.\n"
+            "s := Kernb4Sub new. a when: Kernb4Ann send: #got: to: s. "
+            "a announce: Kernb4Ann new. r add: s n.\n"
+            "a := Announcer new.\n"
+            "1 to: 8 do: [:w | [2000 timesRepeat: [a prevent: Kernb4Ann during: [nil]]. "
+            "done signal] fork].\n"
+            "8 timesRepeat: [done wait].\n"
+            "s := Kernb4Sub new. a when: Kernb4Ann send: #got: to: s. "
+            "a announce: Kernb4Ann new. r add: s n; add: a preventedAnnouncements size.\n"
+            "^r asArray\n") != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-4: cannot write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             setup, race);
+    if (write_file(BATCH, batch) != 0)
+        return;
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s "
+             "-serve %s -workers 8 \"$(cat %s)\" 2>&1", st2026, image, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-4: could not run the server\n");
+    } else {
+        expect(out, "contentsOfEntireFile ==> 2",
+               "Bugs10 KERNB-4 the probe subscriber has its two methods");
+        expect(out, "==> (0 1 1 0 )",
+               "Bugs10 KERNB-4 balanced suspensions and preventions leave "
+               "the announcer as it was");
+    }
+    snprintf(changes, sizeof changes, "%s.changes", image);
+    unlink(changes);
+    unlink(image);
+    unlink(setup);
+    unlink(race);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9233,6 +9326,7 @@ main(void)
     bugs9_om2();
     bugs10_kernb5();
     bugs10_net12();
+    bugs10_kernb4();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

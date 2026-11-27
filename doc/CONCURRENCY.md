@@ -529,6 +529,21 @@ The fix is **replicate**: the number goes into a copy of the template, made
 for the call and run with `withArgs:executeMethod:`
 (`lib/Kernel-Methods/ContextPart.extension.st`; the same test).
 
+And an object shared by design keeps its own state. Pharo's `Announcer` is
+the one object of Announcements-Core that every worker announces through,
+and its registry is guarded; its other three pieces of state were not
+(Bugs10 KERNB-4). `suspendAllWhile:` counts with a read and a store, and
+eight workers' balanced calls left the count at 79, after which every
+`announce:` went to nobody; `prevent:during:` put back a copy of the
+prevented set taken before another worker's prevention began, which left
+that class prevented for good; `suspendAllWhileStoring:` tested for its
+collection and then made one. The fix is **serialize**: a `Mutex` of the
+announcer's own around each read-modify-write and never around the block,
+the prevented set made afresh from the preventions in force and never
+changed once in place, so `announce:` reads it unlocked
+(`pharo/Announcements-Core/Announcer.class.st`, a local edit its
+`PROVENANCE.md` records; `bugs10_kernb4` in `tests/unit/test_serve_faults.c`).
+
 ## Six faults in the scheduler, found by the same audit
 
 The Delay and yield kernels did not fail in the library. They failed in

@@ -18,7 +18,10 @@ Class {
 		'registry',
 		'preventedAnnouncements',
 		'storedAnnouncements',
-		'suspendedCount'
+		'suspendedCount',
+		'lock',
+		'preventions',
+		'storingDepth'
 	],
 	#category : 'Announcements-Core-Base',
 	#package : 'Announcements-Core',
@@ -43,8 +46,12 @@ Announcer >> announce: anAnnouncement [
 			registry deliver: announcement.
 			announcement ]
 		ifTrue: [
-			storedAnnouncements ifNotNil: [
-				storedAnnouncements add: anAnnouncement ] ]
+			"Smalltalk-2026: under the lock, which suspendAllWhileStoring:
+			 holds to make and drop the collection; two workers adding at
+			 once lost one (Bugs10 KERNB-4).  See PROVENANCE.md."
+			lock critical: [
+				storedAnnouncements ifNotNil: [
+					storedAnnouncements add: anAnnouncement ] ] ]
 ]
 
 { #category : 'private' }
@@ -80,6 +87,14 @@ Announcer >> initialize [
 	super initialize.
 	registry := SubscriptionRegistry new.
 	suspendedCount := 0.
+	"Smalltalk-2026: the lock that suspendAllWhile:, prevent:during: and
+	 suspendAllWhileStoring: hold for their read-modify-writes, and the
+	 state they keep under it, made here rather than on first use, which
+	 would be a race of its own (Bugs10 KERNB-4).  See PROVENANCE.md."
+	lock := Mutex new.
+	preventions := OrderedCollection new.
+	preventedAnnouncements := AnnouncementSet new.
+	storingDepth := 0
 ]
 
 { #category : 'testing' }
@@ -98,11 +113,29 @@ Announcer >> prevent: anAnnouncementClass during: aBlock [
 	"This method allows one to ensure that an Announcement class or an AnnouncementSet will never be announced during the execution of a block.
 	One of the goal can be for example to allow to send messages that should announce something without doing the announcement multiple times while letting the other announcements pass throught."
 
-	| previousValue |
-	previousValue := self preventedAnnouncements copy.
+	"Smalltalk-2026: every prevention in force is kept in preventions, a
+	 class once for each prevent:during: still running, and
+	 preventedAnnouncements is made from it afresh, under the lock, as
+	 each one begins and ends.  Pharo's took a copy of the set, added
+	 the class to the set in place, and put the copy back at the end:
+	 right only while the preventions nest, which they do in one process
+	 and not across workers -- one ending put back a copy taken before
+	 another began, and that one's class stayed prevented for good, and
+	 an announce: on a third worker walked the set while it grew (Bugs10
+	 KERNB-4).  The set is never changed once it is in place, so announce:
+	 reads it with no lock.  See PROVENANCE.md."
+	| entered |
+	entered := false.
 	[
-	preventedAnnouncements := self preventedAnnouncements , anAnnouncementClass.
-	aBlock value ] ensure: [ preventedAnnouncements := previousValue ]
+	lock critical: [
+		preventions add: anAnnouncementClass.
+		preventedAnnouncements := AnnouncementSet withAll: preventions.
+		entered := true ].
+	aBlock value ] ensure: [
+		entered ifTrue: [
+			lock critical: [
+				preventions remove: anAnnouncementClass ifAbsent: [ nil ].
+				preventedAnnouncements := AnnouncementSet withAll: preventions ] ] ]
 ]
 
 { #category : 'accessing' }
@@ -138,31 +171,50 @@ Announcer >> subscriptionsForClass: subscriberClass [
 { #category : 'announce' }
 Announcer >> suspendAllWhile: aBlock [
 	"Returns the result of the block execution."
-	
-	suspendedCount := suspendedCount + 1.
-	^aBlock ensure: [ 
-		suspendedCount := suspendedCount - 1 ]
+
+	"Smalltalk-2026: the count is changed under the lock, and given back
+	 only by a call that took it.  Pharo's `suspendedCount :=
+	 suspendedCount + 1' is a read and a store, and two workers between
+	 the two lost one of them: 8 x 5,000 balanced calls left the count at
+	 79, isSuspended true for the rest of the image's life, and every
+	 later announce: delivered to nobody (Bugs10 KERNB-4).  See
+	 PROVENANCE.md."
+	| entered |
+	entered := false.
+	^ [
+	lock critical: [
+		suspendedCount := suspendedCount + 1.
+		entered := true ].
+	aBlock value ] ensure: [
+		entered ifTrue: [
+			lock critical: [ suspendedCount := suspendedCount - 1 ] ] ]
 ]
 
 { #category : 'announce' }
 Announcer >> suspendAllWhileStoring: aBlock [
-	| reentring |
 	" Suspend all the announcements, storing them in an OrderedCollection, then returns this collection"
 
-	reentring := storedAnnouncements isNotNil.
-
-	reentring ifFalse:[
-		storedAnnouncements := OrderedCollection new.
-	].
-
+	"Smalltalk-2026: the collection is made by the first of the calls in
+	 force and dropped by the last, counted in storingDepth under the
+	 lock.  Pharo's asked `storedAnnouncements isNotNil' and stored after
+	 it, so two workers starting together each made one and the
+	 announcements stored in the first were lost, and one finishing
+	 dropped the collection another was still storing into, which then
+	 answered nil (Bugs10 KERNB-4).  See PROVENANCE.md."
+	| stored entered |
+	entered := false.
 	[
-		self suspendAllWhile: aBlock.
-		^ storedAnnouncements.
-	] ensure:[
-		reentring ifFalse:[
-			storedAnnouncements := nil.
-		]
-	]
+	lock critical: [
+		storingDepth = 0 ifTrue: [ storedAnnouncements := OrderedCollection new ].
+		storingDepth := storingDepth + 1.
+		stored := storedAnnouncements.
+		entered := true ].
+	self suspendAllWhile: aBlock ] ensure: [
+		entered ifTrue: [
+			lock critical: [
+				storingDepth := storingDepth - 1.
+				storingDepth = 0 ifTrue: [ storedAnnouncements := nil ] ] ] ].
+	^ stored
 ]
 
 { #category : 'accessing' }
