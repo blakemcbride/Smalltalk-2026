@@ -8184,6 +8184,66 @@ bugs10_sched7(void)
 }
 
 /*
+ *  Bugs10 SCHED-11.  Two workers: a priority-4 process inside a key
+ *  derivation, a native call, is terminated by a priority-5 process
+ *  while a priority-3 process ticks on 5 ms Delays.  The terminator
+ *  waited inside primitive 231 for the call to return, in C, and its
+ *  worker ran nothing else -- the ticker, and the Delay timing process
+ *  with it, stopped for the rest of the call.  The terminator waits as a
+ *  process now, on a Delay, and the ticker goes on.  The terminated
+ *  process must still stop where its call returns, not run on to the
+ *  statement after it.  Before: 'stalled 1101 ended' (the remaining
+ *  length of the call).
+ */
+static void
+bugs10_sched11(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-sched11.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| p done stop gap last ticks fin r |\n"
+        "done := false. stop := false. gap := 0. ticks := 0.\n"
+        "fin := Semaphore new.\n"
+        "[[last := Time millisecondClockValue.\n"
+        "  [stop] whileFalse: [| now |\n"
+        "    (Delay forMilliseconds: 5) wait.\n"
+        "    now := Time millisecondClockValue.\n"
+        "    now - last > gap ifTrue: [gap := now - last].\n"
+        "    last := now. ticks := ticks + 1]] forkAt: 3.\n"
+        " p := [Crypto pbkdf2: 'password' salt: 'saltsaltsaltsalt'\n"
+        "   iterations: 4000000. done := true] forkAt: 4.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " p terminate.\n"
+        " (Delay forMilliseconds: 100) wait.\n"
+        " stop := true.\n"
+        " fin signal] forkAt: 5.\n"
+        "fin wait.\n"
+        "r := gap < 250 ifTrue: ['ticked'] ifFalse: ['stalled ', gap printString].\n"
+        "^r, (done ifTrue: [' ran on'] ifFalse: [' ended'])\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-11: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-11: could not run the server\n");
+    } else
+        expect(out, "==> 'ticked ended'",
+               "Bugs10 SCHED-11 a stop of a process in a native call waits"
+               " as a process");
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -9120,6 +9180,7 @@ main(void)
     bugs10_files9();
     bugs10_sched5();
     bugs10_sched7();
+    bugs10_sched11();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

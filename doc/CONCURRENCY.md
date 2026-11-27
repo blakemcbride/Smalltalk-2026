@@ -625,7 +625,14 @@ the shape of each is the argument for it:
   wait a moment if some row names it, or -- neither -- conclude. The
   conclusion is sound because the exits are closed, and it is what
   `terminate`, `suspend` and `signalException:` in `lib/Concurrency` go on
-  from. The wait has one exception: a worker inside `primDetach:` never
+  from. The moment is a scheduling instant and no more (Bugs10 SCHED-11):
+  a worker inside a native call -- a database query, a key derivation --
+  reaches no bytecode until the call returns, and a stopper waiting for
+  it in the primitive held its own worker as long, running nothing else,
+  the Delay timing process included. So when the row's worker is in a
+  native call, or the wait passes five milliseconds, the stopper lets go
+  of the name and the hold and answers 6, and waits on a Delay as for a
+  held process (below). The wait has one exception: a worker inside `primDetach:` never
   reaches the bytecode it would be parked at, so two processes detaching
   each other would wait for each other for ever (Bugs6 SCHED-1). A caller
   whose own process is named, and whose target has the lower oop, gives

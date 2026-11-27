@@ -730,6 +730,17 @@ SCHED_set_idle_hook(void (*hook)(void))
  *                returns
  *
  *  written by the owning worker; read by a wake choosing whom to ask.
+ *
+ *  And word from a stopper (Bugs10 SCHED-11):
+ *
+ *      stop_wanted  a process in this worker's hands that a stopper has
+ *                   stopped waiting for in primitive 231 -- a native call
+ *                   away from its next bytecode, or past DETACH_WAIT_NS --
+ *                   and will ask for again; at that bytecode the worker
+ *                   waits a moment for the stopper (wait_for_a_stopper)
+ *
+ *  written by the stopper, with `look' raised after it; taken back by the
+ *  owning worker by an exchange.
  */
 typedef struct {
     st_atomic_ptr   held;
@@ -738,6 +749,7 @@ typedef struct {
     st_atomic_int   priority;
     st_atomic_int   look;
     st_atomic_int   native;
+    st_atomic_ptr   stop_wanted;
 } st_hands;
 
 static st_hands     hands[ST_MAX_INTERPRETERS];
@@ -761,6 +773,7 @@ clear_hands(st_hands *h)
     ST_store_release(&h->taken,   (uintptr_t) ST_OOP_INVALID);
     ST_store_relaxed(&h->priority, 0);
     ST_store_seq(&h->native, 0);
+    ST_store_release(&h->stop_wanted, (uintptr_t) ST_OOP_INVALID);
     if (ST_exchange_acq_rel(&h->look, 0) != 0)
         ST_fetch_sub_acq_rel(&look_count, 1);
 }
@@ -3187,6 +3200,42 @@ highest_ready_priority(void)
 }
 
 /*
+ *  A stopper left word here (Bugs10 SCHED-11; see leave_word_to_stop):
+ *  it gave up waiting in primitive 231 for this worker to reach a
+ *  bytecode -- it was inside a native call, or longer than a scheduling
+ *  instant -- and will name the process again in a millisecond.  The
+ *  process is not to run on past here meanwhile, as it would not have
+ *  had the stopper waited, so the worker waits for the name, polling the
+ *  safepoint, and the caller then parks the process as it parks any
+ *  named one.  Bounded, for a stopper that was itself stopped, or cannot
+ *  get a worker to run on: the process then goes on, and is caught at a
+ *  later bytecode if the stopper does come back.
+ */
+#define STOPPER_WAIT_NS     (20 * 1000000)
+
+static void
+wait_for_a_stopper(void)
+{
+    st_hands   *h = my_hands();
+    st_oop      wanted;
+    int64_t     until;
+
+    if (!h || (st_oop) ST_load_relaxed(&h->stop_wanted) == ST_OOP_INVALID)
+        return;
+    wanted = (st_oop) ST_exchange_acq_rel(&h->stop_wanted,
+                                          (uintptr_t) ST_OOP_INVALID);
+    if (!((!disowned && wanted == SCHED_active_process())
+       || (new_process_waiting && wanted == new_process)))
+        return;
+    until = ST_time_monotonic_ns() + STOPPER_WAIT_NS;
+    while (!is_named(wanted) && !SCHED_stop_requested()
+        && ST_time_monotonic_ns() < until) {
+        WORKER_poll();
+        ST_sleep_ns(20000);
+    }
+}
+
+/*
  *  Another worker made ready a process that outranks this one's, and
  *  asked this worker to look (SCHED-10, ask_a_lower_worker_to_look): if
  *  a ready list above this process's priority still holds something --
@@ -3203,6 +3252,7 @@ take_a_look(void)
 
     if (!take_back_look())
         return;
+    wait_for_a_stopper();
     /*
      *  A worker handed a switch of its own since it was asked passes the
      *  ask on, for the highest process ready (Bugs10 SCHED-1).  It used to
@@ -3278,6 +3328,10 @@ SCHED_leave_native(void)
     if (!h)
         return;
     ST_store_release(&h->native, 0);
+    /*  Word from a stopper whose look went to the call's way in, passed
+     *  on there: look again, to wait for it (Bugs10 SCHED-11).  */
+    if ((st_oop) ST_load_acquire(&h->stop_wanted) != ST_OOP_INVALID)
+        SCHED_look_at_ready_lists();
     if (disowned || new_process_waiting)
         return;
     active   = SCHED_active_process();
@@ -4379,8 +4433,10 @@ SCHED_end_active(void)
  *          another worker's detach and gave way to it (below).  The
  *          caller yields and asks again, if it ever runs again
  *      6   nothing was done: another stopper holds the receiver (the
- *          held table above) and has not let go, or the table is full.
- *          The caller yields and asks again
+ *          held table above) and has not let go, or the table is full;
+ *          or the worker running it is inside a native call, or has not
+ *          parked it within DETACH_WAIT_NS (Bugs10 SCHED-11).  The
+ *          caller waits a millisecond on a Delay and asks again
  *
  *  and in every case but 4, 5 and 6 the receiver is afterwards parked,
  *  on no list, in nobody's hands, with its suspendedContext where it
@@ -4443,6 +4499,69 @@ must_give_way(st_oop process)
 }
 
 /*
+ *  Bugs10 SCHED-11.  The wait for a worker to park the process at its
+ *  next bytecode is a microsecond for a worker that is interpreting.  A
+ *  worker inside a native call -- SQLExecute, a name lookup, a key
+ *  derivation -- reaches its next bytecode when the call returns, and the
+ *  stopper waited for it here, in C, sleeping a microsecond at a time:
+ *  its own worker reached no bytecode either, so nothing else ran on it,
+ *  of any priority, the Delay timing process included.  A terminate at
+ *  300 ms of a 3 s key derivation on two workers kept its terminator in
+ *  this loop for 2,975 ms, a priority-3 process on 5 ms Delays went
+ *  2,978 ms without a tick, and the sleeps cost a sixth of a core in the
+ *  kernel; a watchdog stopping a request stuck in a slow query turned one
+ *  blocked worker into two.  Nothing can stop a native call, so the stop
+ *  itself still waits for it -- but as a process: the stopper lets go of
+ *  the name and the hold and answers 6, and stopTakingFromSemaphore:
+ *  thenDo: waits a millisecond on a Delay and asks again, as it does for
+ *  a process another stopper holds.
+ *
+ *  And the plain wait is bounded the same way, for whatever else keeps a
+ *  worker from its next bytecode for longer than a scheduling instant --
+ *  a long primitive, a collection the stopper is parked for: past
+ *  DETACH_WAIT_NS the stopper answers 6 and waits as a process.
+ *
+ *  Unnamed, the process would run on from its next bytecode -- past the
+ *  call, into whatever it did next, a commit -- until the stopper's next
+ *  try named it; named, it stops there.  So the stopper leaves word in
+ *  the row (stop_wanted) and raises the row's look, and the worker,
+ *  at that next bytecode, waits up to STOPPER_WAIT_NS for the stopper
+ *  to name the process again (wait_for_a_stopper), then parks it as it
+ *  parks any named process.  A stopper that never comes back costs that
+ *  wait once.
+ */
+#define DETACH_WAIT_NS      (5 * 1000000)
+
+/*
+ *  If the worker with `process' in hand is inside a native call -- or
+ *  whatever it is doing, when `force' -- leave word for it to wait for
+ *  the stopper at its next bytecode, and answer 1; otherwise 0.
+ */
+static int
+leave_word_to_stop(st_oop process, int force)
+{
+    unsigned    i;
+
+    if (!OM_is_present(process))
+        return 0;
+    for (i = 0; i < ST_MAX_INTERPRETERS; ++i) {
+        st_hands   *h = &hands[i];
+
+        if ((st_oop) ST_load_acquire(&h->taken)   != process
+         && (st_oop) ST_load_acquire(&h->nominee) != process
+         && (st_oop) ST_load_acquire(&h->held)    != process)
+            continue;
+        if (!force && !ST_load_acquire(&h->native))
+            return 0;
+        ST_store_release(&h->stop_wanted, (uintptr_t) process);
+        if (ST_exchange_acq_rel(&h->look, 1) == 0)
+            ST_fetch_add_acq_rel(&look_count, 1);
+        return 1;
+    }
+    return 0;
+}
+
+/*
  *  Give a Semaphore's excess signals to the processes on its list, as the
  *  signals would have been given had they found them.
  *
@@ -4494,6 +4613,7 @@ SCHED_primitive_detach(void)
     int     seen_in_hands = 0;
     st_oop  taken_off = ST_NIL;     /*  counted while held here  */
     st_oop  left_on = ST_NIL;       /*  the same, for a Semaphore it is left on  */
+    int64_t waited_from = 0;        /*  when a wait began (SCHED-11)  */
 
     if (!OM_is_object(process) || !OM_pointer_bit(process)
      || OM_fetch_word_length(process) <= ST_PROCESS_MY_LIST)
@@ -4547,9 +4667,22 @@ SCHED_primitive_detach(void)
             ST_push(OM_int_oop(5));
             return 1;
         }
+        /*
+         *  Each slot is another detach waiting, and is let go within
+         *  DETACH_WAIT_NS; past that, wait as a process (Bugs10 SCHED-11).
+         */
+        if (waited_from == 0)
+            waited_from = ST_time_monotonic_ns();
+        else if (ST_time_monotonic_ns() - waited_from > DETACH_WAIT_NS) {
+            unhold_process(process);
+            ST_pop_n(2);
+            ST_push(OM_int_oop(6));
+            return 1;
+        }
         WORKER_poll();
         ST_sleep_ns(1000);
     }
+    waited_from = 0;
     for (;;) {
         st_oop  list = OM_fetch_pointer(ST_PROCESS_MY_LIST, process);
 
@@ -4616,6 +4749,19 @@ SCHED_primitive_detach(void)
             seen_in_hands = 1;
             if (must_give_way(process)) {
                 where = 5;
+                break;
+            }
+            /*
+             *  Not for a worker that is a native call away from its next
+             *  bytecode, nor for longer than a scheduling instant: leave
+             *  word, let go and answer 6, and the stopper waits on a Delay
+             *  and asks again (Bugs10 SCHED-11; see leave_word_to_stop).
+             */
+            if (waited_from == 0)
+                waited_from = ST_time_monotonic_ns();
+            if (leave_word_to_stop(process, ST_time_monotonic_ns() - waited_from
+                                            > DETACH_WAIT_NS)) {
+                where = 6;
                 break;
             }
             WORKER_poll();
