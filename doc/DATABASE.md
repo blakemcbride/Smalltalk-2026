@@ -311,7 +311,11 @@ a diagnostic useful:
 - The primitive **succeeds and answers nil** when the *database* said no. That
   is not a bug, it is news, and `Odbc class>>lastError` carries the driver's own
   words, SQLSTATE and all; `Odbc class>>lastState` answers the SQLSTATE on its
-  own, and the `DbError` raised for the failure carries it as `sqlState`.
+  own, and the `DbError` raised for the failure carries it as `sqlState`. Both
+  are the asking *process*'s: the words are filed under the process that made
+  the call, so a process moved to another worker between the failure and the
+  question — any process can be, when a higher one is made ready — still reads
+  its own failure and never another request's.
 
 A command that produces no value — a bind, an execute, a commit, a rollback,
 setting autocommit, read-only or the schema — answers `true` or `false` instead,

@@ -526,7 +526,9 @@ The category can be read without knowing ODBC, a second driver could be put
 underneath without touching anything above it, and there is exactly one file
 to look in when a database does something a database should not.
 
-A \ct{DbError} carries the driver's own text, \ctp{SQLSTATE} and all. There is
+A \ct{DbError} carries the driver's own text, \ctp{SQLSTATE} and all---the
+text of the failure its own process had, whichever worker the process has
+moved to since. There is
 no hierarchy of database error classes, because the useful distinction is not
 between kinds of refusal---a caller almost never wants to handle a constraint
 violation and not a deadlock---but between what the driver said and anything

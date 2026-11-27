@@ -7810,6 +7810,109 @@ bugs10_sched2(void)
 }
 
 /*
+ *  Bugs10 FILES-2.  A failed ODBC call's words, and a failed file
+ *  primitive's errno, were kept per worker THREAD and asked for by a
+ *  second primitive: a process preempted between the two -- three 1 ms
+ *  timers at userInterruptPriority on three workers do it -- read another
+ *  thread's, the words of whichever process last failed there.  Six
+ *  processes each query a table of their own name that does not exist,
+ *  then six each open a directory or a missing file of their own, and
+ *  every error must name what its own process did.  The words are filed
+ *  under the process now.  The database half is skipped where there is
+ *  no SQLITE3 driver.  Before: 'db 6000 wrong 56; files 30000 wrong 14'
+ *  (and 58, 18).
+ */
+static void
+bugs10_files2(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-files2.st");
+    const char *db    = fixture("bugs10-files2-j");
+    const char *dir   = fixture("bugs10-files2-dir");
+    const char *gone  = fixture("bugs10-files2-nosuch");
+    char        text[8192];
+    char        batch[512];
+    char        path[1024];
+    int         status;
+    int         i;
+
+    mkdir(dir, 0755);
+    snprintf(text, sizeof text,
+        "| done lock dbBad dbTotal fBad fTotal stop c |\n"
+        "c := [DbConnection open: 'DRIVER=SQLITE3;Database=%s0;'] "
+        "on: Error do: [:e | nil].\n"
+        "c isNil ifFalse: [c close].\n"
+        "done := Semaphore new. lock := Mutex new. stop := false.\n"
+        "dbBad := 0. dbTotal := 0. fBad := 0. fTotal := 0.\n"
+        "1 to: 3 do: [:t | [[stop] whileFalse: [(Delay forMilliseconds: 1) "
+        "wait. 50 timesRepeat: [t * 3]]] forkAt: Processor "
+        "userInterruptPriority].\n"
+        "c isNil ifFalse: [\n"
+        " 1 to: 6 do: [:id | [ | db name myBad myTotal text |\n"
+        "  name := 'nosuch_', id printString, '_x'. myBad := 0. "
+        "myTotal := 0.\n"
+        "  [db := DbConnection open: 'DRIVER=SQLITE3;Database=%s', "
+        "id printString, ';'.\n"
+        "   1 to: 1000 do: [:k |\n"
+        "     text := nil.\n"
+        "     [db fetchAll: 'select * from ', name] on: DbError do: [:e |\n"
+        "       text := e messageText. e return: nil].\n"
+        "     myTotal := myTotal + 1.\n"
+        "     (text notNil and: [(text indexOfSubCollection: name "
+        "startingAt: 1) > 0]) ifFalse: [myBad := myBad + 1]].\n"
+        "   db close] ensure: [lock critical: [dbBad := dbBad + myBad.\n"
+        "     dbTotal := dbTotal + myTotal]. done signal]] "
+        "forkAt: Processor userBackgroundPriority].\n"
+        " 6 timesRepeat: [done wait]].\n"
+        "1 to: 6 do: [:id | [ | path want myBad myTotal text |\n"
+        "  path := id odd ifTrue: ['%s'] ifFalse: ['%s', id printString].\n"
+        "  want := id odd ifTrue: ['directory'] ifFalse: ['No such file'].\n"
+        "  myBad := 0. myTotal := 0.\n"
+        "  [1 to: 5000 do: [:k |\n"
+        "     text := nil.\n"
+        "     [FileStream oldFileNamed: path] on: Error do: [:e |\n"
+        "       text := e messageText. e return: nil].\n"
+        "     myTotal := myTotal + 1.\n"
+        "     (text notNil and: [(text indexOfSubCollection: want "
+        "startingAt: 1) > 0]) ifFalse: [myBad := myBad + 1]]]\n"
+        "   ensure: [lock critical: [fBad := fBad + myBad.\n"
+        "     fTotal := fTotal + myTotal]. done signal]] "
+        "forkAt: Processor userBackgroundPriority].\n"
+        "6 timesRepeat: [done wait].\n"
+        "stop := true.\n"
+        "^(c isNil ifTrue: ['no sqlite driver'] ifFalse: ['db ', "
+        "dbTotal printString, ' wrong ', dbBad printString]), '; files ', "
+        "fTotal printString, ' wrong ', fBad printString\n",
+        db, db, dir, gone);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-2: could not write the probe\n");
+        rmdir(dir);
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 3, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-2: could not run the server\n");
+    } else if (strstr(out, "==> 'no sqlite driver; files 30000 wrong 0'")) {
+        printf("  skipped Bugs10 FILES-2's database half: no SQLITE3 driver\n");
+    } else
+        expect(out, "==> 'db 6000 wrong 0; files 30000 wrong 0'",
+               "Bugs10 FILES-2 every failure's words are its own process's");
+    unlink(probe);
+    for (i = 0; i <= 6; ++i) {
+        snprintf(path, sizeof path, "%s%d", db, i);
+        unlink(path);
+    }
+    rmdir(dir);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8741,6 +8844,7 @@ main(void)
     bugs10_om7();
     bugs10_sched1();
     bugs10_sched2();
+    bugs10_files2();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

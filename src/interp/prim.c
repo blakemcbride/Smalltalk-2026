@@ -2981,15 +2981,183 @@ st_dir_close(st_dir *d)
  *  the socket layer and the ODBC layer already do, for the same reason:
  *  the failure a caller wants explained is the one its own call just had.
  *
- *  Per thread and not per Process, which is a real difference only for a
- *  process that moves to another worker between the failure and the read.
- *  It moves only when it is parked, and nothing between the two parks it
- *  -- a preemption there is possible and would answer that worker's last
- *  errno, which is the same wrong text as before but once in a great many
- *  runs instead of every time.  Carrying the errno in the Process would
- *  close that too, at the price of a field the 1983 Process does not have.
+ *  Per thread was not enough, and it is per Process now (Bugs10 FILES-2):
+ *  see failure_note below.  A process that is preempted between the
+ *  failure and the read -- a timer or a socket's semaphore making a
+ *  higher process ready -- goes back on its ready list and is taken by
+ *  whichever worker is free, and read that worker's errno: 48 file errors
+ *  of 48,000 gave another process's reason beside three 1 ms timers on
+ *  three workers.  This thread-local is only where a primitive puts the
+ *  errno while it works; set_posix_errno files it under the process.
  */
 static _Thread_local int    posix_errno;
+
+/*
+ *  ----------  What a failure said, per Process  ----------
+ *
+ *  The file layer (primitive 132) and the ODBC layer (primitive 129,
+ *  commands 1 and 33) each say why a call failed through a SECOND primitive,
+ *  sent a few bytecodes after the first answered nil or false.  The words
+ *  were kept per worker thread, which is right only while the process
+ *  stays on its thread, and it does not: a higher process made ready
+ *  between the two -- the Delay timer, a socket's semaphore -- puts the
+ *  running one back on its ready list at the next bytecode, and any idle
+ *  worker takes it (Bugs08 SCHED-10).  It then asked ANOTHER thread, and
+ *  read the words of whichever process last failed there: 129 DbErrors of
+ *  15,000 named another process's table, on three workers beside three
+ *  1 ms timers, and RestServer puts a DbError's text in its reply, so one
+ *  client's data could be another's error (Bugs10 FILES-2).
+ *
+ *  So the words are filed under the process that failed, keyed by its
+ *  oop, and the second primitive reads the entry of the process asking.
+ *  An entry lives until that process's next call of the same layer
+ *  replaces or clears it.  A process that fails and dies leaves its entry
+ *  behind; the table is bounded, and when it is full the oldest-placed
+ *  entry is given up, which costs a process that has failed and not yet
+ *  asked -- one of 256 at once -- its words and nothing else.  An entry
+ *  whose process has died and whose oop is reused could be read by the
+ *  new process only if it asked why a call failed before making one.
+ *
+ *  A spin lock and not a mutex: it is held for a search of the table and
+ *  a copy of one entry, it needs no making, and it is never held across
+ *  anything that can wait.
+ */
+enum {
+    NOTE_FILE,
+    NOTE_ODBC
+};
+
+#define NOTES_MAX       256
+#define NOTE_TEXT_MAX   1024
+
+typedef struct {
+    st_oop  process;                    /*  ST_OOP_INVALID: a free entry  */
+    int     kind;
+    int     code;
+    char    state[6];
+    char    text[NOTE_TEXT_MAX];
+} failure_note;
+
+static failure_note     notes[NOTES_MAX];
+static unsigned         notes_used;     /*  entries ever handed out  */
+static unsigned         notes_victim;   /*  the next to give up when full  */
+static st_atomic_int    notes_held;     /*  entries with a process  */
+static st_atomic_int    notes_spin;
+
+static void
+notes_lock(void)
+{
+    for (;;) {
+        int     expected = 0;
+
+        if (ST_cas_strong(&notes_spin, &expected, 1))
+            return;
+        ST_thread_yield();
+    }
+}
+
+static void
+notes_unlock(void)
+{
+    ST_store_release(&notes_spin, 0);
+}
+
+/*  Under the lock.  */
+static failure_note *
+note_of(st_oop process, int kind)
+{
+    unsigned    i;
+
+    for (i = 0; i < notes_used; ++i)
+        if (notes[i].process == process && notes[i].kind == kind)
+            return &notes[i];
+    return NULL;
+}
+
+/*
+ *  File what the running process's call of the layer `kind' said.  Not
+ *  from inside a native region: the process is asked of the scheduler.
+ */
+static void
+note_failure(int kind, int code, const char *text, const char *state)
+{
+    st_oop          process = SCHED_active_process();
+    failure_note   *n;
+
+    notes_lock();
+    n = note_of(process, kind);
+    if (!n) {
+        unsigned    i;
+
+        for (i = 0; i < notes_used && !n; ++i)
+            if (notes[i].process == ST_OOP_INVALID)
+                n = &notes[i];
+        if (!n && notes_used < NOTES_MAX)
+            n = &notes[notes_used++];
+        if (n)
+            ST_fetch_add_acq_rel(&notes_held, 1);
+        else
+            n = &notes[notes_victim++ % NOTES_MAX];
+    }
+    n->process = process;
+    n->kind    = kind;
+    n->code    = code;
+    snprintf(n->text, sizeof n->text, "%s", text ? text : "");
+    snprintf(n->state, sizeof n->state, "%s", state ? state : "");
+    notes_unlock();
+}
+
+/*  The running process's call of `kind' succeeded: it has nothing to say. */
+static void
+note_success(int kind)
+{
+    st_oop          process;
+    failure_note   *n;
+
+    if (ST_load_acquire(&notes_held) == 0)
+        return;
+    process = SCHED_active_process();
+    notes_lock();
+    n = note_of(process, kind);
+    if (n) {
+        n->process = ST_OOP_INVALID;
+        ST_fetch_sub_acq_rel(&notes_held, 1);
+    }
+    notes_unlock();
+}
+
+/*
+ *  A copy of what the running process's last call of `kind' said, into
+ *  `out'; 0 when it said nothing (out is then cleared).
+ */
+static int
+note_recall(int kind, failure_note *out)
+{
+    st_oop          process = SCHED_active_process();
+    failure_note   *n;
+    int             found = 0;
+
+    memset(out, 0, sizeof *out);
+    notes_lock();
+    n = note_of(process, kind);
+    if (n) {
+        *out  = *n;
+        found = 1;
+    }
+    notes_unlock();
+    return found;
+}
+
+/*
+ *  A file primitive's failure: the errno for this thread's primitive and
+ *  for the process's primitive 132 (Bugs10 FILES-2).
+ */
+static void
+set_posix_errno(int code)
+{
+    posix_errno = code;
+    note_failure(NOTE_FILE, code, NULL, NULL);
+}
 
 /*  See prim.h, and st_replace_carrying_lock.  Never set on Windows.  */
 int ST_changes_lock_fd = -1;
@@ -3380,7 +3548,7 @@ posix_settle_held(int fd)
     int64_t     landing = posix_release_held(fd, &page, &at_offset);
 
     if (landing < 0) {
-        posix_errno = errno;
+        set_posix_errno(errno);
         return -1;
     }
     if (landing > 0 && landing != believed
@@ -3448,7 +3616,7 @@ c_from_string(st_oop s, char *out, size_t max)
     uint32_t    i;
 
     if (!OM_is_object(s) || OM_pointer_bit(s)) {
-        posix_errno = EINVAL;
+        set_posix_errno(EINVAL);
         return 0;
     }
     n = OM_fetch_byte_length(s);
@@ -3459,14 +3627,14 @@ c_from_string(st_oop s, char *out, size_t max)
      *  bytes got when the buffers were 1,024 (Bugs6 FILES-10).
      */
     if (n >= max) {
-        posix_errno = ENAMETOOLONG;
+        set_posix_errno(ENAMETOOLONG);
         return 0;
     }
     for (i = 0; i < n; ++i) {
         uint8_t     byte = OM_fetch_byte(i, s);
 
         if (byte == 0) {
-            posix_errno = EINVAL;
+            set_posix_errno(EINVAL);
             return 0;
         }
         out[i] = (char) byte;
@@ -3529,7 +3697,7 @@ posix_own(int fd, st_oop file)
         return fd;
     if (fd >= POSIX_MAX_FD) {           /*  further than we can vouch for  */
         (void) st_file_close(fd);
-        posix_errno = EMFILE;
+        set_posix_errno(EMFILE);
         return -1;
     }
     size = st_file_size(fd);
@@ -3644,7 +3812,7 @@ posix_fd_for(st_oop file, int for_writing)
             errno = first;
     }
     if (fd < 0) {
-        posix_errno = errno;
+        set_posix_errno(errno);
         return -1;
     }
     if (posix_own(fd, file) < 0)
@@ -3774,7 +3942,7 @@ primitive_file_command(void)
             if (fd >= 0)
                 answer = ST_FALSE;
             else
-                posix_errno = errno;
+                set_posix_errno(errno);
             answer = ST_FALSE;
             break;
         }
@@ -3797,7 +3965,7 @@ primitive_file_command(void)
         if (fd >= 0) {
             closed = st_file_close(fd);
             if (closed != 0)
-                posix_errno = errno;
+                set_posix_errno(errno);
             posix_disown(fd);
         }
         posix_forget(file);     /*  a stale number too (Bugs6 FILES-2)  */
@@ -3822,7 +3990,7 @@ primitive_file_command(void)
         int64_t size = fd < 0 ? -1 : st_file_size(fd);
 
         if (size < 0) {
-            posix_errno = errno;
+            set_posix_errno(errno);
             answer = ST_FALSE;
             break;
         }
@@ -3838,7 +4006,7 @@ primitive_file_command(void)
         int64_t when = fd < 0 ? -1 : st_file_mtime(fd);
 
         if (when < 0) {
-            posix_errno = errno;
+            set_posix_errno(errno);
             answer = ST_FALSE;
             break;
         }
@@ -3919,7 +4087,7 @@ primitive_file_command(void)
          *  where read: takes the words it raises with.
          */
         if (got < 0) {
-            posix_errno = errno;
+            set_posix_errno(errno);
             return 0;
         }
         room = OM_fetch_byte_length(buffer);
@@ -4089,7 +4257,7 @@ primitive_file_command(void)
                      *  this command's to report.
                      */
                     if (landing < 0 && kept) {
-                        posix_errno = errno;
+                        set_posix_errno(errno);
                         ST_store_relaxed(&fd_believed[fd], end);
                         ST_store_relaxed(&fd_end_ours[fd], 1);
                         ST_store_relaxed(&fd_page[fd], (int) n);
@@ -4170,7 +4338,7 @@ primitive_file_command(void)
                 }
             }
             if (failed) {
-                posix_errno = errno;
+                set_posix_errno(errno);
                 answer = ST_FALSE;
                 break;
             }
@@ -4273,7 +4441,7 @@ primitive_file_command(void)
             }
         }
         if (st_file_truncate(fd, end) != 0) {
-            posix_errno = errno;
+            set_posix_errno(errno);
             answer = ST_FALSE;
             break;
         }
@@ -4337,7 +4505,7 @@ primitive_directory_command(void)
             return 0;
         answer = st_file_unlink(a) == 0 ? ST_TRUE : ST_FALSE;
         if (answer == ST_FALSE)
-            posix_errno = errno;
+            set_posix_errno(errno);
         break;
 
     case 2:                                     /*  rename arg2 to arg1  */
@@ -4349,7 +4517,7 @@ primitive_directory_command(void)
             return 0;
         answer = st_rename_noreplace(a, b) == 0 ? ST_TRUE : ST_FALSE;
         if (answer == ST_FALSE)
-            posix_errno = errno;
+            set_posix_errno(errno);
         break;
 
     case 7:                                     /*  arg2 replaces arg1  */
@@ -4370,7 +4538,7 @@ primitive_directory_command(void)
             return 0;
         answer = st_replace_carrying_lock(a, b) == 0 ? ST_TRUE : ST_FALSE;
         if (answer == ST_FALSE)
-            posix_errno = errno;
+            set_posix_errno(errno);
         break;
 
     case 8:                                     /*  lock arg1 as ours  */
@@ -4382,7 +4550,7 @@ primitive_directory_command(void)
             return 0;
         answer = st_take_changes_lock(a) == 0 ? ST_TRUE : ST_FALSE;
         if (answer == ST_FALSE)
-            posix_errno = errno;
+            set_posix_errno(errno);
         break;
 
     case 3: {                                   /*  the names  */
@@ -4402,7 +4570,7 @@ primitive_directory_command(void)
             path = a;
         }
         if (!st_dir_open(&dir, path)) {
-            posix_errno = errno;
+            set_posix_errno(errno);
             return 0;
         }
         /*
@@ -4733,9 +4901,13 @@ primitive_snapshot(void)
 static int
 primitive_last_error(void)
 {
+    failure_note    note;
+
+    /*  This process's, wherever it failed (Bugs10 FILES-2).  */
+    note_recall(NOTE_FILE, &note);
     ST_pop_n(0);
     ST_pop_n(1);
-    ST_push(OM_int_oop((st_int) posix_errno));
+    ST_push(OM_int_oop((st_int) note.code));
     return 1;
 }
 
@@ -9152,14 +9324,24 @@ odbc_value_object(const st_odbc_value *value)
     return ST_NIL;
 }
 
+static int odbc_command_run(st_int command);
+
+/*
+ *  Primitive 129.  What a command's failure said is filed under the
+ *  process that made it, and lastError and lastState read the asking
+ *  process's entry (Bugs10 FILES-2; see failure_note).  Each command
+ *  starts with nothing said, so the entry is exactly what that command
+ *  left: its failure's words, or none -- "every call starts by clearing
+ *  it", as Odbc class>>lastState says.
+ */
 static int
 primitive_odbc_command(void)
 {
-    st_oop  c   = ST_stack_value(0);
-    st_oop  b   = ST_stack_value(1);
-    st_oop  a   = ST_stack_value(2);
-    st_oop  cmd = ST_stack_value(3);
-    st_int  command;
+    st_oop          cmd = ST_stack_value(3);
+    st_int          command;
+    failure_note    note;
+    int             answered;
+    const char     *text;
 
     if (!OM_is_int(cmd))
         return 0;
@@ -9170,18 +9352,34 @@ primitive_odbc_command(void)
     case ODBC_AVAILABLE:
         return odbc_answer(ST_odbc_available() ? ST_TRUE : ST_FALSE);
 
-    case ODBC_LAST_ERROR: {
-        const char *text = ST_odbc_last_error();
+    case ODBC_LAST_ERROR:
+        note_recall(NOTE_ODBC, &note);
+        return odbc_answer(string_from_c(note.text, strlen(note.text)));
 
-        return odbc_answer(string_from_c(text, strlen(text)));
+    case ODBC_LAST_STATE:
+        note_recall(NOTE_ODBC, &note);
+        return odbc_answer(note.state[0]
+                         ? string_from_c(note.state, strlen(note.state))
+                         : ST_NIL);
     }
+    ST_odbc_set_error("");
+    answered = odbc_command_run(command);
+    text = ST_odbc_last_error();
+    if (text[0])
+        note_failure(NOTE_ODBC, 0, text, ST_odbc_last_state());
+    else
+        note_success(NOTE_ODBC);
+    return answered;
+}
 
-    case ODBC_LAST_STATE: {
-        const char *state = ST_odbc_last_state();
+static int
+odbc_command_run(st_int command)
+{
+    st_oop  c   = ST_stack_value(0);
+    st_oop  b   = ST_stack_value(1);
+    st_oop  a   = ST_stack_value(2);
 
-        return odbc_answer(state[0] ? string_from_c(state, strlen(state))
-                                    : ST_NIL);
-    }
+    switch (command) {
 
     case ODBC_CONNECT: {
         char           *text;
