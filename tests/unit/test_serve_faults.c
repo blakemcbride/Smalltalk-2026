@@ -7739,6 +7739,77 @@ bugs10_sched1(void)
 }
 
 /*
+ *  Bugs10 SCHED-2.  A process running on another worker, lowered by
+ *  `priority:', and a priority-4 process beside it on two busy workers
+ *  (the other runs priority 6).  Three ways: woken AFTER another process
+ *  lowered the loop from 5 to 2 (the worker's row went on saying 5, so
+ *  the wake asked nobody); ready BEFORE another lowered it; ready before
+ *  the loop lowered ITSELF (nothing looked at the ready lists for a
+ *  lowering).  Each must run within a scheduling instant of the lowering
+ *  or the wake, in place of the priority-2 loop.  Before: 'late (1000
+ *  1000 1000)', the whole of each 1,000 ms wait, every run.
+ */
+static void
+bugs10_sched2(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-sched2.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| fin lats |\n"
+        "fin := Semaphore new. lats := OrderedCollection new.\n"
+        "[#(#wake #ready #self) do: [:mode |\n"
+        "  | s p q t0 lat stop lower e |\n"
+        "  s := Semaphore new. stop := false. lower := false.\n"
+        "  p := [[stop] whileFalse: [lower ifTrue: [lower := false.\n"
+        "      Processor activeProcess priority: 2]]] forkAt: 5.\n"
+        "  (Delay forMilliseconds: 200) wait.\n"
+        "  mode == #wake ifTrue: [\n"
+        "    q := [s wait. lat := Time millisecondClockValue - t0] forkAt: 4.\n"
+        "    p priority: 2.\n"
+        "    e := Time millisecondClockValue + 50.\n"
+        "    [Time millisecondClockValue < e] whileTrue.\n"
+        "    t0 := Time millisecondClockValue.\n"
+        "    s signal].\n"
+        "  mode == #ready ifTrue: [\n"
+        "    t0 := Time millisecondClockValue.\n"
+        "    q := [lat := Time millisecondClockValue - t0] forkAt: 4.\n"
+        "    p priority: 2].\n"
+        "  mode == #self ifTrue: [\n"
+        "    t0 := Time millisecondClockValue.\n"
+        "    q := [lat := Time millisecondClockValue - t0] forkAt: 4.\n"
+        "    lower := true].\n"
+        "  e := Time millisecondClockValue + 1000.\n"
+        "  [lat isNil and: [Time millisecondClockValue < e]] whileTrue.\n"
+        "  lats add: (lat ifNil: [1000]).\n"
+        "  stop := true. p terminate. q terminate].\n"
+        "  fin signal] forkAt: 6.\n"
+        "fin wait.\n"
+        "^(lats allSatisfy: [:l | l < 250]) ifTrue: ['prompt']\n"
+        "    ifFalse: ['late ', lats asArray printString]\n")
+            != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-2: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-2: could not run the server\n");
+    } else
+        expect(out, "==> 'prompt'",
+               "Bugs10 SCHED-2 a lowered running process makes way");
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8669,6 +8740,7 @@ main(void)
     bugs10_om6();
     bugs10_om7();
     bugs10_sched1();
+    bugs10_sched2();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

@@ -61,7 +61,9 @@ ready list at its next bytecode and runs the new one, so a priority-4
 process woken beside a \ct{userBackgroundPriority} loop runs at once. The
 same goes for the process a wake displaces: a priority-5 process that signals
 a priority-6 one gives its worker up to it and goes on at once on the worker
-running the lowest priority below 5.
+running the lowest priority below 5. And a running process whose priority is
+lowered, by itself or by another process, gives its worker up at its next
+bytecode to a ready process that outranks it now.
 
 \begin{st}
 Processor activePriority             "4, normally"

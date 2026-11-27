@@ -3608,6 +3608,76 @@ SCHED_remove_ready_process(st_oop process)
 }
 
 /*
+ *  The priority of `process' has just gone from `was' to `now'; if some
+ *  worker is executing it, that worker's row says so, and when it went
+ *  down the worker looks at the ready lists at its next bytecode boundary
+ *  (Bugs10 SCHED-2).
+ *
+ *  The row used to follow only a process that changed its OWN priority:
+ *  the caller's row was the only one looked at.  `p priority: 2' for a
+ *  process another worker was executing stored the field and left that
+ *  worker publishing 5 until its next switch -- for a computation that
+ *  never waits, until it ended -- so SCHED-10's scan, which reads the
+ *  rows, never found a worker below a priority-4 wake, and the woken
+ *  process waited behind the demoted loop for the whole of a 1,000 ms
+ *  probe, three runs of three.  Every worker's row is looked at now, as
+ *  in_anyones_hands looks.  Both directions: a raise left unpublished
+ *  makes the scan ask this worker for a wake it outranks, and the worker
+ *  really below the wake is passed over.
+ *
+ *  And a lowering looks at the ready lists, whoever made it, its own
+ *  process included.  The Blue Book's rule is that a process runs before
+ *  any of lower priority; a process made ready while every worker ran
+ *  its priority or higher was rightly left waiting then, and when one of
+ *  those workers' processes drops beneath it, it runs now -- not when
+ *  that process next waits, yields or ends, which for a loop demoted
+ *  into background work (`Processor activeProcess priority: Processor
+ *  userBackgroundPriority') is when it finishes.  Nothing looked before:
+ *  a priority-4 process ready beside a loop lowered from 5 to 2 waited
+ *  1,000 ms of 1,000, by its own hand or another's.  The look is raised
+ *  only when a list above the new priority holds something -- read
+ *  after the row is written, so that a process made ready after the read
+ *  finds the new row and asks by the ordinary scan -- since
+ *  Delay>>wait's holdingAccessProtect: lowers its caller back from the
+ *  timing priority on every wait, and the flag costs every worker the
+ *  slow path of attention_wanted until it is taken back.
+ *
+ *  A worker that switches away from `process' between the read of `held'
+ *  and the write of the row publishes its new process's priority after
+ *  writing `held' (SCHED_check_process_switch); `held' is read again
+ *  after the write, with a full fence between, and the row is put right
+ *  if the process has gone, so the two writes cannot cross the wrong
+ *  way.  Reading the field of the process another worker now holds is
+ *  safe: a collection wants every worker at a safepoint, this one
+ *  included, and so frees nothing while this primitive runs.
+ */
+static void
+follow_a_running_priority(st_oop process, st_int was, st_int now)
+{
+    unsigned    in_use = ST_load_relaxed(&hands_in_use);
+    unsigned    i;
+
+    for (i = 0; i < in_use; ++i) {
+        st_hands   *h = &hands[i];
+        st_oop      held;
+
+        if ((st_oop) ST_load_acquire(&h->held) != process)
+            continue;
+        publish_priority(h, process);
+        ST_fence_seq();
+        held = (st_oop) ST_load_acquire(&h->held);
+        if (held != process) {
+            publish_priority(h, held);
+            return;
+        }
+        if (now < was && ready_above(now)
+         && ST_exchange_acq_rel(&h->look, 1) == 0)
+            ST_fetch_add_acq_rel(&look_count, 1);
+        return;
+    }
+}
+
+/*
  *  237: Process>>primPriority: anInteger -- store the priority, and if the
  *  receiver is waiting for the processor move it to the ready list of its
  *  new priority, under the ready lock, as one step (Bugs6 SCHED-3).
@@ -3629,6 +3699,7 @@ SCHED_primitive_set_priority(void)
     st_oop  process  = ST_stack_value(1);
     st_oop  list;
     st_oop  target;
+    st_oop  was;
     int     requeued = 0;
 
     if (!OM_is_object(process) || !OM_pointer_bit(process)
@@ -3641,6 +3712,7 @@ SCHED_primitive_set_priority(void)
         return 0;               /*  out of range: the fallback raises  */
     ready_lock_init();
     ST_mutex_lock(&ready_lock);
+    was  = OM_fetch_pointer(ST_PROCESS_PRIORITY, process);
     list = OM_fetch_pointer(ST_PROCESS_MY_LIST, process);
     if (is_ready_list(list) && list != target) {
         st_hands   *h = my_hands();
@@ -3660,18 +3732,15 @@ SCHED_primitive_set_priority(void)
     if (requeued)
         ring_the_bell(0);               /*  see SCHED_sleep  */
     /*
-     *  A running process that changes its own priority -- `Processor
+     *  A running process that changes its priority -- its own, `Processor
      *  activeProcess priority: Processor userBackgroundPriority', the
-     *  usual way into background work -- says so in this worker's row,
-     *  or SCHED-10's scan would go on seeing the old one and never ask
-     *  this worker to make way.
+     *  usual way into background work, or another's, a supervisor
+     *  demoting a long computation -- says so in the row of the worker
+     *  running it, and a lowered one has that worker look at the ready
+     *  lists (Bugs10 SCHED-2).  See follow_a_running_priority.
      */
-    {
-        st_hands   *h = my_hands();
-
-        if (h && (st_oop) ST_load_relaxed(&h->held) == process)
-            publish_priority(h, process);
-    }
+    follow_a_running_priority(process, OM_is_int(was) ? OM_int_value(was) : 0,
+                              OM_int_value(priority));
     /*
      *  And a READY process moved to a list that outranks what some busy
      *  worker runs asks that worker to make way, as a wake does (Bugs08
