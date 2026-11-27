@@ -470,9 +470,13 @@
 # group holding a subquery further in is still scanned.  Every profile loads
 # Database-Tests, so every row moved by three.
 #
+# DbQueryBuilderTest adds two with Bugs10 FILES-6: an empty group is left out
+# with its conjunction, and a group of nothing but empty groups writes no
+# WHERE.  Every profile loads Database-Tests, so every row moved by two.
+#
 # profile               run  passed
-st2026                  599  599
-pharo-announcements     664  664
-pharo-time              1223 1223
-pharo-weak              3260 3260
-pharo-collections       2338 2338
+st2026                  601  601
+pharo-announcements     666  666
+pharo-time              1225 1225
+pharo-weak              3262 3262
+pharo-collections       2340 2340

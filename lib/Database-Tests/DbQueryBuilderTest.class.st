@@ -100,6 +100,51 @@ DbQueryBuilderTest >> testOrGrouping [
 ]
 
 { #category : 'tests' }
+DbQueryBuilderTest >> testAnEmptyGroupIsLeftOut [
+	"Optional filters of which none was chosen: the group is left out, and
+	 its conjunction with it.  It wrote `employee.active = ? AND  AND
+	 employee.salary > ?', and with the group last `... AND ', which no
+	 database accepts (Bugs10 FILES-6)."
+
+	| q |
+	q := (self on: 'employee')
+		where: 'employee.active = ?' with: #(1);
+		startOr;
+		endGroup;
+		where: 'employee.salary > ?' with: #(100);
+		startOr;
+		endGroup;
+		yourself.
+	self assert: q build equals:
+		'SELECT * FROM employee WHERE employee.active = ? AND employee.salary > ?'.
+	self assert: q parameters equals: #(1 100)
+]
+
+{ #category : 'tests' }
+DbQueryBuilderTest >> testOnlyEmptyGroupsWriteNoWhere [
+	"A group holding nothing but empty groups is empty too: it wrote `()',
+	 and a WHERE holding nothing else was written with nothing after it
+	 (Bugs10 FILES-6)."
+
+	self assert: ((self on: 'employee')
+		startOr;
+			startAnd;
+			endGroup;
+		endGroup;
+		build)
+	equals: 'SELECT * FROM employee'.
+	self assert: ((self on: 'employee')
+		where: 'employee.active = ?' with: #(1);
+		startAnd;
+			startOr;
+			endGroup;
+		endGroup;
+		where: 'employee.salary > ?' with: #(100);
+		build)
+	equals: 'SELECT * FROM employee WHERE employee.active = ? AND employee.salary > ?'
+]
+
+{ #category : 'tests' }
 DbQueryBuilderTest >> testUnmatchedEndGroupRaises [
 	self should: [(self on: 'employee') endGroup] raise: DbError
 ]

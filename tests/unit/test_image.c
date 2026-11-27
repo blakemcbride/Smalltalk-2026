@@ -1380,8 +1380,11 @@
  *  testAColumnSpelledWithSelectIsJoined,
  *  testALiteralSayingSelectIsNotASubquery and
  *  testAGroupHoldingASubqueryIsStillScanned.
+ *
+ *  3858 -> 3860 with Bugs10 FILES-6: DbQueryBuilderTest>>
+ *  testAnEmptyGroupIsLeftOut and testOnlyEmptyGroupsWriteNoWhere.
  */
-#define LIB_METHODS             3858
+#define LIB_METHODS             3860
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3707,8 +3710,12 @@ test_sunit(void)
      *  596 -> 599 with Bugs10 FILES-5's three in DbQueryBuilderTest: a
      *  column or a literal spelled with SELECT in a group is joined, and a
      *  group holding a subquery further in is still scanned.
+     *
+     *  599 -> 601 with Bugs10 FILES-6's two in DbQueryBuilderTest: an empty
+     *  group is left out with its conjunction, and only empty groups write
+     *  no WHERE.
      */
-    check_integer("TestCase allTests tests size", 599);
+    check_integer("TestCase allTests tests size", 601);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4473,8 +4480,12 @@ test_browsing(void)
      *  3611386 -> 3614261 with Bugs10 FILES-5: DbQueryBuilder>>isSubquery:
      *  asking for the word SELECT or WITH at the start of a group, its three
      *  tests, and the comments that say why.
+     *
+     *  3614261 -> 3616636 with Bugs10 FILES-6: DbWhereGroup>>isEmpty asking
+     *  its groups and writeOn:parameters: passing an empty one over before
+     *  its conjunction, two tests, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3614261);
+    check_integer("(SourceFiles at: 1) contents size", 3616636);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

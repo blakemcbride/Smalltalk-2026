@@ -316,6 +316,12 @@ The values come out in the order the question marks are \emph{written}, not
 the order the methods were called in---each condition carries its own values,
 so moving a clause moves its parameters with it.
 
+A group that ends up holding no condition---a \ctp{startOr} and its
+\ctp{endGroup} around a loop over a list of optional filters, none of them
+chosen---is left out of the text together with its \ctp{AND} or \ctp{OR}, so
+it restricts nothing, and a query whose only conditions are in such groups
+has no \ctp{WHERE}.
+
 \subsection{Nothing is pasted into the text}
 
 \begin{stwarn}[Injection]
