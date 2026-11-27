@@ -2530,6 +2530,8 @@ send_out_of_memory(void)
  *  Array -- and everything below that reads the stack, the depth check,
  *  the out-of-memory send and the pop, reads it as that send's.
  */
+#define ST_SPREAD_ARGS_MAX  31      /*  a method's argument count is 5 bits  */
+
 static void
 activate_method_from(st_oop spread)
 {
@@ -2540,6 +2542,8 @@ activate_method_from(st_oop spread)
     uint32_t    argc   = spread == ST_OOP_INVALID
                        ? st_vm.argument_count
                        : OM_fetch_word_length(spread);
+    st_oop      spread_args[ST_SPREAD_ARGS_MAX];
+    st_held     held;
     uint32_t    i;
 
     /*
@@ -2552,7 +2556,33 @@ activate_method_from(st_oop spread)
     if (depth_stops_activation(st_vm.argument_count))
         return;
 
+    /*
+     *  The Array's elements are taken now, before the context is
+     *  allocated, and held across it (Bugs10 OM-5).  An allocation is a
+     *  safepoint -- it may collect, or park for another worker's safepoint
+     *  first -- and what another worker runs there runs in the middle of
+     *  this activation: a two-way become: of the Array, which nothing
+     *  refuses, gave it another body between the length read above and the
+     *  loop below.  `shared become: other' against a 12-argument
+     *  perform:withArguments: of `shared' handed the method an Association
+     *  and a Character read from past the end of an empty Array, each
+     *  stored as an argument and counted, in 6 sends of 69.  Taken now,
+     *  the send is made with the elements the Array had when the
+     *  primitive checked its length, as if the become: came after it.
+     *  There are at most 31 of them: spread_activable has matched the
+     *  length to the method's own argument count, which is five bits.
+     */
+    if (spread != ST_OOP_INVALID) {
+        if (argc > ST_SPREAD_ARGS_MAX)
+            argc = ST_SPREAD_ARGS_MAX;
+        for (i = 0; i < argc; ++i)
+            spread_args[i] = OM_fetch_pointer(i, spread);
+        ST_hold_enter(&held);
+        ST_hold_n(&held, spread_args, argc);
+    }
     ctx = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, slots);
+    if (spread != ST_OOP_INVALID && !OM_is_object(ctx))
+        ST_hold_leave(&held);
     if (!OM_is_object(ctx)) {
         /*
          *  Out of room, which used to be the end of the image.
@@ -2625,10 +2655,12 @@ activate_method_from(st_oop spread)
     for (i = 0; i < argc; ++i) {
         st_oop  arg = spread == ST_OOP_INVALID
                     ? ST_stack_value(st_vm.argument_count - 1 - i)
-                    : OM_fetch_pointer(i, spread);
+                    : spread_args[i];
 
         OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx, arg);
     }
+    if (spread != ST_OOP_INVALID)
+        ST_hold_leave(&held);
     OM_store_pointer(ST_CTX_RECEIVER, ctx,
                      ST_stack_value(st_vm.argument_count));
     ST_pop_n(st_vm.argument_count + 1);
@@ -2766,6 +2798,45 @@ inherit_kept_fields(st_oop ctx, st_oop outer)
 }
 
 /*
+ *  Whether a closure, or the Array of a valueWithArguments:, is no longer
+ *  what an activation read before allocating its context (Bugs10 OM-5).
+ *
+ *  An allocation is a safepoint: it may collect, and a worker that asks
+ *  for a collection while another worker's safepoint is pending parks for
+ *  that one first (WORKER_request_safepoint), so whatever another worker
+ *  does at a safepoint can happen in the middle of an activation.  A
+ *  collection is harmless here -- the closure and the Array are on the
+ *  stack -- but a two-way become: is not: it is refused only for
+ *  contexts, running methods and processes (ST_interp_swap_forbidden), so
+ *  the closure can take another body, with another count of copied values
+ *  and another outer context, and the Array another length, between the
+ *  reads before the allocation and the copying after it.  The copying
+ *  then read past the new body and stored what it found there as object
+ *  pointers, each counted, and the method and receiver read from the old
+ *  outer context were held by nothing.  Bugs07 KERNB-4 fixed the same
+ *  thing for the receiver bound a bytecode caches; a length a primitive
+ *  holds in a C local across an allocation was not looked at.  An oop
+ *  survives an allocation; a length does not.
+ *
+ *  The outer context, and the method and receiver read from it, are
+ *  compared as well as the lengths: a context that is not running can be
+ *  swapped too, and the method and receiver are held through it alone.
+ *  Found where they were, they are still held, by the closure's outer
+ *  context, so they are still the objects that were read.
+ */
+static int
+closure_moved(st_oop closure, uint32_t copied, st_oop outer, st_oop method,
+              st_oop receiver, st_oop spread, uint32_t argc)
+{
+    return OM_fetch_word_length(closure) != ST_CLOSURE_FIRST_COPIED + copied
+        || OM_fetch_pointer(ST_CLOSURE_OUTER_CONTEXT, closure) != outer
+        || !context_shaped(outer)
+        || OM_fetch_pointer(ST_CTX_METHOD, outer) != method
+        || OM_fetch_pointer(ST_CTX_RECEIVER, outer) != receiver
+        || (spread != ST_OOP_INVALID && OM_fetch_word_length(spread) != argc);
+}
+
+/*
  *  Build a closure's activation context WITHOUT entering it.
  *
  *  Forking needs this and nothing else does.  Process>>forContext: wants a
@@ -2799,6 +2870,7 @@ ST_closure_as_context(st_oop closure)
      *  and outerContext is an instance variable (Bugs5 INTERP-4): both are
      *  checked before anything is read through them.
      */
+retry:
     if (!ST_is_block_closure(closure))
         return ST_OOP_INVALID;
     copied = OM_fetch_word_length(closure);
@@ -2821,6 +2893,10 @@ ST_closure_as_context(st_oop closure)
     ctx = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, slots);
     if (!OM_is_object(ctx))
         return ST_OOP_INVALID;
+    /*  As in activate_closure (Bugs10 OM-5).  */
+    if (closure_moved(closure, copied, outer, method, receiver,
+                      ST_OOP_INVALID, 0))
+        goto retry;
 
     for (i = 0; i < copied; ++i)
         OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx,
@@ -2849,7 +2925,25 @@ activate_closure(st_oop closure, uint32_t argc, st_oop spread)
     uint32_t    slots;
     uint32_t    above = spread == ST_OOP_INVALID ? argc : 1;
     uint32_t    i;
+    int         again = 0;
 
+retry:
+    /*
+     *  Taken again after an allocation that found the closure or the Array
+     *  changed (see closure_moved below), and checked again against the
+     *  arguments the primitive was sent with, which it checked once
+     *  already: a closure that has taken another's body may want another
+     *  count, and an Array another length.  The primitive then fails, as
+     *  it would have had the become: come first.
+     */
+    if (again) {
+        st_oop  want = OM_fetch_pointer(ST_CLOSURE_NUM_ARGS, closure);
+
+        if (spread != ST_OOP_INVALID)
+            argc = OM_fetch_word_length(spread);
+        if (!OM_is_int(want) || OM_int_value(want) != (st_int) argc)
+            return 0;
+    }
     copied = OM_fetch_word_length(closure);
     if (copied < ST_CLOSURE_FIRST_COPIED)
         return 0;
@@ -2891,6 +2985,17 @@ activate_closure(st_oop closure, uint32_t argc, st_oop spread)
     ctx = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, slots);
     if (!OM_is_object(ctx))
         return 0;
+    /*
+     *  What was read before the allocation is read again after it (Bugs10
+     *  OM-5): see closure_moved.  The context made for the old body is
+     *  left to the collector -- nothing refers to it -- and the activation
+     *  starts over from the closure as it is now.
+     */
+    if (closure_moved(closure, copied, outer, method, receiver, spread,
+                      argc)) {
+        again = 1;
+        goto retry;
+    }
 
     /*
      *  The frame is [arguments][copied values][the block's own temporaries

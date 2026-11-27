@@ -295,6 +295,18 @@ so the active context's stack — a root — holds it, then make each element
 and store it the moment it exists. `Smalltalk arguments` was written that
 way; the directory listing and the ODBC column description are now too.
 
+A length is not an oop. A collection moves nothing, so an object a primitive
+holds on the stack is the same object after an allocation; but another
+worker's two-way `become:` can run at the safepoint an allocation enters, and
+then that object has another body. `perform:withArguments:` read the length
+of its Array, allocated the context and copied that many elements: with the
+Array swapped for an empty one in between, the method was handed what lay
+past the empty body, each word stored as an object and counted, and under the
+oracle the server dumped core (Bugs10 OM-5). What C read from an object before
+an allocation it reads again after, or copied out before: the spread
+arguments are taken before the context is made, and a closure's activation and
+primitives 148 and 168 compare what they read and start again if it changed.
+
 ## A process belongs to nobody twice on its way to running
 
 Scheduling a process is a sequence of handoffs, and at three points in it the

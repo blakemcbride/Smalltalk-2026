@@ -6125,19 +6125,48 @@ primitive_inst_vars_include(void)
     return answer_boolean(0, 2);
 }
 
+/*
+ *  Whether an object still has the class, the kind of body and the length
+ *  a copy of it was sized from, after the copy was allocated (Bugs10
+ *  OM-5).  An allocation is a safepoint -- it may collect, or park for
+ *  another worker's safepoint first -- and what another worker runs there
+ *  runs in the middle of the primitive: a two-way become: of the
+ *  receiver, which nothing refuses for an ordinary object, gives it
+ *  another body between the length read and the loop that copies that
+ *  many fields, and the loop read past the new one -- for a byte body,
+ *  with an oop's stride -- and stored what it found as object pointers,
+ *  each counted.  An oop survives an allocation; a length does not.  The
+ *  copy made for the old body is left to the collector, since nothing
+ *  refers to it, and the primitive starts again from the body there is
+ *  now, as if the become: had come first.
+ */
+static int
+body_moved(st_oop p, st_oop cls, int pointers, int words, uint32_t n)
+{
+    if (OM_fetch_class(p) != cls
+     || (OM_pointer_bit(p) != 0) != pointers
+     || (OM_words_bit(p) != 0) != words)
+        return 1;
+    return (pointers || words ? OM_fetch_word_length(p)
+                              : OM_fetch_byte_length(p)) != n;
+}
+
 /*  148: a shallow copy -- same class, same fields, new identity.  */
 static int
 primitive_shallow_copy(void)
 {
     st_oop      receiver = ST_stack_value(0);
+    st_oop      cls;
     st_oop      copy;
     uint32_t    i;
 
     if (!OM_is_object(receiver))
         return 0;               /*  a SmallInteger is already its own copy */
+retry:
+    cls = OM_fetch_class(receiver);
     if (OM_pointer_bit(receiver)) {
         uint32_t    n     = OM_fetch_word_length(receiver);
-        om_shape    shape = shape_of_class(OM_fetch_class(receiver));
+        om_shape    shape = shape_of_class(cls);
 
         /*
          *  In the shape its class asks for, not always an ordinary object.
@@ -6151,14 +6180,16 @@ primitive_shallow_copy(void)
          *  (Bugs4 MEM-2).
          */
         if (shape.ephemeron)
-            copy = OM_instantiate_ephemeron(OM_fetch_class(receiver), n);
+            copy = OM_instantiate_ephemeron(cls, n);
         else if (shape.weak)
-            copy = OM_instantiate_weak(OM_fetch_class(receiver), n,
+            copy = OM_instantiate_weak(cls, n,
                                        shape.fixed < n ? shape.fixed : n);
         else
-            copy = OM_instantiate_pointers(OM_fetch_class(receiver), n);
+            copy = OM_instantiate_pointers(cls, n);
         if (!OM_is_object(copy))
             return 0;
+        if (body_moved(receiver, cls, 1, 0, n))
+            goto retry;
         for (i = 0; i < n; ++i)
             OM_store_pointer(i, copy, OM_fetch_pointer(i, receiver));
     }  else if (OM_words_bit(receiver))  {
@@ -6171,17 +6202,21 @@ primitive_shallow_copy(void)
          */
         uint32_t    n = OM_fetch_word_length(receiver);
 
-        copy = OM_instantiate_words(OM_fetch_class(receiver), n);
+        copy = OM_instantiate_words(cls, n);
         if (!OM_is_object(copy))
             return 0;
+        if (body_moved(receiver, cls, 0, 1, n))
+            goto retry;
         for (i = 0; i < n; ++i)
             OM_store_word(i, copy, OM_fetch_word(i, receiver));
     }  else  {
         uint32_t    n = OM_fetch_byte_length(receiver);
 
-        copy = OM_instantiate_bytes(OM_fetch_class(receiver), n);
+        copy = OM_instantiate_bytes(cls, n);
         if (!OM_is_object(copy))
             return 0;
+        if (body_moved(receiver, cls, 0, 0, n))
+            goto retry;
         for (i = 0; i < n; ++i)
             OM_store_byte(i, copy, OM_fetch_byte(i, receiver));
     }
@@ -6981,6 +7016,7 @@ primitive_copy_from(void)
     st_oop      receiver = ST_stack_value(1);
     st_oop      count = ST_stack_value(0);
     om_shape    shape;
+    st_oop      cls;
     st_oop      copy;
     uint32_t    want;
     uint32_t    i;
@@ -6997,31 +7033,45 @@ primitive_copy_from(void)
     if ((uint64_t) OM_int_value(count) > (uint64_t) UINT32_MAX)
         return 0;
     want  = (uint32_t) OM_int_value(count);
-    shape = shape_of_class(OM_fetch_class(receiver));
+retry:
+    cls   = OM_fetch_class(receiver);
+    shape = shape_of_class(cls);
     if (OM_pointer_bit(receiver)) {
-        if ((uint64_t) want + shape.fixed > OM_fetch_word_length(receiver))
+        uint32_t    n = OM_fetch_word_length(receiver);
+
+        if ((uint64_t) want + shape.fixed > n)
             return 0;
-        copy = OM_instantiate_pointers(OM_fetch_class(receiver),
-                                       shape.fixed + want);
+        copy = OM_instantiate_pointers(cls, shape.fixed + want);
         if (!OM_is_object(copy))
             return 0;
+        /*  See body_moved (Bugs10 OM-5).  */
+        if (body_moved(receiver, cls, 1, 0, n))
+            goto retry;
         for (i = 0; i < shape.fixed + want; ++i)
             OM_store_pointer(i, copy, OM_fetch_pointer(i, receiver));
     }  else if (OM_words_bit(receiver))  {
         /*  In words, for the reason primitive_shallow_copy gives.  */
-        if (want > OM_fetch_word_length(receiver))
+        uint32_t    n = OM_fetch_word_length(receiver);
+
+        if (want > n)
             return 0;
-        copy = OM_instantiate_words(OM_fetch_class(receiver), want);
+        copy = OM_instantiate_words(cls, want);
         if (!OM_is_object(copy))
             return 0;
+        if (body_moved(receiver, cls, 0, 1, n))
+            goto retry;
         for (i = 0; i < want; ++i)
             OM_store_word(i, copy, OM_fetch_word(i, receiver));
     }  else  {
-        if (want > OM_fetch_byte_length(receiver))
+        uint32_t    n = OM_fetch_byte_length(receiver);
+
+        if (want > n)
             return 0;
-        copy = OM_instantiate_bytes(OM_fetch_class(receiver), want);
+        copy = OM_instantiate_bytes(cls, want);
         if (!OM_is_object(copy))
             return 0;
+        if (body_moved(receiver, cls, 0, 0, n))
+            goto retry;
         for (i = 0; i < want; ++i)
             OM_store_byte(i, copy, OM_fetch_byte(i, receiver));
     }

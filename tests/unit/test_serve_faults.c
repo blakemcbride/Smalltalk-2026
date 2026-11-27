@@ -7330,6 +7330,115 @@ bugs10_om3(void)
 }
 
 /*
+ *  Save a probe's image with no oracle, then run the saved image under
+ *  ST_GC_AT_CLASS=`gc_class' on two workers and look for `want' in what
+ *  it answers.  The probe snapshots itself at `%s' (its one format
+ *  argument, the path the image is saved under) and goes on in the
+ *  saved life; saving first keeps its compile out from under the oracle,
+ *  which would collect at every allocation of the class.
+ */
+static void
+bugs10_oracle_probe(const char *name, const char *format, const char *gc_class,
+                    const char *want, const char *what)
+{
+    static char out[65536];
+    char        probe_name[256];
+    char        snap_name[256];
+    const char *probe;
+    const char *snap;
+    char        image[1024];
+    char        changes[1024];
+    char        batch[1024];
+    char        command[2048];
+    char        text[4096];
+    int         status;
+
+    snprintf(probe_name, sizeof probe_name, "%s.st", name);
+    snprintf(snap_name, sizeof snap_name, "%s", name);
+    probe = fixture(probe_name);
+    snap  = fixture(snap_name);
+    snprintf(image, sizeof image, "%s.im", snap);
+    snprintf(changes, sizeof changes, "%s.im.changes", snap);
+    unlink(image);
+    snprintf(text, sizeof text, format, snap);
+    if (write_file(probe, text) != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0 || access(image, R_OK) != 0) {
+        ++st_test_failures;
+        printf("  FAIL %s: could not save the probe's image\n", what);
+    } else {
+        snprintf(command, sizeof command,
+                 "ST_GC_AT_CLASS=%s " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+                 " %s -serve %s -workers 2 2>&1", gc_class, st2026, image);
+        status = run(command, out, sizeof out);
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL %s: could not run the saved image\n", what);
+        } else
+            expect(out, want, what);
+    }
+    unlink(probe);
+    unlink(image);
+    unlink(changes);
+}
+
+/*
+ *  Bugs10 OM-5.  An allocation is a safepoint, and an activation read the
+ *  length of the Array it spreads -- perform:withArguments:,
+ *  valueWithArguments: -- before allocating its context and copied that
+ *  many elements after: another worker's become: run at the safepoint
+ *  gave the Array an empty body in between, and the method was handed
+ *  what lay past it, an Association and a Character, in 6 sends of 69.
+ *  Now the activation takes the elements first (a method) or finds the
+ *  change and starts again (a block, which then fails for the wrong
+ *  count, as it would had the become: come first).  The oracle collects
+ *  at every MethodContext, which is what puts the other worker's
+ *  safepoint inside the allocation; the probe compiles and snapshots
+ *  first, so that the compile does not run under it (see
+ *  bugs10_oracle_probe), and the saved image runs for fifteen seconds.
+ *  A send either answers 7 or is refused for its count; nothing outside
+ *  the Array is ever an argument.  Before: the server dumped core, three
+ *  runs of three of the 25-second probe.
+ */
+static void
+bugs10_om5(void)
+{
+    bugs10_oracle_probe("bugs10-om5",
+        "| cls obj shared other bad n stop done t0 first |\n"
+        "cls := Object subclass: #OmSpread10 instanceVariableNames: '' "
+        "classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+        "cls compile: 'a: a1 b: a2 c: a3 d: a4 e: a5 f: a6 g: a7 h: a8 i: a9 "
+        "j: a10 k: a11 l: a12\n"
+        "    ^(a1 == 7 and: [a6 == 7 and: [a12 == 7]]) ifTrue: [7] "
+        "ifFalse: [{a1 class name. a6 class name. a12 class name}]'.\n"
+        "obj := cls new.\n"
+        "shared := Array new: 12 withAll: 7. other := Array new: 0.\n"
+        "(Smalltalk snapshotAs: '%s' thenQuit: true) ifTrue: [^'saved'].\n"
+        "bad := 0. n := 0. stop := false. done := Semaphore new.\n"
+        "t0 := Time millisecondClockValue.\n"
+        "[[stop] whileFalse: [ | r |\n"
+        "    r := [obj perform: #a:b:c:d:e:f:g:h:i:j:k:l: "
+        "withArguments: shared]\n"
+        "      on: Error do: [:e | #err].\n"
+        "    (r == #err or: [r == 7]) ifFalse: [bad := bad + 1. "
+        "first isNil ifTrue: [first := r]].\n"
+        "    n := n + 1]. done signal] fork.\n"
+        "[[Time millisecondClockValue - t0 < 15000] whileTrue: "
+        "[shared become: other].\n"
+        "  stop := true. done signal] fork.\n"
+        "done wait. done wait.\n"
+        "^'om5 ', (n > 0) printString, ' bad ', bad printString, ' ', "
+        "first printString\n",
+        "22", "==> 'om5 true bad 0 nil'",
+        "Bugs10 OM-5 a spread Array swapped in the allocation");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8254,6 +8363,7 @@ main(void)
     bugs8_om16();
     bugs9_om2();
     bugs10_om3();
+    bugs10_om5();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
