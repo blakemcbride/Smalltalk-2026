@@ -476,14 +476,22 @@ list once that frame is gone or the process has ended. A holder is the process
 and that frame, both counted while listed, so an entry freed and handed to the
 next process forked cannot pass for it (Bugs07 OM-2: a bare process oop did,
 and the third request in a row to run out stopped the server). Once what is
-alive fits under the ceiling with a whole reserve to spare -- or fits at all,
-with no holder left -- the reserves are re-armed and every lift ends, however
+alive fits under the ceiling with a whole reserve to spare -- or with a
+1,024th of it to spare, with no holder left -- the reserves are re-armed and
+every lift ends, however
 high the last survivor sits in the table and whatever frames are still on the
 holders' stacks: a process told in a frame that never returns, the Delay timing
 process in its loop, held its lift for the life of the image, and the reserve
-was never re-armed again (Bugs08 OM-1). A process that ignores the error and
-allocates on keeps the table full, reaches the raised ceiling with its reserve
-spent, and that is where the process stops.
+was never re-armed again (Bugs08 OM-1). Until then each reserve is lifted
+from the ceiling plus one reserve for each holder still listed, or from the top
+of what is in use if that is higher, so a lift whose holder has gone is given
+back at once: a runaway whose handler keeps what it built leaves the table
+resting just under its ceiling, where no re-arm comes, and each lift used to
+start from the top of the last -- the sixteenth process told after that could
+not be told at all, and was ended inside its own handler (Bugs10 OM-3). A
+process that ignores the error and allocates on keeps the table full, reaches
+the raised ceiling with its reserve spent, and that is where the process
+stops.
 
 While one process's handler holds the table full, another that needs a fresh
 entry collects once, and if what is alive is still at the ceiling it is told

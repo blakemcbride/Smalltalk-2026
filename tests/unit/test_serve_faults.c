@@ -7284,6 +7284,52 @@ bugs9_om2(void)
 }
 
 /*
+ *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
+ *  table resting within the slack of its ceiling, where the reserve is
+ *  never re-armed, and each lift was made from the top of the last one --
+ *  whose holder had long gone -- so every request told after that took
+ *  the maximum up another reserve: the sixteenth found the room above the
+ *  ceiling spent, was ended inside its own on:do: with `out of memory
+ *  activating a method', and the pool stopped with every process blocked.
+ *  A lift is made from the ceiling plus the lifts still held now (or the
+ *  limit, if higher).  Thirty requests, one at a time, each told and each
+ *  handled.  Before: fifteen, then the end.
+ */
+static void
+bugs10_om3(void)
+{
+    static char out[65536];
+    int         status;
+
+    status = bugs8_om1_run("bugs10-om3.st",
+        "| keep res told done fine |\n"
+        "keep := OrderedCollection new.\n"
+        "res := [[keep add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: #A].\n"
+        "done := Semaphore new. told := 0. fine := 0.\n"
+        "1 to: 30 do: [:k |\n"
+        "    [ | r | r := [(1 to: 5000) collect: [:i | Array new: 1]. #fine]\n"
+        "        on: OutOfMemory do: [:e | e return: #told].\n"
+        "      r == #told ifTrue: [told := told + 1].\n"
+        "      r == #fine ifTrue: [fine := fine + 1].\n"
+        "      done signal] fork.\n"
+        "    done wait].\n"
+        "^{res. told + fine. keep size > 0}\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 OM-3: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (A 30 true )",
+           "Bugs10 OM-3 every request told near the ceiling is handled");
+    expect_absent(out, "out of memory activating",
+                  "Bugs10 OM-3 no request was refused its reserve");
+    expect(out, "3 + 4 ==> 7", "Bugs10 OM-3 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8207,6 +8253,7 @@ main(void)
     bugs8_om1();
     bugs8_om16();
     bugs9_om2();
+    bugs10_om3();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

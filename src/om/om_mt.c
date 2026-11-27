@@ -1539,6 +1539,7 @@ OM_release_table_reserve(st_oop process, st_oop context)
     uint32_t    i;
     uint32_t    base;
     uint32_t    limit;
+    uint64_t    from;
     uint64_t    cap;
     int         lifted = 0;
 
@@ -1555,17 +1556,37 @@ OM_release_table_reserve(st_oop process, st_oop context)
      *  the reserve is room to signal in, and room starts at the limit.
      *  Lifting from the ceiling alone gave nothing at all to a process
      *  arriving while survivors held the limit above it (Bugs07 OM-2).
+     *
+     *  Otherwise from the ceiling plus a reserve for each lift still held,
+     *  and not from the top of the last lift (Bugs10 OM-3).  A lift whose
+     *  holder had gone -- its handler returned, reserve_prune dropped it --
+     *  stayed in st_om_table_max until a re-arm, and the next process told
+     *  was lifted 64K above it.  Re-arming wants what is alive a slack short
+     *  of the ceiling once no lift is held (OM_rearm_table_reserve), and a
+     *  runaway whose handler keeps what it built -- a cache, a session
+     *  table -- leaves the table resting inside that slack for good: no
+     *  re-arm ever came, every request told after it took the maximum up
+     *  another reserve, and the sixteenth found the room above the ceiling
+     *  spent and could not be told at all.  It was ended inside its own
+     *  `on: OutOfMemory do:', its handler never run, with a million
+     *  entries free; a server that answered each over-large request with
+     *  an error answered fifteen and then dropped them.  The lifts that
+     *  holders still have are what the room above the ceiling is for, and
+     *  what is in use above it is the limit, so between them they say
+     *  where the next reserve starts.
      */
-    base  = st_om_table_max;
-    limit = (uint32_t) ST_load_relaxed(&st_om_table_limit);
-    if (limit > base)
-        base = limit;
     cap = (uint64_t) reserve_ceiling
         + (uint64_t) OM_RESERVE_LIFTS * OM_TABLE_RESERVE;
     if (cap > UINT32_MAX)
         cap = UINT32_MAX;
-    if ((uint64_t) base + OM_TABLE_RESERVE > cap)
+    from = (uint64_t) reserve_ceiling
+         + (uint64_t) reserve_lifts * OM_TABLE_RESERVE;
+    limit = (uint32_t) ST_load_relaxed(&st_om_table_limit);
+    if (limit > from)
+        from = limit;
+    if (from + OM_TABLE_RESERVE > cap)
         goto done;
+    base = (uint32_t) from;
     st_om_table_max = base + OM_TABLE_RESERVE;
     if (!reserve_raised)
         kept_start_locked();
