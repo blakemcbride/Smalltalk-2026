@@ -1499,8 +1499,12 @@
  *  failsInsideShouldRaiseError, failsInsideOnError and
  *  failsInsideDefaultTestError, fixtures run by name; and
  *  SUnitReportingTest>>testAFailureGoesPastTheTestsOwnErrorHandlers.
+ *
+ *  3937 -> 3938 with Bugs10 NET-2: HttpStaticFileHandler>>
+ *  asksWithItsSlash:, which asks the last segment of the path whether it
+ *  was asked for with its slash.
  */
-#define LIB_METHODS             3937
+#define LIB_METHODS             3938
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4793,8 +4797,11 @@ test_browsing(void)
      *  its class comment and defaultAction, TestResult>>runCase:'s
      *  outermost TestFailure handler and comment, the fixtures and the
      *  test.
+     *
+     *  3689858 -> 3691212 with Bugs10 NET-2: HttpStaticFileHandler>>
+     *  asksWithItsSlash:, handle: asking it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3689858);
+    check_integer("(SourceFiles at: 1) contents size", 3691212);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27915,6 +27922,48 @@ test_bugs10_medium(void)
                        " and %s/census16.txt)\n", dir, dir);
             }
         }
+    }
+
+    /*
+     *  NET-2.  The static files' rule -- a file asked for with a slash
+     *  after it is 404, a directory without one is 301 -- was asked of the
+     *  path's last character after the dot segments had been dropped, so
+     *  `/hello.txt/.' (which RFC 3986 reduces to `/hello.txt/') and
+     *  `/sub/index.html/.' were served 200, and so was `%2e' in the dot's
+     *  place; `/sub/.' was sent to `/sub/./'.  Asked of the last segment,
+     *  the first three are 404 as `/hello.txt/' is, and `/sub/.' is the
+     *  directory's index.  Before: `(200 404 200 200 200 301 200 301 )'.
+     */
+    {
+        const char *root = st_test_path("bugs10-net2");
+        char        path[1024];
+        char        expression[2048];
+        FILE       *f;
+
+        mkdir(root, 0755);
+        snprintf(path, sizeof path, "%s/sub", root);
+        mkdir(path, 0755);
+        snprintf(path, sizeof path, "%s/sub/index.html", root);
+        if ((f = fopen(path, "w")) != NULL) {
+            fputs("<p>sub</p>", f);
+            fclose(f);
+        }
+        snprintf(path, sizeof path, "%s/hello.txt", root);
+        if ((f = fopen(path, "w")) != NULL) {
+            fputs("hello world", f);
+            fclose(f);
+        }
+        snprintf(expression, sizeof expression,
+                 "| h crlf | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "h := HttpStaticFileHandler on: '%s'. "
+                 "^(#('/hello.txt' '/hello.txt/' '/hello.txt/.' '/hello.txt/%%2e' "
+                 "'/sub/index.html/.' '/sub' '/sub/' '/sub/.') collect: [:t | "
+                 "(h handle: (HttpRequest fromString: 'GET ', t, ' HTTP/1.1', crlf, "
+                 "'Host: x', crlf, crlf)) status]) printString", root);
+        check_string(expression, "(200 404 404 404 404 301 200 200 )");
+        snprintf(expression, sizeof expression, "rm -rf '%s'", root);
+        (void) system(expression);
     }
 
     test_dialect = saved;

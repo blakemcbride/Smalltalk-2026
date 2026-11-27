@@ -365,7 +365,7 @@ timeout, multipart/form-data, and files under a document root for every path
 no handler claims — `..` refused, a directory answering its `index.html`
 (asked for without its trailing slash, a 301 to the path with it, so the
 page's relative links resolve under it; a file asked for with a slash
-after it is 404), the content type by extension. Every reading is bounded: a line over 8,192
+after it is 404, and a final `/.` is that slash, as RFC 3986 reduces it), the content type by extension. Every reading is bounded: a line over 8,192
 bytes, more than a hundred headers, a body over the limit (64 MB by default)
 are refused before they are read — a `Content-Length` with more digits than
 the limit is 413 by its digit count, before it is converted, and the body

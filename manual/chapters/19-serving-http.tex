@@ -84,7 +84,7 @@ A path no handler claims is looked for under the document root, and is 404
 otherwise. A directory answers its \ct{index.html}; asked for without its
 trailing slash it is a 301 to the path with one, so that the page's relative
 links resolve inside it, and a file asked for with a slash after its name
-is 404. A path with a \ct{..} segment in it is 403, and so is a file whose
+is 404; a final \ct{/.} is that slash, as RFC 3986 reduces it. A path with a \ct{..} segment in it is 403, and so is a file whose
 real name---every dot segment and every symbolic link resolved---is not under
 the root, since a link inside the root that points out of it leaves nothing in
 the path to see. \ct{stop} closes the listener; connections in flight finish

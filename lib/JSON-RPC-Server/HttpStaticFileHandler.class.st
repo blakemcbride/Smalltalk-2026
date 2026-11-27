@@ -76,13 +76,15 @@ HttpStaticFileHandler >> handle: aRequest [
 	 so does this, the query kept.  The other way round, `/hello.txt/' was
 	 a second name for /hello.txt, since the empty segments were dropped,
 	 which a cache or an access rule keyed on the path takes for a
-	 different resource; a file named with a slash after it is 404."
+	 different resource; a file named with a slash after it is 404.
+	 Whether the path has its slash is asked of its last segment, not of
+	 its last character: see asksWithItsSlash: (Bugs10 NET-2)."
 	(self isDirectory: full)
 		ifTrue: [
-			(aRequest path endsWith: '/') ifFalse: [^self redirectToDirectory: aRequest].
+			(self asksWithItsSlash: aRequest path) ifFalse: [^self redirectToDirectory: aRequest].
 			full := full, '/index.html']
 		ifFalse: [
-			(aRequest path endsWith: '/')
+			(self asksWithItsSlash: aRequest path)
 				ifTrue: [^HttpResponse notFound: 'not found: ', aRequest path]].
 	(self isFile: full) ifFalse: [^HttpResponse notFound: 'not found: ', aRequest path].
 	(self isWithinDocumentRoot: full) ifFalse: [^HttpResponse error: 403 reason: 'forbidden'].
@@ -112,6 +114,31 @@ HttpStaticFileHandler >> handle: aRequest [
 			self reportOnStandardError: 'static: ', full, ' could not be read: ',
 				e class name, ': ', (e messageText ifNil: ['no reason given']).
 			HttpResponse notFound: 'not found: ', aRequest path]
+]
+
+{ #category : 'private' }
+HttpStaticFileHandler >> asksWithItsSlash: aPath [
+	"Whether the decoded path names what it reaches with a slash after
+	 it: its last segment is empty, as in `/sub/', or a single dot, as in
+	 `/sub/.'.
+
+	 The rule in handle: -- a directory is asked for with its slash, a
+	 file without one -- was asked of the path's last CHARACTER, after
+	 safeRelativePathFor: had already thrown the empty and the dot
+	 segments away to find the file.  `/hello.txt/.' does not end with a
+	 slash, its dot was dropped, and the file was served 200: the second
+	 name for /hello.txt that Bugs08 NET-13 closed for `/hello.txt/' was
+	 open one character further on, and `/sub/index.html/.' the same
+	 (Bugs10 NET-2).  RFC 3986 section 5.2.4 reduces a final `/.' to `/',
+	 so `/hello.txt/.' IS `/hello.txt/', and asked of the last segment the
+	 two get the one answer, 404; `/sub/.' is `/sub/' and is the
+	 directory's index, not a redirect to `/sub/./'.  A `%2E' is decoded
+	 to a dot before this is asked, as RFC 3986 says an unreserved
+	 character's escape is the character.  A last segment of `..' never
+	 gets here: it is 403."
+	| last |
+	last := aPath copyFrom: (aPath findLast: [:c | c = $/]) + 1 to: aPath size.
+	^last isEmpty or: [last = '.']
 ]
 
 { #category : 'private' }
