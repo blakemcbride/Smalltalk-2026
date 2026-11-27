@@ -489,9 +489,14 @@
 # index further out.  Every profile loads Library-Tests, so every row moved
 # by one.
 #
+# St80TextTest adds one with Bugs10 KERNA-7: a Text's copyWith:,
+# copyWithout:, reverse, collect:, select:, reject: and a ReadStream's upTo:
+# and through: over it keep each character's emphasis.  Every profile loads
+# Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  604  604
-pharo-announcements     669  669
-pharo-time              1228 1228
-pharo-weak              3265 3265
-pharo-collections       2343 2343
+st2026                  605  605
+pharo-announcements     670  670
+pharo-time              1229 1229
+pharo-weak              3266 3266
+pharo-collections       2344 2344

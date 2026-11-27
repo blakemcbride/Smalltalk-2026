@@ -220,3 +220,32 @@ St80TextTest >> testATextHashesAsTheStringItEquals [
 		t asText hash = t hash ifFalse: [bad := bad + 1]].
 	self assert: bad equals: 0
 ]
+
+{ #category : 'bugs10' }
+St80TextTest >> testCopiesOfATextKeepItsEmphasis [
+	"copyWith:, copyWithout:, reverse, reversed, collect:, select:,
+	 reject: and a ReadStream's upTo: and through: filled a fresh Text one
+	 character at a time, which drops the emphasis, while copyFrom:to:, `,'
+	 and next: kept it (Bugs10 KERNA-7).  Each character keeps the emphasis
+	 it had."
+	| t |
+	t := 'abcdef' asText emphasizeFrom: 1 to: 2 with: 2; yourself.
+	self assert: (t copyFrom: 1 to: 3) runs asArray equals: #(2 2 1).
+	self assert: (t readStream next: 3) runs asArray equals: #(2 2 1).
+	self assert: (t readStream upTo: $d) runs asArray equals: #(2 2 1).
+	self assert: (t readStream through: $c) runs asArray equals: #(2 2 1).
+	self assert: (t copyWith: $g) runs asArray equals: #(2 2 1 1 1 1 1).
+	self assert: (t copyWith: $g) asString equals: 'abcdefg'.
+	self assert: (t copyWithout: $f) runs asArray equals: #(2 2 1 1 1).
+	self assert: (t copyWithout: $a) runs asArray equals: #(2 1 1 1 1).
+	self assert: t reverse runs asArray equals: #(1 1 1 1 2 2).
+	self assert: t reverse asString equals: 'fedcba'.
+	self assert: t reversed runs asArray equals: #(1 1 1 1 2 2).
+	self assert: (t collect: [:c | c asUppercase]) runs asArray equals: #(2 2 1 1 1 1).
+	self assert: (t collect: [:c | c asUppercase]) asString equals: 'ABCDEF'.
+	self assert: (t select: [:c | c ~= $b]) runs asArray equals: #(2 1 1 1 1).
+	self assert: (t reject: [:c | c = $a]) runs asArray equals: #(2 1 1 1 1).
+	self assert: (t reject: [:c | true]) size equals: 0.
+	self assert: '' asText reverse size equals: 0.
+	self assert: (t runs asArray) equals: #(2 2 1 1 1 1)
+]

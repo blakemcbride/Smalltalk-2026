@@ -16,6 +16,9 @@ A Text displays as its characters, as a String does (Bugs10 KERNA-6).
 
 emphasisAt: answers for one past the last character and refuses an index
 further out (Bugs10 KERNA-1).
+
+select:, reject:, collect:, reverse, copyWith: and copyWithout: keep each
+character's emphasis, as copyFrom:to: does (Bugs10 KERNA-7).
 "
 Extension { #name : 'Text' }
 
@@ -99,4 +102,68 @@ Text >> emphasisAt: characterIndex [
 	 access' has it."
 	self size = 0 ifTrue: [^1].
 	^runs at: characterIndex setRunOffsetAndValue: [:run :offset :value | value]
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> select: aBlock [
+	"A Text of my characters for which aBlock answers true, each with the
+	 emphasis it has in me.
+
+	 The inherited select: -- and copyWith:, copyWithout:, reverse,
+	 collect: and reject:, which are here for the same reason -- fills a
+	 fresh `Text new: n' one character at a time, and at:put: on a Text
+	 stores into its String only, so every run came back as the default 1
+	 while copyFrom:to:, `,', next: and copyReplaceAll:with: kept them:
+	 which copies kept a Text's bold and which dropped it had no pattern a
+	 caller could know (Bugs10 KERNA-7).  Each of these builds the String
+	 and the runs side by side."
+	| chars emphases |
+	chars := WriteStream on: (String new: string size).
+	emphases := RunArray new.
+	1 to: string size do: [:i | | c |
+		c := string at: i.
+		(aBlock value: c) ifTrue:
+			[chars nextPut: c.
+			emphases addLast: (runs at: i)]].
+	^Text string: chars contents runs: emphases
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> reject: aBlock [
+	"A Text of my characters for which aBlock answers false, with their
+	 emphasis (Bugs10 KERNA-7; see select:)."
+	^self select: [:c | (aBlock value: c) not]
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> copyWithout: anObject [
+	"A Text of my characters other than anObject, with their emphasis
+	 (Bugs10 KERNA-7; see select:)."
+	^self select: [:c | c ~= anObject]
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> copyWith: aCharacter [
+	"A Text of my characters, with their emphasis, and aCharacter after
+	 them in plain text, as `,' gives a String it is handed (Bugs10
+	 KERNA-7; see select:)."
+	^self , (String with: aCharacter)
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> reverse [
+	"A Text of my characters in the opposite order, each with its emphasis
+	 -- my runs reversed (Bugs10 KERNA-7; see select:).  reversed is this."
+	^Text
+		string: string reverse
+		runs: (RunArray runs: runs runs reverse values: runs values reverse)
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> collect: aBlock [
+	"A Text of what aBlock answers for each of my characters, each in the
+	 emphasis of the character it was made from (Bugs10 KERNA-7; see
+	 select:).  The String's collect: refuses an answer that is not a
+	 Character, as filling a Text one character at a time did."
+	^Text string: (string collect: aBlock) runs: runs deepCopy
 ]

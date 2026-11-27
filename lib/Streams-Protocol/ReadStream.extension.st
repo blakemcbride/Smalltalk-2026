@@ -9,8 +9,10 @@ at a time into a WriteStream on `collection species new:', and for an
 OrderedCollection that is an empty collection that refuses at:put:, so
 upToEnd, next:, upTo: and nextLine all failed on a stream over one (Bugs3
 B46).  WriteStream>>pastEndPut: now grows an OrderedCollection by addLast:,
-which cures every one of those; these two are here because for the common
-case they are also the right shape.  copyFrom:to: is index-aware for every
+which cures every one of those; upToEnd and next: are here because for the
+common case they are also the right shape, and upTo: and through: because
+over a Text the loop also dropped the emphasis, which a nextPut: into a
+Text cannot carry (Bugs10 KERNA-7).  copyFrom:to: is index-aware for every
 SequenceableCollection, an OrderedCollection's included, and it is one send
 where the loop was one per element.
 "
@@ -36,4 +38,41 @@ ReadStream >> next: anInteger [
 	result := collection copyFrom: position + 1 to: end.
 	position := end.
 	^result
+]
+
+{ #category : '*Streams-Protocol' }
+ReadStream >> upTo: anObject [
+	"The elements from here to the next occurrence of anObject, not
+	 including it, leaving me after it; everything that is left if it does
+	 not occur.
+
+	 PositionableStream's, 1983's, builds the answer one nextPut: at a time
+	 into a WriteStream on `collection species new: 64', and for a Text
+	 that is a Text whose at:put: stores the character and drops its
+	 emphasis: `aText readStream upTo: $d' answered the characters with
+	 every run 1, where next: over the same three answered them as they
+	 were (Bugs10 KERNA-7).  This finds the occurrence and copies the run
+	 before it, as next: and upToEnd do (see the head of this file)."
+	| start end |
+	start := position + 1.
+	end := start.
+	[end <= readLimit and: [((collection at: end) = anObject) not]]
+		whileTrue: [end := end + 1].
+	position := end min: readLimit.
+	^collection copyFrom: start to: end - 1
+]
+
+{ #category : '*Streams-Protocol' }
+ReadStream >> through: anObject [
+	"The elements from here to the next occurrence of anObject, including
+	 it, leaving me after it; everything that is left if it does not
+	 occur.  A copy of the run, as upTo: is and for its reason (Bugs10
+	 KERNA-7)."
+	| start end |
+	start := position + 1.
+	end := start.
+	[end <= readLimit and: [((collection at: end) = anObject) not]]
+		whileTrue: [end := end + 1].
+	position := end min: readLimit.
+	^collection copyFrom: start to: position
 ]

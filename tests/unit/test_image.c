@@ -1426,8 +1426,13 @@
  *  which hold to the elements and to one past each end, Text>>emphasisAt:,
  *  which reads one past the last character through the walk, and
  *  St80CollectionTest>>testARunArrayHoldsToItsIndexes.
+ *
+ *  3879 -> 3888 with Bugs10 KERNA-7: Text>>select:, reject:, collect:,
+ *  reverse, copyWith: and copyWithout:, and ReadStream>>upTo: and
+ *  through:, which keep each character's emphasis, and St80TextTest>>
+ *  testCopiesOfATextKeepItsEmphasis.
  */
-#define LIB_METHODS             3879
+#define LIB_METHODS             3888
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3766,8 +3771,11 @@ test_sunit(void)
      *
      *  603 -> 604 with Bugs10 KERNA-1: St80CollectionTest>>
      *  testARunArrayHoldsToItsIndexes.
+     *
+     *  604 -> 605 with Bugs10 KERNA-7: St80TextTest>>
+     *  testCopiesOfATextKeepItsEmphasis.
      */
-    check_integer("TestCase allTests tests size", 604);
+    check_integer("TestCase allTests tests size", 605);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4595,8 +4603,12 @@ test_browsing(void)
      *  and at:setRunOffsetAndValue: and Text>>emphasisAt:, restated with
      *  their bounds, copyFrom:to:'s check, and the test, with the comments
      *  that say why.
+     *
+     *  3644668 -> 3649663 with Bugs10 KERNA-7: Text's select:, reject:,
+     *  collect:, reverse, copyWith: and copyWithout: and ReadStream's upTo:
+     *  and through:, which keep the emphasis, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3644668);
+    check_integer("(SourceFiles at: 1) contents size", 3649663);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
