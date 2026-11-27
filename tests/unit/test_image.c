@@ -1513,8 +1513,12 @@
  *
  *  3940 -> 3941 with Bugs10 NET-10: Qdrant>>request:path:body:reading:,
  *  which makes whatever a reader of a 2xx raises an LLMError.
+ *
+ *  3941 -> 3945 with Bugs10 GUI-11: Change>>chunkPosition and
+ *  sharesChunkWith:, and ChangeList>>doThis: and fileOutOn:, 1983's,
+ *  restated to act once on the two entries of a rename: chunk.
  */
-#define LIB_METHODS             3941
+#define LIB_METHODS             3945
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4842,8 +4846,12 @@ test_browsing(void)
      *  3699813 -> 3700756 with Bugs10 FILES-7: PasswordHash class>>
      *  isHashed: asking isString, its comment, and PasswordHashTest's
      *  checks of a value that is not a String.
+     *
+     *  3700756 -> 3703247 with Bugs10 GUI-11: Change>>chunkPosition and
+     *  sharesChunkWith:, ChangeList>>doThis: and fileOutOn: restated, and
+     *  the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3700756);
+    check_integer("(SourceFiles at: 1) contents size", 3703247);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28197,6 +28205,48 @@ test_bugs10_medium(void)
                      "'RestError: No back-end code found for services.Object' )");
         snprintf(expression, sizeof expression, "rm -rf '%s'", root);
         (void) system(expression);
+    }
+
+    /*
+     *  GUI-11.  A rename: chunk is two change-list entries, `rename A'
+     *  and `rename to B', and every entry was filed in and filed out:
+     *  `do all' renamed the class and then failed on the same rename,
+     *  with A declared in Undeclared on the way, and `file out' wrote the
+     *  chunk twice, so the file read back with five entries for three.
+     *  An entry that is the chunk just acted on is passed over; with the
+     *  first entry removed, the second alone still renames.  Before:
+     *  `('did' 'did' 'error' 5 true true true )'.
+     */
+    {
+        const char *p = st_test_path("bugs10-gui11a.st");
+        const char *q = st_test_path("bugs10-gui11b.st");
+        char        expression[4096];
+
+        snprintf(expression, sizeof expression,
+                 "| p q f cl f2 cl2 r | p := '%s'. q := '%s'. "
+                 "f := FileStream fileNamed: p. "
+                 "f nextChunkPut: 'Object subclass: #Bugs10G11A instanceVariableNames: '''' "
+                 "classVariableNames: '''' poolDictionaries: '''' category: ''Bugs10'''; cr. "
+                 "f nextChunkPut: 'Bugs10G11A rename: #Bugs10G11B'; cr. f shorten; close. "
+                 "cl := ChangeList new. f := FileStream oldFileNamed: p. f readOnly. "
+                 "cl scanFile: f. f close. r := OrderedCollection new. "
+                 "1 to: cl listSize do: [:i | r add: ([cl doThis: i. 'did'] "
+                 "on: Error do: [:e | 'error'])]. "
+                 "f2 := FileStream fileNamed: q. cl fileOutOn: f2. f2 shorten; close. "
+                 "cl2 := ChangeList new. f2 := FileStream oldFileNamed: q. f2 readOnly. "
+                 "cl2 scanFile: f2. f2 close. "
+                 "r add: cl2 listSize; add: (Smalltalk includesKey: #Bugs10G11B); "
+                 "add: (Undeclared includesKey: #Bugs10G11A). "
+                 "Smalltalk removeClassNamed: #Bugs10G11B. "
+                 "Undeclared removeKey: #Bugs10G11A ifAbsent: []. "
+                 "cl toggleListIndex: 2; removeCurrent. "
+                 "1 to: cl listSize do: [:i | (cl hasRemoved: i) ifFalse: [cl doThis: i]]. "
+                 "r add: (Smalltalk includesKey: #Bugs10G11B). "
+                 "Smalltalk removeClassNamed: #Bugs10G11B. "
+                 "^r asArray printString", p, q);
+        check_string(expression, "('did' 'did' 'did' 3 true false true )");
+        unlink(p);
+        unlink(q);
     }
 
     test_dialect = saved;

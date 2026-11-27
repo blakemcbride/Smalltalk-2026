@@ -44,3 +44,25 @@ Change >> readsSourceFile: aStream [
 		 and: [(Disk realPathNamed: each name) = mine]) ifTrue: [^true]].
 	^false
 ]
+
+{ #category : '*Files-Fixes' }
+Change >> chunkPosition [
+	"Where my chunk begins in the file I am read from."
+	^position
+]
+
+{ #category : '*Files-Fixes' }
+Change >> sharesChunkWith: aChangeOrNil [
+	"Whether aChangeOrNil is read from the very chunk I am: the same file,
+	 the same position.  ChangeScanner makes two entries of one chunk for
+	 a rename -- `rename ZorkA' and `rename to ZorkB', so that the list
+	 can be filtered and checked by either name -- and the two are one
+	 change, which the list must act on once (Bugs10 GUI-11; see
+	 ChangeList>>doThis: and fileOutOn:).  A change made from text has a
+	 stream of its own, and shares its chunk with nothing; nor does one
+	 with no file at all."
+	^aChangeOrNil notNil
+		and: [file notNil
+		and: [aChangeOrNil file == file
+		and: [aChangeOrNil chunkPosition = position]]]
+]
