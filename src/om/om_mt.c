@@ -1345,8 +1345,23 @@ reserve_held_here(void)
 #define KEPT_RECORDS    32u
 #define KEPT_FLOOR      64u
 
+/*
+ *  And a record is known by its process's identity hash as well as its
+ *  oop (Bugs10 OM-4), as its entries are and as the reserve's holders
+ *  are known by a count and a context (Bugs07 OM-2).  Nothing counts the
+ *  process for its record: a request process that finishes while the
+ *  reserve is raised is freed by its count, and the next fork is handed
+ *  its entry, body and all -- and found the dead process's record by the
+ *  oop, its `n' and `verified', and at the next collection kept_prune
+ *  found the "process" marked and kept every entry of the dead one's
+ *  still alive, as the new one's.  reserve_full_here could then tell a
+ *  process just forked that it had filled the table, with what another
+ *  had stored into a shared structure.  A record whose hash is not the
+ *  process's is that dead one's, and is let go wherever it is found.
+ */
 typedef struct {
     st_oop      process;
+    uint32_t    phash;          /*  its identity hash, as written down  */
     uint32_t   *idx;
     uint32_t   *hash;
     uint32_t    n;              /*  written down  */
@@ -1391,6 +1406,15 @@ kept_stop_locked(void)
     ST_mutex_unlock(&kept_lock);
 }
 
+/*  Let a record go.  Under kept_lock.  */
+static void
+kept_drop(kept_record *r)
+{
+    free(r->idx);
+    free(r->hash);
+    memset(r, 0, sizeof *r);
+}
+
 /*  The record of `process', made if `make' and there is room.  Under
  *  kept_lock.  */
 static kept_record *
@@ -1398,17 +1422,26 @@ kept_record_of(st_oop process, int make)
 {
     uint32_t    i;
     uint32_t    empty = KEPT_RECORDS;
+    uint32_t    phash;
 
+    if (!OM_is_object(process))
+        return NULL;
+    phash = OM_head(process)->hash;
     for (i = 0; i < KEPT_RECORDS; ++i) {
-        if (kept_records[i].process == process)
-            return &kept_records[i];
-        if (empty == KEPT_RECORDS
-         && kept_records[i].process == ST_OOP_INVALID)
+        kept_record    *r = &kept_records[i];
+
+        if (r->process == process) {
+            if (r->phash == phash)
+                return r;
+            kept_drop(r);       /*  a dead process's (Bugs10 OM-4)  */
+        }
+        if (empty == KEPT_RECORDS && r->process == ST_OOP_INVALID)
             empty = i;
     }
     if (!make || empty == KEPT_RECORDS)
         return NULL;
     kept_records[empty].process = process;
+    kept_records[empty].phash   = phash;
     return &kept_records[empty];
 }
 
@@ -1506,13 +1539,14 @@ kept_prune(void)
     ST_mutex_lock(&kept_lock);
     for (i = 0; i < KEPT_RECORDS; ++i) {
         kept_record    *r = &kept_records[i];
+        om_header      *ph;
 
         if (r->process == ST_OOP_INVALID)
             continue;
-        if (!was_marked(r->process)) {
-            free(r->idx);
-            free(r->hash);
-            memset(r, 0, sizeof *r);
+        /*  Unreached, or reached as some later process (Bugs10 OM-4).  */
+        ph = OM_table_get((uint32_t) (r->process >> 1));
+        if (!was_marked(r->process) || !ph || ph->hash != r->phash) {
+            kept_drop(r);
             continue;
         }
         for (j = k = 0; j < r->n; ++j) {
