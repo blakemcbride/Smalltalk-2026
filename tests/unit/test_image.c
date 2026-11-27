@@ -27023,14 +27023,29 @@ test_bugs10_high(void)
                 " && cp %s/gui9.im %s/gui8.im"
                 " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
                 ST_TEST_TIMEOUT " 150 \"$ST2026\" -inject '%s' -run %s/gui8.im 300000000"
-                " 2>&1; echo \"gui8: out=$(cat %s/gui8out.txt) done=$(cat %s/gui8done.txt)\"",
+                " 2>&1; echo \"gui8 rc $?\";"
+                " echo \"gui8: out=$(cat %s/gui8out.txt) done=$(cat %s/gui8done.txt)\"",
                 dir, dir, dir, dir, dir, dir, inject, dir, dir, dir);
             ++st_test_checks;
             if (!bugs5_sys_output_has(dir, command, "gui8: out=7 done=1500 1500")) {
+                char    from[600];
+                char    to[600];
+
+                /*
+                 *  Kept under a name of its own, with the run's exit code
+                 *  (124 is the timeout): the later checks write out.txt
+                 *  again, and this check has failed twice in full runs on a
+                 *  loaded machine -- once in a worker's, once in a gate --
+                 *  and passed every time alone, at a tenth of a CPU too, so
+                 *  only the failing run's own output can say why.
+                 */
+                snprintf(from, sizeof from, "%s/out.txt", dir);
+                snprintf(to, sizeof to, "%s/out-gui8.txt", dir);
+                (void) rename(from, to);
                 ++st_test_failures;
                 bugs9_keep = 1;
                 printf("  FAIL GUI-8: an interrupted do-it should hold no library lock"
-                       " (output in %s/out.txt)\n", dir);
+                       " (output in %s)\n", to);
             }
         }
     }
