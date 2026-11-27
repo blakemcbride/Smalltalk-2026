@@ -521,9 +521,14 @@
 # element, and a detect: that finds nothing, raise NotFound.  Every profile
 # loads Library-Tests, so every row moved by one.
 #
+# lib/Chronology-Compat-Tests gains TimeCompatTest (1) with Bugs10 KERNA-14:
+# Time class>>dateAndTimeNow reads the clock once, so a call that straddles
+# midnight is not a day early.  Only pharo-time loads the package, so only
+# its row moved, by one.
+#
 # profile               run  passed
 st2026                  613  613
 pharo-announcements     678  678
-pharo-time              1237 1237
+pharo-time              1238 1238
 pharo-weak              3274 3274
 pharo-collections       2352 2352

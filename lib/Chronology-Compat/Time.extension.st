@@ -43,8 +43,22 @@ Time class >> millisecondsToRun: timedBlock [
 
 { #category : '*Chronology-Compat' }
 Time class >> dateAndTimeNow [
-	"An Array of (Date today, Time now), which is what 1983 means by it."
-	^Array with: Date today with: Time now
+	"An Array of (Date today, Time now) from one reading of the clock,
+	 which is what 1983 means by it.
+
+	 This was `Array with: Date today with: Time now', two readings --
+	 Date today asks DateAndTime now and Time now asks the microsecond
+	 clock itself -- and a call that straddled midnight paired the day
+	 before with a time just after 00:00, a stamp 24 hours early: with the
+	 clock made to answer one microsecond before local midnight and then
+	 one after, it answered (27 November 2026 12:00:00.000001 am) for an
+	 instant on the 28th (Bugs10 KERNA-14).  1983's divides one second
+	 count into the two halves, and the st2026 profile's currentTime:
+	 does the same; here one DateAndTime is split into its Date and its
+	 Time."
+	| now |
+	now := DateAndTime now.
+	^Array with: now asDate with: now asTime
 ]
 
 { #category : '*Chronology-Compat' }
