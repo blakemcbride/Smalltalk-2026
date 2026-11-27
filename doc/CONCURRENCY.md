@@ -532,9 +532,10 @@ one it did not ask.
 
 So is code written into. `ContextPart`'s simulator -- the Debugger's `step`
 and `send`, and `ContextPart class>>runSimulated:` -- ran a primitive for real
-by writing its number into a literal of one of five template methods in
-`Object`, held in the class variable `TryPrimitiveMethods`, and sending it:
-five methods every process shares, written and then run, so two workers
+by writing its number into a literal of one of seven template methods in
+`Object` (one for each number of arguments, none to six since Bugs10
+INTERP-1), held in the class variable `TryPrimitiveMethods`, and sending it:
+seven methods every process shares, written and then run, so two workers
 simulating at once ran each other's primitives (found while fixing GUI-5).
 The fix is **replicate**: the number goes into a copy of the template, made
 for the call and run with `withArgs:executeMethod:`

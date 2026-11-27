@@ -1410,8 +1410,14 @@
  *  3868 -> 3870 with Bugs10 COMP-10: TonelReader>>readStonSymbol, a bare
  *  STON symbol read as the bootstrap reads one, and TonelReaderTest>>
  *  testAKeyIsReadAsTheBootstrapReadsIt.
+ *
+ *  3870 -> 3873 with Bugs10 INTERP-1: Object>>tryPrimitive5:with:with:with:
+ *  with: and tryPrimitive6:with:with:with:with:with:, the simulator's
+ *  templates for primitives of five and six arguments, and ContextPart
+ *  class>>initPrimitives restated to take them, so that the compiler,
+ *  primitive 228, runs under runSimulated: and a Debugger's step.
  */
-#define LIB_METHODS             3870
+#define LIB_METHODS             3873
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4560,8 +4566,12 @@ test_browsing(void)
      *  3633683 -> 3634196 with Bugs10 KERNB-12, class variables: Dictionary>>
      *  declare:from: moves the binding under the globals lock, the add too, and
      *  its comment says why.
+     *
+     *  3634196 -> 3636005 with Bugs10 INTERP-1: the simulator's templates
+     *  for five and six arguments, initPrimitives taking them, and the
+     *  comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3634196);
+    check_integer("(SourceFiles at: 1) contents size", 3636005);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27255,6 +27265,21 @@ test_bugs10_medium(void)
                  " r add: (Processor anyProcessesAbove: 8)."
                  " ^r asArray printString",
                  "(refused refused refused same 8 true false )");
+
+    /*
+     *  INTERP-1.  The simulator ran a primitive through one of five
+     *  templates, none to four arguments, and refused the rest; the
+     *  compiler is primitive 228, of five, so a compile under
+     *  runSimulated: ran its fallback, `a primitive has failed', inside
+     *  the simulation.  Templates for five and six now.  The compile and
+     *  not `Compiler evaluate:', whose simulation is more than a doIt's
+     *  20M bytecodes.  Before: an error, `subscript is out of bounds: 1',
+     *  from what the simulation went on to do after the fallback's.
+     */
+    check_string("| a | a := ContextPart runSimulated: [Compiler compileSource:"
+                 " 'zz ^3 + 4' for: nil noPattern: false]."
+                 " ^(nil withArgs: #() executeMethod: (a at: 1)) printString",
+                 "7");
 
     test_dialect = saved;
 }

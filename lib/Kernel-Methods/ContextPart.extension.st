@@ -269,7 +269,12 @@ ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 		^self simulateExecute: (arguments at: 2) for: receiver
 			withArguments: arguments first].
 	numberArguments := arguments size.
-	numberArguments > 4 ifTrue: [^#primitiveFail].
+	"Six, not four: the compiler is primitive 228, of five arguments and
+	 six, and it is how anything is compiled at run time -- refused here,
+	 `Compiler evaluate:' under runSimulated: and a Debugger step over
+	 anything that compiles ran the fallback's `a primitive has failed'
+	 inside the simulation and 23 more errors after it (Bugs10 INTERP-1)."
+	numberArguments > 6 ifTrue: [^#primitiveFail].
 	"A template of this call's own; see the comment above."
 	primitiveMethod := (TryPrimitiveMethods at: numberArguments + 1) copy.
 	primitiveMethod
@@ -568,4 +573,21 @@ ContextPart >> stopsSimulation [
 	method := self method.
 	^method == (Error compiledMethodAt: #unhandledErrorDefaultAction)
 		or: [method == (NotifierView class compiledMethodAt: #openContext:label:contents:)]
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
+ContextPart class >> initPrimitives [
+	"The templates, from class Object, that doPrimitive:receiver:args: runs
+	 a primitive through, one for each number of arguments.  1983's, with
+	 five and six (Bugs10 INTERP-1): its longest primitive took four, and
+	 this system's compiler, primitive 228, takes five and six, so a
+	 simulation refused it and ran its fallback instead."
+	TryPrimitiveMethods :=
+		#(tryPrimitive0 tryPrimitive1: tryPrimitive2:with: tryPrimitive3:with:with:
+			tryPrimitive4:with:with:with: tryPrimitive5:with:with:with:with:
+			tryPrimitive6:with:with:with:with:with:)
+			collect: [:sel | | method |
+				method := Object compiledMethodAt: sel.
+				method numLiterals = 3 ifFalse: [self error: 'doPrimitive assumes 3'].
+				method]
 ]
