@@ -7506,6 +7506,59 @@ bugs10_om7(void)
 }
 
 /*
+ *  Bugs10 SCHED-1.  SCHED-10's shape from the other side: the process a
+ *  wake DISPLACES.  A priority-5 process signals a priority-6 one, which
+ *  takes its worker and spins 500 ms, while the other worker runs a
+ *  priority-3 loop.  The priority-5 process went onto its ready list and
+ *  nobody was asked to look, so it waited out the whole of the
+ *  priority-6 run.  It goes on at once now, on the worker the priority-3
+ *  loop gives up.  Before: 'late 500', three runs of three.
+ */
+static void
+bugs10_sched1(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-sched1.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| fin s lat low |\n"
+        "fin := Semaphore new. s := Semaphore new.\n"
+        "[ | t0 |\n"
+        "  low := [ | end | end := Time millisecondClockValue + 3000.\n"
+        "      [Time millisecondClockValue < end] whileTrue] forkAt: 3.\n"
+        "  [ | end | s wait. end := Time millisecondClockValue + 500.\n"
+        "      [Time millisecondClockValue < end] whileTrue] forkAt: 6.\n"
+        "  (Delay forMilliseconds: 300) wait.\n"
+        "  t0 := Time millisecondClockValue.\n"
+        "  s signal.\n"
+        "  lat := Time millisecondClockValue - t0.\n"
+        "  low terminate.\n"
+        "  fin signal] forkAt: 5.\n"
+        "fin wait.\n"
+        "^lat < 250 ifTrue: ['prompt'] ifFalse: ['late ', lat printString]\n")
+            != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-1: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-1: could not run the server\n");
+    } else
+        expect(out, "==> 'prompt'",
+               "Bugs10 SCHED-1 a displaced process goes on on a lower worker");
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8433,6 +8486,7 @@ main(void)
     bugs10_om5();
     bugs10_om6();
     bugs10_om7();
+    bugs10_sched1();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

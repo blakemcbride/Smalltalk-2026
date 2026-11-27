@@ -2790,13 +2790,32 @@ SCHED_resume(st_oop process)
          *  second time, and when it fell off the bottom of the block it
          *  took the worker's whole run with it.
          */
+        int     displaced = 0;
+
         if (new_process_waiting) {
             SCHED_sleep(active);
+            displaced = 1;
         }  else if (!disowned) {
             store_active_for_suspension();
             SCHED_sleep(active);
+            displaced = 1;
         }
         SCHED_transfer_to(process);
+        /*
+         *  And the process displaced is ready behind running work as much
+         *  as one woken without outranking this worker's, so a lower worker
+         *  is asked to look for it the same way (Bugs10 SCHED-1).  Only the
+         *  woken process was ever offered: SCHED_sleep rings the idle
+         *  workers' bell and nothing else, so with every worker busy the
+         *  displaced one sat on its list for the whole of its preemptor's
+         *  run, whatever the other workers were running -- a priority-5
+         *  request handler that signalled a priority-6 process waited 500
+         *  ms of the 500 that process ran, while the other worker ran a
+         *  priority-3 loop, in every run.  The same for a nominee
+         *  superseded by a higher wake before it ran.
+         */
+        if (displaced)
+            ask_a_lower_worker_to_look((int) OM_int_value(active_priority));
     }  else  {
         SCHED_sleep(process);
         ask_a_lower_worker_to_look((int) OM_int_value(new_priority));
@@ -3064,6 +3083,14 @@ SCHED_release_nomination(void)
     if (!OM_is_present(process))
         return;
     SCHED_sleep(process);
+    /*  Ready behind running work, as a displaced process is in
+     *  SCHED_resume (Bugs10 SCHED-1).  */
+    {
+        st_oop  priority = OM_fetch_pointer(ST_PROCESS_PRIORITY, process);
+
+        if (OM_is_int(priority))
+            ask_a_lower_worker_to_look((int) OM_int_value(priority));
+    }
     OM_decrease_ref(process);           /*  the nomination's count  */
 }
 
@@ -3092,6 +3119,28 @@ ready_above(intptr_t priority)
 }
 
 /*
+ *  The priority of the highest ready list that holds anything, or 0; read
+ *  without the lock, as ready_above reads them.
+ */
+static intptr_t
+highest_ready_priority(void)
+{
+    st_oop      lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS,
+                                         SCHED_scheduler());
+    uint32_t    i;
+
+    if (!OM_is_present(lists))
+        return 0;
+    for (i = OM_fetch_word_length(lists); i > 0; --i) {
+        st_oop  list = OM_fetch_pointer(i - 1, lists);
+
+        if (OM_is_object(list) && !SCHED_is_empty_list(list))
+            return (intptr_t) i;
+    }
+    return 0;
+}
+
+/*
  *  Another worker made ready a process that outranks this one's, and
  *  asked this worker to look (SCHED-10, ask_a_lower_worker_to_look): if
  *  a ready list above this process's priority still holds something --
@@ -3108,8 +3157,20 @@ take_a_look(void)
 
     if (!take_back_look())
         return;
-    if (new_process_waiting || disowned)
+    /*
+     *  A worker handed a switch of its own since it was asked passes the
+     *  ask on, for the highest process ready (Bugs10 SCHED-1).  It used to
+     *  drop it with its flag spent: it switched to its nominee, and the
+     *  process the ask was made for was offered to nobody else, behind
+     *  whatever the other workers ran.
+     */
+    if (new_process_waiting || disowned) {
+        intptr_t    ready = highest_ready_priority();
+
+        if (ready > 0)
+            ask_a_lower_worker_to_look((int) ready);
         return;
+    }
     active   = SCHED_active_process();
     priority = OM_is_object(active)
              ? OM_fetch_pointer(ST_PROCESS_PRIORITY, active) : ST_NIL;
