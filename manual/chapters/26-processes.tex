@@ -252,7 +252,9 @@ A saved image carries the clock. Resumed---on the same machine after a
 reboot, or on another one---it reads on from where it stood when the image
 was written, plus the time the file spent on disk as the wall clock measures
 it, so a reading the image kept is still comparable with every reading made
-after the resume: a session's idle time, a deadline, a \ct{Delay}.
+after the resume: a session's idle time, a deadline, a \ct{Delay}. A wall
+clock that reads earlier than the writer's did counts as no time on disk, for
+the clock and for every pending \ct{Delay} alike.
 
 \begin{stwarn}
 \ct{Time} and \ct{Date} are 1983's in the \ct{st2026} profile. The

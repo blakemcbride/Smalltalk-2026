@@ -300,10 +300,10 @@ Delay class >> snapshotClocks [
 	 between this reading and the write's, by both clocks alike -- and it
 	 is kept for what it still does: an image of format 6 or 7, which
 	 carries no clock and is loaded with none carried, has every delay
-	 moved from the old machine's clock to this one's, as before; and a
-	 resume on a host whose wall clock is behind the writer's, where the
-	 loader's floor holds the clock and the pair does not, has every delay
-	 moved on by the step back.  The wall clock is a fact about the world.
+	 moved from the old machine's clock to this one's, as before.  A
+	 resume on a host whose wall clock is behind the writer's measures a
+	 negative time away, which postSnapshot: floors at none as the loader
+	 does (Bugs10 SCHED-10, postSnapshot).  The wall clock is a fact about the world.
 	 UTC, not `Time totalSeconds', which 1983 uses and which is corrected
 	 for the local zone: an image saved before a daylight-saving change and
 	 resumed after it would have every pending delay moved by an hour.
@@ -390,12 +390,24 @@ Delay class >> postSnapshot: clocks [
 	 process's own body, so a stale head is drained by the same code that
 	 drains a live one, and it arms for whatever is left.  1983 sent
 	 `ActiveDelay reactivate' instead, which arms for a head it does not
-	 first check the time of."
+	 first check the time of.
+
+	 THE WALL CLOCK'S TIME AWAY IS FLOORED AT NONE, as the image loader
+	 floors it (Bugs10 SCHED-10, postSnapshot).  A host whose wall clock
+	 is behind the writer's -- another machine set wrong, or one stepped
+	 back since -- measures a negative time away, and the loader, which
+	 makes the clock read on from the saved reading plus that time, takes
+	 none rather than run the clock backwards; this took the negative
+	 figure as it came, so the shift was the step back itself, and every
+	 delay the file held was pushed later by it -- a five-second Delay
+	 resumed on a host a day behind waited a day and five seconds.  With
+	 the floor the two agree, and the shift for an image of format 8 is
+	 about nothing whichever way the wall clock went."
 	[ActiveDelay notNil ifTrue: [ | now shift |
 		clocks notNil ifTrue: [
 			now := Time millisecondClockValue.
 			shift := now - (clocks at: 1)
-				- (Time utcMicroseconds // 1000 - (clocks at: 2)).
+				- ((Time utcMicroseconds // 1000 - (clocks at: 2)) max: 0).
 			ActiveDelay shiftResumptionBy: shift notBefore: now.
 			SuspendedDelays do: [:delay |
 				delay shiftResumptionBy: shift notBefore: now]].

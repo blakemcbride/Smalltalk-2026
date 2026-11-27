@@ -4850,8 +4850,12 @@ test_browsing(void)
      *  3700756 -> 3703247 with Bugs10 GUI-11: Change>>chunkPosition and
      *  sharesChunkWith:, ChangeList>>doThis: and fileOutOn: restated, and
      *  the comments that say why.
+     *
+     *  3703247 -> 3704008 with Bugs10 SCHED-10, postSnapshot: Delay class>>
+     *  postSnapshot: flooring the wall clock's time away at none, and the
+     *  comments of it and of snapshotClocks that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3703247);
+    check_integer("(SourceFiles at: 1) contents size", 3704008);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28248,6 +28252,23 @@ test_bugs10_medium(void)
         unlink(p);
         unlink(q);
     }
+
+    /*
+     *  SCHED-10, postSnapshot.  The loader floors the wall clock's time
+     *  away at none, and Delay's postSnapshot: did not: a resume on a host
+     *  whose wall clock reads 100 seconds behind the writer's measured
+     *  minus 100 seconds away and pushed every pending delay 100 seconds
+     *  later.  The pair handed in here is that writer's: this clock now,
+     *  the wall clock 100 seconds on.  Before: `(false true )'.
+     */
+    check_string("| d p before after | d := Delay forSeconds: 30. p := [d wait] fork. "
+                 "(Delay forMilliseconds: 50) wait. before := d resumptionTime. "
+                 "Delay preSnapshot: (Array new: 1). "
+                 "Delay postSnapshot: {Time millisecondClockValue. "
+                 "Time utcMicroseconds // 1000 + 100000}. "
+                 "after := d resumptionTime. p terminate. "
+                 "^{(after - before) abs < 1000. after - before > 90000} printString",
+                 "(true false )");
 
     test_dialect = saved;
 }
