@@ -1391,8 +1391,11 @@
  *  3861 -> 3863 with Bugs10 FILES-11: FileDirectory>>replaceFile:using:,
  *  the replace through a stream that writes characters as given, and
  *  replaceFile:opening:using:, which it and replaceTextFile:using: share.
+ *
+ *  3863 -> 3864 with Bugs10 GUI-2: ScrollController>>controlInitialize,
+ *  1983's, throwing away the notches turned before it took control.
  */
-#define LIB_METHODS             3863
+#define LIB_METHODS             3864
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4504,8 +4507,12 @@ test_browsing(void)
      *  3620210 -> 3621965 with Bugs10 FILES-11: FileModel>>acceptText:from:
      *  saving through FileDirectory>>replaceFile:using:, the two methods that
      *  make it, and the comments that say why.
+     *
+     *  3621965 -> 3623146 with Bugs10 GUI-2: ScrollController>>
+     *  controlInitialize restated with the wheel's count emptied first, and the
+     *  comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3621965);
+    check_integer("(SourceFiles at: 1) contents size", 3623146);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26458,6 +26465,50 @@ test_bugs10_lib(void)
                  "Undeclared removeKey: #Kb11Z ifAbsent: [nil]. "
                  "^r asArray printString",
                  "(false 7 )");
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-2.  The wheel is a count the window adds to wherever the
+     *  pointer is, and only a ScrollController's loop took it, so notches
+     *  turned over the desktop were kept and spent on the next pane the
+     *  pointer entered.  A ScrollController throws away what was turned
+     *  before it took control now.  The first workspace is given thirty
+     *  lines and scrolled to its top with the pointer in it; two notches
+     *  are turned over the bare desktop, and the pointer goes back into
+     *  the pane; the second workspace writes how far the first is
+     *  scrolled.  Before: 156, two notches of three 26-pixel lines.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char first[256];
+            static char second[512];
+            size_t      n = 0;
+            int         i;
+
+            for (i = 1; i <= 30; ++i)
+                n += (size_t) snprintf(first + n, sizeof first - n,
+                                       i < 30 ? "%d.\r" : "%d.", i);
+            snprintf(second, sizeof second,
+                "|p|p:=(ScheduledControllers scheduledControllers detect:[:x|x"
+                " view subViews size=1 and:[x view displayBox containsPoint:"
+                "300@200]]) view subViews first displayContents.(FileStream"
+                " fileNamed:'%s/gui2.txt') nextPutAll:(p clippingRectangle"
+                " top-p compositionRectangle top) printString;close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "gui2", first,
+                    " m 300 200; w 30; W 20; w 60; m 900 600; w 30; W -2;"
+                    " w 60; m 300 200; w 100;", second, "gui2: 0")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL GUI-2 (Bugs10): notches turned over the desktop"
+                       " should not scroll the pane entered next (output in"
+                       " %s/out.txt)\n", dir);
+            }
+        }
+    }
+#endif
 
     test_dialect = saved;
 }

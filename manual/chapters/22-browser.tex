@@ -34,7 +34,10 @@ say you are looking at.
 The wheel scrolls any of the five panes, this system having taught
 \ct{ScrollController} and \ct{ParagraphEditor} what a wheel is; 1983 had no
 such thing and scrolled with a bar on the left edge that appears when the
-pointer enters the pane.
+pointer enters the pane. A notch scrolls the pane the pointer is over as it
+turns; one turned over anything that does not scroll---the desktop, a
+window's label or border---is dropped, and moves nothing when the pointer
+later enters a pane.
 
 \begin{stnote}[Source comes from a file]
 The image does not store method source. It stores a pointer into the sources
