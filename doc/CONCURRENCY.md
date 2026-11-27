@@ -717,6 +717,19 @@ process is unwinding for the active process. Taken for a second process,
 the cleanup waited for the victim's own lock, `terminate` never returned,
 and the monitor stayed locked.
 
+The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
+1983's `ControlManager>>interruptName:` suspended the desktop's process
+wherever it stood, and a looping do-it stands inside a library lock most of
+the time: `Smalltalk at:put:` inside the globals lock, `Transcript show:`
+inside the Transcript's. The lock stayed held for as long as the notifier
+was open, the next compile anywhere waited for it, and no window answered
+again. The interrupt is now a `UserInterrupt` handed to the process with
+`signalException:`, so a process running in a section finishes the section
+first, and its `signal` opens the notifier on the process it runs in and
+suspends it there, as `halt` does. It looks for no handler: an
+`on: Exception do:` around a runaway loop does not keep the key from
+stopping it.
+
 The same rule applied to every process at once is a **freeze**, which is
 what a snapshot on a pool takes: every other worker parks what it runs onto
 its ready list and idles, the image is written with every process on a list

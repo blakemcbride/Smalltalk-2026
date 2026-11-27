@@ -219,8 +219,12 @@
  *
  *  161 -> 162 with Bugs08 COMP-15: BraceNode in lib/Compiler-Fixes, the
  *  cascade a brace array compiles to, printed as the braces.
+ *
+ *  162 -> 163 with Bugs10 GUI-8: UserInterrupt in lib/Concurrency, the
+ *  interrupt key handed to the desktop's process, which opens the
+ *  notifier on itself once it is outside every library lock.
  */
-#define LIB_CLASSES             162
+#define LIB_CLASSES             163
 /*
  *  This number is a ratchet and is meant to move: lib/ is where every
  *  divergence from the frozen 1983 sources lives, so it grows whenever a
@@ -1298,8 +1302,13 @@
  *  and forgetReferencesFromBeforeResume:, and FileDirectory>> and
  *  FileStream>>forgetFromBeforeResume, so that a snapshot leaves other
  *  processes' streams open and the run that resumes it forgets them.
+ *
+ *  3815 -> 3821 with Bugs10 GUI-8: UserInterrupt>>signal,
+ *  openNotifierOn:, description and findHandlerFrom:, and ControlManager>>
+ *  interruptName: and interruptSuspendedName:, so that the interrupt key
+ *  never stops the desktop's process inside a library lock.
  */
-#define LIB_METHODS             3815
+#define LIB_METHODS             3821
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4246,8 +4255,12 @@ test_browsing(void)
      *  forgets them (SystemDictionary>>releaseSourceFilesForSnapshot,
      *  FileDirectory class>>externalReferences and
      *  forgetReferencesFromBeforeResume:, forgetFromBeforeResume).
+     *
+     *  3545599 -> 3552283 with Bugs10 GUI-8: UserInterrupt and
+     *  ControlManager>>interruptName: and interruptSuspendedName:, the
+     *  interrupt key raised in the desktop's process outside every lock.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3545599);
+    check_integer("(SourceFiles at: 1) contents size", 3552283);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25909,6 +25922,93 @@ test_bugs10_high(void)
             }
         }
     }
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-8.  The interrupt key suspended the desktop's process wherever
+     *  it stood, and a looping do-it stands inside one of LibraryLocks'
+     *  sections most of the time, so the globals lock stayed held for as
+     *  long as the notifier was open: the next do it anywhere -- every
+     *  compile looks the receiver's class up in Smalltalk -- waited for it
+     *  for ever, and so did the whole desktop.  The interrupt is now raised
+     *  in the process itself, at the end of the section it is in
+     *  (UserInterrupt, ControlManager>>interruptName:).
+     *
+     *  On the real desktop: do a loop that is inside the globals lock most
+     *  of the time, press control-c, open a second workspace and do it
+     *  there, then `proceed' in the notifier.  The second do-it writes 7,
+     *  and the loop, proceeded, runs to its end with its count intact.
+     *  Before: the second do-it never ran, nothing more was drawn, and the
+     *  run did not end until the timeout killed it.  The image is GUI-9's,
+     *  built above.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[12288];
+            static char inject[8192];
+            static char first[512];
+            static char second[512];
+            const char *texts[2];
+            const char *c;
+            size_t      n = 0;
+            int         i;
+
+            snprintf(first, sizeof first,
+                "| n | n := 0. [n < 1500] whileTrue: [n := n + 1."
+                " Smalltalk keyAtValue: n ifAbsent: [Smalltalk at: #IntrCount put: n]]."
+                " (FileStream fileNamed: '%s/gui8done.txt') nextPutAll: n printString,"
+                " ' ', (Smalltalk at: #IntrCount) printString; close", dir);
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed: '%s/gui8out.txt')"
+                " nextPutAll: (3 + 4) printString; close", dir);
+            texts[0] = first;
+            texts[1] = second;
+            for (i = 0; i < 2; ++i) {
+                /*
+                 *  A workspace from the screen menu, framed, clicked into,
+                 *  the do-it typed, selected and done.  The second time
+                 *  each menu opens on the item chosen the first time, so
+                 *  the button goes up where it went down.
+                 */
+                n += (size_t) snprintf(inject + n, sizeof inject - n, i == 0
+                    ? "w 100; m 900 60; w 10; d 129; w 30; m 900 190; w 30; u 129;"
+                      " w 60; m 100 100; w 20; d 130; w 20; m 500 300; w 30; u 130;"
+                      " w 80; m 300 200; w 10; d 130; w 10; u 130; w 30;"
+                    : " m 900 60; w 60; d 129; w 30; u 129;"
+                      " w 60; m 100 480; w 20; d 130; w 20; m 500 740; w 30; u 130;"
+                      " w 80; m 300 560; w 10; d 130; w 10; u 130; w 30;");
+                for (c = texts[i]; *c && n < sizeof inject - 600; ++c)
+                    n += (size_t) snprintf(inject + n, sizeof inject - n,
+                                           " k %d; w 3;", (unsigned char) *c);
+                n += (size_t) snprintf(inject + n, sizeof inject - n, i == 0
+                    ? " w 20; m 104 126; w 10; d 130; w 10; m 490 290; w 20; u 130;"
+                      " w 30; m 300 200; w 10; d 129; w 30; m 300 330; w 30; u 129;"
+                      " w 300; d 138; w 5; k 99; w 5; u 138; w 400;"
+                    : " w 20; m 104 506; w 10; d 130; w 10; m 490 730; w 20; u 130;"
+                      " w 30; m 300 560; w 10; d 129; w 30; u 129;"
+                      " m 512 400; w 60; d 129; w 30; u 129; w 6000; x;");
+            }
+            snprintf(command, sizeof command,
+                "rm -f %s/gui8out.txt %s/gui8done.txt;"
+                " (test -f %s/gui9.im || " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap"
+                " -profile " PROFILE " -o %s/gui9.im >/dev/null 2>&1)"
+                " && cp %s/gui9.im %s/gui8.im"
+                " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 150 \"$ST2026\" -inject '%s' -run %s/gui8.im 300000000"
+                " 2>&1; echo \"gui8: out=$(cat %s/gui8out.txt) done=$(cat %s/gui8done.txt)\"",
+                dir, dir, dir, dir, dir, dir, inject, dir, dir, dir);
+            ++st_test_checks;
+            if (!bugs5_sys_output_has(dir, command, "gui8: out=7 done=1500 1500")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL GUI-8: an interrupted do-it should hold no library lock"
+                       " (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+#endif
 
     test_dialect = saved;
 }

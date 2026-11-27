@@ -81,6 +81,16 @@ What makes this different from a debugger in another language:
   fixed the cause you continue rather than starting over.
 \end{itemize}
 
+Control-c stops whatever the desktop is running---a do-it that does not come
+back---in a notifier labelled \ct{User Interrupt}. The process stops between
+two bytecodes and outside the system's locks: one that is part way through a
+lookup in \ct{Smalltalk} or a line on the Transcript finishes it first, so
+every other window goes on working while the notifier is open. The two frames
+on top of the stack are the interrupt's own, \ct{UserInterrupt>>signal} and
+the frame that raised it; the interrupted code is below them, and
+\ct{proceed} carries on from where it stopped. A handler in the interrupted
+code does not catch the interrupt.
+
 This is the loop the language was designed around: hit an error, fix it in
 place, continue. It repays getting comfortable with.
 
