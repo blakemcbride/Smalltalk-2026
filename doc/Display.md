@@ -225,8 +225,10 @@ was left unchanged there — Bugs07 GUI-1, which is what `magnifyBy:` of a narro
 
 So the smooth text is not *in* the image. There is a second plane, ink coverage from 0 to
 255, and the window is painted from it wherever it has anything to say. It is filled by
-**recognising text**: a blit whose source is exactly the strike — 992 by 20, which nothing
-else in the system is — is a character being drawn, and the source x says *which* character,
+**recognising text**: a blit whose source is exactly the strike — `ST_FONT_STRIKE_WIDTH`
+by `ST_FONT_HEIGHT` in `src/gfx/font_face.h`, 1136 by 26 for the checked-in face and
+whatever `make font` writes for another, which nothing else in the system is — is a
+character being drawn, and the source x says *which* character,
 because that is precisely what the xTable means. The same glyph is stamped from an eight-bit
 coverage table at the same advance, so the two agree by construction: the image lays out
 from the one-bit strike, and the screen shows the eight-bit one. Only a character drawn as
