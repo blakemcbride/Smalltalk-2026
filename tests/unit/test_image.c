@@ -1452,8 +1452,13 @@
  *  testIfNotEmptyAnswersAnEmptyReceiver, St80NumberTest>>
  *  testATimeSuffixIsAWholeWord and St80TextTest>>
  *  testATextComparesAsItsString.
+ *
+ *  3904 -> 3909 with Bugs10 KERNA-13: Dictionary>>errorKeyNotFound and
+ *  errorValueNotFound, Collection>>errorNotFound and OrderedCollection>>
+ *  errorNotFound, which raise NotFound in 1983's words, and
+ *  St80CollectionTest>>testAMissingKeyOrElementIsNotFound.
  */
-#define LIB_METHODS             3904
+#define LIB_METHODS             3909
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3812,8 +3817,11 @@ test_sunit(void)
      *  testIfNotEmptyAnswersAnEmptyReceiver, St80NumberTest>>
      *  testATimeSuffixIsAWholeWord and St80TextTest>>
      *  testATextComparesAsItsString.
+     *
+     *  612 -> 613 with Bugs10 KERNA-13: St80CollectionTest>>
+     *  testAMissingKeyOrElementIsNotFound.
      */
-    check_integer("TestCase allTests tests size", 612);
+    check_integer("TestCase allTests tests size", 613);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4663,8 +4671,11 @@ test_browsing(void)
      *  3659124 -> 3662926 with Bugs10 KERNA-12: ifNotEmpty: answering the
      *  empty receiver, Time class>>readFrom: taking a whole-word suffix,
      *  Text's four comparisons, their comments, and the three tests.
+     *
+     *  3662926 -> 3665925 with Bugs10 KERNA-13: the four not-found errors
+     *  raising NotFound, their comments, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3662926);
+    check_integer("(SourceFiles at: 1) contents size", 3665925);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -517,9 +517,13 @@
 # a whole word, and a Text compares with <, <=, > and >= as its String does.
 # Every profile loads Library-Tests, so every row moved by three.
 #
+# St80CollectionTest adds one with Bugs10 KERNA-13: a missing key, value or
+# element, and a detect: that finds nothing, raise NotFound.  Every profile
+# loads Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  612  612
-pharo-announcements     677  677
-pharo-time              1236 1236
-pharo-weak              3273 3273
-pharo-collections       2351 2351
+st2026                  613  613
+pharo-announcements     678  678
+pharo-time              1237 1237
+pharo-weak              3274 3274
+pharo-collections       2352 2352

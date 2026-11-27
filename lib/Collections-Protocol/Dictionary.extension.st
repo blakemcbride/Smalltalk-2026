@@ -397,3 +397,26 @@ Dictionary >> flatCollect: aBlock [
 	 profiles answer."
 	^self flatCollect: aBlock as: OrderedCollection
 ]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> errorKeyNotFound [
+	"A key asked for is not here: raised as NotFound, in 1983's words.
+
+	 1983's is `self error: 'key not found'', a plain Error, so at:,
+	 removeKey: and associationAt: of a missing key could be caught only
+	 by `on: Error do:', which catches everything else as well, or by
+	 matching the text -- the two wrong choices SubscriptOutOfBounds was
+	 made to remove for a bad index -- and `[d at: #absent] on: NotFound
+	 do: [...]', the handler NotFound was added for, never ran (Bugs10
+	 KERNA-13).  Pharo raises KeyNotFound, a NotFound, for the same
+	 sends.  NotFound is an Error, so every handler that caught this
+	 before still does."
+	^NotFound new collection: self; signal: 'key not found'
+]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> errorValueNotFound [
+	"A value asked for is not here (keyAtValue:): NotFound, in 1983's
+	 words.  See errorKeyNotFound (Bugs10 KERNA-13)."
+	^NotFound new collection: self; signal: 'value not found'
+]

@@ -496,3 +496,11 @@ OrderedCollection >> reverseDo: aBlock [
 	"Over my elements, last to first, the bounds fixed as do: fixes them."
 	lastIndex to: firstIndex by: -1 do: [:index | aBlock value: (self basicAt: index)]
 ]
+
+{ #category : '*Collections-Protocol' }
+OrderedCollection >> errorNotFound [
+	"An element asked for is not here: NotFound, in 1983's words for an
+	 OrderedCollection, which differ from Collection's (Bugs10 KERNA-13;
+	 see Collection>>errorNotFound)."
+	^NotFound new collection: self; signal: 'element not found'
+]

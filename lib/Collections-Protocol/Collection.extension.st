@@ -855,3 +855,15 @@ Collection >> asBag [
 	self do: [:each | aBag add: each].
 	^aBag
 ]
+
+{ #category : '*Collections-Protocol' }
+Collection >> errorNotFound [
+	"An element asked for is not here (remove:, detect:, a Dictionary's
+	 removeAssociation:): raised as NotFound, in 1983's words.
+
+	 1983's is a plain `self error:', so `on: NotFound do:' never caught
+	 a failed detect: or remove: (Bugs10 KERNA-13; see Dictionary>>
+	 errorKeyNotFound).  NotFound is an Error, so `on: Error do:' still
+	 catches it."
+	^NotFound new collection: self; signal: 'Object is not in the collection.'
+]

@@ -200,6 +200,18 @@ Exception
 The packages add errors of their own beside these---\ct{DbError},
 \ct{JSONError}, \ct{NetError} and the rest---each in its own chapter.
 
+\ct{NotFound} is what a collection raises when what it is asked for is not
+there: a missing key to \ct{at:}, \ct{removeKey:} or \ct{associationAt:}, a
+missing value to \ct{keyAtValue:}, a missing element to \ct{remove:}, and a
+\ct{detect:} that finds nothing. \ct{e collection} answers the collection.
+\ct{SubscriptOutOfBounds} is what an index outside a collection raises. Both
+are errors, so a handler on \ct{Error} catches them too; a handler on the
+class itself catches that failure and nothing else.
+
+\begin{st}
+[aDictionary at: #absent] on: NotFound do: [:e | nil]
+\end{st}
+
 \ct{NonBooleanReceiver}, \ct{SyntaxErrorNotification}, \ct{OutOfMemory},
 \ct{RecursionDepthExceeded} and \ct{CorruptMethod} are raised by the VM or by
 the compiler rather than by library code, and each can be caught like any

@@ -876,3 +876,30 @@ St80CollectionTest >> testIfNotEmptyAnswersAnEmptyReceiver [
 	self assert: (#(1) ifEmpty: [7]) equals: #(1).
 	self assert: ((#() ifNotEmpty: [:n | n asSortedCollection asArray]) collect: [:e | e]) equals: #()
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testAMissingKeyOrElementIsNotFound [
+	"A missing key, a missing value and a missing element were plain
+	 Errors, so `on: NotFound do:' -- the handler NotFound was added for
+	 -- never ran, and the only way to catch a failed lookup and nothing
+	 else was to match its text (Bugs10 KERNA-13).  Each is a NotFound,
+	 which is an Error, with 1983's text."
+	| d |
+	d := Dictionary new at: 1 put: 2; yourself.
+	self should: [d at: 9] raise: NotFound.
+	self should: [d removeKey: 9] raise: NotFound.
+	self should: [d associationAt: 9] raise: NotFound.
+	self should: [d keyAtValue: 9] raise: NotFound.
+	self should: [IdentityDictionary new at: #absent] raise: NotFound.
+	self should: [(1 to: 5) detect: [:e | e > 9]] raise: NotFound.
+	self should: [#(1 2) asOrderedCollection remove: 7] raise: NotFound.
+	self should: [#(1 2) asSet remove: 7] raise: NotFound.
+	self should: [#(1 2) asBag remove: 7] raise: NotFound.
+	self assert: ([d at: 9] on: NotFound do: [:e | e collection]) == d.
+	self assert: ([d at: 9] on: Error do: [:e | e messageText]) equals: 'key not found'.
+	self assert: ([d keyAtValue: 9] on: Error do: [:e | e messageText]) equals: 'value not found'.
+	self assert: ([#(1 2) asOrderedCollection remove: 7] on: Error do: [:e | e messageText])
+		equals: 'element not found'.
+	self assert: (d at: 9 ifAbsent: [#absent]) equals: #absent.
+	self should: [#(1 2 3) at: 9] raise: SubscriptOutOfBounds
+]
