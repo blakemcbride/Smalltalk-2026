@@ -82,10 +82,12 @@ rows in blocks, so most fetches answer from memory and a minority go to the
 server — the stall is rare, large, and arrives in the middle of a loop that
 looks local.
 
-So are four that look local and are not: freeing a statement handle releases a
-server-side cursor, `SQL_ATTR_CURRENT_CATALOG` is a `USE`, and `SQLGetInfo` and
-`SQLDescribeCol` answer from a client-side cache on most drivers and ask on
-some. *Most drivers* is the whole problem — a call that blocks on one machine
+So are five that look local and are not: freeing a statement handle releases a
+server-side cursor, setting `SQL_ATTR_CURRENT_CATALOG` is a `USE`, reading it
+and `SQL_ATTR_CONNECTION_DEAD` (`schema`, `isAlive`) are a `SELECT DATABASE()`
+and a ping on MySQL's driver, and `SQLGetInfo` and `SQLDescribeCol` answer from
+a client-side cache on most drivers and ask on some. *Most drivers* is the
+whole problem — a call that blocks on one machine
 and not another produces a stall that only ever happens in production. The rule
 is that everything crossing into the driver manager is bracketed unless it
 demonstrably cannot block, and only `SQLBindParameter`, `SQLAllocHandle`,

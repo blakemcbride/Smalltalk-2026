@@ -565,6 +565,29 @@ blocking_set_connect_attr(SQLHDBC dbc, SQLINTEGER attribute, SQLPOINTER value,
     return r;
 }
 
+/*
+ *  And its reading twin, which looks local and is not (Bugs10 FILES-13).
+ *  MySQL Connector/ODBC answers SQL_ATTR_CONNECTION_DEAD with a
+ *  mysql_ping and SQL_ATTR_CURRENT_CATALOG with a SELECT DATABASE(), each
+ *  a round trip to the server -- and RestConnectionPool>>release: asks
+ *  isAlive of every connection handed back, once per request that used
+ *  the database, so a slow or unreachable server held every collection,
+ *  and every worker with it, for as long as the ping waited.  SQLite and
+ *  psqlODBC answer both from memory, which is why the two calls stood
+ *  bare.
+ */
+static SQLRETURN
+blocking_get_connect_attr(SQLHDBC dbc, SQLINTEGER attribute, SQLPOINTER value,
+                          SQLINTEGER length, SQLINTEGER *out_length)
+{
+    SQLRETURN   r;
+
+    WORKER_enter_native();
+    r = SQLGetConnectAttr(dbc, attribute, value, length, out_length);
+    WORKER_leave_native();
+    return r;
+}
+
 static SQLRETURN
 blocking_get_info(SQLHDBC dbc, SQLUSMALLINT info, SQLPOINTER out,
                   SQLSMALLINT max, SQLSMALLINT *length)
@@ -1031,7 +1054,10 @@ ST_odbc_is_connected(st_odbc_handle connection)
  *  pool needs to know before it hands a connection to the next request
  *  (Bugs6 FILES-8).  A driver that does not support the attribute is
  *  believed alive: the next statement finds out, which is no worse than
- *  before.
+ *  before.  "Without sending anything" is the attribute's definition and
+ *  not every driver's: MySQL's pings the server, so the call is made
+ *  outside the object memory like any other that may wait on one (Bugs10
+ *  FILES-13; blocking_get_connect_attr).
  */
 int
 ST_odbc_is_alive(st_odbc_handle connection)
@@ -1041,8 +1067,8 @@ ST_odbc_is_alive(st_odbc_handle connection)
 
     if (dbc == SQL_NULL_HDBC)
         return 0;
-    if (!SQL_SUCCEEDED(SQLGetConnectAttr(dbc, SQL_ATTR_CONNECTION_DEAD,
-                                         &dead, 0, NULL)))
+    if (!SQL_SUCCEEDED(blocking_get_connect_attr(dbc, SQL_ATTR_CONNECTION_DEAD,
+                                                 &dead, 0, NULL)))
         return 1;
     return dead != SQL_CD_TRUE;
 }
@@ -1160,8 +1186,9 @@ ST_odbc_get_schema(st_odbc_handle connection, char *out, size_t max)
     if (max == 0)
         return -1;
     out[0] = '\0';
-    if (!SQL_SUCCEEDED(SQLGetConnectAttr(dbc, SQL_ATTR_CURRENT_CATALOG, out,
-                                         (SQLINTEGER) (max - 1), &length))) {
+    if (!SQL_SUCCEEDED(blocking_get_connect_attr(dbc, SQL_ATTR_CURRENT_CATALOG,
+                                                 out, (SQLINTEGER) (max - 1),
+                                                 &length))) {
         record_diagnostic(SQL_HANDLE_DBC, dbc,
                           "SQLGetConnectAttr(CURRENT_CATALOG)");
         return -1;

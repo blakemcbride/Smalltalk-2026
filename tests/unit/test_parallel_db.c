@@ -66,6 +66,50 @@
 /*  The profile, because DbFixture and Mutex both come from lib/.  */
 #define PROFILE     "profiles/st2026.profile"
 
+/*
+ *  Bugs10 FILES-13.  isAlive and schema asked the driver with a bare
+ *  SQLGetConnectAttr, outside any native region, and on MySQL each is a
+ *  round trip to the server -- RestConnectionPool asks isAlive of every
+ *  connection given back -- so a slow server held every collection.  No
+ *  MySQL is to hand, so this asks what the call sees: the program defines
+ *  SQLGetConnectAttr itself, as test_odbc_no_total defines SQLGetData, and
+ *  counts whether the worker making it is parked, before passing it on to
+ *  the driver manager's.  Linux and glibc only, as there.
+ */
+#if defined(ST_HAVE_ODBC) && defined(__linux__) && defined(__GLIBC__)
+#define FILES13_PROBE 1
+
+#include <dlfcn.h>
+#include <sql.h>
+#include <sqlext.h>
+
+static st_atomic_int    attr_parked;
+static st_atomic_int    attr_unparked;
+
+SQLRETURN SQL_API
+SQLGetConnectAttr(SQLHDBC dbc, SQLINTEGER attribute, SQLPOINTER value,
+                  SQLINTEGER length, SQLINTEGER *out_length)
+{
+    static SQLRETURN (SQL_API *real)(SQLHDBC, SQLINTEGER, SQLPOINTER,
+                                     SQLINTEGER, SQLINTEGER *);
+    st_worker  *self = WORKER_self();
+
+    if (self && (attribute == SQL_ATTR_CONNECTION_DEAD
+              || attribute == SQL_ATTR_CURRENT_CATALOG)) {
+        if (ST_load_acquire(&self->at_safepoint))
+            ST_fetch_add_relaxed(&attr_parked, 1);
+        else
+            ST_fetch_add_relaxed(&attr_unparked, 1);
+    }
+    if (!real) {
+        *(void **) &real = dlsym(RTLD_NEXT, "SQLGetConnectAttr");
+        if (!real)
+            return SQL_ERROR;
+    }
+    return real(dbc, attribute, value, length, out_length);
+}
+#endif
+
 static st_names     sources;
 static int         *dialects;
 
@@ -390,6 +434,44 @@ main(void)
            workers, (unsigned) PER_SEARCH);
     CHECK_EQ_INT(ST_load_seq(&wrong_answers), 0);
     CHECK_EQ_INT(ST_load_seq(&reported), (int) (workers * PER_SEARCH));
+
+#ifdef FILES13_PROBE
+    /*
+     *  Bugs10 FILES-13: isAlive and schema ask the driver from a native
+     *  region, parked, as every call that may wait on a server does.  On a
+     *  worker of the pool, through SQLite; skipped without its driver.
+     *  Before: both asked unparked.
+     */
+    {
+        const char *file = st_test_path("parallel-db-files13.db");
+        char        expression[1024];
+        st_oop      method;
+
+        snprintf(expression, sizeof expression,
+                 "^[ | c n | c := DbConnection open: "
+                 "'DRIVER=SQLITE3;Database=%s;'.\n"
+                 "  n := c isAlive ifTrue: [1] ifFalse: [0].\n"
+                 "  c schema. c close. n + 1] on: Error do: [:e | -1]",
+                 file);
+        method = compile_expression(expression);
+        CHECK(method != ST_OOP_INVALID);
+        if (method != ST_OOP_INVALID) {
+            run_on_pool(method, 1);
+            if (ST_load_seq(&reported) == -1)
+                printf("  skipped Bugs10 FILES-13: no SQLITE3 driver\n");
+            else {
+                printf("  isAlive and schema asked the driver %d times "
+                       "parked, %d unparked\n",
+                       ST_load_seq(&attr_parked),
+                       ST_load_seq(&attr_unparked));
+                CHECK_EQ_INT(ST_load_seq(&reported), 2);
+                CHECK(ST_load_seq(&attr_parked) >= 2);
+                CHECK_EQ_INT(ST_load_seq(&attr_unparked), 0);
+            }
+        }
+        remove(file);
+    }
+#endif
 
     ST_interp_unregister();
     OM_shutdown();
