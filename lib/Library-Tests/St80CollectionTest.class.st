@@ -903,3 +903,35 @@ St80CollectionTest >> testAMissingKeyOrElementIsNotFound [
 	self assert: (d at: 9 ifAbsent: [#absent]) equals: #absent.
 	self should: [#(1 2 3) at: 9] raise: SubscriptOutOfBounds
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testReverseOfASortedCollectionReversesTies [
+	"SortedCollection>>reverse gave the copy its block negated, which is
+	 strict where a <= block is not, so the stable resort put elements
+	 that sort equal back in their original order: (0->1 0->2 1->3) by key
+	 reversed to (1->3 0->1 0->2), and `s reverse reverse = s' was false
+	 (Bugs10 KERNA-17).  The block's arguments are swapped instead."
+	| s r b |
+	s := SortedCollection sortBlock: [:x :y | x key <= y key].
+	s add: 0->1; add: 0->2; add: 1->3.
+	self assert: s reverse asArray equals: s asArray reverse.
+	self assert: s reverse reverse asArray equals: s asArray.
+	self assert: s reverse reverse = s.
+	s := #(1 1.0 2) asSortedCollection.
+	self assert: s reverse asArray equals: s asArray reverse.
+	self assert: s reverse reverse asArray equals: s asArray.
+	s := SortedCollection sortBlock: [:x :y | x size <= y size].
+	s addAll: #('bb' 'a' 'cc' 'dd' 'e').
+	r := s reverse.
+	self assert: r asArray equals: s asArray reverse.
+	r add: 'fff'; add: ''.
+	self assert: r first equals: 'fff'.
+	self assert: r last equals: ''.
+	b := [:x :y | x <= y].
+	s := SortedCollection sortBlock: b.
+	s addAll: #(3 1 2).
+	r := s reverse.
+	s sortBlock: [:x :y | x >= y].
+	r add: 4.
+	self assert: r asArray equals: #(4 3 2 1)
+]

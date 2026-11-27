@@ -526,9 +526,14 @@
 # midnight is not a day early.  Only pharo-time loads the package, so only
 # its row moved, by one.
 #
+# St80CollectionTest adds one with Bugs10 KERNA-17: the reverse of a
+# SortedCollection reverses elements that sort equal too, and reversing it
+# twice gives it back.  Every profile loads Library-Tests, so every row moved
+# by one.
+#
 # profile               run  passed
-st2026                  613  613
-pharo-announcements     678  678
-pharo-time              1238 1238
-pharo-weak              3274 3274
-pharo-collections       2352 2352
+st2026                  614  614
+pharo-announcements     679  679
+pharo-time              1239 1239
+pharo-weak              3275 3275
+pharo-collections       2353 2353

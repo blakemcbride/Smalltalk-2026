@@ -275,16 +275,27 @@ SortedCollection >> copyFrom: startIndex to: endIndex [
 { #category : '*Collections-Protocol' }
 SortedCollection >> reverse [
 	"My elements in the opposite order, in a collection that will KEEP
-	 them that way: its block is mine negated, so the next add: lands where
-	 a reversed sequence says it should.
+	 them that way: its block is mine with its arguments swapped, so the
+	 next add: lands where a reversed sequence says it should.
 
 	 1983's answer was `self species new' filled with add:, which sorts the
 	 elements ascending again -- the reverse of a descending collection was
-	 itself, and the reverse of an ascending one was ascending too.  This
-	 is Squeak's answer to the same question, and it is the only one under
-	 which `reverse reverse' is the collection you started with."
-	| reversed |
-	reversed := self species sortBlock: [:a :b | (sortBlock value: a value: b) not].
+	 itself, and the reverse of an ascending one was ascending too.
+
+	 The block was then mine NEGATED, Squeak's answer, which is strict
+	 where mine is not: for two elements that sort equal under a <= block
+	 -- 1983's default, and every block that sorts records by one field --
+	 the negation answers false both ways, so the stable resort put the
+	 reversed pair back in its original order.  Records sorted by key as
+	 (0->1 0->2 1->3) reversed to (1->3 0->1 0->2), and `s reverse reverse
+	 = s' was false, the one property this comment claimed (Bugs10
+	 KERNA-17).  Swapped, the block is non-strict exactly where mine is,
+	 so ties keep the reversed order the resort is handed, and swapping
+	 twice is my block again.  It holds my block, not me, so a later
+	 sortBlock: of mine does not reach into the copy."
+	| block reversed |
+	block := sortBlock.
+	reversed := self species sortBlock: [:a :b | block value: b value: a].
 	reversed addAll: self asArray reverse.
 	^reversed
 ]

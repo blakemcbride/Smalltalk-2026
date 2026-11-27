@@ -1457,8 +1457,11 @@
  *  errorValueNotFound, Collection>>errorNotFound and OrderedCollection>>
  *  errorNotFound, which raise NotFound in 1983's words, and
  *  St80CollectionTest>>testAMissingKeyOrElementIsNotFound.
+ *
+ *  3909 -> 3910 with Bugs10 KERNA-17: St80CollectionTest>>
+ *  testReverseOfASortedCollectionReversesTies.
  */
-#define LIB_METHODS             3909
+#define LIB_METHODS             3910
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3820,8 +3823,11 @@ test_sunit(void)
      *
      *  612 -> 613 with Bugs10 KERNA-13: St80CollectionTest>>
      *  testAMissingKeyOrElementIsNotFound.
+     *
+     *  613 -> 614 with Bugs10 KERNA-17: St80CollectionTest>>
+     *  testReverseOfASortedCollectionReversesTies.
      */
-    check_integer("TestCase allTests tests size", 613);
+    check_integer("TestCase allTests tests size", 614);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4674,8 +4680,11 @@ test_browsing(void)
      *
      *  3662926 -> 3665925 with Bugs10 KERNA-13: the four not-found errors
      *  raising NotFound, their comments, and the test.
+     *
+     *  3665925 -> 3667819 with Bugs10 KERNA-17: SortedCollection>>reverse
+     *  swapping its block's arguments, its comment, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3665925);
+    check_integer("(SourceFiles at: 1) contents size", 3667819);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
