@@ -1766,8 +1766,12 @@ build_once(void)
      *  not either; WeakMessageSend and FinalizationRegistry define theirs.
      *
      *  78 -> 79 with BraceNode (Bugs08 COMP-15), which does not either.
+     *
+     *  79 -> 80 with AnyFailure (Bugs10 KERNB-13, termination guard), a
+     *  subclass of Object that does not define one; it is never made, its
+     *  class being the guard.
      */
-    CHECK_EQ_INT(res.news_synthesized, 79);
+    CHECK_EQ_INT(res.news_synthesized, 80);
     built = 1;
     return 1;
 }
