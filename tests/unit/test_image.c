@@ -1400,8 +1400,11 @@
  *
  *  3865 -> 3866 with Bugs10 TESTS-4: RestServerTest>>
  *  testAnotherBackEndsInitIsReplaced.
+ *
+ *  3866 -> 3867 with Bugs10 COMP-6: Decompiler>>send:super:numArgs:,
+ *  1983's, reading a cascade to super as a cascade.
  */
-#define LIB_METHODS             3866
+#define LIB_METHODS             3867
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4529,8 +4532,12 @@ test_browsing(void)
      *  another file's class out before it reads the file, the test and
      *  testInitFailureStopsTheStart's check of the error, and the comments
      *  that say why.
+     *
+     *  3627207 -> 3629505 with Bugs10 COMP-6: Decompiler>>send:super:numArgs:
+     *  restated with the cascade's flag asked about before super, and the
+     *  comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3627207);
+    check_integer("(SourceFiles at: 1) contents size", 3629505);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26585,6 +26592,26 @@ test_bugs10_lib(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  COMP-6.  The Decompiler put super in a super send's receiver place
+     *  before asking whether the receiver was the cascade's flag, so a
+     *  cascade to super was never read as one: the flag and the depth the
+     *  dup saved stayed on the stack.  Both methods decompile to the text
+     *  they were compiled from.  Before: `stack not empty' for both.
+     */
+    evaluate("Object subclass: #Bugs10C6 instanceVariableNames: '' "
+             "classVariableNames: '' poolDictionaries: '' category: 'Bugs10'. "
+             "(Smalltalk at: #Bugs10C6) compile: 'm ^super yourself; printString'. "
+             "(Smalltalk at: #Bugs10C6) compile: 'n ^(super yourself; hash) + 1'. "
+             "^nil");
+    check_string("[((Smalltalk at: #Bugs10C6) decompile: #m) decompileString] "
+                 "on: Error do: [:e | e messageText]",
+                 "m\r\t^super yourself; printString");
+    check_string("[((Smalltalk at: #Bugs10C6) decompile: #n) decompileString] "
+                 "on: Error do: [:e | e messageText]",
+                 "n\r\t^(super yourself; hash) + 1");
+    evaluate("(Smalltalk at: #Bugs10C6) removeFromSystem. ^nil");
 
     test_dialect = saved;
 }

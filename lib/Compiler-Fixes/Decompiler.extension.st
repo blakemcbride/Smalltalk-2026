@@ -523,3 +523,58 @@ Decompiler >> jump: dist if: condition [
 		arguments: (Array with: trueBlock with: falseBlock)).
 	pc := elseStart + skipDist
 ]
+
+{ #category : '*Compiler-Fixes' }
+Decompiler >> send: selector super: superFlag numArgs: numArgs [
+	"1983's, with a cascade to super read as one (Bugs10 COMP-6).
+
+	 The C compiler compiles `super yourself; printString' as it compiles
+	 any cascade -- push self, dup, send-super yourself, pop, send-super
+	 printString -- and this method reads a cascade by the receiver each
+	 send takes off the stack: the CascadeFlag the dup pushed makes it a
+	 cascaded message, and the last one gathers them under the receiver
+	 the dup copied.  1983 put the super node in the receiver's place
+	 first, whenever the send was a super send, so a super send's receiver
+	 was never the flag: each message was built as an ordinary `super
+	 foo', the flag and the depth the dup saved stayed on the stack, and
+	 the method failed with `stack not empty' -- or, inside a larger
+	 expression, the next message took the depth for an operand and
+	 printing the tree failed on a SmallInteger.  1983's compiler could
+	 not compile the construct, so its Decompiler never met one.
+
+	 So the receiver is asked about the flag first, and super takes the
+	 place of an ordinary send's receiver, as before, and of the cascade's
+	 receiver -- the self the dup copied -- when the cascade is closed:
+	 every message of a cascade to super is a super send."
+
+	| args rcvr selNode msgNode messages receiver |
+	args := Array new: numArgs.
+	(numArgs to: 1 by: -1) do:
+		[:i | args at: i put: stack removeLast].
+	rcvr := stack removeLast.
+	(superFlag and: [rcvr ~~ CascadeFlag]) ifTrue: [rcvr := constructor codeSuper].
+	(selector == #blockCopy: and: [self checkForBlock: rcvr])
+		ifFalse:
+			[selNode := constructor codeAnySelector: selector.
+			rcvr == CascadeFlag
+				ifTrue:
+					[msgNode := constructor
+						codeCascadedMessage: selNode
+						arguments: args.
+					stack last == CascadeFlag
+						ifFalse:
+							["Last message of a cascade"
+							statements addLast: msgNode.
+							messages := self popTo: stack removeLast.  "Depth saved by first dup"
+							receiver := stack removeLast.
+							superFlag ifTrue: [receiver := constructor codeSuper].
+							msgNode := constructor
+								codeCascade: receiver
+								messages: messages]]
+				ifFalse:
+					[msgNode := constructor
+						codeMessage: rcvr
+						selector: selNode
+						arguments: args].
+			stack addLast: msgNode]
+]
