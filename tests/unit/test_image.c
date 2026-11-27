@@ -4553,8 +4553,11 @@ test_browsing(void)
      *
      *  3631062 -> 3633090 with Bugs10 COMP-10: TonelReader>>readStonSymbol
      *  and the test, and readSton and readStonValue asking for it.
+     *
+     *  3633090 -> 3633683 with Bugs10 COMP-12: Parser>>braceExpression's comment
+     *  says why it builds a BraceNode.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3633090);
+    check_integer("(SourceFiles at: 1) contents size", 3633683);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26688,6 +26691,24 @@ test_bugs10_lib(void)
             (void) system(command);
         }
     }
+
+    /*
+     *  COMP-12.  The Browser's format printed a brace array as the cascade
+     *  Parser>>braceExpression builds for it, `(Array new: 2) at: 1 put:
+     *  ...; yourself', and a method of 61 strings in braces formatted to
+     *  text refused as `more than 63 literals referenced'.  It prints the
+     *  braces now, and the formatted text compiles.
+     */
+    check_string("Compiler new format: 'm ^{1. 2} , {3 + 4. {}. 5 foo; bar}' "
+                 "in: Object notifying: nil",
+                 "m\r\t^{1. 2} , {3 + 4. {}. 5 foo; bar}");
+    check_string("| s f | s := WriteStream on: String new. s nextPutAll: 'zzNear ^{'. "
+                 "1 to: 61 do: [:i | s nextPutAll: '''s', i printString, '''. ']. "
+                 "s nextPutAll: '0}'. f := Compiler new format: s contents in: Object "
+                 "notifying: nil. ^[Object compile: f. nil zzNear size printString] "
+                 "on: Error do: [:e | e messageText]",
+                 "62");
+    evaluate("Object removeSelector: #zzNear. ^nil");
 
     test_dialect = saved;
 }

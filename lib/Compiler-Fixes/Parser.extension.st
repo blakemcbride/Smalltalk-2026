@@ -209,7 +209,17 @@ Parser >> braceExpression [
 
 	 The trailing yourself is what answers the Array: at:put: answers the
 	 value it stored.  An empty {} is `(Array new: 0) yourself', which is
-	 the cascade with one message and no dup."
+	 the cascade with one message and no dup.
+
+	 The node is a BraceNode, the cascade for code generation and the
+	 braces for printing, as the Decompiler builds (Bugs08 COMP-15).  A
+	 bare CascadeNode printed as the cascade, so the Browser's format
+	 replaced every brace array with `(Array new: 2) at: 1 put: ...;
+	 yourself' -- not what was written, and bigger: Array, yourself and
+	 an index for every element past the second are literals the braces
+	 do not take, so a method of 61 strings in braces, which compiles,
+	 formatted to text refused as `more than 63 literals referenced'
+	 (Bugs10 COMP-12)."
 
 	| elements receiver messages message |
 	elements := OrderedCollection new.
@@ -245,7 +255,10 @@ Parser >> braceExpression [
 		from: encoder.
 	message cascadeReceiver.
 	messages addLast: message.
-	parseNode := CascadeNode new receiver: receiver messages: messages.
+	parseNode := BraceNode new
+		elements: elements asArray
+		receiver: receiver
+		messages: messages.
 	^true
 ]
 
