@@ -3642,10 +3642,13 @@ test_sunit(void)
 
     test_dialect = ST_DIALECT_CLOSURES;
 
-    /*  Every test of SUnit itself passes.  */
+    /*
+     *  Every test of SUnit itself passes.  Fourteen since Bugs10 KERNB-6
+     *  and KERNB-13 each added one to SUnitReportingTest.
+     */
     check_string("| s | s := TestSuite new. s addTestCase: SUnitTest."
                  " s addTestCase: SUnitReportingTest. ^s run summary",
-                 "12 run, 12 passed, 0 failed, 0 errors");
+                 "14 run, 14 passed, 0 failed, 0 errors");
     check_boolean("| s | s := TestSuite new. s addTestCase: SUnitTest."
                   " s addTestCase: SUnitReportingTest. ^s run hasPassed", 1);
 
@@ -11432,8 +11435,14 @@ test_bugs5_low_kern(void)
                  "5.773502691896257e199");
     check_string("^(1/(10 raisedTo: 400)) ln printString",
                  "-921.0340371976182");
+    /*
+     *  ...037 since Bugs10 KERNA-8, which takes a large Fraction's log as
+     *  numerator log - denominator log, each split frexp-style: it is the
+     *  double nearest 400 - log10(3), 2.8e-14 from it, where ...025 was
+     *  8.5e-14 away, two ulps.
+     */
     check_string("^((10 raisedTo: 400) / 3) log printString",
-                 "399.52287874528025");
+                 "399.52287874528037");
     check_string("^((2 raisedTo: 2000) raisedTo: 1/2) printString",
                  "1.0715086071862673e301");
     check_string("^((1/(10 raisedTo: 400)) raisedTo: 0.5) printString",
@@ -21251,7 +21260,11 @@ test_bugs8n_lib(void)
      *  `xyz' and then a paste of text from outside; of the image's own
      *  bold copy; and with no clipboard, which is 1983's paste.  Answers
      *  are the text, the selection, and the emphasis of character 8.
-     *  Before: ('xyzabc' 4 7 1 ) all three times.
+     *  Before: ('xyzabc' 4 7 1 ) all three times.  The third paste leaves
+     *  six characters and no character 8, and since Bugs10 KERNA-1 a
+     *  Text's emphasisAt: refuses an index past size + 1, where its
+     *  RunArray answered the last run's value for any index; state
+     *  answers nil for the emphasis of a character that is not there.
      */
     check_string(
         "| e c | e := ParagraphEditor subclass: #Bugs8G6Editor "
@@ -21262,7 +21275,8 @@ test_bugs8n_lib(void)
         "asText. startBlock := stopBlock copy. beginTypeInBlock := paragraph "
         "characterBlockForIndex: i' classified: 'x'. e compile: 'state ^Array "
         "with: paragraph text asString with: startBlock stringIndex with: "
-        "stopBlock stringIndex with: (paragraph text emphasisAt: 8)' "
+        "stopBlock stringIndex with: (paragraph text size < 8 ifFalse: "
+        "[paragraph text emphasisAt: 8])' "
         "classified: 'x'. c := Clipboard subclass: #Bugs8G6Clip "
         "instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' "
         "category: 'Bugs8'. c class instanceVariableNames: 'held'. c class "
@@ -21284,7 +21298,7 @@ test_bugs8n_lib(void)
         "#LastPut put: saved]. ParagraphEditor classPool at: #CurrentSelection "
         "put: cur]. #(#Bugs8G6Editor #Bugs8G6Clip) do: [:n | Smalltalk "
         "removeClassNamed: n]. ^r asArray printString",
-        "(('xyzabcOUTSIDE' 7 14 1 ) ('xyzabcCOPIED' 7 13 2 ) ('xyzabc' 4 7 1 ) )");
+        "(('xyzabcOUTSIDE' 7 14 1 ) ('xyzabcCOPIED' 7 13 2 ) ('xyzabc' 4 7 nil ) )");
 
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
