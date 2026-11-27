@@ -179,8 +179,15 @@ ContextPart >> closure [
 
 { #category : '*Kernel-Exceptions' }
 ContextPart >> homeContext [
-	"The method activation a ^ in me would return from."
+	"The method activation a ^ in me would return from.
+
+	 A Blue Book block's is its home, a field of its own: its field five
+	 is its starting pc, not a closure, and the walk below sent
+	 outerContext to a SmallInteger.  Nothing asked a BlockContext until
+	 the VM sent aboutToReturn:through: for a Blue Book block's ^ through
+	 an ensure: (Bugs10 INTERP-5)."
 	| ctx |
+	(self isKindOf: BlockContext) ifTrue: [^self home].
 	ctx := self.
 	[ctx closure isNil] whileFalse: [ctx := ctx closure outerContext].
 	^ctx

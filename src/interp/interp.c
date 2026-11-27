@@ -3882,7 +3882,7 @@ ST_argument_count_matches(st_oop receiver, st_oop selector, uint32_t argc)
 }
 
 static void
-send_about_to_return(st_oop ctx, st_oop result, st_oop unwind)
+send_about_to_return(st_oop ctx, st_oop result, st_oop unwind, st_oop home)
 {
     st_oop  selector = st_om_vm_state[ST_VM_SELECTOR_ABOUT_TO_RETURN];
     st_oop  found = ST_NIL;
@@ -3892,10 +3892,10 @@ send_about_to_return(st_oop ctx, st_oop result, st_oop unwind)
         /*
          *  No ensure: machinery in this image.  Returning without running
          *  the unwind blocks is what the system did before there were any.
+         *  To the home's sender, which the caller found: a Blue Book
+         *  block's field 4 is not a closure (Bugs10 INTERP-5).
          */
-        do_return(result, OM_fetch_pointer(ST_CTX_SENDER,
-                              OM_fetch_pointer(ST_CLOSURE_OUTER_CONTEXT,
-                                  OM_fetch_pointer(ST_CTX_CLOSURE, ctx))), 0);
+        do_return(result, OM_fetch_pointer(ST_CTX_SENDER, home), 0);
         return;
     }
     if (!vm_send_has_room(3, "an aboutToReturn:through: with no room in "
@@ -3928,12 +3928,14 @@ send_about_to_return(st_oop ctx, st_oop result, st_oop unwind)
  *  Returning from a method, which is also how a block returns out of one.
  *
  *  The BlockContext arm below is the three lines this function used to be,
- *  with the depth accounting of Bugs3 B15 around them, and is meant to
- *  stay that way: it is on the trace2 path, which runs blockCopy: twice,
- *  and the value of that oracle depends on this code being untouched
- *  rather than carefully preserved.  The accounting is a walk of the
- *  caller chain and an adjustment to a counter -- no send, no bytecode, no
- *  object touched -- so the trace it produces is the trace it produced.
+ *  with the depth accounting of Bugs3 B15 around them and the walk Bugs10
+ *  INTERP-5 added, and is meant to stay that way: it is on the trace2
+ *  path, which runs blockCopy: twice, and the value of that oracle depends
+ *  on this code being untouched rather than carefully preserved.  The
+ *  accounting and the walk read the caller chain and adjust a counter --
+ *  no send, no bytecode, no object touched, for a home on the chain with
+ *  no unwind frame before it, which is every return the 1983 image makes
+ *  -- so the trace it produces is the trace it produced.
  *  Everything closures need is in the other arm, and do_return itself is
  *  not modified at all -- its nil-sender stop is what -eval depends on to
  *  get an answer back.
@@ -3979,7 +3981,61 @@ return_value(st_oop result)
             send_cannot_return(ctx, result);
             return;
         }
-        discarded = frames_through(ctx, home);
+        /*
+         *  And the closure arm's walk (Bugs10 INTERP-5).  The two reads
+         *  above decide that the home is dead by a nil pc, which do_return
+         *  writes into the frame it leaves and into nothing that frame
+         *  called; so a live-looking home was taken on trust, and the `^'
+         *  jumped to its sender without asking whether the home was on
+         *  this chain or what lay between.  Three faults followed, all
+         *  driven:
+         *
+         *  - an ensure: or ifCurtailed: between the block and its home --
+         *    and so every Mutex>>critical:, Semaphore>>critical: and
+         *    Monitor>>critical: -- was jumped over and its block never ran.
+         *    The 1983 library is compiled in this dialect, and some
+         *    twenty-eight of its methods return from inside a do: block
+         *    (includes:, detect:ifNone:, keyAtValue:, indexOf:...), which
+         *    every collection a user writes inherits: a collection whose
+         *    do: holds a Mutex, as doc/CONCURRENCY.md asks for, kept that
+         *    Mutex for ever after the first includes: that found its
+         *    element, and every later add: waited on it;
+         *  - a home that an exception's return: had jumped over, which
+         *    ST_return_to leaves un-nilled, was taken as live, and the `^'
+         *    resumed the abandoned frames -- a statement the program never
+         *    reached ran, and its answer arrived at another on:do:;
+         *  - a home live in ANOTHER process was returned into: the process
+         *    valuing the block ran the other's frames as its own, and when
+         *    the other was resumed its frame had been returned from under
+         *    it.  On two workers at once, two threads would run one frame.
+         *
+         *  The walk looks for the home on the running chain, through the
+         *  caller links a Blue Book block shares with a method's sender,
+         *  and for the first unwind frame on the way: cannotReturn: when
+         *  the home is not there, aboutToReturn:through: when an unwind
+         *  frame lies before it, exactly as for a closure.  The 1983 image
+         *  has no unwind frames and returns to live homes on the chain, so
+         *  trace2 sees the bytecodes it saw; the walk is the one
+         *  frames_through made, with a read of each frame's primitive.
+         */
+        {
+            int     found = 0;
+            st_oop  unwind = find_unwind_between(ctx, home, &found,
+                                                 &discarded);
+
+            if (OM_is_present(unwind) && frames_through(unwind, home) < 0) {
+                send_cannot_return(ctx, result);
+                return;
+            }
+            if (OM_is_present(unwind)) {
+                send_about_to_return(ctx, result, unwind, home);
+                return;
+            }
+            if (!found) {
+                send_cannot_return(ctx, result);
+                return;
+            }
+        }
         do_return(result, sender, 0);
         settle_depth_after_unwind(discarded);
         return;
@@ -4032,7 +4088,7 @@ return_value(st_oop result)
             return;
         }
         if (OM_is_present(unwind)) {
-            send_about_to_return(ctx, result, unwind);
+            send_about_to_return(ctx, result, unwind, home);
             return;
         }
         if (!found) {

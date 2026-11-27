@@ -4328,8 +4328,11 @@ test_browsing(void)
      *
      *  3568970 -> 3570524 with Bugs10 KERNB-3: Monitor's two waits taking
      *  the monitor back inside their guarded region, and why.
+     *
+     *  3570524 -> 3570882 with Bugs10 INTERP-5: ContextPart>>homeContext
+     *  answers a Blue Book block's home, and says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3570524);
+    check_integer("(SourceFiles at: 1) contents size", 3570882);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26329,6 +26332,51 @@ test_bugs10_medium(void)
     check_string("^([3 perform: ('zo', 'rk:') with: 4] on: MessageNotUnderstood"
                  " do: [:e | e return: e messageText]) isString printString",
                  "true");
+
+    /*
+     *  INTERP-5.  A `^' from a Blue Book block -- a BlockContext, every
+     *  block under the bluebook profile and in a method compiled by
+     *  compileBlueBookSource: -- jumped to its home's sender without the
+     *  closure arm's
+     *  walk: an ensure: between was skipped, so a Mutex>>critical: it
+     *  returned through stayed held (the inherited includes: of a
+     *  collection whose do: holds a lock, here as a Set's), and a home an
+     *  exception's return: had abandoned was returned into, running a
+     *  statement the program never reached.  Before: `(10 0 inside true
+     *  true 7 (afterM ) )'.
+     */
+    check_string("| cls log m r safe |"
+                 " cls := Object subclass: #Bugs10I5 instanceVariableNames: 'lock'"
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs10'."
+                 " cls compile: 'thru: aBlock log: log"
+                 "  ^[aBlock value: 5] ensure: [log add: #ensureRan]'"
+                 "  classified: 'probe' notifying: nil."
+                 " cls compile: 'lock ^lock' classified: 'probe' notifying: nil."
+                 " cls compile: 'do: aBlock lock critical: [#(1 2 3) do: aBlock]'"
+                 "  classified: 'probe' notifying: nil."
+                 " cls compile: 'outer: log ^[self inner: log] on: Error"
+                 "  do: [:e | e return: #handled]' classified: 'probe' notifying: nil."
+                 " #('bbm: log ^(self thru: [:x | ^x * 2] log: log) + 1000'"
+                 "   'bbs: m ^m critical: [^#inside]'"
+                 "   'has: x lock := Mutex new. self do: [:e | e = x ifTrue: [^true]]."
+                 "    ^false'"
+                 "   'inner: log Smalltalk at: #Bugs10I5Blk put: [:x | ^x]."
+                 "    self error: ''abandoned''. log add: #afterM. ^#innerEnd')"
+                 "  do: [:s | | a | a := Compiler compileBlueBookSource: s for: cls."
+                 "   cls addSelector: (a at: 2) withMethod: (a at: 1)]."
+                 " log := OrderedCollection new. m := Mutex new. safe := cls new."
+                 " r := OrderedCollection new."
+                 " r add: (cls new bbm: log); add: log size."
+                 " r add: (cls new bbs: m); add: m isHeld."
+                 " r add: (safe has: 2); add: safe lock isHeld."
+                 " log := OrderedCollection new. cls new outer: log."
+                 " r add: ([(Smalltalk at: #Bugs10I5Blk) value: 7] on: Error"
+                 "  do: [:e | e return: e messageText]); add: log asArray."
+                 " Smalltalk removeKey: #Bugs10I5Blk."
+                 " Smalltalk removeClassNamed: #Bugs10I5."
+                 " ^r asArray printString",
+                 "(10 1 inside false true false 'return from a method that has"
+                 " already returned' () )");
 
     test_dialect = saved;
 }
