@@ -9359,6 +9359,92 @@ bugs10_tests1(void)
 }
 
 /*
+ *  Bugs10 TESTS-2: a parked process's chain rewritten from outside is
+ *  counted again when the process comes back.  Bugs09 INTERP-7's memo
+ *  hands a resumed process the depth it parked with only while no sender
+ *  has been written since (chain_epoch), and nothing checked that half:
+ *  with the epoch comparison taken out of ST_switch_to_context every
+ *  check passed.  (Bugs10 INTERP-4's third case, a chain cut short from
+ *  outside, catches it since; these are the other two the finding asks
+ *  for.)  A process parked 10 frames deep has a chain 2,000 deep spliced
+ *  under it -- another process's, parked for the purpose -- and is
+ *  resumed to recurse 1,500 under ST_MAX_CALL_DEPTH=3000, which it must
+ *  be told is too deep; it puts its own chain back before it returns.
+ *  Then a process parked has a sender written that makes its chain a
+ *  loop, and must be ended at the switch that finds it, never running
+ *  the statement after its wait.  Expected `(told false )'; with the
+ *  epoch comparison removed, `(1500 true )'.
+ */
+static void
+bugs10_tests2(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-tests2.st");
+    char        batch[1024];
+    char        command[2048];
+    int         status;
+
+    if (write_file(probe,
+        "| c r s qs done here deep k saved ran p |\n"
+        "c := Object subclass: #Bugs10T2 instanceVariableNames: ''\n"
+        "  classVariableNames: '' poolDictionaries: '' category: 'Bugs10'.\n"
+        "c compile: 'down: n then: aBlock ^n = 0 ifTrue: [aBlock value] "
+        "ifFalse: [(self down: n - 1 then: aBlock) + 0]'\n"
+        "  classified: 'probe' notifying: nil.\n"
+        "c compile: 'rec: n ^n = 0 ifTrue: [0] ifFalse: [1 + (self rec: n - 1)]'\n"
+        "  classified: 'probe' notifying: nil.\n"
+        "r := Array new: 2. s := Semaphore new. qs := Semaphore new.\n"
+        "done := Semaphore new. ran := false.\n"
+        "[c new down: 2000 then: [deep := thisContext. qs wait. 0]] fork.\n"
+        "[c new down: 10 then: [here := thisContext. s wait.\n"
+        "    r at: 1 put: ([c new rec: 1500] on: RecursionDepthExceeded do: "
+        "[:e | e return: #told]).\n"
+        "    k instVarAt: 1 put: saved. 0].\n"
+        "  done signal] fork.\n"
+        "(Delay forMilliseconds: 300) wait.\n"
+        "k := here. 5 timesRepeat: [k := k sender]. saved := k sender.\n"
+        "k instVarAt: 1 put: deep.\n"
+        "s signal. done wait. qs signal.\n"
+        "p := [c new down: 10 then: [here := thisContext. s wait.\n"
+        "    ran := true. 0]] fork.\n"
+        "(Delay forMilliseconds: 300) wait.\n"
+        "k := here sender sender. k instVarAt: 1 put: here.\n"
+        "s signal. (Delay forMilliseconds: 300) wait.\n"
+        "r at: 2 put: ran.\n"
+        "Smalltalk removeClassNamed: #Bugs10T2.\n"
+        "^r printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 TESTS-2: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    if (write_file(BATCH, batch) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 TESTS-2: could not write the batch\n");
+        unlink(probe);
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_MAX_CALL_DEPTH=3000 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 TESTS-2: could not run the server\n");
+    } else
+        expect(out, "==> '(told false )'",
+               "Bugs10 TESTS-2 a parked chain rewritten from outside is "
+               "counted again at the switch in");
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10333,6 +10419,7 @@ main(void)
     bugs10_files2_sockets();
     bugs10_interp4();
     bugs10_tests1();
+    bugs10_tests2();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
