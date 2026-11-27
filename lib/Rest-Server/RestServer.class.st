@@ -467,11 +467,18 @@ RestServer >> start [
 	 then out of reach until the image exited.  So everything from the
 	 pool's opening to the listen is one protected block, and leaving it
 	 any way but the end closes the pool and forgets the HttpServer that
-	 did not start."
+	 did not start.
+
+	 And from before Init is read until stop, my back end's class names
+	 are mine: while I run, another server's back end in this image cannot
+	 read a file of its own over a class of mine, Login and Init included
+	 (Bugs10 NET-6; see RestServiceLoader>>load:from:for:).  A start that
+	 does not finish gives them up again."
 	| initClass |
 	self isRunning ifTrue: [^self].
 	self userCache; loader.
-	initClass := self initClass.
+	loader serve.
+	[initClass := self initClass.
 	(initClass notNil and: [initClass respondsTo: #init:])
 		ifTrue: [initClass init: self].
 	[connectionString notNil ifTrue: [
@@ -494,7 +501,8 @@ RestServer >> start [
 	 httpServer start]
 		ifCurtailed: [
 			self closePool.
-			httpServer := nil].
+			httpServer := nil]]
+		ifCurtailed: [loader stopServing].
 	userCache startPurging.
 	RestLog info: name, ': serving ', backendDirectory, ' on port ', self port printString,
 		(documentRoot isNil ifTrue: [''] ifFalse: [', files from ', documentRoot]),
@@ -534,12 +542,17 @@ RestServer >> stopWaitingAtMost: milliseconds [
 	 connection it holds is closed when it hands it back, after its
 	 transaction is decided, and its reply is the one it made; one that
 	 asks for a connection after the close is refused with `the server
-	 has stopped', and its service does not run (Bugs07 NET-10)."
+	 has stopped', and its service does not run (Bugs07 NET-10).
+
+	 My back end's class names are given up last, once the wait is over,
+	 so that another server's back end does not read its file over a
+	 class a request of mine is still running in (Bugs10 NET-6)."
 	| left |
 	self isRunning ifFalse: [^0].
 	httpServer stop.
 	left := httpServer waitForRequestsAtMost: milliseconds.
 	userCache stopPurging.
 	self closePool.
+	loader stopServing.
 	^left
 ]

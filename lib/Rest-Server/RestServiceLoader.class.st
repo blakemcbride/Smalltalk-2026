@@ -33,13 +33,54 @@ collected, and `_class' is a stranger's text; see classFor: and Bugs3 B55.
 
 The lock is held across a load, so two requests that arrive for a class
 nobody has loaded yet load it once.
+
+And a running server's back end is the only one with its class names
+(Bugs10 NET-6).  The loaders of the servers that are running are kept in
+Serving, and NamesLock is held across the question whether a name is free
+and the load that takes it, for every loader at once; see load:from:for:.
+Serving is a class variable that every server's start and stop write at
+run time and every load reads, which is why it is only touched under
+NamesLock.
 "
 Class {
 	#name : 'RestServiceLoader',
 	#superclass : 'Object',
 	#instVars : [ 'backendDirectory', 'lock' ],
+	#classVars : [ 'NamesLock', 'Serving' ],
 	#category : 'Rest-Server'
 }
+
+{ #category : 'class initialization' }
+RestServiceLoader class >> initialize [
+	"No loader is serving yet.  Made at bootstrap, not on first use: two
+	 servers starting at once on two workers would each make a lock of
+	 their own."
+	NamesLock := Mutex new.
+	Serving := IdentitySet new
+]
+
+{ #category : 'serving' }
+RestServiceLoader >> serve [
+	"My back end is a running server's from now until stopServing: a
+	 class one of my files defines is not another back end's to load over
+	 (load:from:for:).  RestServer>>start sends this before it loads Init."
+	NamesLock critical: [Serving add: self]
+]
+
+{ #category : 'serving' }
+RestServiceLoader >> stopServing [
+	"My server has stopped, or did not start: another back end may now
+	 read its own file over a class of mine, as one server after another
+	 in one image always could."
+	NamesLock critical: [Serving remove: self ifAbsent: [nil]]
+]
+
+{ #category : 'serving' }
+RestServiceLoader >> isServedElsewhere: aPath [
+	"With NamesLock held: whether aPath is a file of the back end of a
+	 running server other than mine."
+	^(Serving detect: [:each | each ~~ self and: [each isInBackEnd: aPath]] ifNone: [nil]) notNil
+]
 
 { #category : 'instance creation' }
 RestServiceLoader class >> on: aDirectoryPath [
@@ -212,10 +253,37 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 	 was read last, reread a file on every request, and let one Browser
 	 accept write one file's class over the other file (Bugs09 NET-3).
 	 So a name whose class another file of THIS back end defined, a file
-	 that is still there, is refused with both paths; a file of another
-	 back end -- another server's Login in the same image -- is replaced
-	 as before, and TonelSource forgets the file it replaced, so that the
-	 class is written back only to the file that made it.
+	 that is still there, is refused with both paths.  A file of another
+	 back end -- the Login of a server that has stopped -- is replaced,
+	 and TonelSource forgets the file it replaced, so that the class is
+	 written back only to the file that made it.
+
+	 BUT NOT WHILE THAT SERVER IS RUNNING (Bugs10 NET-6).  Another back
+	 end's class was replaced whether or not its server was still serving,
+	 on the reasoning that each server's request would find the class was
+	 the other file's and read its own in again.  That holds for one
+	 request at a time, and requests do not come one at a time: a reload
+	 replaces the methods of the one class object in place, so between
+	 server A's dispatcher being handed Login and its sending login:
+	 password:outjson:request:, a request to server B read B's file into
+	 that object, and A's request ran B's method with A's session table.
+	 With a Login that lets nobody in on A and one that lets everybody in
+	 on B, eight workers for thirty seconds let 24 strangers into A and
+	 refused 42 of B's own users, and A's services/Who answered B's text
+	 20 times in 1,119.  Holding a lock from classFor: to the end of the
+	 send would put every request of both servers in one line.  So a name
+	 whose class is a file of a RUNNING server's back end -- one that has
+	 sent serve and not stopServing -- is refused, naming both files: two
+	 servers that run at once in one image do not share a class name, and
+	 Login and Init are names every back end has, so two such back ends
+	 run in images of their own.
+
+	 The question and the load are one step under NamesLock, for every
+	 loader at once.  My own lock covers only my loads: two servers' first
+	 requests for Login, arriving together, each found the name free and
+	 each loaded its file, the second over the first.  A refusal is
+	 signalled once NamesLock is let go, so that whoever handles it does
+	 not hold up every other server's loads while it does.
 
 	 And a load that fails leaves nothing behind.  TonelReader takes a new
 	 class out again when one of its methods will not compile, but not
@@ -224,8 +292,9 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 	 Smalltalk with no methods and no file would then be refused, by the
 	 rule above, as one of the image's.  When the name was free as the
 	 load began, whatever holds it once the load is cut short is the
-	 load's own leftover and is removed."
-	| declared existing fresh class |
+	 load's own leftover and is removed -- after TonelSource's own lock is
+	 given back, which is why it is not done in the handler."
+	| declared class refusal |
 	(self fileExistsAt: path) ifFalse: [
 		^RestError new signal: 'No back-end code found for ', aClassPath].
 	declared := [(TonelReader onFile: path) classNameDeclared]
@@ -233,26 +302,49 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 		do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText].
 	declared = className asString
 		ifFalse: [^RestError new signal: path, ' does not define ', className].
-	existing := Smalltalk at: className ifAbsent: [nil].
-	fresh := existing isNil.
-	(fresh not and: [(existing isKindOf: Behavior) not or: [(TonelSource classFileOf: existing) isNil]])
-		ifTrue: [^RestError new signal: className,
-			((existing isKindOf: Behavior) ifTrue: [' is a class'] ifFalse: [' is a global']),
-			' of the image, not a back-end class: ', path,
-			' cannot be loaded over it; give the service another name'].
-	fresh ifFalse: [ | other |
-		other := TonelSource classFileOf: existing.
-		(other ~= path and: [(self isInBackEnd: other) and: [self fileExistsAt: other]])
-			ifTrue: [^RestError new signal: path, ' defines ', className,
-				', which ', other, ' of the same back end already defines; a back end''s',
-				' class names share one namespace: give one of them another name']].
-	class := [[TonelSource loadFile: path]
-		on: TonelError
-		do: [:e | RestError new signal: 'No back-end code found for ', aClassPath, ': ', e messageText]]
-			ifCurtailed: [fresh ifTrue: [self removeLeftover: className]].
+	class := NamesLock critical: [ | existing fresh loaded |
+		existing := Smalltalk at: className ifAbsent: [nil].
+		fresh := existing isNil.
+		refusal := self refusalToLoad: className from: path over: existing.
+		refusal isNil ifTrue: [
+			loaded := [[TonelSource loadFile: path]
+				on: TonelError
+				do: [:e |
+					refusal := 'No back-end code found for ', aClassPath, ': ', e messageText.
+					nil]]
+					ifCurtailed: [fresh ifTrue: [self removeLeftover: className]].
+			(refusal notNil and: [fresh]) ifTrue: [self removeLeftover: className]].
+		loaded].
+	refusal notNil ifTrue: [^RestError new signal: refusal].
 	(class isNil or: [class name asSymbol ~= className])
 		ifTrue: [^RestError new signal: path, ' does not define ', className].
 	^class
+]
+
+{ #category : 'loading' }
+RestServiceLoader >> refusalToLoad: className from: path over: existing [
+	"With NamesLock held: nil when the file at path may define className
+	 over existing -- nil, or what holds the name now -- or the sentence
+	 that says why not.  See load:from:for:."
+	| other |
+	existing isNil ifTrue: [^nil].
+	((existing isKindOf: Behavior) not or: [(TonelSource classFileOf: existing) isNil])
+		ifTrue: [^className,
+			((existing isKindOf: Behavior) ifTrue: [' is a class'] ifFalse: [' is a global']),
+			' of the image, not a back-end class: ', path,
+			' cannot be loaded over it; give the service another name'].
+	other := TonelSource classFileOf: existing.
+	(other = path or: [(self fileExistsAt: other) not]) ifTrue: [^nil].
+	(self isInBackEnd: other)
+		ifTrue: [^path, ' defines ', className,
+			', which ', other, ' of the same back end already defines; a back end''s',
+			' class names share one namespace: give one of them another name'].
+	(self isServedElsewhere: other)
+		ifTrue: [^path, ' defines ', className,
+			', which ', other, ' defines for another server running in this image;',
+			' two servers running in one image share its one namespace: give one of',
+			' the classes another name, or run the servers in images of their own'].
+	^nil
 ]
 
 { #category : 'private' }

@@ -413,9 +413,14 @@
 # the file is put back.  Every profile loads Rest-Server-Tests, so every row
 # moved by one.
 #
+# RestServerTest adds one with Bugs10 NET-6: while a server runs, another
+# back end's file is refused over a class of its back end and the class is
+# left as it is; once the server has stopped, the file replaces it.  Every
+# profile loads Rest-Server-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  581  581
-pharo-announcements     646  646
-pharo-time              1205 1205
-pharo-weak              3242 3242
-pharo-collections       2320 2320
+st2026                  582  582
+pharo-announcements     647  647
+pharo-time              1206 1206
+pharo-weak              3243 3243
+pharo-collections       2321 2321

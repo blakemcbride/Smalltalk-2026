@@ -171,15 +171,29 @@ image, and `services/Message` would break every `doesNotUnderstand:`. Before
 a file is read for the first time the loader reads its header: a file that is
 not a Class file, or defines a class not named after the file, is refused
 untouched, and so is a name held by a class of the image (`Bag is a class of
-the image, not a back-end class: ...`). A class some other Tonel Class file
-defined -- another back end's `Login`, read by an earlier server in the same
-image -- is a file's class, and a back end's file of that name replaces it.
-From then on the class is that file's alone: a Browser edit writes that file
-and not the one it replaced, and a request to the other back end reads its
-own file in again. Within one back end a class name has one file: a second
-file defining a class that another file of the same back end defines, while
-that file is still there -- `admin/Users` beside `services/Users` -- is
-refused, naming both.
+the image, not a back-end class: ...`). Within one back end a class name has
+one file: a second file defining a class that another file of the same back
+end defines, while that file is still there -- `admin/Users` beside
+`services/Users` -- is refused, naming both.
+
+Between back ends the rule depends on whether the other server is running.
+A class some other back end's Tonel Class file defined, read by a server that
+has since stopped, is a file's class, and a back end's file of that name
+replaces it; from then on the class is that file's alone, and a Browser edit
+writes that file and not the one it replaced. While the other server is
+running, its back end's classes are its own, and a file of another back end
+defining one of them is refused, naming both files (Bugs10 NET-6). The class
+is one object in the image's one namespace and a reload replaces its methods
+in place, so two servers busy at once ran each other's code: a request to A
+handed A's `Login` had B's file read into it before its send, and ran B's
+`login:password:outjson:request:` against A's sessions -- 24 strangers let in
+to a server whose `Login` lets nobody in, in thirty seconds on eight workers.
+`RestServer>>start` marks its loader as serving before it reads `Init`, and
+`stop` releases it once the requests in flight are done; one class-wide lock
+covers the question and the load, so two servers' first requests for `Login`
+cannot both find the name free. Every authenticating back end has a `Login`,
+so two of them run at the same time in two images -- two `-serve`
+processes -- and not in one.
 
 Two things the in-image compiler could not do until this needed them: read
 `:=` as assignment — every file in `lib/` is written that way and every one

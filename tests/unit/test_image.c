@@ -1281,8 +1281,14 @@
  *  printSingleComment:on:indent: and MessageTally>>printOn:total: -- so
  *  that a recompile in the closures dialect means what the bootstrap's
  *  Blue Book compile meant.
+ *
+ *  3797 -> 3804 with Bugs10 NET-6: RestServiceLoader class>>initialize,
+ *  >>serve, stopServing, isServedElsewhere: and refusalToLoad:from:over:,
+ *  so that a running server's back end is the only one with its class
+ *  names; RestServerTest>>writeScratchAnswering:in: and
+ *  testARunningServersClassIsNoOtherBackEndsToReplace.
  */
-#define LIB_METHODS             3797
+#define LIB_METHODS             3804
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3563,8 +3569,12 @@ test_sunit(void)
      *  580 -> 581 with Bugs09 NET-6's one in RestServerTest: a service
      *  whose file is deleted from a running server is withdrawn, and read
      *  again when the file is put back.
+     *
+     *  581 -> 582 with Bugs10 NET-6's one in RestServerTest: while a
+     *  server runs, another back end's file is refused over a class of
+     *  its back end; once it has stopped, the file replaces the class.
      */
-    check_integer("TestCase allTests tests size", 581);
+    check_integer("TestCase allTests tests size", 582);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4205,8 +4215,13 @@ test_browsing(void)
      *  3513708 -> 3527353 with Bugs10 COMP-1: the nineteen methods
      *  lib/Scope-Fixes restates with their blocks assigning a temporary,
      *  and the comments that say why.
+     *
+     *  3527353 -> 3533646 with Bugs10 NET-6: RestServiceLoader's serving
+     *  loaders, refusalToLoad:from:over: and the comments that say why,
+     *  RestServer>>start and stopWaitingAtMost: marking the loader, and
+     *  RestServerTest's test of it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3527353);
+    check_integer("(SourceFiles at: 1) contents size", 3533646);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

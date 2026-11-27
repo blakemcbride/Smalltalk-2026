@@ -32,9 +32,10 @@ RestServerTest >> tearDown [
 	(Smalltalk includesKey: scratch asSymbol) ifTrue: [
 		TonelSource forget: (Smalltalk at: scratch asSymbol).
 		(Smalltalk at: scratch asSymbol) removeFromSystem].
-	services := Disk directoryNamed: 'tests/rest-backend/services'.
-	(services includesKey: scratch, '.class.st')
-		ifTrue: [services removeKey: scratch, '.class.st']
+	#('tests/rest-backend/services' 'tests/rest-init-backend/services') do: [:each |
+		services := Disk directoryNamed: each.
+		(services includesKey: scratch, '.class.st')
+			ifTrue: [services removeKey: scratch, '.class.st']]
 ]
 
 { #category : 'private' }
@@ -335,6 +336,29 @@ RestServerTest >> testRemovingAServiceWithdrawsIt [
 	self assert: (reply integerAt: 'answer') equals: 3
 ]
 
+{ #category : 'tests' }
+RestServerTest >> testARunningServersClassIsNoOtherBackEndsToReplace [
+	"Bugs10 NET-6: another back end's file was read over a class of a
+	 server that was still running, and the two servers ran each other's
+	 code -- another back end's Login deciding this server's logins.
+	 While the server runs, the other back end's file is refused and the
+	 server's class is left as it is; once it has stopped, the file
+	 replaces it, as one server after another always could.  The other
+	 back end is a loader alone, so that no second Init is read."
+	| other path refusal |
+	self writeScratchAnswering: 1.
+	self writeScratchAnswering: 2 in: 'tests/rest-init-backend/services'.
+	other := RestServiceLoader on: 'tests/rest-init-backend'.
+	path := other pathFor: 'services.', scratch.
+	server start.
+	self assert: ((self call: 'services.', scratch method: 'answer') integerAt: 'answer') equals: 1.
+	refusal := [other classFor: 'services.', scratch. 'loaded'] on: RestError do: [:e | e messageText].
+	self assert: (refusal includesSubstring: 'another server running in this image').
+	self assert: ((self call: 'services.', scratch method: 'answer') integerAt: 'answer') equals: 1.
+	server stop.
+	self assert: (TonelSource classFileOf: (other classFor: 'services.', scratch)) equals: path
+]
+
 { #category : 'private' }
 RestServerTest >> writeScratchAnswering: anInteger [
 	"A service in the suite's own back end, under a class name drawn for this
@@ -344,12 +368,22 @@ RestServerTest >> writeScratchAnswering: anInteger [
 	 the tests -- this image has no primitive that makes a directory to copy
 	 it into -- so the name is what separates them; a service's file must
 	 be named as its class, so the class is named the same way."
+	self writeScratchAnswering: anInteger in: 'tests/rest-backend/services'
+]
+
+{ #category : 'private' }
+RestServerTest >> writeScratchAnswering: anInteger in: aServicesPath [
+	"The scratch service, as writeScratchAnswering:, in the services
+	 directory of whichever back end aServicesPath names; the name is
+	 drawn against the suite's own back end either way.  tearDown removes
+	 it from both back ends."
 	| stream cr services |
 	cr := String with: Character cr.
-	services := Disk directoryNamed: 'tests/rest-backend/services'.
 	scratch isNil ifTrue: [
+		services := Disk directoryNamed: 'tests/rest-backend/services'.
 		scratch := self unusedName: 'Scratch' suffix: '.class.st' in: services.
 		scratch := scratch copyFrom: 1 to: scratch size - '.class.st' size].
+	services := Disk directoryNamed: aServicesPath.
 	stream := services textFile: scratch, '.class.st'.
 	[stream nextPutAll: 'Class { #name : ''', scratch, ''', #superclass : ''RestService'', #category : ''services'' }', cr,
 		scratch, ' >> answer [', cr, '	outjson at: ''answer'' put: ', anInteger printString, cr, ']', cr; shorten]
