@@ -118,11 +118,13 @@ keeping: a wall of errors usually means one thing is broken, and a wall of
 failures usually means the code changed.
 
 \begin{stnote}
-\ct{TestFailure} \emph{is} an \ct{Error}, so the two handlers in
-\ct{TestResult} are nested rather than side by side---the more specific one
-has to be nearer up the sender chain, or every failure would be counted as an
-error and the distinction would quietly stop working. That is a general lesson
-about \ct{on:do:} and not just about SUnit.
+\ct{TestFailure} is an \ct{Exception} and not an \ct{Error}, as in SUnit and
+Pharo, so a failed assertion goes past every \ct{on: Error do:} between it and
+the runner---the code's, and the test's own. A test that guards a block against
+errors and asserts inside it still fails when the assertion does:
+\ct{self should: [self assert: false] raise: Error} is a failure, not a pass.
+Outside a runner, in a doIt or on a process a test forks, a failed assertion is
+reported and counted as an unhandled error is.
 \end{stnote}
 
 A test method marked \ct{<expectedFailure>} is one that states a limitation:

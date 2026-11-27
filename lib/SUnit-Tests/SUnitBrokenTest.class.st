@@ -56,3 +56,20 @@ SUnitBrokenTest >> failsWithAnArray [
 	"Not a test either; see errsWithANumber."
 	TestFailure new signal: #(1 2)
 ]
+
+{ #category : 'fixtures' }
+SUnitBrokenTest >> failsInsideShouldRaiseError [
+	"Fixtures for SUnitReportingTest>>testAFailureGoesPastTheTestsOwnErrorHandlers,
+	 run by name: a failed assertion inside a guard against errors."
+	self should: [self assert: false] raise: Error
+]
+
+{ #category : 'fixtures' }
+SUnitBrokenTest >> failsInsideOnError [
+	[self assert: 1 = 2] on: Error do: [:e | nil]
+]
+
+{ #category : 'fixtures' }
+SUnitBrokenTest >> failsInsideDefaultTestError [
+	self should: [self deny: true] raise: self defaultTestError
+]

@@ -24,9 +24,9 @@ SUnitReportingTest >> testThreeBuckets [
 
 { #category : 'tests' }
 SUnitReportingTest >> testFailureIsNotAnError [
-	"A failed assertion is a failure, never an error.  TestFailure is a
-	 subclass of Error, so getting this right depends entirely on the
-	 order the two handlers are nested in TestResult>>runCase:."
+	"A failed assertion is a failure, never an error.  TestFailure is an
+	 Exception and not an Error (Bugs10 KERNB-13), so TestResult>>runCase:'s
+	 Error handlers never see it."
 	| result |
 	result := (SUnitBrokenTest selector: #testThatFails) run.
 	self assert: result failureCount equals: 1.
@@ -81,4 +81,21 @@ SUnitReportingTest >> testATextThatIsNoStringIsRecordedAsOne [
 	self assert: result failures first value equals: '(1 2 )'.
 	result := (SUnitBrokenTest selector: #testThatFails) run.
 	self assert: result failures first value equals: 'expected 2 but got 1'
+]
+
+{ #category : 'tests' }
+SUnitReportingTest >> testAFailureGoesPastTheTestsOwnErrorHandlers [
+	"TestFailure was an Error, so a failed assertion inside a block the
+	 test guards against errors was caught by the test's own guard and
+	 the test passed (Bugs10 KERNB-13).  It is an Exception, as in SUnit,
+	 and each of these fails."
+	#(#failsInsideShouldRaiseError #failsInsideOnError #failsInsideDefaultTestError)
+		do: [:selector | | result |
+			result := (SUnitBrokenTest selector: selector) run.
+			self assert: result failureCount equals: 1.
+			self assert: result passedCount equals: 0.
+			self assert: result errorCount equals: 0].
+	self should: [self assert: false] raise: TestFailure.
+	self should: [nil foo] raise: Error.
+	self deny: (TestFailure inheritsFrom: Error)
 ]

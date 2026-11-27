@@ -44,11 +44,12 @@ TestResult >> hasPassed [
 TestResult >> runCase: aTestCase [
 	"Run one test, and put it in exactly one of three buckets.
 
-	 The two handlers are nested rather than side by side because
-	 TestFailure IS an Error: the inner, more specific one has to be the
-	 nearer of the two up the sender chain, or every failure would be
-	 counted as an error and the distinction the class exists for would
-	 quietly stop working.
+	 TestFailure is an Exception and not an Error (Bugs10 KERNB-13), so
+	 the handler for it and the handler for Error catch disjoint things
+	 and their order does not decide the bucket.  When TestFailure was an
+	 Error the order did -- the TestFailure handler had to be the nearer
+	 -- and an `on: Error do:' in the test itself took failures before
+	 either handler here saw them.
 
 	 The outcome is recorded in a temporary and the bucket chosen once,
 	 after both handlers: a failure's handler used to add to failures and
@@ -68,8 +69,10 @@ TestResult >> runCase: aTestCase [
 	 no handler here at all: it went to whoever was further out, and
 	 `[suite run] on: Error do:' abandoned the whole run at that test, or
 	 to nobody, and -tests reported it mid-run as unhandled and unwound
-	 every ensure: below it.  The outermost handler takes it, and the
-	 test's own error is the one reported.
+	 every ensure: below it.  The outermost handlers take it, and the
+	 test's own error is the one reported.  There are two of them, for an
+	 Error and for a TestFailure, because a failed assertion in a tearDown
+	 that a handler's return runs is no Error and goes past the first.
 
 	 The text is recorded as a String.  signal: takes any object for its
 	 text, and the object was kept as it came, so a test failing with
@@ -79,9 +82,16 @@ TestResult >> runCase: aTestCase [
 	 output a developer reads to find out what failed (Bugs10 KERNB-6).
 	 displayString is the text itself for a String, a Symbol or a Text,
 	 and what printString says for anything else."
-	| outcome text |
+	| outcome text late |
 	outcome := #passed.
-	[[[aTestCase runCase]
+	"Raised while a handler below was returning: its unwinding ran
+	 tearDown.  The outcome is set already."
+	late := [:e |
+		outcome == #passed ifTrue: [
+			outcome := #error.
+			text := e messageText ifNil: [e class name]].
+		e return].
+	[[[[aTestCase runCase]
 		on: TestFailure
 		do: [:e |
 			outcome := #failed.
@@ -94,13 +104,9 @@ TestResult >> runCase: aTestCase [
 				text := e messageText ifNil: [e class name]].
 			e return]]
 		on: Error
-		do: [:e |
-			"Raised while the Error handler above was returning: its
-			 unwinding ran tearDown.  The outcome is set already."
-			outcome == #passed ifTrue: [
-				outcome := #error.
-				text := e messageText ifNil: [e class name]].
-			e return].
+		do: late]
+		on: TestFailure
+		do: late.
 	"A test marked <expectedFailure> is meant to go wrong: going wrong
 	 is its pass, and passing is its failure, which says the mark can
 	 come off."

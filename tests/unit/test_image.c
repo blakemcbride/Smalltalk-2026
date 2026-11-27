@@ -1493,8 +1493,14 @@
  *  runs a handler with its on:do: put back if it is cut short, and
  *  St80ExceptionTest>>signalAndReturnFromTheEnsure and
  *  testAHandlerLeftByAReturnOutOfAnEnsureListensAgain.
+ *
+ *  3932 -> 3937 with Bugs10 KERNB-13: TestFailure>>defaultAction, now
+ *  that TestFailure is an Exception and not an Error; SUnitBrokenTest>>
+ *  failsInsideShouldRaiseError, failsInsideOnError and
+ *  failsInsideDefaultTestError, fixtures run by name; and
+ *  SUnitReportingTest>>testAFailureGoesPastTheTestsOwnErrorHandlers.
  */
-#define LIB_METHODS             3932
+#define LIB_METHODS             3937
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3886,8 +3892,12 @@ test_sunit(void)
      *
      *  620 -> 621 with Bugs10 KERNB-9's St80ExceptionTest>>
      *  testAHandlerLeftByAReturnOutOfAnEnsureListensAgain.
+     *
+     *  621 -> 622 with Bugs10 KERNB-13's SUnitReportingTest>>
+     *  testAFailureGoesPastTheTestsOwnErrorHandlers; the three fixtures
+     *  beside it are not tests.
      */
-    check_integer("TestCase allTests tests size", 621);
+    check_integer("TestCase allTests tests size", 622);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4775,8 +4785,13 @@ test_browsing(void)
      *
      *  3684635 -> 3686729 with Bugs10 KERNB-9: Exception>>runHandler:of:,
      *  runHandler's comment, and the test and its helper.
+     *
+     *  3686729 -> 3689858 with Bugs10 KERNB-13: TestFailure an Exception,
+     *  its class comment and defaultAction, TestResult>>runCase:'s
+     *  outermost TestFailure handler and comment, the fixtures and the
+     *  test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3686729);
+    check_integer("(SourceFiles at: 1) contents size", 3689858);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
