@@ -42,3 +42,17 @@ SUnitBrokenTest >> testThatFails [
 SUnitBrokenTest >> testThatErrors [
 	nil thisIsNotAMessageAnyoneImplements
 ]
+
+{ #category : 'fixtures' }
+SUnitBrokenTest >> errsWithANumber [
+	"Not a test, so the suite's counts are the three above:
+	 SUnitReportingTest>>testATextThatIsNoStringIsRecordedAsOne runs it by
+	 name."
+	Error new signal: 42
+]
+
+{ #category : 'fixtures' }
+SUnitBrokenTest >> failsWithAnArray [
+	"Not a test either; see errsWithANumber."
+	TestFailure new signal: #(1 2)
+]

@@ -1481,8 +1481,12 @@
  *  3923 -> 3925 with Bugs10 KERNA-21: Float>>asFraction, 1983's restated
  *  with a subnormal answered exactly, and St80NumberTest>>
  *  testAFloatToAnIntegerPowerIsPow.
+ *
+ *  3925 -> 3928 with Bugs10 KERNB-6: SUnitBrokenTest>>errsWithANumber and
+ *  failsWithAnArray, fixtures run by name and outside its suite, and
+ *  SUnitReportingTest>>testATextThatIsNoStringIsRecordedAsOne.
  */
-#define LIB_METHODS             3925
+#define LIB_METHODS             3928
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3864,8 +3868,12 @@ test_sunit(void)
      *
      *  617 -> 618 with Bugs10 KERNA-21's St80NumberTest>>
      *  testAFloatToAnIntegerPowerIsPow.
+     *
+     *  618 -> 619 with Bugs10 KERNB-6's SUnitReportingTest>>
+     *  testATextThatIsNoStringIsRecordedAsOne; the two fixtures beside it
+     *  are not tests.
      */
-    check_integer("TestCase allTests tests size", 618);
+    check_integer("TestCase allTests tests size", 619);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4743,8 +4751,12 @@ test_browsing(void)
      *  3677018 -> 3680898 with Bugs10 KERNA-21: Float>>raisedTo: sending an
      *  Integer exponent to pow, Float>>asFraction restated, their comments,
      *  and the test.
+     *
+     *  3680898 -> 3682500 with Bugs10 KERNB-6: TestResult>>runCase:
+     *  recording a text that is no String as its displayString, its
+     *  comment, the two fixtures and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3680898);
+    check_integer("(SourceFiles at: 1) contents size", 3682500);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -551,9 +551,12 @@
 # St80NumberTest adds one with Bugs10 KERNA-21: a Float to an Integer power
 # is pow's, and a subnormal has a Fraction.  Every row moved by one.
 #
+# SUnitReportingTest adds one with Bugs10 KERNB-6: a failure's text that is
+# no String is recorded as one.  Every row moved by one.
+#
 # profile               run  passed
-st2026                  618  618
-pharo-announcements     683  683
-pharo-time              1243 1243
-pharo-weak              3279 3279
-pharo-collections       2357 2357
+st2026                  619  619
+pharo-announcements     684  684
+pharo-time              1244 1244
+pharo-weak              3280 3280
+pharo-collections       2358 2358

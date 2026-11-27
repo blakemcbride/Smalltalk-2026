@@ -66,3 +66,19 @@ SUnitReportingTest >> testSummaryReadsCorrectly [
 	self assert: SUnitBrokenTest suite run summary
 		equals: '3 run, 1 passed, 1 failed, 1 errors'
 ]
+
+{ #category : 'tests' }
+SUnitReportingTest >> testATextThatIsNoStringIsRecordedAsOne [
+	"signal: takes any object, and TestResult kept it as it came, so
+	 report's `, each value' raised for a test failing with `Error new
+	 signal: 42' and named no failing test after it (Bugs10 KERNB-6)."
+	| result |
+	result := (SUnitBrokenTest selector: #errsWithANumber) run.
+	self assert: result errorCount equals: 1.
+	self assert: result errors first value equals: '42'.
+	result := (SUnitBrokenTest selector: #failsWithAnArray) run.
+	self assert: result failureCount equals: 1.
+	self assert: result failures first value equals: '(1 2 )'.
+	result := (SUnitBrokenTest selector: #testThatFails) run.
+	self assert: result failures first value equals: 'expected 2 but got 1'
+]

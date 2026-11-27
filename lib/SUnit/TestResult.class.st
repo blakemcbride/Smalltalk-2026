@@ -69,7 +69,16 @@ TestResult >> runCase: aTestCase [
 	 `[suite run] on: Error do:' abandoned the whole run at that test, or
 	 to nobody, and -tests reported it mid-run as unhandled and unwound
 	 every ensure: below it.  The outermost handler takes it, and the
-	 test's own error is the one reported."
+	 test's own error is the one reported.
+
+	 The text is recorded as a String.  signal: takes any object for its
+	 text, and the object was kept as it came, so a test failing with
+	 `Error new signal: 42' left 42 in errors, report's `, each value'
+	 raised `cannot append a SmallInteger to a String' after the summary,
+	 and no failing test from there on was named -- the part of -tests'
+	 output a developer reads to find out what failed (Bugs10 KERNB-6).
+	 displayString is the text itself for a String, a Symbol or a Text,
+	 and what printString says for anything else."
 	| outcome text |
 	outcome := #passed.
 	[[[aTestCase runCase]
@@ -101,6 +110,8 @@ TestResult >> runCase: aTestCase [
 				outcome := #failed.
 				text := 'passed, and is marked <expectedFailure>']
 			ifFalse: [outcome := #passed]].
+	(outcome ~~ #passed and: [text isString not])
+		ifTrue: [text := text displayString].
 	runCount := runCount + 1.
 	outcome == #passed ifTrue: [passedCount := passedCount + 1].
 	outcome == #failed ifTrue: [failures add: aTestCase -> text].
