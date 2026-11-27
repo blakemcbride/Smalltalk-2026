@@ -349,6 +349,22 @@ blocking_execute(SQLHSTMT stmt)
     return r;
 }
 
+/*
+ *  Closing a cursor can go to the server: a driver that streams its rows
+ *  (TDS, a MySQL result not stored) reads and drops what is still on the
+ *  wire before the statement is free again (Bugs10 FILES-1).
+ */
+static SQLRETURN
+blocking_close_cursor(SQLHSTMT stmt)
+{
+    SQLRETURN   r;
+
+    WORKER_enter_native();
+    r = SQLFreeStmt(stmt, SQL_CLOSE);
+    WORKER_leave_native();
+    return r;
+}
+
 static SQLRETURN
 blocking_execute_direct(SQLHSTMT stmt, SQLCHAR *sql)
 {
@@ -1359,6 +1375,25 @@ ST_odbc_execute(st_odbc_handle statement)
     if (stmt == SQL_NULL_HSTMT)
         return -1;
     forget_description(statement);
+    /*
+     *  Close the cursor the last execution left open, if it left one.
+     *
+     *  A DbCommand keeps its prepared statement and runs it again when the
+     *  next SQL is the same text, which is the whole reason the class
+     *  exists; but a query not read to its end -- fetchOne:with:, which
+     *  reads one row, a do: left early, a cursor closed by hand -- leaves
+     *  the statement in ODBC's cursor-open state, and SQLExecute there is
+     *  SQLSTATE 24000 by the state table, refused by the driver manager
+     *  before any driver is asked.  So the second fetchOne:with: through
+     *  one command raised `Invalid cursor state', and the lookup loop a
+     *  command exists for failed on its second row (Bugs10 FILES-1).  Only
+     *  a query read to SQL_NO_DATA ran again, because unixODBC lets that
+     *  one through.  SQLFreeStmt(SQL_CLOSE) is SQLCloseCursor without the
+     *  error when no cursor is open, so it is sent every time rather than
+     *  remembered; it leaves the parameters bound, which the caller has
+     *  just bound for this execution.
+     */
+    (void) blocking_close_cursor(stmt);
     r = blocking_execute(stmt);
     /*
      *  SQL_NO_DATA is what a searched UPDATE or DELETE that matched nothing

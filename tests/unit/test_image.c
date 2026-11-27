@@ -25912,6 +25912,47 @@ test_bugs10_lib(void)
                  "(released signallerLeaves true true released signallerLeaves"
                  " true true )");
 
+    /*
+     *  FILES-1.  A DbCommand runs its prepared statement again for the same
+     *  SQL, and a query not read to its end left the statement's ODBC
+     *  cursor open, so the next SQLExecute was refused `[24000] Invalid
+     *  cursor state' by the driver manager: the lookup loop a command is
+     *  for failed on its second row.  The cursor is closed before each
+     *  execution now.  Through one command and one SQL text, each run
+     *  matching several rows: three fetchOne:with:, a do: left at its
+     *  first row, and a fourth fetchOne:with:.  Skipped where there is no
+     *  SQLITE3 driver.  Before: ('a' refused refused refused refused ).
+     */
+    {
+        static char expression[2048];
+        const char *db = st_test_path("bugs10-files1.db");
+
+        unlink(db);
+        snprintf(expression, sizeof expression,
+                 "[(DbConnection open: 'DRIVER=SQLITE3;Database=%s;') close. true] "
+                 "on: Error do: [:e | false]", db);
+        if (evaluate(expression) == ST_TRUE) {
+            snprintf(expression, sizeof expression,
+                     "| c q r sql | c := DbConnection open: 'DRIVER=SQLITE3;Database=%s;'. "
+                     "c execute: 'create table t (id integer primary key, name text)'. "
+                     "c execute: 'insert into t values (1, ''a''), (2, ''b''), (3, ''c''), "
+                     "(4, ''d''), (5, ''e'')'. "
+                     "sql := 'select name from t where id >= ? order by id'. "
+                     "q := c newCommand. r := OrderedCollection new. "
+                     "1 to: 3 do: [:i | r add: ([(q fetchOne: sql with: {i}) at: 'name'] "
+                     "  on: DbError do: [:e | e return: #refused])]. "
+                     "r add: ([[(q query: sql with: {1}) do: [:row | 1 / 0]. #none] "
+                     "  on: ZeroDivide do: [:e | e return: #leftEarly]] "
+                     "  on: DbError do: [:e | e return: #refused]). "
+                     "r add: ([(q fetchOne: sql with: {4}) at: 'name'] "
+                     "  on: DbError do: [:e | e return: #refused]). "
+                     "q close. c close. ^r asArray printString", db);
+            check_string(expression, "('a' 'b' 'c' leftEarly 'd' )");
+        } else
+            printf("  skipped FILES-1 (Bugs10): no SQLITE3 driver\n");
+        unlink(db);
+    }
+
     test_dialect = saved;
 }
 
