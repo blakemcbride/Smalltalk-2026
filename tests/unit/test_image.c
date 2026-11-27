@@ -1287,8 +1287,13 @@
  *  so that a running server's back end is the only one with its class
  *  names; RestServerTest>>writeScratchAnswering:in: and
  *  testARunningServersClassIsNoOtherBackEndsToReplace.
+ *
+ *  3804 -> 3810 with Bugs10 FILES-12: DbSchemaGraph>>
+ *  basicRefuseParallelsOf:, which refuses a join path through one of two
+ *  keys between the same two tables, and DbSchemaGraphTest>>row:column:
+ *  to:column:seq:name: and its four tests of two keys between one pair.
  */
-#define LIB_METHODS             3804
+#define LIB_METHODS             3810
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3573,8 +3578,13 @@ test_sunit(void)
      *  581 -> 582 with Bugs10 NET-6's one in RestServerTest: while a
      *  server runs, another back end's file is refused over a class of
      *  its back end; once it has stopped, the file replaces the class.
+     *
+     *  582 -> 586 with Bugs10 FILES-12's four in DbSchemaGraphTest: two
+     *  keys between one pair of tables, one-column and composite, their
+     *  rows together and interleaved, are two edges, and a path through
+     *  them is refused.
      */
-    check_integer("TestCase allTests tests size", 582);
+    check_integer("TestCase allTests tests size", 586);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4220,8 +4230,12 @@ test_browsing(void)
      *  loaders, refusalToLoad:from:over: and the comments that say why,
      *  RestServer>>start and stopWaitingAtMost: marking the loader, and
      *  RestServerTest's test of it.
+     *
+     *  3533646 -> 3540846 with Bugs10 FILES-12: DbSchemaGraph>>addRow:
+     *  reading KEY_SEQ and FK_NAME, basicRefuseParallelsOf:, and
+     *  DbSchemaGraphTest's four tests of two keys between one pair.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3533646);
+    check_integer("(SourceFiles at: 1) contents size", 3540846);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

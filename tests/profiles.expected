@@ -418,9 +418,15 @@
 # left as it is; once the server has stopped, the file replaces it.  Every
 # profile loads Rest-Server-Tests, so every row moved by one.
 #
+# lib/Database-Tests adds four with Bugs10 FILES-12: two foreign keys between
+# one pair of tables, one-column and composite, their catalogue rows together
+# and interleaved, are two edges of the join graph, and a join path through
+# them is refused.  Every profile loads Database-Tests, so every row moved by
+# four.
+#
 # profile               run  passed
-st2026                  582  582
-pharo-announcements     647  647
-pharo-time              1206 1206
-pharo-weak              3243 3243
-pharo-collections       2321 2321
+st2026                  586  586
+pharo-announcements     651  651
+pharo-time              1210 1210
+pharo-weak              3247 3247
+pharo-collections       2325 2325

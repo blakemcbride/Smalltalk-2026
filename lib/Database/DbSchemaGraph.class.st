@@ -29,7 +29,7 @@ it out, and hand it back with schemaGraph:.
 Class {
 	#name : 'DbSchemaGraph',
 	#superclass : 'Object',
-	#instVars : [ 'adjacency', 'lock' ],
+	#instVars : [ 'adjacency', 'lock', 'keysBeingRead' ],
 	#category : 'Database'
 }
 
@@ -60,7 +60,10 @@ DbSchemaGraph class >> fromConnection: aConnection [
 { #category : 'initialization' }
 DbSchemaGraph >> initialize [
 	adjacency := Dictionary new.
-	lock := Mutex new
+	lock := Mutex new.
+	"The edge each key of SQLForeignKeys is being read into, by its two
+	 tables and its FK_NAME; see addRow:.  Under the lock."
+	keysBeingRead := Dictionary new
 ]
 
 { #category : 'building' }
@@ -71,32 +74,60 @@ DbSchemaGraph >> addRow: aRecord [
 	 apart by KEY_SEQ -- so rows are merged into the edge they belong to
 	 rather than each becoming an edge of its own.  Missing that is how a
 	 two-column key becomes two one-column keys, each of which is wrong and
-	 both of which look plausible."
+	 both of which look plausible.
 
-	| fromTable toTable fromColumn toColumn |
+	 BUT ONLY THE ROWS OF ONE KEY (Bugs10 FILES-12).  Every row was merged
+	 into whatever edge already joined its two tables, so two keys between
+	 one pair -- flight's origin_id and dest_id, both to airport; audit
+	 columns created_by and updated_by, both to users -- became one key of
+	 both columns, and every query joined through it asked for
+	 `flight.dest_id = airport.airport_id AND flight.origin_id =
+	 airport.airport_id': only a flight from an airport to itself came back,
+	 with no error.  The driver says plainly where one key ends: KEY_SEQ
+	 starts again at 1 for each, and FK_NAME names it where the database
+	 keeps a name.  So a row whose KEY_SEQ is 1 starts an edge of its own,
+	 and a later row is merged only into the edge the earlier rows of its
+	 key made -- the one building under the same two tables and FK_NAME,
+	 with one column fewer than this row's KEY_SEQ.  FK_NAME is what tells
+	 two keys apart when a driver interleaves their rows, as the ODBC
+	 ordering by KEY_SEQ alone allows; SQLite, which names no key, answers
+	 each key's rows together.  A row with no KEY_SEQ is a key of its own
+	 too, since nothing says it belongs to another."
+
+	| fromTable toTable fromColumn toColumn sequence keyName building |
 	fromTable := (aRecord at: 'FKTABLE_NAME') asLowercase.
 	toTable := (aRecord at: 'PKTABLE_NAME') asLowercase.
 	fromColumn := aRecord at: 'FKCOLUMN_NAME'.
 	toColumn := aRecord at: 'PKCOLUMN_NAME'.
+	sequence := aRecord at: 'KEY_SEQ' ifAbsent: [nil].
+	(sequence isKindOf: Integer) ifFalse: [sequence := 1].
+	keyName := aRecord at: 'FK_NAME' ifAbsent: [nil].
+	(keyName isString and: [keyName notEmpty]) ifFalse: [keyName := ''].
+	building := fromTable, ' ', toTable, ' ', keyName.
 	"The look and the merge are ONE critical section.  As two, the second
 	 row of a composite key can find no edge because the first row's edge has
 	 not been added yet, and a two-column key becomes two one-column keys --
 	 which is the same wrong answer this method was written to avoid, arrived
 	 at from the other direction."
 	lock critical: [
-		| existing |
-		existing := self basicEdgeBetween: fromTable and: toTable.
+		| existing edge |
+		existing := sequence > 1
+			ifTrue: [keysBeingRead at: building ifAbsent: [nil]]
+			ifFalse: [nil].
+		(existing notNil and: [existing fromColumns size = (sequence - 1)])
+			ifFalse: [existing := nil].
 		existing isNil
 			ifTrue:
-				[self basicAddForeignKey: (DbForeignKey
+				[edge := self basicAddForeignKey: (DbForeignKey
 					from: fromTable columns: (Array with: fromColumn)
 					to: toTable columns: (Array with: toColumn))]
 			ifFalse:
-				[self basicReplace: existing with: (DbForeignKey
+				[edge := self basicReplace: existing with: (DbForeignKey
 					from: fromTable
 					columns: existing fromColumns , (Array with: fromColumn)
 					to: toTable
-					columns: existing toColumns , (Array with: toColumn))]]
+					columns: existing toColumns , (Array with: toColumn))].
+		keysBeingRead at: building put: edge]
 ]
 
 { #category : 'building' }
@@ -206,7 +237,15 @@ DbSchemaGraph >> joinPathFor: tableNames root: rootTableOrNil [
 	 Answers an empty collection for one table, which is not a failure --
 	 a query against one table needs no joins at all.  Raises when two
 	 tables have no path between them, because the alternative is a
-	 CROSS JOIN nobody asked for and a result set the size of the product."
+	 CROSS JOIN nobody asked for and a result set the size of the product.
+
+	 And raises when a step of the path is one of two keys between the same
+	 two tables (Bugs10 FILES-12): flight to airport by origin_id and by
+	 dest_id are two different joins, and taking the first one found
+	 answers the flights with their origin when the caller wanted the
+	 destination, with nothing to say which it was.  The query names the
+	 one it means with DbQueryBuilder>>join:column:to:column:, which takes
+	 that table out of this search."
 
 	| tables root connected joinEdges remaining best path |
 	tables := tableNames collect: [:each | each asLowercase].
@@ -250,6 +289,7 @@ DbSchemaGraph >> joinPathFor: tableNames root: rootTableOrNil [
 					connected asArray printString].
 			 best do:
 				[:edge |
+				self basicRefuseParallelsOf: edge.
 				(joinEdges includes: edge) ifFalse: [joinEdges add: edge].
 				(connected includes: edge fromTable)
 					ifFalse: [connected add: edge fromTable].
@@ -258,6 +298,30 @@ DbSchemaGraph >> joinPathFor: tableNames root: rootTableOrNil [
 			 remaining := (remaining reject: [:each | connected includes: each])
 				asOrderedCollection].
 		joinEdges]
+]
+
+{ #category : 'private' }
+DbSchemaGraph >> basicRefuseParallelsOf: anEdge [
+	"Raise if another key connects anEdge's two tables, in either
+	 direction; see joinPathFor:root:.  Send only with the lock held.
+
+	 Another key that is EQUAL to anEdge is the same join declared twice --
+	 a key the catalogue knows and an application declared by hand as well
+	 -- and is not a second way to join.  A key from a table to itself
+	 connects no two tables and is never a step of a path."
+	| others |
+	anEdge fromTable = anEdge toTable ifTrue: [^self].
+	others := (adjacency at: anEdge fromTable ifAbsent: [#()]) select:
+		[:each |
+		each ~= anEdge
+			and: [each fromTable ~= each toTable
+			and: [(each otherTable: anEdge fromTable) = anEdge toTable]]].
+	others isEmpty ifTrue: [^self].
+	^DbError signal: anEdge printString,
+		(others inject: '' into: [:text :each | text, ' and ', each printString]),
+		(others size = 1 ifTrue: [' both connect '] ifFalse: [' all connect ']),
+		anEdge fromTable, ' and ', anEdge toTable,
+		': name the join this query means with join:column:to:column:'
 ]
 
 { #category : 'pathfinding' }

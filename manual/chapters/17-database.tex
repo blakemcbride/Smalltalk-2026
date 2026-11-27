@@ -363,6 +363,19 @@ db schemaGraph: graph
 Composite keys are the ordinary case rather than a special one, and the two
 forms are the same method with one column or several.
 
+Two keys between the same pair of tables are two edges: a flight's
+\ct{origin_id} and \ct{dest_id}, both to \ct{airport}, or \ct{created_by} and
+\ct{updated_by}, both to \ct{users}. The graph cannot tell which of them a
+query means, so a query that would reach one table from the other through it
+is refused with a \ct{DbError} that names both keys. Name the join with
+\ct{join:column:to:column:}, which takes that table out of the search:
+
+\begin{st}
+b := db newQueryBuilder: 'flight'.
+b select: 'flight.flight_id'; select: 'airport.code'.
+b join: 'flight' column: 'dest_id' to: 'airport' column: 'airport_id'
+\end{st}
+
 Connecting $N$ tables with the fewest joins is the Steiner tree problem, which
 is NP-hard, so this does what everyone does: take one table as the root, then
 repeatedly attach whichever remaining table has the shortest breadth-first

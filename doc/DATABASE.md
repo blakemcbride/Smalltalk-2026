@@ -20,6 +20,19 @@ writes the joins. Adding a column from a fourth table adds a join without
 anybody editing a `FROM` clause — which is the point, because a hand-written
 join that is one table out of date is a query that still runs.
 
+One key is one edge, and the catalogue says where a key ends: `SQLForeignKeys`
+answers a row per column, `KEY_SEQ` starts again at 1 for each key, and `FK_NAME`
+names the key where the database keeps a name. `DbSchemaGraph>>addRow:` merged
+every row into whatever edge already joined its two tables, so a flight's
+`origin_id` and `dest_id`, both to `airport`, became one key of both columns,
+and every query through it joined on `flight.dest_id = airport.airport_id AND
+flight.origin_id = airport.airport_id`: only a flight from an airport to itself
+came back, with no error (Bugs10 FILES-12). A row now starts an edge when its
+`KEY_SEQ` is 1 and joins only the edge its own key's earlier rows made. Two keys
+between one pair of tables are then two edges, and the graph cannot know which
+a query means: a path through such a pair raises, naming both keys, and the
+query names its join with `join:column:to:column:`.
+
 ## Why ODBC
 
 The design this is ported from — the `org.kissweb.database` package — reaches

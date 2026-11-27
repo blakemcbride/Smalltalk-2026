@@ -143,3 +143,84 @@ DbSchemaGraphTest >> testAliasedOnCondition [
 	self assert: (key onConditionFrom: 'e' to: 'm') equals:
 		'e.manager_id = m.employee_id'
 ]
+
+{ #category : 'private' }
+DbSchemaGraphTest >> row: fromTable column: fromColumn to: toTable column: toColumn seq: anInteger name: aNameOrNil [
+	"One row of SQLForeignKeys, as fromConnection: hands it to addRow:.
+	 FK_NAME nil is SQLite's answer, which names no key."
+	^Dictionary new
+		at: 'FKTABLE_NAME' put: fromTable;
+		at: 'FKCOLUMN_NAME' put: fromColumn;
+		at: 'PKTABLE_NAME' put: toTable;
+		at: 'PKCOLUMN_NAME' put: toColumn;
+		at: 'KEY_SEQ' put: anInteger;
+		at: 'FK_NAME' put: aNameOrNil;
+		yourself
+]
+
+{ #category : 'tests' }
+DbSchemaGraphTest >> testTwoKeysBetweenOnePairAreTwoEdges [
+	"Bugs10 FILES-12: flight's origin_id and dest_id, both to airport, the
+	 rows SQLite answers for them.  Every row was merged into whatever edge
+	 already joined the two tables, and the two keys became one of both
+	 columns."
+	| graph keys |
+	graph := DbSchemaGraph new.
+	graph addRow: (self row: 'flight' column: 'dest_id' to: 'airport' column: 'airport_id' seq: 1 name: nil).
+	graph addRow: (self row: 'flight' column: 'origin_id' to: 'airport' column: 'airport_id' seq: 1 name: nil).
+	keys := graph foreignKeysOf: 'flight'.
+	self assert: keys size equals: 2.
+	self deny: (keys anySatisfy: [:each | each isComposite]).
+	self assert: (keys collect: [:each | each fromColumns first]) asSet
+		equals: #('dest_id' 'origin_id') asSet
+]
+
+{ #category : 'tests' }
+DbSchemaGraphTest >> testTwoCompositeKeysBetweenOnePairAreTwoEdges [
+	"Two two-column keys from shipment to region, each key's rows together
+	 and KEY_SEQ starting again at 1, as SQLite answers them.  They became
+	 one four-column key, which matches nothing unless both ends are the
+	 same region."
+	| graph keys |
+	graph := DbSchemaGraph new.
+	graph addRow: (self row: 'shipment' column: 'to_country' to: 'region' column: 'country' seq: 1 name: nil).
+	graph addRow: (self row: 'shipment' column: 'to_code' to: 'region' column: 'code' seq: 2 name: nil).
+	graph addRow: (self row: 'shipment' column: 'from_country' to: 'region' column: 'country' seq: 1 name: nil).
+	graph addRow: (self row: 'shipment' column: 'from_code' to: 'region' column: 'code' seq: 2 name: nil).
+	keys := graph foreignKeysOf: 'shipment'.
+	self assert: keys size equals: 2.
+	self assert: (keys collect: [:each | each fromColumns]) asSet
+		equals: (Set with: #('to_country' 'to_code') with: #('from_country' 'from_code')).
+	self assert: (keys allSatisfy: [:each | each toColumns = #('country' 'code')])
+]
+
+{ #category : 'tests' }
+DbSchemaGraphTest >> testInterleavedKeysAreToldApartByName [
+	"ODBC orders SQLForeignKeys by KEY_SEQ, which lets a driver answer the
+	 first column of every key before the second of any; FK_NAME is what
+	 says which key a row belongs to."
+	| graph keys |
+	graph := DbSchemaGraph new.
+	graph addRow: (self row: 'shipment' column: 'from_country' to: 'region' column: 'country' seq: 1 name: 'fk_from').
+	graph addRow: (self row: 'shipment' column: 'to_country' to: 'region' column: 'country' seq: 1 name: 'fk_to').
+	graph addRow: (self row: 'shipment' column: 'from_code' to: 'region' column: 'code' seq: 2 name: 'fk_from').
+	graph addRow: (self row: 'shipment' column: 'to_code' to: 'region' column: 'code' seq: 2 name: 'fk_to').
+	keys := graph foreignKeysOf: 'shipment'.
+	self assert: (keys collect: [:each | each fromColumns]) asSet
+		equals: (Set with: #('to_country' 'to_code') with: #('from_country' 'from_code'))
+]
+
+{ #category : 'tests' }
+DbSchemaGraphTest >> testTwoKeysBetweenOnePairMakeTheJoinAmbiguous [
+	"Two keys between flight and airport are two different joins; the path
+	 raises rather than take one of them, and the same key declared twice
+	 is one join."
+	| graph |
+	graph := DbSchemaGraph new
+		from: 'flight' column: 'origin_id' to: 'airport' column: 'airport_id';
+		yourself.
+	graph from: 'flight' column: 'origin_id' to: 'airport' column: 'airport_id'.
+	self assert: (graph joinPathFor: #('flight' 'airport') root: 'flight') size equals: 1.
+	graph from: 'flight' column: 'dest_id' to: 'airport' column: 'airport_id'.
+	self should: [graph joinPathFor: #('flight' 'airport') root: 'flight'] raise: DbError
+]
