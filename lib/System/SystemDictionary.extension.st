@@ -695,7 +695,7 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 on disk as it was.  Between the image's rename and the copy's there
 	 is still an instant in which the pair disagree; it is two renames in
 	 one directory, where it was the whole of the image's write."
-	| justSnapped imageFile finalizer socket clocks held stamps copy aside |
+	| justSnapped imageFile finalizer socket clocks held stamps copy aside inherited |
 	Cursor execute show.
 	self logChange: '''----SNAPSHOT----'''.
 	Disk == nil ifFalse:
@@ -703,7 +703,27 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 		 imageFile fileName: (Disk pathFor: imageFilePrefix , '.im').
 		 aside := self changesCopyAsideFor: imageFilePrefix , '.changes'.
 		 copy := self changesCopyFor: imageFilePrefix aside: aside].
-	self releaseExternalViews.
+	"Every other process's open files are left as they are (Bugs10
+	 FILES-15).  1983's releaseExternalViews released every FileStream in
+	 the image from this process -- flushed its page, marked it closed,
+	 zeroed its limits, let go of its descriptor -- with nothing to stop
+	 the stream's own process, on another worker at the same moment, from
+	 being half way through nextPutAll: on that page: what it put in the
+	 buffer after the flush was gone when it next noticed the stream
+	 closed and read the page back from the disk, so a log written beside
+	 three snapshots lost a line in three runs of six, and in others its
+	 page turn found the descriptor gone (`cannot write!!!') and its close
+	 `Bad file descriptor'.  The release was for the image on the disk,
+	 and that image does not need it: a descriptor a resumed run inherits
+	 is not believed by the VM, which reopens the file by name (see
+	 prim.c, fd_owner).  What it does need is told below: the run that
+	 resumes forgets the streams that were open here, without writing
+	 them, so that their next use reads the file as it is then and a quit
+	 does not write a page from before the save over it.  The streams
+	 that are let go here are the source files, under the lock their
+	 readers and writers hold, and the disk, as before."
+	self releaseSourceFilesForSnapshot.
+	inherited := FileDirectory externalReferences.
 	Transcript cr; show: 'Snapshot at: ', Time dateAndTimeNow printString.
 	clocks := Delay snapshotClocks.
 	held := Array new: 1.
@@ -716,7 +736,10 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 justSnapped := self snapshotPrimitive isNil.
 	 (justSnapped and: [aside notNil]) ifTrue: [
 		self putChangesCopy: aside in: imageFilePrefix , '.changes'].
-	 justSnapped & quitIfTrue ifTrue: [self quitPrimitive]]
+	 "A snapshot that quits releases everything, as quit does: the image is
+	  written, nothing goes on writing, and an open stream's last page is
+	  wanted on the disk."
+	 justSnapped & quitIfTrue ifTrue: [self releaseExternalViews. self quitPrimitive]]
 		ensure: [(held at: 1) == true ifTrue: [
 			stamps at: 4 put: nil.
 			Delay postSnapshot: (justSnapped == true ifFalse: [clocks])]]]
@@ -735,9 +758,31 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 		 listened on nothing.  Looked up, like Finalizer, because a
 		 profile need not load the network."
 		socket := self at: #Socket ifAbsent: [nil].
-		socket isNil ifFalse: [socket forgetHandlesFromBeforeResume]].
+		socket isNil ifFalse: [socket forgetHandlesFromBeforeResume].
+		"And every file that was open when the image was written is
+		 closed image-side, unwritten (Bugs10 FILES-15; see above)."
+		FileDirectory forgetReferencesFromBeforeResume: inherited].
 	Cursor normal show.
 	^justSnapped
+]
+
+{ #category : '*System-Snapshot' }
+SystemDictionary >> releaseSourceFilesForSnapshot [
+	"What a snapshot lets go of before it writes the image: the source
+	 files and the disk, the half of 1983's releaseExternalViews that is
+	 the system's own.  The other half, every open stream in the image,
+	 is not a snapshot's to touch (Bugs10 FILES-15; see
+	 snapshotAs:thenQuit:).
+
+	 Under the sources lock, which every compile holds while it writes a
+	 method to the changes file and every sourceCodeAt: while it reads one
+	 back: the snapshot closing those two streams from its own process
+	 while another worker was part way through a chunk is the same fault
+	 as closing any other process's file."
+	LibraryLocks holdingSources: [
+		SourceFiles == nil ifFalse: [
+			SourceFiles do: [:each | each == nil ifFalse: [each close]]]].
+	Disk == nil ifFalse: [Disk close]
 ]
 
 { #category : '*System-Snapshot' }

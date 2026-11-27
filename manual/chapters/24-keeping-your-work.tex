@@ -55,10 +55,15 @@ beyond saying which end it came out of.
 \end{stnote}
 
 Everything comes back: windows where you left them, text you had not accepted,
-processes that were running. Open files come back closed, with everything
-written to them on the disk: a snapshot writes out what every open
-\ct{FileStream} holds before it lets go of the file, in the image saved and
-in the one that goes on running, where the stream reopens at its next use.
+processes that were running. Open files come back closed, and each reopens at
+its next use, reading the file as it is on the disk then. A save leaves the
+image that goes on running alone: its open streams stay open, and a process
+writing a log while another saves the image writes every line. What a stream
+held and had not yet written when the image was saved is written by the image
+that went on, which owns the file from then on; the image that comes back does
+not write it again. A save that quits---\ct{snapshotAs:thenQuit:} with
+\ct{true}---writes out what every open \ct{FileStream} holds before it exits,
+as \ct{quit} does.
 
 A save writes the new image beside the old one, as \ct{name.im.tmp}, and
 replaces the old file with it only once the whole of the new one is on disk.

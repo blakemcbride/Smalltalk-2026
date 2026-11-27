@@ -1292,8 +1292,14 @@
  *  basicRefuseParallelsOf:, which refuses a join path through one of two
  *  keys between the same two tables, and DbSchemaGraphTest>>row:column:
  *  to:column:seq:name: and its four tests of two keys between one pair.
+ *
+ *  3810 -> 3815 with Bugs10 FILES-15: SystemDictionary>>
+ *  releaseSourceFilesForSnapshot, FileDirectory class>>externalReferences
+ *  and forgetReferencesFromBeforeResume:, and FileDirectory>> and
+ *  FileStream>>forgetFromBeforeResume, so that a snapshot leaves other
+ *  processes' streams open and the run that resumes it forgets them.
  */
-#define LIB_METHODS             3810
+#define LIB_METHODS             3815
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4234,8 +4240,14 @@ test_browsing(void)
      *  3533646 -> 3540846 with Bugs10 FILES-12: DbSchemaGraph>>addRow:
      *  reading KEY_SEQ and FK_NAME, basicRefuseParallelsOf:, and
      *  DbSchemaGraphTest's four tests of two keys between one pair.
+     *
+     *  3540846 -> 3545599 with Bugs10 FILES-15: a snapshot that goes on
+     *  leaves other processes' streams open, and the run that resumes it
+     *  forgets them (SystemDictionary>>releaseSourceFilesForSnapshot,
+     *  FileDirectory class>>externalReferences and
+     *  forgetReferencesFromBeforeResume:, forgetFromBeforeResume).
      */
-    check_integer("(SourceFiles at: 1) contents size", 3540846);
+    check_integer("(SourceFiles at: 1) contents size", 3545599);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25843,6 +25855,59 @@ test_bugs10_high(void)
                      "('ell' 'Array(SequenceableCollection)>>do:' true 1 ok ok 2 )");
         unlink(a);
         unlink(b);
+    }
+
+    /*
+     *  FILES-15.  A snapshot released every FileStream in the image from
+     *  the snapshotting process -- flushed, marked closed, limits zeroed,
+     *  descriptor let go -- while the stream's own process went on writing
+     *  on another worker: what it put in the page after the flush was lost
+     *  when it next read the page back, and a log written beside three
+     *  snapshots lost lines in three runs of six.  The snapshot leaves
+     *  other streams open now, the run that resumes forgets the ones that
+     *  were open at the save without writing them, and a snapshot that
+     *  quits releases everything as quit does.  On real workers: a stream
+     *  with `abc' unwritten across a snapshot is still open in the run
+     *  that took it (`writer: true' before), closed in the run that resumes
+     *  it, whose quit writes nothing over the file; and a snapshot that
+     *  quits leaves `xyz' on the disk.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[4096];
+
+            snprintf(command, sizeof command,
+                "(D=%s/f15; mkdir $D && cp %s/base.im $D/w.im && : >$D/w.im.changes"
+                " && cp %s/base.im $D/q0.im && : >$D/q0.im.changes || exit 1;"
+                " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/w.im -workers 2"
+                " \"| f | f := FileStream fileNamed: '$D/w.txt'. f nextPutAll: 'abc'."
+                " (Smalltalk snapshotAs: '$D/s' thenQuit: false)"
+                " ifTrue: [('writer: ', f closed printString) displayNl."
+                " f nextPutAll: 'def'; close]"
+                " ifFalse: [('resumed: ', f closed printString) displayNl."
+                " Smalltalk quit]\" 2>&1;"
+                " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/s.im -workers 2"
+                " \"(Delay forSeconds: 3) wait\" 2>&1;"
+                " echo \"w.txt: $(cat $D/w.txt)\";"
+                " " ST_TEST_TIMEOUT " 60 \"$ST2026\" -serve $D/q0.im -workers 2"
+                " \"| f | f := FileStream fileNamed: '$D/q.txt'. f nextPutAll: 'xyz'."
+                " Smalltalk snapshotAs: '$D/q' thenQuit: true\" 2>&1;"
+                " echo \"q.txt: $(cat $D/q.txt)\")",
+                dir, dir, dir);
+            ++st_test_checks;
+            if (!(bugs5_sys_output_has(dir, command, "writer: false")
+                  && bugs8n_output_has(dir, "resumed: true")
+                  && bugs8n_output_has(dir, "w.txt: abcdef")
+                  && bugs8n_output_has(dir, "q.txt: xyz"))) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL FILES-15: a snapshot should leave other streams open,"
+                       " the resumed run forget them unwritten, and a snapshot that"
+                       " quits write them (output in %s/out.txt)\n", dir);
+            }
+        }
     }
 
     test_dialect = saved;

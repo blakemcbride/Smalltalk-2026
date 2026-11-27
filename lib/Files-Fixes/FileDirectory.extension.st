@@ -281,6 +281,50 @@ FileDirectory class >> releaseExternalReferences [
 ]
 
 { #category : '*Files-Fixes' }
+FileDirectory class >> externalReferences [
+	"A copy of the open directories and streams, taken under the lock --
+	 what a snapshot keeps so that the run resuming it knows which of its
+	 files were open in the run that wrote it."
+	^LibraryLocks holdingFiles: [ExternalReferences asArray]
+]
+
+{ #category : '*Files-Fixes' }
+FileDirectory class >> forgetReferencesFromBeforeResume: aCollection [
+	"Close image-side, and without writing, every stream and directory in
+	 aCollection, which were open when this image was written (Bugs10
+	 FILES-15; see SystemDictionary>>snapshotAs:thenQuit:).  Sent in the
+	 run that resumed the image, by the process that took the snapshot.
+
+	 Unwritten because what is in such a stream's buffer is a page of the
+	 file as it was at the save, and the run that saved it went on and
+	 wrote the file itself: flushing that page here, or at a quit, put the
+	 old page over whatever the saving run wrote after it.  Closed, the
+	 stream's next use reads its page from the file as it is now.  Its
+	 descriptor is not this run's in any case; the VM does not believe it
+	 and opens the file again by name (prim.c, fd_owner).
+
+	 Only these, and not the whole list: a process of this run may already
+	 have opened a file of its own before this runs, and that one is not
+	 from before the resume."
+	| taken |
+	aCollection isNil ifTrue: [^self].
+	taken := LibraryLocks holdingFiles: [
+		aCollection select: [:each |
+			(ExternalReferences includes: each)
+				ifTrue: [ExternalReferences remove: each. true]
+				ifFalse: [false]]].
+	taken do: [:each |
+		(each respondsTo: #forgetFromBeforeResume) ifTrue: [each forgetFromBeforeResume]]
+]
+
+{ #category : '*Files-Fixes' }
+FileDirectory >> forgetFromBeforeResume [
+	"Closed, as release closes me; see the class-side
+	 forgetReferencesFromBeforeResume:."
+	closed := true
+]
+
+{ #category : '*Files-Fixes' }
 FileDirectory >> open [
 	"Open the directory."
 	closed := false.

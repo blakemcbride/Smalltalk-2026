@@ -420,10 +420,24 @@ FileStream >> abandon [
 ]
 
 { #category : '*Files-Fixes' }
+FileStream >> forgetFromBeforeResume [
+	"Closed image-side without writing anything: I was open when the image
+	 this run resumed was written, and my buffer holds a page of my file as
+	 it was then (Bugs10 FILES-15; see FileDirectory
+	 class>>forgetReferencesFromBeforeResume:).  My next read or write
+	 reopens me, reading the page from the file as it is now."
+	closed ifFalse: [
+		closed := true.
+		readLimit := writeLimit := 0]
+]
+
+{ #category : '*Files-Fixes' }
 FileStream >> release [
-	"Let go of my file without closing it -- what a snapshot sends to every
-	 open stream, so that the image on the disk holds no open file -- having
-	 first written out whatever I was given and had not yet written.
+	"Let go of my file without closing it -- what quit, and a snapshot that
+	 quits, send to every open stream -- having first written out whatever
+	 I was given and had not yet written.  A snapshot that goes on leaves
+	 every stream alone (Bugs10 FILES-15; see
+	 SystemDictionary>>snapshotAs:thenQuit:).
 
 	 1983's release wrote nothing: it was the forgiving close, for a stream
 	 whose file might be gone.  Sent by releaseExternalReferences it threw
