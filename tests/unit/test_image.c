@@ -1507,8 +1507,11 @@
  *  3938 -> 3939 with Bugs10 NET-3: HttpRequest>>isHost:, which holds a
  *  Host's value, and an absolute-form target's authority, to what a host
  *  is.
+ *
+ *  3939 -> 3940 with Bugs10 NET-7: HttpResponse>>checkReason:, which
+ *  refuses a reason phrase holding a line ending or a NUL.
  */
-#define LIB_METHODS             3939
+#define LIB_METHODS             3940
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4812,8 +4815,12 @@ test_browsing(void)
      *  3694435 -> 3695033 with Bugs10 NET-5: HttpClient>>
      *  request:url:body:contentType:do: choosing the untimed handshake for
      *  a nil readTimeout, and the comment that says why.
+     *
+     *  3695033 -> 3696320 with Bugs10 NET-7: HttpResponse>>checkReason:,
+     *  reason: and writeOn:keepAlive: asking it, and the comments that say
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3695033);
+    check_integer("(SourceFiles at: 1) contents size", 3696320);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28020,6 +28027,37 @@ test_bugs10_medium(void)
                  "l localPort printString, '/'. 'fetched'] on: Error do: [:e | "
                  "(e isKindOf: NetError) ifTrue: ['NetError'] ifFalse: [e class name]]. ^r",
                  "NetError");
+
+    /*
+     *  NET-7.  The reason phrase went onto the status line unexamined, so
+     *  a handler that put request text there wrote headers of the
+     *  client's choosing: `?r=OK%0d%0aSet-Cookie:...' came back as `200
+     *  OK' and a Set-Cookie.  reason: refuses a line ending, so the
+     *  handler's Error is a 500 with no such header; and one set behind
+     *  reason:'s back is refused at the wire before a byte is written.
+     *  Before: `('HTTP/1.1 200 OK' true false 142 )'.
+     */
+    check_string("| srv crlf s buf n reply resp ws raised | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "srv := HttpServer new port: 0; bindAddress: '127.0.0.1'; name: 'net7'; yourself. "
+                 "srv at: '/reason' put: [:r | (HttpResponse text: 'x') "
+                 "reason: (r parameterAt: 'r'); yourself]. "
+                 "srv start. "
+                 "[s := Socket connectTo: '127.0.0.1' port: srv port. "
+                 "s send: 'GET /reason?r=OK%0d%0aSet-Cookie:%20s=1%0d%0aX:%20y HTTP/1.1', "
+                 "crlf, 'Host: x', crlf, 'Connection: close', crlf, crlf. "
+                 "buf := String new: 4000. n := s receiveInto: buf timeout: 3000. "
+                 "reply := n isNil ifTrue: [''] ifFalse: [buf copyFrom: 1 to: n]] "
+                 "ensure: [srv stop. s close]. "
+                 "resp := HttpResponse text: 'x'. "
+                 "resp instVarAt: (HttpResponse allInstVarNames indexOf: 'reason') "
+                 "put: 'OK', crlf, 'X: y'. "
+                 "ws := WriteStream on: (String new: 100). "
+                 "raised := [resp writeOn: ws keepAlive: false. false] on: Error do: [:e | true]. "
+                 "^{reply copyUpTo: (Character value: 13). "
+                 "(reply indexOfSubCollection: 'Set-Cookie' startingAt: 1) > 0. "
+                 "raised. ws contents size} printString",
+                 "('HTTP/1.1 500 Internal Server Error' false true 0 )");
 
     test_dialect = saved;
 }

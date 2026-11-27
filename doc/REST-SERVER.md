@@ -419,8 +419,9 @@ preflight's answer — and any `1xx` or `304` reply carries neither
 **A header is one header.** A response header value holding a CR, an LF or a
 NUL, and a header name holding whitespace or a colon, raise — so a handler that
 copies request data into a `Location` or a `Set-Cookie` gets a 500 and a line on
-standard error rather than a reply with headers of the client's choosing. The
-refusal is deliberate: stripping the line ending would leave a redirect to a URL
+standard error rather than a reply with headers of the client's choosing. A
+reason phrase given to `HttpResponse>>reason:` is held to the same rule, since
+it ends the status line. The refusal is deliberate: stripping the line ending would leave a redirect to a URL
 the handler did not write, with nothing anywhere saying so. `Content-Length`,
 `Transfer-Encoding` and `Connection` raise as well: the server writes those
 three itself, and a handler's beside them made a reply with two lengths, or

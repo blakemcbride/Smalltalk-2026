@@ -103,7 +103,29 @@ HttpResponse >> reason [
 
 { #category : 'accessing' }
 HttpResponse >> reason: aString [
+	"The reason phrase of the status line.  A CR, an LF or a NUL in it
+	 RAISES, here and again at the wire: see checkReason: (Bugs10 NET-7)."
+	aString isNil ifFalse: [self checkReason: aString].
 	reason := aString
+]
+
+{ #category : 'private' }
+HttpResponse >> checkReason: aString [
+	"Raise unless aString can be written as the end of the status line.
+
+	 The reason phrase is the one other piece of a response a handler
+	 sets that goes out ahead of the blank line, and nothing looked at
+	 it: a handler that put request text there --
+	 `?r=OK%0d%0aSet-Cookie:%20s=1' -- ended the status line with it, and
+	 what followed went out as headers of the client's choosing, past a
+	 blank line as a body (Bugs10 NET-7).  Bugs3 B54 made the same three
+	 characters in a header value raise rather than be stripped, for the
+	 reason headerAt:put: gives, and the reason phrase is held to that
+	 rule: refused, and so the handler's Error and a 500.  RFC 9112
+	 section 4 allows a tab, a space and visible characters in it."
+	(aString asString anySatisfy: [:c | c asInteger = 13 or: [c asInteger = 10 or: [c asInteger = 0]]])
+		ifTrue: [^self error: 'the reason phrase ', aString printString,
+			' holds a line ending or a NUL, which would write a header']
 ]
 
 { #category : 'accessing' }
@@ -234,8 +256,10 @@ HttpResponse >> writeOn: aStream keepAlive: aBoolean [
 	 one at a time in the loop below means a refusal leaves nothing
 	 half-written on the connection."
 	headers do: [:pair | self checkHeaderName: pair key value: pair value].
+	"The reason phrase with them, for the same reason (Bugs10 NET-7)."
+	self checkReason: self reason.
 	crlf := String with: (Character value: 13) with: (Character value: 10).
-	aStream nextPutAll: 'HTTP/1.1 '; nextPutAll: status printString; space; nextPutAll: self reason; nextPutAll: crlf.
+	aStream nextPutAll: 'HTTP/1.1 '; nextPutAll: status printString; space; nextPutAll: self reason asString; nextPutAll: crlf.
 	(self headerAt: 'Date') isNil ifTrue: [aStream nextPutAll: 'Date: '; nextPutAll: HttpCodec httpDate; nextPutAll: crlf].
 	self hasNoBody ifFalse: [
 		aStream nextPutAll: 'Content-Length: '; nextPutAll: body size printString; nextPutAll: crlf].
