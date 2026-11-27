@@ -7386,6 +7386,84 @@ bugs10_kernb5(void)
 }
 
 /*
+ *  Bugs10 NET-12.  The dispatcher gives every service call a pooled
+ *  connection for as long as its method runs, and the demo's
+ *  OllamaQuery>>ask, which never uses the database, held one for the
+ *  whole of the model's answer: eight questions outstanding took the
+ *  demo's eight, and Login, the CRUD screen and addNumbers were each
+ *  refused after thirty seconds.  OllamaQuery gives the connection back
+ *  before it asks.  The demo's back end on a pool of one, an Ollama that
+ *  accepts and never answers, an ask in flight, and then addNumbers, which
+ *  must answer 7 within five seconds.  Skipped where there is no SQLITE3
+ *  driver.  Before: the addNumbers call timed out after thirty seconds,
+ *  waiting behind the ask for the one connection.
+ */
+static void
+bugs10_net12(void)
+{
+    static char out[65536];
+    const char *dbfile = fixture("bugs10-net12.db");
+    const char *setup = fixture("bugs10-net12-setup.st");
+    const char *probe = fixture("bugs10-net12.st");
+    char        text[4096];
+    char        batch[2048];
+    int         status;
+
+    unlink(dbfile);
+    snprintf(text, sizeof text,
+            "| c server mock held |\n"
+            "c := [DbConnection open: 'DRIVER=SQLITE3;Database=%s;'] on: Error do: [:e | nil].\n"
+            "c isNil ifTrue: [Smalltalk at: #Bugs10Net12 put: nil. ^'no sqlite driver']. c close.\n"
+            "mock := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 8.\n"
+            "held := OrderedCollection new.\n"
+            "[[[held add: mock accept] repeat] on: Error do: [:e | nil]] fork.\n"
+            "server := RestServer new port: 0; bindAddress: '127.0.0.1';\n"
+            "  backendDirectory: 'demo/backend'; database: 'DRIVER=SQLITE3;Database=%s;';\n"
+            "  connectionPoolSize: 1; requireAuthentication: false; name: 'net12'; yourself.\n"
+            "server environmentAt: 'OllamaUrl' put: 'http://127.0.0.1:', mock localPort printString.\n"
+            "server start.\n"
+            "Smalltalk at: #Bugs10Net12 put: (Array with: server with: mock with: held).\n"
+            "^'set up'\n", dbfile, dbfile);
+    if (write_file(setup, text) != 0
+     || write_file(probe,
+            "| server mock held url call r t0 |\n"
+            "Bugs10Net12 isNil ifTrue: [^'no sqlite driver'].\n"
+            "server := Bugs10Net12 at: 1. mock := Bugs10Net12 at: 2. held := Bugs10Net12 at: 3.\n"
+            "url := 'http://127.0.0.1:', server port printString, '/rest'.\n"
+            "call := [:cls :m :rest | (HttpClient new post: url\n"
+            "  body: '{\"_class\":\"services.', cls, '\",\"_method\":\"', m, '\"', rest, '}'\n"
+            "  contentType: 'application/json') json].\n"
+            "[call value: 'OllamaQuery' value: 'ask' value: ',\"model\":\"m\",\"prompt\":\"hi\"'] fork.\n"
+            "(Delay forMilliseconds: 500) wait.\n"
+            "t0 := Time millisecondClockValue.\n"
+            "r := [call value: 'MyService' value: 'addNumbers' value: ',\"num1\":3,\"num2\":4']\n"
+            "  on: Error do: [:e | e return: nil].\n"
+            "r := r isNil ifTrue: [{#refused}] ifFalse: [{r at: '_Success'. r at: 'num3' ifAbsent: [nil].\n"
+            "  Time millisecondClockValue - t0 < 5000. held notEmpty}].\n"
+            "mock close. held do: [:s | s close].\n"
+            "server stop. Smalltalk removeKey: #Bugs10Net12.\n"
+            "^r\n") != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             setup, probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 NET-12: could not run the server\n");
+    } else if (strstr(out, "==> 'no sqlite driver'"))
+        printf("  skipped Bugs10 NET-12: no SQLITE3 driver\n");
+    else
+        expect(out, "==> (true 7 true true )",
+               "Bugs10 NET-12 a request is served while an Ollama ask waits");
+    unlink(setup);
+    unlink(probe);
+    unlink(dbfile);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -8585,6 +8663,7 @@ main(void)
     bugs8_om16();
     bugs9_om2();
     bugs10_kernb5();
+    bugs10_net12();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

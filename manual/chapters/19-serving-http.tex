@@ -465,7 +465,13 @@ A connection is taken from a pool before the service runs and put back after.
 The method runs inside a transaction that is committed when it returns and
 rolled back when it raises. A service that wants the connection gone sooner
 sends \ct{request closeConnection: aBoolean}---commit or roll back---and
-nothing more is done to it. The pool is a \ct{SharedQueue} of open
+nothing more is done to it. A service that waits on anything but the
+database---another server, a model, a slow client---sends it before the
+wait, and so does one that never uses the database at all: every service
+call holds a connection, and as many such waits as the pool has connections
+leave every other request, the login included, waiting thirty seconds and
+refused. The demo's \ct{OllamaQuery} gives its connection back before it
+asks the model. The pool is a \ct{SharedQueue} of open
 connections, which bounds how many requests are inside the database at once
 to the pool's size; \ct{lib/Database} asks that a connection belong to one
 process at a time, and the queue is what enforces it. A connection that is

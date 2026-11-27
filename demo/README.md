@@ -56,6 +56,12 @@ method accepted there is written back to the file.
 | File Upload | `FileUpload upload` | no |
 | Ollama | `OllamaQuery` — `isOllamaUp listModels ask`, against an Ollama at `localhost:11434` (`OllamaUrl` and `OllamaTimeoutSeconds` in `server.json` to change) | no |
 
+A service that needs no database still runs holding one of the pool's eight
+connections, taken before its method and put back after. `OllamaQuery`, which
+can wait minutes for a model, puts it back first (`request closeConnection:
+false`), so eight questions waiting on the model leave the other screens, and
+the login, the whole pool.
+
 The CRUD screen's **Report** and **Export** buttons answer *No such method*:
 Kiss makes a PDF through `groff` and a CSV and serves the files back, and
 this server does not yet serve files it made.

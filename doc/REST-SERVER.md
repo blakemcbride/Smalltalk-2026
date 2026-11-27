@@ -235,6 +235,12 @@ database refuses is an error reply carrying the driver's message, with the
 transaction rolled back (`DbConnection>>commit` raises), never a success the
 database did not keep. A service that
 wants the connection gone sooner sends `request closeConnection: aBoolean`.
+One that waits on anything but the database — another server, a model, a
+slow client — sends it before the wait, and so does one that never uses `db`
+at all: the connection is taken for every service call, and as many such
+waits as the pool has connections leave every other request, `Login`
+included, waiting thirty seconds and refused. The demo's `OllamaQuery` gives
+its connection back before it asks the model (Bugs10 NET-12).
 The pool is a `SharedQueue` of open `DbConnection`s, which bounds the
 requests inside the database at once to the pool's size; `lib/Database` asks
 that a connection belong to one process at a time, and that is what the
