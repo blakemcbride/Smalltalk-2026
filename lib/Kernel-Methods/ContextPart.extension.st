@@ -434,6 +434,37 @@ ContextPart >> jump: distance if: condition [
 ]
 
 { #category : '*Kernel-Methods-Fixes' }
+ContextPart >> interpretNextInstructionFor: client [
+	"Simulate the next bytecode as the interpreter runs it.  1983's
+	 decoder, except for 198 and 199, == and class, which the interpreter
+	 runs as primitives 110 and 111 on whatever is on the stack and never
+	 looks up -- the Blue Book's rule, and what every compiled == and
+	 class relies on.  The decoder made them sends of #== and #class,
+	 looked up from the receiver's class, so a class that defines either
+	 -- a proxy, a wrapper that reports its target's class, a test double
+	 -- got its own method under simulation and never when run: `o == 3'
+	 was false run and true under runSimulated:, `o class name' ZzProxy
+	 run and String simulated, and the Debugger's step showed a program
+	 taking branches it does not take (Bugs10 INTERP-2).  Done here, at
+	 the bytecode, because a perform: of #== or a send of it by its
+	 literal selector is looked up, as the interpreter looks it up.  The
+	 == and class below are the bytecodes themselves, run for real.
+	 Only for my own simulation: another client -- a printer, a scanner
+	 -- is told of the send, as it always was."
+	| byte value |
+	client == self ifFalse: [^super interpretNextInstructionFor: client].
+	byte := self method at: pc.
+	byte = 198 ifTrue: [
+		pc := pc + 1.
+		value := self pop.
+		^self push: self pop == value].
+	byte = 199 ifTrue: [
+		pc := pc + 1.
+		^self push: self pop class].
+	^super interpretNextInstructionFor: client
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
 ContextPart >> methodReturnConstant: value [
 	"Simulate a 'return constant' bytecode (^0).  See returnFromMethod:."
 	^self returnFromMethod: value

@@ -1416,8 +1416,12 @@
  *  templates for primitives of five and six arguments, and ContextPart
  *  class>>initPrimitives restated to take them, so that the compiler,
  *  primitive 228, runs under runSimulated: and a Debugger's step.
+ *
+ *  3873 -> 3874 with Bugs10 INTERP-2: ContextPart>>
+ *  interpretNextInstructionFor:, which runs the == and class bytecodes
+ *  as the interpreter does rather than as sends a class can answer.
  */
-#define LIB_METHODS             3873
+#define LIB_METHODS             3874
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4570,8 +4574,11 @@ test_browsing(void)
      *  3634196 -> 3636005 with Bugs10 INTERP-1: the simulator's templates
      *  for five and six arguments, initPrimitives taking them, and the
      *  comments that say why.
+     *
+     *  3636005 -> 3637438 with Bugs10 INTERP-2: ContextPart>>
+     *  interpretNextInstructionFor: and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3636005);
+    check_integer("(SourceFiles at: 1) contents size", 3637438);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27280,6 +27287,27 @@ test_bugs10_medium(void)
                  " 'zz ^3 + 4' for: nil noPattern: false]."
                  " ^(nil withArgs: #() executeMethod: (a at: 1)) printString",
                  "7");
+
+    /*
+     *  INTERP-2.  == and class are bytecodes the interpreter never looks
+     *  up, and the simulator looked them up: a class defining both
+     *  answered differently run and simulated.  The same Array both ways
+     *  now.  Before: `(false Bugs10I2 'a Bugs10I2' )(true String 'a
+     *  String' )'.
+     */
+    check_string("| c o r | c := Object subclass: #Bugs10I2"
+                 " instanceVariableNames: '' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Bugs10'."
+                 " c compile: '== other ^true' classified: 'x'."
+                 " c compile: 'class ^String' classified: 'x'."
+                 " o := c new."
+                 " r := (Array with: o == 3 with: o class name"
+                 "  with: o printString) printString,"
+                 " (ContextPart runSimulated: [Array with: o == 3"
+                 "  with: o class name with: o printString]) printString."
+                 " Smalltalk removeClassNamed: #Bugs10I2."
+                 " ^r",
+                 "(false Bugs10I2 'a Bugs10I2' )(false Bugs10I2 'a Bugs10I2' )");
 
     test_dialect = saved;
 }
