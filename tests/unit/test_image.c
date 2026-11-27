@@ -1387,8 +1387,12 @@
  *  3860 -> 3861 with Bugs10 FILES-8: DbConnection>>rowsOf:namingTable:,
  *  which keeps the catalogue rows of the table asked about and not of
  *  every table its name matches as a pattern.
+ *
+ *  3861 -> 3863 with Bugs10 FILES-11: FileDirectory>>replaceFile:using:,
+ *  the replace through a stream that writes characters as given, and
+ *  replaceFile:opening:using:, which it and replaceTextFile:using: share.
  */
-#define LIB_METHODS             3861
+#define LIB_METHODS             3863
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4496,8 +4500,12 @@ test_browsing(void)
      *  3618762 -> 3620210 with Bugs10 FILES-10: snapshotAs:thenQuit: holding
      *  the sources lock from the copy through primitive 97, and the comment
      *  that says why.
+     *
+     *  3620210 -> 3621965 with Bugs10 FILES-11: FileModel>>acceptText:from:
+     *  saving through FileDirectory>>replaceFile:using:, the two methods that
+     *  make it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3620210);
+    check_integer("(SourceFiles at: 1) contents size", 3621965);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

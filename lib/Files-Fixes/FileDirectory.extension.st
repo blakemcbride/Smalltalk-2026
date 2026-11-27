@@ -220,10 +220,28 @@ FileDirectory >> replaceTextFile: aFileName using: aBlock [
 	 replace the error that stopped aBlock, which is the one worth
 	 reading."
 
+	^self replaceFile: aFileName opening: [:name | self textFile: name] using: aBlock
+]
+
+{ #category : '*Files-Fixes' }
+FileDirectory >> replaceFile: aFileName using: aBlock [
+	"As replaceTextFile:using:, through a stream that writes every character
+	 as it is given, for a writer that has put its own line endings in its
+	 text: the file list's editor, which saves a file in the ending it is
+	 already written in (FileModel>>acceptText:from:, Bugs10 FILES-11)."
+
+	^self replaceFile: aFileName opening: [:name | self file: name] using: aBlock
+]
+
+{ #category : '*Files-Fixes' }
+FileDirectory >> replaceFile: aFileName opening: streamBlock using: aBlock [
+	"replaceTextFile:using: and replaceFile:using:, with the stream on the
+	 part file made by streamBlock from its name."
+
 	| partName stream finished answer |
 	partName := aFileName , '.part'.
 	(self includesKey: partName) ifTrue: [self removeKey: partName].
-	stream := self textFile: partName.
+	stream := streamBlock value: partName.
 	finished := false.
 	[answer := aBlock value: stream.
 	 stream shorten; close.

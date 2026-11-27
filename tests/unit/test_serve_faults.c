@@ -7917,6 +7917,115 @@ bugs10_files10(void)
 }
 
 /*
+ *  Bugs10 FILES-11.  The file list's editor saved by writing over the file
+ *  in place, so a save the system refused part way -- here a file-size
+ *  limit, `ulimit -f' -- left the new text's head on the old text's tail.
+ *  It now writes the text whole beside the file and renames it over the
+ *  old one.  The file is opened through a symbolic link and is mode 0751:
+ *  a refused 400,000-character accept leaves its 300,000 O's alone, and a
+ *  small accept then saves through the link, which stays a link, into a
+ *  file that keeps its mode and leaves no .part behind.  The answer is
+ *  (the refused accept, whether the file was untouched, the small one).
+ *  Before: ('refused' false 'saved' ), 102,400 new bytes over the old.
+ */
+static void
+bugs10_files11(void)
+{
+    static char out[65536];
+    const char *file = fixture("bugs10-files11.txt");
+    const char *link = fixture("bugs10-files11-link.txt");
+    const char *probe = fixture("bugs10-files11.st");
+    char        part[1100];
+    char        text[4096];
+    char        batch[2048];
+    char        command[4096];
+    char        contents[64];
+    char       *big;
+    struct stat st;
+    FILE       *f;
+    size_t      n;
+    int         status;
+
+    snprintf(part, sizeof part, "%s.part", file);
+    unlink(file);
+    unlink(link);
+    unlink(part);
+    big = malloc(300000);
+    if (big == NULL)
+        return;
+    memset(big, 'O', 300000);
+    f = fopen(file, "wb");
+    if (f == NULL || fwrite(big, 1, 300000, f) != 300000) {
+        if (f != NULL)
+            fclose(f);
+        free(big);
+        printf("  FAIL Bugs10 FILES-11: could not write the file\n");
+        ++st_test_failures;
+        return;
+    }
+    fclose(f);
+    free(big);
+    if (chmod(file, 0751) != 0 || symlink(file, link) != 0) {
+        printf("  skipped Bugs10 FILES-11: no mode or symbolic link here\n");
+        unlink(file);
+        return;
+    }
+    snprintf(text, sizeof text,
+        "| m r1 r2 f s ok |\n"
+        "m := FileModel fileStream: (FileStream oldFileNamed: '%s').\n"
+        "r1 := [m acceptText: (String new: 400000 withAll: $N) asText from: nil.\n"
+        "    'saved'] on: Error do: [:e | 'refused'].\n"
+        "f := FileStream oldFileNamed: '%s'. f readOnly.\n"
+        "s := f contentsOfEntireFile. f close.\n"
+        "ok := s size = 300000 and: [(s occurrencesOf: $O) = 300000].\n"
+        "r2 := [m acceptText: 'a new text' asText from: nil. 'saved']\n"
+        "    on: Error do: [:e | e messageText].\n"
+        "^Array with: r1 with: ok with: r2\n", link, file);
+    if (write_file(probe, text) != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             probe);
+    if (write_file(BATCH, batch) != 0)
+        return;
+    /*  The limit is on the server alone, in a shell of its own.  */
+    snprintf(command, sizeof command,
+             "(ulimit -f 100; " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 1 \"$(cat %s)\") 2>&1",
+             st2026, IMAGE, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-11: could not run the server\n");
+    } else {
+        expect(out, "==> ('refused' true 'saved' )",
+               "Bugs10 FILES-11 a refused save leaves the file as it was");
+        n = 0;
+        f = fopen(file, "rb");
+        if (f != NULL) {
+            n = fread(contents, 1, sizeof contents - 1, f);
+            fclose(f);
+        }
+        contents[n] = '\0';
+        ++st_test_checks;
+        if (strcmp(contents, "a new text") != 0
+         || lstat(link, &st) != 0 || !S_ISLNK(st.st_mode)
+         || stat(file, &st) != 0 || (st.st_mode & 07777) != 0751
+         || access(part, F_OK) == 0) {
+            ++st_test_failures;
+            printf("  FAIL Bugs10 FILES-11: the save through the link "
+                   "read \"%s\", or lost the link, the mode 0751 or the "
+                   ".part file\n", contents);
+        }
+    }
+    unlink(probe);
+    unlink(link);
+    unlink(file);
+    unlink(part);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9699,6 +9808,7 @@ main(void)
     bugs10_net13();
     bugs10_files8();
     bugs10_files10();
+    bugs10_files11();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

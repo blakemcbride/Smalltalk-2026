@@ -2745,6 +2745,20 @@ st_replace_carrying_lock(const char *from, const char *to)
             return -1;
         }
     }
+    /*
+     *  The new file takes the permission bits of the regular file it
+     *  replaces (Bugs10 FILES-11).  The file list's editor saves by writing
+     *  the new text beside the file and renaming it over the old one, so a
+     *  save the system refuses part way -- a full disk, a quota, a size
+     *  limit -- leaves the old file whole where writing over it in place
+     *  left the new text's head on the old text's tail; and a file made
+     *  new has the umask's bits, so a script saved from the editor lost
+     *  its execute bit and a private file became readable by others.  A
+     *  chmod that fails leaves the new file as it was made, which is what
+     *  every replace did before.
+     */
+    if (stat(to, &named) == 0 && S_ISREG(named.st_mode))
+        (void)chmod(from, named.st_mode & 07777);
     if (rename(from, to) != 0) {
         int saved = errno;
 

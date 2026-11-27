@@ -138,6 +138,14 @@ A selection survives a rebuild of the list. Accept the pattern again, or
 \ct{rename} the file you are on, and the same file is still selected---the
 bottom pane clears, and \ct|get contents| brings it back.
 
+\ct{accept} in the bottom pane saves the file in the line ending it is already
+written in. The text is written whole to a file beside it, named with
+\ctp{.part} added, and that file then takes the old one's place in one rename,
+with the old one's permissions; a save the system refuses part way---a full
+disk, a quota, a size limit---raises and leaves the file exactly as it was. A
+name that is a symbolic link is saved through to the file it names, and stays
+a link.
+
 \ct{file in} reads a chunk-format source file and installs everything in
 it---which is how code moved between images before there were packages, and
 still works.

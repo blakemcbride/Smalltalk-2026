@@ -41,14 +41,31 @@ FileModel >> acceptText: aText from: aController [
 	 newFileNamed: refuses a name that exists (Bugs5 FILES-8), which is
 	 every file this window saves.  A stream written from the start in the
 	 default mode is shortened where the writing stops, so the old text
-	 does not outlive the new."
+	 does not outlive the new.
 
-	| ending |
+	 And through FileDirectory>>replaceFile:using:, which writes the text
+	 whole beside the file and only then renames it over the old one
+	 (Bugs10 FILES-11).  Written in place, a save the system refused part
+	 way -- a full disk, a quota, a file-size limit -- raised out of
+	 nextPutAll: after the pages before it had gone to disk, close was
+	 never reached, and the file was left the new text's head on the old
+	 text's tail, which the pane then read back: a 400,000-character accept
+	 over a 300,000-byte file under a 100 KB limit left 102,400 new bytes
+	 and the old file's last 197,600.  Now the old file is exactly as it
+	 was until the new one is complete, and the stream is closed either
+	 way.  A name that is a symbolic link is saved through to the file it
+	 names, so the link is kept; the replacing rename gives the new file
+	 the old one's permissions (prim.c, st_replace_carrying_lock)."
+
+	| ending path dir localName |
 	ending := self lineEndingOfFile.
+	path := (Disk realPathNamed: fileName) ifNil: [fileName].
+	dir := FileDirectory
+		directoryFromName: path
+		setFileName: [:each | localName := each].
 	Cursor write showWhile: [
-		(FileStream fileNamed: fileName)
-			nextPutAll: (self string: aText string lineEnding: ending);
-			close].
+		dir replaceFile: localName using: [:stream |
+			stream nextPutAll: (self string: aText string lineEnding: ending)]].
 	^true
 ]
 
