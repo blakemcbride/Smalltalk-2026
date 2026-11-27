@@ -162,7 +162,15 @@ RestUserData >> at: aKey put: aValue [
 
 { #category : 'data' }
 RestUserData >> removeKey: aKey [
-	^lock critical: [data removeKey: aKey ifAbsent: [nil]]
+	"Forget what the application kept under aKey.  Answer it, as at:
+	 would have, or nil.  Not the answer of removeKey:ifAbsent:, which is
+	 the Association removed under this library's 1983 Dictionary and the
+	 value under Pharo's, so `d removeKey: 'k'' answered 'k'->5 where
+	 `d at: 'k'' answered 5 (Bugs10 KERNA-2)."
+	^lock critical: [ | value |
+		value := data at: aKey ifAbsent: [nil].
+		data removeKey: aKey ifAbsent: [nil].
+		value]
 ]
 
 { #category : 'printing' }

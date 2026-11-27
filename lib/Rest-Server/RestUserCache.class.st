@@ -94,9 +94,21 @@ RestUserCache >> findUser: aUuid [
 
 { #category : 'users' }
 RestUserCache >> removeUser: aUuid [
-	"Log the user out.  Answer the RestUserData, or nil if there was none."
+	"Log the user out.  Answer the RestUserData, or nil if there was none.
+
+	 The user is taken with at:ifAbsent: and the key removed after, rather
+	 than taken from what removeKey:ifAbsent: answers: under this library
+	 that is 1983's answer, the Association removed, and under Pharo the
+	 value, so the one line handed an explicit Logout's handler `uuid ->
+	 aRestUserData' where the idle purge hands it the RestUserData -- a
+	 handler written as logoutHandler: says, `[:user | user username]',
+	 raised MessageNotUnderstood on every Logout, and the client was told
+	 its Logout failed although the session had gone (Bugs10 KERNA-2)."
 	| user |
-	user := lock critical: [table removeKey: aUuid ifAbsent: [nil]].
+	user := lock critical: [ | found |
+		found := table at: aUuid ifAbsent: [nil].
+		found notNil ifTrue: [table removeKey: aUuid ifAbsent: [nil]].
+		found].
 	(user notNil and: [logoutHandler notNil]) ifTrue: [logoutHandler value: user].
 	^user
 ]

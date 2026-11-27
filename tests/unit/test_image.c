@@ -1319,8 +1319,11 @@
  *  settleSubclassesOf:initializedBefore:, which decide a subclass's
  *  synthesized new again when its superclass's file is re-read, and
  *  TonelReaderTest>>testASubclassIsSettledWhenItsSuperclassIsReread.
+ *
+ *  3827 -> 3828 with Bugs10 KERNA-2: RestServerTest>>
+ *  testAnExplicitLogoutHandsTheHandlerTheUser.
  */
-#define LIB_METHODS             3827
+#define LIB_METHODS             3828
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3614,8 +3617,12 @@ test_sunit(void)
      *  586 -> 587 with Bugs10 COMP-5's one in TonelReaderTest: re-reading
      *  a superclass's file decides its subclass's synthesized new again,
      *  so the subclass initializes once whichever file was read last.
+     *
+     *  587 -> 588 with Bugs10 KERNA-2's one in RestServerTest: an explicit
+     *  logout hands its handler, and answers, the RestUserData, and
+     *  RestUserData>>removeKey: answers the value.
      */
-    check_integer("TestCase allTests tests size", 587);
+    check_integer("TestCase allTests tests size", 588);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4288,8 +4295,12 @@ test_browsing(void)
      *  newInitializes: and settleSubclassesOf:initializedBefore:, load
      *  asking before and after, and TonelReaderTest's test of a re-read
      *  superclass.
+     *
+     *  3560988 -> 3563080 with Bugs10 KERNA-2: RestUserCache>>removeUser:
+     *  and RestUserData>>removeKey: taking the value before removing the
+     *  key, the comments that say why, and RestServerTest's test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3560988);
+    check_integer("(SourceFiles at: 1) contents size", 3563080);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

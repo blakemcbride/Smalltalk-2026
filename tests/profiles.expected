@@ -429,9 +429,14 @@
 # runs once whichever file was read last.  Every profile loads Tonel-Tests, so
 # every row moved by one.
 #
+# RestServerTest adds one with Bugs10 KERNA-2: an explicit logout hands the
+# logout handler the RestUserData, and answers it, as the idle purge does; and
+# RestUserData>>removeKey: answers the value.  Every profile loads
+# Rest-Server-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  587  587
-pharo-announcements     652  652
-pharo-time              1211 1211
-pharo-weak              3248 3248
-pharo-collections       2326 2326
+st2026                  588  588
+pharo-announcements     653  653
+pharo-time              1212 1212
+pharo-weak              3249 3249
+pharo-collections       2327 2327

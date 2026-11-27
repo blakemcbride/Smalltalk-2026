@@ -479,6 +479,31 @@ RestServerTest >> testTheUserCache [
 	self deny: RestUuid new equals: RestUuid new
 ]
 
+{ #category : 'tests' }
+RestServerTest >> testAnExplicitLogoutHandsTheHandlerTheUser [
+	"An explicit logout, removeUser:, answers the RestUserData and hands
+	 it to the logout handler, as the idle purge does; it handed both the
+	 Association 1983's removeKey:ifAbsent: answers, and a handler that
+	 asked the user its name raised (Bugs10 KERNA-2).  RestUserData>>
+	 removeKey: answers the value at: answered, not the Association."
+	| cache user names data |
+	cache := RestUserCache new.
+	user := cache newUser: 'x' password: 'y' userId: 3.
+	names := OrderedCollection new.
+	cache logoutHandler: [:u | names add: u username].
+	self assert: (cache removeUser: user uuid) == user.
+	self assert: names asArray equals: #('x').
+	self assert: (cache removeUser: user uuid) isNil.
+	self assert: (cache removeUser: 'nope') isNil.
+	self assert: names size equals: 1.
+	self assert: cache size equals: 0.
+	data := RestUserData username: 'x' password: 'y' userId: 3.
+	data at: 'k' put: 5.
+	self assert: (data removeKey: 'k') equals: 5.
+	self assert: (data at: 'k') isNil.
+	self assert: (data removeKey: 'k') isNil
+]
+
 { #category : 'tests - interning' }
 RestServerTest >> testBogusNamesInternNoSymbols [
 	"Bugs3 B55.  A Symbol is never collected, and `_class' and `_method'
