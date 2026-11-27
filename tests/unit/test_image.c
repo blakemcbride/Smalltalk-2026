@@ -22245,10 +22245,8 @@ test_bugs8l_5b(void)
 
             /*
              *  The later checks of this function write out.txt again, so
-             *  the FAIL line pointed at another check's output: this one
-             *  failed once in a full `make test' with the machine loaded
-             *  and passed 18 times alone, and what it had printed was
-             *  gone.  Its output is kept under a name of its own.
+             *  the FAIL line pointed at another check's output.  Its output
+             *  is kept under a name of its own.
              */
             snprintf(from, sizeof from, "%s/out.txt", dir);
             snprintf(to, sizeof to, "%s/out-eval.txt", dir);
@@ -22257,6 +22255,41 @@ test_bugs8l_5b(void)
             keep = 1;
             printf("  FAIL FILES-9: an -eval whose answer could not be"
                    " written should exit 1 (output in %s)\n", to);
+        }
+    }
+
+    /*
+     *  The same with standard output line-buffered, where the answer's
+     *  printf writes at once and fails there, and the flush after finds
+     *  nothing to write: the reason is the write's.  The check above
+     *  failed for want of `No space left on device' whenever `make test'
+     *  ran under `stdbuf -oL', whose LD_PRELOAD and _STDBUF_O the child
+     *  inherits; a terminal line-buffers the same way.  Where there is no
+     *  stdbuf (stock macOS) there is nothing to check.  Before: `the
+     *  answer could not be written to standard output' with no reason.
+     */
+    if (access("/dev/full", W_OK) == 0
+     && system("command -v stdbuf >/dev/null 2>&1") == 0) {
+        int     ok;
+
+        ok = bugs5_sys_output_has(dir,
+                 "(stdbuf -oL \"$ST2026\" -bootstrap -profile " PROFILE
+                 " -eval '3 + 4' >/dev/full; echo \"lined $?\")",
+                 "the answer could not be written to standard output: "
+                 "No space left on device")
+          && bugs8n_output_has(dir, "lined 1");
+        ++st_test_checks;
+        if (!ok) {
+            char    from[600];
+            char    to[600];
+
+            snprintf(from, sizeof from, "%s/out.txt", dir);
+            snprintf(to, sizeof to, "%s/out-lined.txt", dir);
+            (void) rename(from, to);
+            ++st_test_failures;
+            keep = 1;
+            printf("  FAIL FILES-9: a line-buffered -eval whose answer could"
+                   " not be written should say why (output in %s)\n", to);
         }
     }
 

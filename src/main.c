@@ -3705,6 +3705,7 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
         unsigned    unhandled;
         unsigned    blocked;
         int         printed_ok;
+        int         answer_errno;
 
         if (value == ST_OOP_INVALID) {
             fprintf(stderr, "st2026: %s\n", err);
@@ -3718,6 +3719,19 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
         unhandled = st_vm.unhandled_errors;
         blocked   = st_vm.blocked_verdict;
         printed_ok = print_answer(value);
+        /*
+         *  Why the answer's own write failed, if it did, taken while errno
+         *  still says it: the writes are the last thing print_answer does.
+         *  Standard output buffers the answer only when it is fully
+         *  buffered.  Line-buffered -- a terminal, or `stdbuf -oL', whose
+         *  LD_PRELOAD and _STDBUF_O every process under it inherits --
+         *  printf writes the line at once, the write fails there, and the
+         *  flush below finds the error flag set and nothing left to write,
+         *  so errno was 0 and the line said only that the answer could not
+         *  be written: `make test' run under `stdbuf -oL' failed the Bugs08
+         *  FILES-9 check for want of `No space left on device'.
+         */
+        answer_errno = ferror(stdout) ? errno : 0;
         /*
          *  An Error nobody handled is a failed evaluation, whatever the
          *  expression went on to answer (Bugs3 B58).  Error>>defaultAction
@@ -3763,13 +3777,16 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
          *  output was closed.  A script that captures the answer on a full
          *  disk got an empty string and success.  Flushed here, and a
          *  failure of that flush, or of any write before it, is a failed
-         *  -eval.
+         *  -eval.  The reason is the flush's if it failed, or else the
+         *  answer's own write's, taken above.
          */
         errno = 0;
         if (fflush(stdout) != 0 || ferror(stdout)) {
+            int     why = errno ? errno : answer_errno;
+
             fprintf(stderr, "st2026: the answer could not be written to "
                             "standard output%s%s\n",
-                    errno ? ": " : "", errno ? strerror(errno) : "");
+                    why ? ": " : "", why ? strerror(why) : "");
             return 1;
         }
     }
