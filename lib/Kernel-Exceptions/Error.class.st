@@ -173,9 +173,9 @@ Error >> canOpenNotifier [
 	 Sensor alone does not answer it: an InputSensor exists in every image
 	 including a headless one, so `Sensor isNil' -- which is what this used
 	 to ask -- was false in exactly the builds that cannot draw.  What is
-	 actually needed is a controller driving the screen, and
-	 ScheduledControllers has an active one only while the desktop is
-	 pumping.  A bootstrap, a test run and a doIt all answer nil.
+	 actually needed is a desktop, a process running ScheduledControllers'
+	 control loop, and not whether a controller holds control at this
+	 instant (Bugs10 GUI-7).  A bootstrap, a test run and a doIt have none.
 
 	 The test itself moved to Object>>canOpenUserInterface when halt,
 	 halt:, notify:, confirm: and inspect were given the same guard.

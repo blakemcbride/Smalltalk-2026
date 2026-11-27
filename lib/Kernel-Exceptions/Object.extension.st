@@ -237,10 +237,24 @@ Object >> canOpenUserInterface [
 
 	 Sensor alone does not answer it: an InputSensor exists in every image
 	 including a headless one, so `Sensor isNil' is false in exactly the
-	 builds that cannot draw.  What is needed is a controller driving the
-	 screen, and ScheduledControllers has an active one only while the
-	 desktop is pumping.  A bootstrap, a test run, `-eval' and `-serve' all
-	 answer nil.
+	 builds that cannot draw.  What is needed is a desktop: a process
+	 running ScheduledControllers' control loop.  searchForActiveController
+	 records that process as activeControllerProcess the first time the
+	 desktop looks for a controller, and every hand-over gives it another;
+	 a bootstrap, a test run, `-eval' and `-serve' of an image that is not
+	 a desktop never run the loop and answer nil.
+
+	 Not whether a controller holds control this instant (Bugs10 GUI-7),
+	 which is what this asked: searchForActiveController sets
+	 activeController to nil and keeps it nil for as long as no view wants
+	 control, and none does while the pointer rests on the bare desktop --
+	 after a click on the background, after a window is closed, and from
+	 start-up until the pointer first enters a window.  A background
+	 process that failed then was taken for one with no screen: its error
+	 went to standard error alone and the failed send answered nil, so the
+	 process carried on past `3 zork'; confirm: was answered false for the
+	 person and halt and notify: vanished.  The same process failing a
+	 second later with the pointer over a window opened a notifier.
 
 	 Error>>canOpenNotifier is this method under its own name.  The methods
 	 below, Dictionary>>inspect and the debugger all have to agree about
@@ -248,7 +262,7 @@ Object >> canOpenUserInterface [
 	 only way that stays true."
 	^Sensor notNil
 		and: [ScheduledControllers notNil
-		and: [ScheduledControllers activeController notNil]]
+		and: [ScheduledControllers activeControllerProcess notNil]]
 ]
 
 { #category : '*Kernel-Exceptions' }

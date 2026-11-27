@@ -99,7 +99,10 @@ code does not catch the interrupt.
 
 A notifier can belong to any process: a \ct{halt} in a forked block, an
 error in a job a \ct{Delay} wakes. \ct{proceed} on it resumes that process
-where it stopped, and the desktop goes on in its own. Several processes that
+where it stopped, and the desktop goes on in its own. Where the pointer
+happens to be makes no difference: on the desktop, a background process's
+error, \ct{halt} and \ct{notify:} open a notifier and \ct{confirm:} asks,
+whether or not a window has control at that moment. Several processes that
 fail together each get a notifier of their own. A process other than the
 desktop's whose notifier cannot itself be opened writes
 \ct{**System Error Handling Failed**} and a few frames on the Transcript and

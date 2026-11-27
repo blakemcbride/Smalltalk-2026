@@ -4343,8 +4343,12 @@ test_browsing(void)
      *  suspending a process that is not the desktop's, the comments that
      *  say why, and Debugger>>reachedBy:'s comment no longer saying that
      *  the opening sets ErrorRecursion.
+     *
+     *  3575256 -> 3576219 with Bugs10 GUI-7: Object>>canOpenUserInterface
+     *  asking for the desktop's process rather than for a controller in
+     *  control, and its comment and Error>>canOpenNotifier's saying why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3575256);
+    check_integer("(SourceFiles at: 1) contents size", 3576219);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26060,6 +26064,41 @@ test_bugs10_lib(void)
                 bugs9_keep = 1;
                 printf("  FAIL GUI-4 (Bugs10): five processes failing together should"
                        " each have a notifier (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+
+    /*
+     *  GUI-7.  canOpenUserInterface asked whether a controller held
+     *  control at that instant, and none does while the pointer rests on
+     *  the bare desktop, so a background process failing then was taken
+     *  for one with no screen: its error went to standard error and the
+     *  failed send answered nil.  It asks whether there is a desktop
+     *  process now.  The forked block waits for the pointer to leave the
+     *  workspace and then fails.  Before: `gui7: 2 0' -- it carried on
+     *  past `3 zork' and nothing was shown.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char second[512];
+
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed: '%s/gui7.txt') nextPutAll:"
+                " (Smalltalk at: #FP ifAbsent: [0]) printString, ' ',"
+                " (ScheduledControllers scheduledControllers select: [:c |"
+                " c isKindOf: NotifierController]) size printString; close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "gui7",
+                    "[[ScheduledControllers activeController notNil] whileTrue:"
+                    " [Processor yield]. Smalltalk at: #FP put: 1. 3 zork."
+                    " Smalltalk at: #FP put: 2] fork",
+                    " w 100; m 800 600; w 400;", second, "gui7: 1 1")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL GUI-7 (Bugs10): a background error with the pointer on"
+                       " the desktop should open a notifier (output in %s/out.txt)\n", dir);
             }
         }
     }
