@@ -421,7 +421,13 @@ SQL that runs and is wrong:
 - The scanner reading table names out of an expression skipped every
   parenthesised group as a subquery. `COUNT(employee.employee_id)` is
   parenthesised and is not a subquery, so the table being counted was never
-  joined and the query answered a count over a cross product.
+  joined and the query answered a count over a cross product. The first fix
+  skipped a group with the letters `SELECT` anywhere in it, which found them
+  inside `COUNT(cart.selected_id)` and `(department.name <> 'unselected')`,
+  left those tables unjoined and had the database refuse the statement; a
+  group is a subquery when it begins with the word `SELECT` or `WITH`, and a
+  group holding one further in is scanned, the inner group skipped on its own
+  (Bugs10 FILES-5).
 - A join to an aliased table wrote the real table name in its `ON` clause — a
   reference to a table the `FROM` clause never introduced.
 

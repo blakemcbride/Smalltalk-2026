@@ -465,9 +465,14 @@
 # in the second of a load is read again, and an accept does not write over
 # it.  Every profile loads Tonel-Tests, so every row moved by two.
 #
+# DbQueryBuilderTest adds three with Bugs10 FILES-5: a column or a literal
+# spelled with the letters SELECT in a parenthesised group is joined, and a
+# group holding a subquery further in is still scanned.  Every profile loads
+# Database-Tests, so every row moved by three.
+#
 # profile               run  passed
-st2026                  596  596
-pharo-announcements     661  661
-pharo-time              1220 1220
-pharo-weak              3257 3257
-pharo-collections       2335 2335
+st2026                  599  599
+pharo-announcements     664  664
+pharo-time              1223 1223
+pharo-weak              3260 3260
+pharo-collections       2338 2338

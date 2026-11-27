@@ -1375,8 +1375,13 @@
  *  3853 -> 3855 with Bugs10 NET-13: DbConnection>>noteStatement and
  *  readingCatalogue:, which ends a transaction holding nothing but a
  *  catalogue read.
+ *
+ *  3855 -> 3858 with Bugs10 FILES-5: DbQueryBuilderTest>>
+ *  testAColumnSpelledWithSelectIsJoined,
+ *  testALiteralSayingSelectIsNotASubquery and
+ *  testAGroupHoldingASubqueryIsStillScanned.
  */
-#define LIB_METHODS             3855
+#define LIB_METHODS             3858
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3698,8 +3703,12 @@ test_sunit(void)
      *  594 -> 596 with Bugs10 NET-1's two in TonelSourceTest: a second
      *  save of the same size in the second of a load is reloaded, and is
      *  not written over by an accept.
+     *
+     *  596 -> 599 with Bugs10 FILES-5's three in DbQueryBuilderTest: a
+     *  column or a literal spelled with SELECT in a group is joined, and a
+     *  group holding a subquery further in is still scanned.
      */
-    check_integer("TestCase allTests tests size", 596);
+    check_integer("TestCase allTests tests size", 599);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4460,8 +4469,12 @@ test_browsing(void)
      *  statements of its open transaction and ending one that holds only
      *  a catalogue read, DbCommand telling it, and the comments that say
      *  why.
+     *
+     *  3611386 -> 3614261 with Bugs10 FILES-5: DbQueryBuilder>>isSubquery:
+     *  asking for the word SELECT or WITH at the start of a group, its three
+     *  tests, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3611386);
+    check_integer("(SourceFiles at: 1) contents size", 3614261);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

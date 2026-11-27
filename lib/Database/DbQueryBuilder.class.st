@@ -594,7 +594,8 @@ DbQueryBuilder >> addTablesIn: anExpression to: aCollection [
 	 against the literal 'dept.name' does not join a table called dept.
 
 	 And it skips SUBQUERIES, by looking inside each parenthesised group for
-	 the word SELECT -- not by skipping parentheses, which is the obvious
+	 the word SELECT at its start (isSubquery:, and Bugs10 FILES-5 for why
+	 at its start) -- not by skipping parentheses, which is the obvious
 	 implementation and is wrong.  `COUNT(employee.employee_id)' is
 	 parenthesised and is not a subquery, and skipping it means the table
 	 whose column is being counted is never joined; the query then compiles,
@@ -673,11 +674,38 @@ DbQueryBuilder >> matchingParenIn: anExpression from: anIndex [
 { #category : 'private' }
 DbQueryBuilder >> isSubquery: aString [
 	"Whether a parenthesised group is a subquery rather than a function call
-	 or an ordinary grouping."
+	 or an ordinary grouping.
 
-	| upper |
-	upper := aString asUppercase.
-	^(upper indexOfSubCollection: 'SELECT' startingAt: 1) > 0
+	 aString is the group with its parentheses.  It is a subquery when what
+	 is inside BEGINS with the word SELECT -- or WITH, for a subquery with
+	 common table expressions of its own -- after any blanks: in SQL that is
+	 the only place the word can be for the group to be a query.  A group
+	 that merely contains a subquery further in, `(x IN (SELECT ...) OR
+	 y = 1)', is not one, and the scan goes on into it, where the inner
+	 group is found and skipped on its own while `y' is still seen.
+
+	 This used to ask whether the six letters appeared anywhere in the
+	 group, and found them inside identifiers and string literals:
+	 COUNT(cart.selected_id), (department.is_selected = 1 OR ...) and
+	 (department.name <> 'unselected') were each skipped as subqueries, the
+	 table their columns named was never joined, and the database refused
+	 the statement with `no such column' -- every aggregate over a column
+	 spelled with those letters, and every parenthesised condition naming
+	 one (Bugs10 FILES-5)."
+
+	| index size start word |
+	size := aString size.
+	index := 2.
+	[index <= size and: [(aString at: index) isSeparator]]
+		whileTrue: [index := index + 1].
+	start := index.
+	[index <= size and:
+		[| each |
+		 each := aString at: index.
+		 each isLetter or: [each isDigit or: [each = $_]]]]
+			whileTrue: [index := index + 1].
+	word := (aString copyFrom: start to: index - 1) asUppercase.
+	^word = 'SELECT' or: [word = 'WITH']
 ]
 
 { #category : 'querying' }

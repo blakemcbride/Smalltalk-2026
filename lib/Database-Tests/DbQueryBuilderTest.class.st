@@ -186,6 +186,43 @@ DbQueryBuilderTest >> testSubqueryTablesAreNotJoined [
 ]
 
 { #category : 'tests' }
+DbQueryBuilderTest >> testAColumnSpelledWithSelectIsJoined [
+	"A group is a subquery when it begins with SELECT, not when the six
+	 letters are somewhere in it: COUNT(department.selected_id) was skipped
+	 as a subquery, department was never joined, and the database refused
+	 the statement (Bugs10 FILES-5)."
+
+	self assert: ((self on: 'employee')
+		selectCount: 'department.selected_id' as: 'n';
+		build)
+	equals: 'SELECT COUNT(department.selected_id) AS n FROM employee JOIN department ON employee.department_id = department.department_id'
+]
+
+{ #category : 'tests' }
+DbQueryBuilderTest >> testALiteralSayingSelectIsNotASubquery [
+	"The letters inside a string literal in a parenthesised condition
+	 (Bugs10 FILES-5)."
+
+	self assert: ((self on: 'employee')
+		where: '(department.name <> ''unselected'')' with: #();
+		build)
+	equals: 'SELECT * FROM employee JOIN department ON employee.department_id = department.department_id WHERE (department.name <> ''unselected'')'
+]
+
+{ #category : 'tests' }
+DbQueryBuilderTest >> testAGroupHoldingASubqueryIsStillScanned [
+	"A group with a subquery further in is not one itself: department,
+	 beside the subquery, is joined, and assignment, inside it, is not
+	 (Bugs10 FILES-5)."
+
+	self assert: ((self on: 'employee')
+		where: '(department.name = ? OR employee.employee_id IN ( select assignment.employee_id FROM assignment))'
+			with: #('x');
+		build)
+	equals: 'SELECT * FROM employee JOIN department ON employee.department_id = department.department_id WHERE (department.name = ? OR employee.employee_id IN ( select assignment.employee_id FROM assignment))'
+]
+
+{ #category : 'tests' }
 DbQueryBuilderTest >> testAlias [
 	"The ON condition names the table by its ALIAS, because that is the only
 	 name it has inside this query.  Writing the real name there is a
