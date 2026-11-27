@@ -218,10 +218,11 @@ grown far past the point where it should have been split.
 
 There is a second, firmer ceiling beside it: a method may reference at most
 \textbf{63 literals}, because the header holds that count in six bits. Every
-distinct string, symbol, large integer and literal array counts, and two
-occurrences of \ct{'x'} count twice---they are two mutable objects, and
-sharing them would make writing into one change the other. Past 63 the
-compiler refuses, naming the method:
+distinct string, symbol, large integer and literal array counts. Two
+occurrences of \ct{'x'} count once: equal literals of one class are one
+object, so writing into one changes the other, and a literal that is to be
+changed is copied first (Chapter~\ref{ch:syntax}). Past 63 the compiler
+refuses, naming the method:
 
 \begin{plain}
 more than 63 literals referenced; split this method

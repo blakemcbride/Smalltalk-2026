@@ -165,11 +165,12 @@ single quotes:
 
 \begin{stnote}[Sixty-three literals, and no more]
 An \ct{-eval} program is compiled as one method, and a method may reference
-at most 63 literals---the header holds the count in six bits. Every distinct
-string, symbol, large number and literal array in the method is one of them,
-and repeated strings are \emph{not} shared, because two occurrences of
-\ct{'x'} are two mutable objects. A program that lists fifty things with a
-string beside each will hit it and be told so:
+at most 63 literals---the header holds the count in six bits. Every
+\emph{distinct} string, symbol, large number and literal array in the method
+is one of them; equal literals of one class are one object
+(Chapter~\ref{ch:syntax}), so \ct{'x'} written seventy times costs one. A
+program that lists seventy things with a different string beside each will
+hit it and be told so:
 
 \begin{plain}
 st2026: more than 63 literals referenced; split this method

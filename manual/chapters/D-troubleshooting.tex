@@ -84,9 +84,9 @@ st2026: N input events were dropped
   \ct{Fraction}. Use \ct{//} for integer division or \ct{asFloat}.
 \item[\ctp{more than 63 literals referenced}] A method may reference at most
   63 literals; the header holds the count in six bits. Every distinct string,
-  symbol, large integer and literal array counts, and repeated strings are not
-  shared---two occurrences of \ct|'x'| are two mutable objects. Split the
-  method, or move the data into a collection built once.
+  symbol, large integer and literal array counts; a repeated \ct|'x'| is one
+  object and counts once. Split the method, or move the data into a
+  collection built once.
 \item[\ctp{a method overflowed its frame}] The context was sized from the
   compiler's estimate of the working stack and the method pushed past it.
   The push is refused and raises \ct{CorruptMethod}, which a handler can
