@@ -1842,29 +1842,29 @@ SCHED_add_last_link(st_oop link, st_oop list)
 
 /*
  *  Put a process on the run queue for its priority.  Priorities are
- *  one-relative and index quiescentProcessLists.
+ *  one-relative and index quiescentProcessLists.  Answers the priority
+ *  it was queued at, or 0 when it was not queued.
+ *
+ *  The priority is read, and the list chosen, under the ready lock
+ *  (Bugs10 SCHED-6), the lock `priority:' stores the field under
+ *  (SCHED_primitive_set_priority).  Read before it, a `priority:' from
+ *  another worker landing between the read and the lock found the
+ *  process on no list -- in this worker's hands -- stored the field and
+ *  did nothing more, and the process was then linked on the list of the
+ *  priority it no longer had: raised from 3 to 6, it sat on list 3
+ *  behind everything at 4 to 8, and the ask made for it was made for 3.
+ *  Under the lock, either the store comes first and this reads it, or
+ *  this comes first and `priority:' finds the process on a ready list
+ *  and moves it, and asks, as it does for any ready process.
  */
-void
+int
 SCHED_sleep(st_oop process)
 {
-    st_oop      priority = OM_fetch_pointer(ST_PROCESS_PRIORITY, process);
+    st_oop      priority;
     st_oop      lists;
     st_oop      list;
+    int         at;
 
-    if (!OM_is_int(priority))
-        return;
-    lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, SCHED_scheduler());
-    if (!OM_is_present(lists))
-        return;
-    /*
-     *  Compared whole, then narrowed: `(uint32_t)' first queued a process
-     *  of priority 2^32 + 5 on list 5, and one of 2^32 on list 0 - 1, 32 GB
-     *  past the Array (Bugs08 INTERP-1).
-     */
-    if (OM_int_value(priority) < 1
-     || (uint64_t) OM_int_value(priority) > OM_fetch_word_length(lists))
-        return;
-    list = OM_fetch_pointer((uint32_t) OM_int_value(priority) - 1, lists);
     /*
      *  Under the same lock the take is under, so that a process being
      *  queued and a process being taken cannot interleave halfway through
@@ -1872,6 +1872,21 @@ SCHED_sleep(st_oop process)
      */
     ready_lock_init();
     ST_mutex_lock(&ready_lock);
+    priority = OM_fetch_pointer(ST_PROCESS_PRIORITY, process);
+    lists    = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, SCHED_scheduler());
+    /*
+     *  Compared whole, then narrowed: `(uint32_t)' first queued a process
+     *  of priority 2^32 + 5 on list 5, and one of 2^32 on list 0 - 1, 32 GB
+     *  past the Array (Bugs08 INTERP-1).
+     */
+    if (!OM_is_int(priority) || !OM_is_present(lists)
+     || OM_int_value(priority) < 1
+     || (uint64_t) OM_int_value(priority) > OM_fetch_word_length(lists)) {
+        ST_mutex_unlock(&ready_lock);
+        return 0;
+    }
+    at   = (int) OM_int_value(priority);
+    list = OM_fetch_pointer((uint32_t) at - 1, lists);
     SCHED_add_last_link(process, list);
     /*
      *  Landed: the list holds it, and only now does this worker stop
@@ -1881,6 +1896,7 @@ SCHED_sleep(st_oop process)
     land(process);
     ST_mutex_unlock(&ready_lock);
     ring_the_bell(0);                   /*  an idle worker can run it  */
+    return at;
 }
 
 /*
@@ -2848,8 +2864,13 @@ SCHED_resume(st_oop process)
         if (displaced)
             ask_a_lower_worker_to_look((int) OM_int_value(active_priority));
     }  else  {
-        SCHED_sleep(process);
-        ask_a_lower_worker_to_look((int) OM_int_value(new_priority));
+        /*  For the priority it was queued at, which a `priority:' from
+         *  another worker can have changed since the read above (Bugs10
+         *  SCHED-6).  */
+        int     at = SCHED_sleep(process);
+
+        if (at > 0)
+            ask_a_lower_worker_to_look(at);
     }
 }
 

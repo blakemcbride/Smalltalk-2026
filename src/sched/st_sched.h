@@ -85,7 +85,7 @@ st_oop      SCHED_wake_highest_priority(void);
 int         SCHED_remove_ready_process(st_oop process);
 st_oop      SCHED_first_ready_process_at(st_int priority);
 
-void        SCHED_sleep(st_oop process);
+int         SCHED_sleep(st_oop process);     /*  the priority queued at, or 0  */
 void        SCHED_resume(st_oop process);
 void        SCHED_suspend_active(void);
 void        SCHED_transfer_to(st_oop process);
