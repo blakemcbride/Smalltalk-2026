@@ -551,18 +551,26 @@ dynamic keys exist only for state that needs a destructor.
 ## Where the green scheduler stands
 
 Smalltalk's own `Process`, `ProcessorScheduler` and `Semaphore` are
-implemented per Blue Book Chapter 29 in `src/sched/`, and they remain the green
-scheduler: cooperative, one process running at a time, priority-preemptive
-between priorities. That layer is what the image expects and what makes the
-display interactive — the input process waits on a semaphore the VM signals
-when SDL delivers an event.
+implemented per Blue Book Chapter 29 in `src/sched/`, and they are still green
+processes: cheap objects the image makes, suspends and resumes, with
+Chapter 29's priorities. That layer is what the image expects and what makes
+the display interactive — the input process waits on a semaphore the VM
+signals when SDL delivers an event. What is not Chapter 29's is how many of
+them run at once.
 
-The two layers meet like this today: **native parallelism is per-thread
-interpreters over one object memory, not yet M:N multiplexing of green
-processes over workers.** Each worker drives its own interpreter directly.
-Every green-scheduler state change already goes through one of the operations
-in `st_sched.h`, so there is a single place to make them atomic when the
-multiplexing lands — the shape was chosen for that.
+The two layers meet like this: **green processes are multiplexed M:N over the
+worker pool from one set of ready lists** — Processor's own
+`quiescentProcessLists`, under one lock (`ready_lock` in
+`src/sched/st_sched.c`) — which every worker takes its next process from.
+Each worker runs one process at a time on its own interpreter, over one object
+memory, so two processes at the same priority run at the same moment on
+different CPUs; there are no per-worker queues and no work stealing. Every
+green-scheduler state change goes through one of the operations in
+`st_sched.h`, and those operations are atomic across workers: `Semaphore`
+`signal` and `wait`, suspension, resumption and the ready-list moves.
+`CONCURRENCY.md` states the contract code is written against, and the
+`test_parallel_*.c` suites gate it. (Under `-run` the desktop's interpreter
+is thread 0's own, run in slices between the pumps of the window.)
 
 Scheduling a green process, meanwhile, taught its own lesson that threading
 made lethal: **a process belongs to nobody at three points on its way to
