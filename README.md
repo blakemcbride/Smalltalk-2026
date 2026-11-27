@@ -192,10 +192,12 @@ the profile beside it:
 | `st2026` | — | all |
 | `pharo-announcements` | 65 | all |
 | `pharo-time` | 621 | all |
-| `pharo-weak` | 2,660 | all |
-| `pharo-collections` | 1,738 | all |
+| `pharo-weak` | 2,661 | all |
+| `pharo-collections` | 1,739 | all |
 
-**5,084 are Pharo's own tests**, run unmodified against this system.
+**These are Pharo's own tests**, run unmodified against this system;
+`pharo-weak` runs every Pharo suite `pharo-collections` does, and Pharo's
+weak-collection suites besides.
 The rest are ours: the exceptions and concurrency classes 1983 has no
 equivalent of, a suite for the 1983 library itself — the numeric tower, the
 collections, strings and streams — the database, JSON, sockets, Tonel, the
