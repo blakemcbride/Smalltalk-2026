@@ -1307,8 +1307,12 @@
  *  openNotifierOn:, description and findHandlerFrom:, and ControlManager>>
  *  interruptName: and interruptSuspendedName:, so that the interrupt key
  *  never stops the desktop's process inside a library lock.
+ *
+ *  3821 -> 3823 with Bugs10 GUI-6: ProcessHandle class>>on:at:interrupted:
+ *  and ProcessHandle>>resumeProcess, so that proceeding a process that was
+ *  not the desktop's leaves the desktop's own process running.
  */
-#define LIB_METHODS             3821
+#define LIB_METHODS             3823
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4259,8 +4263,12 @@ test_browsing(void)
      *  3545599 -> 3552283 with Bugs10 GUI-8: UserInterrupt and
      *  ControlManager>>interruptName: and interruptSuspendedName:, the
      *  interrupt key raised in the desktop's process outside every lock.
+     *
+     *  3552283 -> 3554201 with Bugs10 GUI-6: ProcessHandle class>>
+     *  on:at:interrupted: and ProcessHandle>>resumeProcess, which give the
+     *  desktop back only to the desktop's own process.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3552283);
+    check_integer("(SourceFiles at: 1) contents size", 3554201);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26005,6 +26013,75 @@ test_bugs10_high(void)
                 bugs9_keep = 1;
                 printf("  FAIL GUI-8: an interrupted do-it should hold no library lock"
                        " (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+
+    /*
+     *  GUI-6.  `proceed' on the notifier of a process that was not the
+     *  desktop's -- a halt in a forked block -- handed the desktop to that
+     *  process and ended the one running it: the forked process finished
+     *  its work and nothing read the mouse or the keyboard again.  Only the
+     *  desktop's own process is given the desktop back now
+     *  (ProcessHandle>>resumeProcess).
+     *
+     *  On the real desktop: a small workspace does `[... nil halt ...]
+     *  fork'; `proceed' is chosen on the part of the halt's notifier that
+     *  lies outside the workspace; then a second workspace is opened from
+     *  the screen menu and a do-it there writes what the forked block left
+     *  in FP.  Before: the second workspace never opened, nothing wrote the
+     *  file, and the run did not end until the timeout killed it.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[12288];
+            static char inject[8192];
+            static char second[512];
+            const char *first = "[Smalltalk at: #FP put: 1. nil halt."
+                                " Smalltalk at: #FP put: 2] fork";
+            const char *c;
+            size_t      n;
+
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed: '%s/gui6.txt')"
+                " nextPutAll: (Smalltalk at: #FP) printString; close", dir);
+            n = (size_t) snprintf(inject, sizeof inject,
+                "w 100; m 900 60; w 10; d 129; w 30; m 900 190; w 30; u 129;"
+                " w 60; m 100 100; w 20; d 130; w 20; m 300 200; w 30; u 130;"
+                " w 80; m 200 150; w 10; d 130; w 10; u 130; w 30;");
+            for (c = first; *c && n < sizeof inject - 600; ++c)
+                n += (size_t) snprintf(inject + n, sizeof inject - n,
+                                       " k %d; w 3;", (unsigned char) *c);
+            n += (size_t) snprintf(inject + n, sizeof inject - n,
+                " w 20; m 104 126; w 10; d 130; w 10; m 296 196; w 20; u 130;"
+                " w 30; m 200 150; w 10; d 129; w 30; m 200 280; w 30; u 129; w 200;"
+                " m 360 180; w 60; d 129; w 30; u 129; w 200;"
+                " m 900 60; w 60; d 129; w 30; u 129;"
+                " w 60; m 100 480; w 20; d 130; w 20; m 500 740; w 30; u 130;"
+                " w 80; m 300 560; w 10; d 130; w 10; u 130; w 30;");
+            for (c = second; *c && n < sizeof inject - 200; ++c)
+                n += (size_t) snprintf(inject + n, sizeof inject - n,
+                                       " k %d; w 3;", (unsigned char) *c);
+            snprintf(inject + n, sizeof inject - n,
+                " w 20; m 104 506; w 10; d 130; w 10; m 490 730; w 20; u 130;"
+                " w 30; m 300 560; w 10; d 129; w 30; u 129; w 300; x;");
+            snprintf(command, sizeof command,
+                "rm -f %s/gui6.txt;"
+                " (test -f %s/gui9.im || " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap"
+                " -profile " PROFILE " -o %s/gui9.im >/dev/null 2>&1)"
+                " && cp %s/gui9.im %s/gui6.im"
+                " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject '%s' -run %s/gui6.im 60000000"
+                " 2>&1; echo \"gui6: $(cat %s/gui6.txt)\"",
+                dir, dir, dir, dir, dir, inject, dir, dir);
+            ++st_test_checks;
+            if (!bugs5_sys_output_has(dir, command, "gui6: 2")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL GUI-6: proceeding a forked process should leave the"
+                       " desktop running (output in %s/out.txt)\n", dir);
             }
         }
     }
