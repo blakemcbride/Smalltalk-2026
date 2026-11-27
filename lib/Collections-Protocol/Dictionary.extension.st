@@ -382,3 +382,18 @@ Dictionary >> collect: aBlock [
 	self do: [:each | newCollection add: (aBlock value: each)].
 	^newCollection
 ]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> flatCollect: aBlock [
+	"What the block answers for each of my values, flattened one level,
+	 in an OrderedCollection -- Pharo's Dictionary>>flatCollect:.
+
+	 Collection>>flatCollect: gathers into `self species withAll:', and a
+	 Dictionary's species is Dictionary, whose withAll: takes what it is
+	 given for Associations: `(Dictionary new at: 1 put: #(2 3);
+	 yourself) flatCollect: [:v | v]' raised `key' not understood by a
+	 SmallInteger (Bugs10 KERNA-11).  A Dictionary has no shape that
+	 flattened values fit, and an OrderedCollection is what the Pharo
+	 profiles answer."
+	^self flatCollect: aBlock as: OrderedCollection
+]

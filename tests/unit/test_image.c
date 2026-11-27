@@ -1442,8 +1442,12 @@
  *  3892 -> 3895 with Bugs10 KERNA-10: Symbol class>>new: and new, which
  *  refuse to make a Symbol the table does not hold, and St80TextTest>>
  *  testNoSymbolIsMadeOutsideTheTable.
+ *
+ *  3895 -> 3897 with Bugs10 KERNA-11: Dictionary>>flatCollect:, which
+ *  answers an OrderedCollection, and St80CollectionTest>>
+ *  testTheCombinedFormsWorkOnADictionary.
  */
-#define LIB_METHODS             3895
+#define LIB_METHODS             3897
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3794,8 +3798,11 @@ test_sunit(void)
      *
      *  607 -> 608 with Bugs10 KERNA-10: St80TextTest>>
      *  testNoSymbolIsMadeOutsideTheTable.
+     *
+     *  608 -> 609 with Bugs10 KERNA-11: St80CollectionTest>>
+     *  testTheCombinedFormsWorkOnADictionary.
      */
-    check_integer("TestCase allTests tests size", 608);
+    check_integer("TestCase allTests tests size", 609);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4637,8 +4644,12 @@ test_browsing(void)
      *
      *  3654624 -> 3656635 with Bugs10 KERNA-10: Symbol class>>new: and new
      *  refused, basicIntern: building with basicNew:, and the test.
+     *
+     *  3656635 -> 3659124 with Bugs10 KERNA-11: select:thenCollect: and
+     *  collect:thenSelect: written as their two sends, Dictionary>>
+     *  flatCollect:, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3656635);
+    check_integer("(SourceFiles at: 1) contents size", 3659124);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

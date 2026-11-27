@@ -507,9 +507,14 @@
 # refused, and interning still makes each new Symbol the table holds.  Every
 # profile loads Library-Tests, so every row moved by one.
 #
+# St80CollectionTest adds one with Bugs10 KERNA-11: select:thenCollect:,
+# collect:thenSelect: and flatCollect: on a Dictionary answer a Bag, a Bag
+# and an OrderedCollection rather than raising.  Every profile loads
+# Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  608  608
-pharo-announcements     673  673
-pharo-time              1232 1232
-pharo-weak              3269 3269
-pharo-collections       2347 2347
+st2026                  609  609
+pharo-announcements     674  674
+pharo-time              1233 1233
+pharo-weak              3270 3270
+pharo-collections       2348 2348

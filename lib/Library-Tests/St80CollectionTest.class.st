@@ -839,3 +839,27 @@ St80CollectionTest >> testARunArrayHoldsToItsIndexes [
 	self assert: (t copyReplaceFrom: 7 to: 6 with: 'gh' asText) runs asArray
 		equals: #(1 1 1 2 2 2 1 1)
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testTheCombinedFormsWorkOnADictionary [
+	"select:thenCollect:, collect:thenSelect: and flatCollect: rebuilt
+	 their answer with `self species withAll:' from what do: yields, which
+	 for a Dictionary is its values, so all three raised `key' not
+	 understood by a SmallInteger (Bugs10 KERNA-11).  The first two answer
+	 what collect: answers, a Bag; flatCollect: an OrderedCollection, as
+	 Pharo's Dictionary does."
+	| d |
+	d := Dictionary new at: 1 put: 2; at: 3 put: 4; yourself.
+	self assert: (d select: [:v | v > 2] thenCollect: [:v | v * 10]) asArray equals: #(40).
+	self assert: (d select: [:v | true] thenCollect: [:v | v]) class equals: Bag.
+	self assert: (d collect: [:v | v * 10] thenSelect: [:v | v > 25]) asArray equals: #(40).
+	self assert: (d reject: [:v | v > 2] thenCollect: [:v | v * 10]) asArray equals: #(20).
+	d := Dictionary new at: 1 put: #(2 3); yourself.
+	self assert: (d flatCollect: [:v | v]) asArray equals: #(2 3).
+	self assert: ((IdentityDictionary new at: #a put: #(1); yourself) flatCollect: [:v | v]) asArray
+		equals: #(1).
+	self assert: (#(1 2 3 4) select: [:x | x even] thenCollect: [:x | x * 10]) equals: #(20 40).
+	self assert: (#(1 2 3 4) collect: [:x | x * 10] thenSelect: [:x | x > 15]) equals: #(20 30 40).
+	self assert: ('abc' select: [:c | c ~= $b] thenCollect: [:c | c asUppercase]) equals: 'AC'.
+	self assert: (#(#(1 2) #(3)) flatCollect: [:x | x]) equals: #(1 2 3)
+]

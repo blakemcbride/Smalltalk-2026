@@ -324,29 +324,29 @@ Collection >> flatCollect: aBlock [
 
 { #category : '*Collections-Protocol' }
 Collection >> select: selectBlock thenCollect: collectBlock [
-	"Filter then map, in one pass.
+	"Filter then map: what collect: answers for what select: kept.
 
-	 Not the same as `(self select: a) collect: b' for every receiver: a
-	 Dictionary's select: answers a Dictionary and its collect: a Bag, so
-	 chaining them changes the species twice.  Doing both in one pass keeps
-	 the answer the species collect: would give."
-	| result |
-	result := OrderedCollection new.
-	self do: [:each |
-		(selectBlock value: each)
-			ifTrue: [result add: (collectBlock value: each)]].
-	^self species withAll: result
+	 This collected the mapped elements into an OrderedCollection and
+	 handed them to `self species withAll:', and for a Dictionary, whose
+	 do: yields its values, that is `Dictionary withAll:' of values, which
+	 adds each as though it were an Association: `(Dictionary new at: 1
+	 put: 2; yourself) select: [:v | true] thenCollect: [:v | v * 2]'
+	 raised `key' not understood by a SmallInteger -- the fault
+	 copyWithout:'s comment below describes (Bugs10 KERNA-11).  Written
+	 as the two sends it means, the answer is the receiver's own
+	 collect:'s, a Bag for a Dictionary, as this comment always said it
+	 was, and a Pharo profile's Dictionary, whose collect: keeps the keys,
+	 answers what Pharo answers.  The selected copy is one extra
+	 collection, which is the price of an answer that never disagrees
+	 with collect:."
+	^(self select: selectBlock) collect: collectBlock
 ]
 
 { #category : '*Collections-Protocol' }
 Collection >> collect: collectBlock thenSelect: selectBlock [
-	| result |
-	result := OrderedCollection new.
-	self do: [:each |
-		| mapped |
-		mapped := collectBlock value: each.
-		(selectBlock value: mapped) ifTrue: [result add: mapped]].
-	^self species withAll: result
+	"Map then filter: what select: keeps of what collect: answered.  Two
+	 sends, for the reason select:thenCollect: gives (Bugs10 KERNA-11)."
+	^(self collect: collectBlock) select: selectBlock
 ]
 
 { #category : '*Collections-Protocol' }
