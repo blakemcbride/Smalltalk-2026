@@ -1328,8 +1328,14 @@
  *
  *  3829 -> 3830 with Bugs10 KERNA-15: St80CollectionTest>>
  *  testAnIdentitySetKeepsNilThroughRemovals.
+ *
+ *  3830 -> 3833 with Bugs10 GUI-4: NotifierView class>>openContext:label:
+ *  contents: and isOpeningANotifierBelow:, which take an opening for a
+ *  recursion only when the process's own stack is inside one, and
+ *  Object>>primitiveError:, which leaves the desktop alone in a process
+ *  that is not the desktop's.
  */
-#define LIB_METHODS             3830
+#define LIB_METHODS             3833
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4331,8 +4337,14 @@ test_browsing(void)
      *
      *  3570524 -> 3570882 with Bugs10 INTERP-5: ContextPart>>homeContext
      *  answers a Blue Book block's home, and says why.
+     *
+     *  3570882 -> 3575256 with Bugs10 GUI-4: NotifierView's opening with
+     *  its recursion test kept per process, Object>>primitiveError:
+     *  suspending a process that is not the desktop's, the comments that
+     *  say why, and Debugger>>reachedBy:'s comment no longer saying that
+     *  the opening sets ErrorRecursion.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3570882);
+    check_integer("(SourceFiles at: 1) contents size", 3575256);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25838,6 +25850,59 @@ test_bugs9_low(void)
     test_dialect = saved;
 }
 
+#ifdef ST_HAVE_SDL3
+/*
+ *  A desktop session for test_bugs10_lib's GUI checks, on a copy of the
+ *  image GUI-9 builds, headless at 1024x768.  A workspace from the screen
+ *  menu, framed 100@100 corner: 500@300, with `first' typed into it,
+ *  selected and done, the menu let go inside the window; then `between',
+ *  the pointer's moves and waits while that runs; then a second workspace,
+ *  100@480 corner: 500@740, whose do-it `second' writes what it finds to a
+ *  file the command prints after `name: '.  Each menu opens the second
+ *  time on the item chosen the first, so there the button goes up where
+ *  it went down.  Answers whether the output holds `want'.
+ */
+static int
+bugs10_lib_desktop(const char *dir, const char *name, const char *first,
+                   const char *between, const char *second, const char *want)
+{
+    static char command[16384];
+    static char inject[12288];
+    const char *c;
+    size_t      n;
+
+    n = (size_t) snprintf(inject, sizeof inject,
+        "w 100; m 900 60; w 10; d 129; w 30; m 900 190; w 30; u 129;"
+        " w 60; m 100 100; w 20; d 130; w 20; m 500 300; w 30; u 130;"
+        " w 80; m 300 200; w 10; d 130; w 10; u 130; w 30;");
+    for (c = first; *c && n < sizeof inject - 1200; ++c)
+        n += (size_t) snprintf(inject + n, sizeof inject - n,
+                               " k %d; w 3;", (unsigned char) *c);
+    n += (size_t) snprintf(inject + n, sizeof inject - n,
+        " w 20; m 104 126; w 10; d 130; w 10; m 490 290; w 20; u 130;"
+        " w 30; m 300 140; w 10; d 129; w 30; m 300 270; w 30; u 129;%s"
+        " m 900 60; w 60; d 129; w 30; u 129;"
+        " w 60; m 100 480; w 20; d 130; w 20; m 500 740; w 30; u 130;"
+        " w 80; m 300 560; w 10; d 130; w 10; u 130; w 30;", between);
+    for (c = second; *c && n < sizeof inject - 300; ++c)
+        n += (size_t) snprintf(inject + n, sizeof inject - n,
+                               " k %d; w 3;", (unsigned char) *c);
+    snprintf(inject + n, sizeof inject - n,
+        " w 20; m 104 506; w 10; d 130; w 10; m 490 730; w 20; u 130;"
+        " w 30; m 300 560; w 10; d 129; w 30; u 129; w 300; x;");
+    snprintf(command, sizeof command,
+        "rm -f %s/%s.txt;"
+        " (test -f %s/gui9.im || " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap"
+        " -profile " PROFILE " -o %s/gui9.im >/dev/null 2>&1)"
+        " && cp %s/gui9.im %s/%s.im"
+        " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+        ST_TEST_TIMEOUT " 150 \"$ST2026\" -inject '%s' -run %s/%s.im 300000000"
+        " 2>&1; echo \"%s: $(cat %s/%s.txt)\"",
+        dir, name, dir, dir, dir, dir, name, inject, dir, name, name, dir, name);
+    return bugs5_sys_output_has(dir, command, want);
+}
+#endif
+
 /*
  *  The eleventh audit's library findings (.blake/Bugs10.md) whose checks
  *  are image checks rather than SUnit tests, one block each, in closures.
@@ -25955,6 +26020,50 @@ test_bugs10_lib(void)
             printf("  skipped FILES-1 (Bugs10): no SQLITE3 driver\n");
         unlink(db);
     }
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-4.  1983 guarded the opening of a notifier with one flag for
+     *  every process, ErrorRecursion, which an opening sets, builds and
+     *  draws the window, and clears; a second process failing in between
+     *  took itself for an error inside an opening and went to
+     *  primitiveError:, which read the keyboard and started a second
+     *  control loop beside the desktop's.  The test is the process's own
+     *  stack now, and primitiveError: in a process that is not the
+     *  desktop's suspends it.  Five forked processes fail at once while a
+     *  process at userInterruptPriority wakes every millisecond, which
+     *  hands the rest of each preempted opening's turn to the next; a
+     *  second workspace then counts the notifiers and the workspaces.
+     *  Before: `**System Error Handling Failed**' once or twice, the
+     *  desktop's control loop taken over, and nothing written.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char second[640];
+
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed: '%s/gui4.txt') nextPutAll:"
+                " (ScheduledControllers scheduledControllers select: [:c |"
+                " c isKindOf: NotifierController]) size printString, ' ',"
+                " (ScheduledControllers scheduledControllers select: [:c |"
+                " (c view isKindOf: StandardSystemView) and: [c view label ="
+                " 'Workspace']]) size printString; close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "gui4",
+                    "[300 timesRepeat: [(Delay forMilliseconds: 1) wait]]"
+                    " forkAt: Processor userInterruptPriority."
+                    " 1 to: 5 do: [:i | [i zork] fork]",
+                    " w 1500;", second, "gui4: 5 2")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL GUI-4 (Bugs10): five processes failing together should"
+                       " each have a notifier (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+#endif
 
     test_dialect = saved;
 }

@@ -99,7 +99,11 @@ code does not catch the interrupt.
 
 A notifier can belong to any process: a \ct{halt} in a forked block, an
 error in a job a \ct{Delay} wakes. \ct{proceed} on it resumes that process
-where it stopped, and the desktop goes on in its own.
+where it stopped, and the desktop goes on in its own. Several processes that
+fail together each get a notifier of their own. A process other than the
+desktop's whose notifier cannot itself be opened writes
+\ct{**System Error Handling Failed**} and a few frames on the Transcript and
+stops where it is.
 
 This is the loop the language was designed around: hit an error, fix it in
 place, continue. It repays getting comfortable with.

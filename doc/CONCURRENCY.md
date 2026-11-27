@@ -482,7 +482,15 @@ after.
 Two things the audit left alone, on purpose. The GUI's globals — the
 `ParagraphEditor` clipboard, the lazily-built menus, `Cursor`, `Project` — are
 shared by design under one active controller, and a race there produces a
-second identical menu. And a `WriteStream` shared by every worker loses
+second identical menu. `Object`'s `ErrorRecursion` was not among them, and
+its race was not benign: it is the flag 1983's notifier opening set and
+cleared around the building of the window, one for every process, so of five
+forked processes failing together the fifth took the first one's opening for
+a recursion of its own, went to `primitiveError:`, read the next key typed
+anywhere and started a second control loop beside the desktop's. The opening
+asks the process's own stack now, and `primitiveError:` in a process that is
+not the desktop's suspends it (`lib/Concurrency/NotifierView.extension.st`,
+Bugs10 GUI-4). And a `WriteStream` shared by every worker loses
 characters (14,217 of 16,000 at eight), which is the contract above: base
 collections and streams are yours to guard.
 

@@ -327,6 +327,48 @@ Object >> confirm: aString [
 ]
 
 { #category : '*Kernel-Exceptions' }
+Object >> primitiveError: aString [
+	"The last resort when opening a notifier has itself raised an error
+	 (NotifierView class>>openContext:label:contents:): say so on the
+	 Transcript, and then, in the desktop's own process, do what 1983 did,
+	 and in any other process stop where it stands (Bugs10 GUI-4).
+
+	 1983's printed **System Error Handling Failed** and three frames,
+	 read the keyboard for an `s' asking for more, and then sent
+	 searchForActiveController, which makes the process that sends it the
+	 desktop's and runs a control loop in it.  Only the desktop's process
+	 could get here in 1983.  Here any process can, and the one that did
+	 waited in the keyboard queue, took the next key typed in whatever
+	 window, and then ran a second control loop beside the desktop's, both
+	 polling the one mouse: one menu choice opened two windows.  A process
+	 that is not the desktop's suspends itself instead, as a process whose
+	 notifier did open is suspended, and the desktop is left alone.
+
+	 The lines are written in a handler, and failing that one literal line
+	 goes to standard error by a primitive, as Error's unhandled report
+	 does: an error that broke the opening of a notifier may be one the
+	 Transcript raises too, and a second one here would come straight back
+	 to this method."
+	| context key me |
+	context := thisContext sender sender.
+	[Transcript cr; show: '**System Error Handling Failed** '; show: aString; cr.
+	 3 timesRepeat: [context == nil ifFalse: [Transcript print: (context := context sender); cr]]]
+		on: Error
+		do: [:e | self reportOnStandardError: '**System Error Handling Failed**'].
+	me := Processor activeProcess.
+	(ScheduledControllers notNil and: [ScheduledControllers activeControllerProcess == me])
+		ifFalse: [^me suspend].
+	[Transcript show: '**type <s> for more stack; anything else restarts scheduler**'.
+	 Transcript cr.
+	 key := Sensor keyboard.
+	 key = $s | (key = $S)]
+		whileTrue:
+			[5 timesRepeat:
+				[context == nil ifFalse: [Transcript print: (context := context sender); cr]]].
+	ScheduledControllers searchForActiveController
+]
+
+{ #category : '*Kernel-Exceptions' }
 Object >> inspect [
 	"Open an inspector on me, or say what I am when there is nowhere to
 	 open one.  See halt above.

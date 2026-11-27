@@ -216,9 +216,11 @@ Debugger >> reachedBy: aContextOrNil [
 	"Not a frame where the step stopped short of an unhandled error or a
 	 notifier (Bugs10 GUI-10): it is shown at its first bytecode, as the
 	 simulation left it, since a step to its first send would run part of
-	 it for real -- openContext:label:contents: sets ErrorRecursion before
-	 its first send, and the next notifier anywhere would then stop the
-	 image."
+	 it for real -- 1983's openContext:label:contents: set ErrorRecursion
+	 before its first send, and the next notifier anywhere then stopped the
+	 image.  The one in lib/Concurrency keeps no flag (Bugs10 GUI-4); what
+	 a frame does before its first send is still not the Debugger's to
+	 run."
 	aContextOrNil stopsSimulation ifFalse: [aContextOrNil stepToSendOrReturn].
 	self resetContext: aContextOrNil
 ]
