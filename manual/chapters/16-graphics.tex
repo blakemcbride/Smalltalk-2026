@@ -166,7 +166,10 @@ coverage from 0 to 255---maintained by \emph{recognising text}: a blit whose
 source is exactly the font strike is a character being drawn, and the source
 $x$ says which character, because that is precisely what the \ct{xTable}
 means. The same glyph is stamped from an eight-bit coverage table at the same
-advance, so the two agree by construction.
+advance, so the two agree by construction. Only a character drawn as black
+ink is stamped: rule \ct{Form over}, with no mask or \ct{Form black}. Text
+drawn with \ct{Form reverse}, \ct{Form erase}, \ct{Form under} or a grey mask
+is one-bit on the screen, exactly as the \ct{Form} holds it.
 
 Anything else that lands on the display \emph{drops} the coverage under it.
 Scroll a pane, clear a window, invert a selection, and the shadow gives up and

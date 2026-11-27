@@ -27127,6 +27127,51 @@ test_bugs10_high(void)
     test_dialect = saved;
 }
 
+#ifdef ST_HAVE_SDL3
+/*
+ *  For GUI-3: how many pixels of the coverage plane written beside the
+ *  screenshot `base'.pbm, as `base'.cov, are non-zero in the band of rows
+ *  y0 to y0 + 19 and columns 40 to 439.  -1 when either file cannot be
+ *  read as the run writes them.
+ */
+static long
+bugs10_coverage_in_band(const char *base, int y0)
+{
+    char        path[600];
+    FILE       *f;
+    int         w = 0, h = 0;
+    int         x, y;
+    long        n = 0;
+    uint8_t    *cov;
+
+    snprintf(path, sizeof path, "%s.pbm", base);
+    f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    if (fscanf(f, "P1 %d %d", &w, &h) != 2 || w < 440 || h < y0 + 20) {
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+    snprintf(path, sizeof path, "%s.cov", base);
+    f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    cov = malloc((size_t) w * (size_t) h);
+    if (!cov || fread(cov, 1, (size_t) w * (size_t) h, f) != (size_t) w * (size_t) h) {
+        free(cov);
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+    for (y = y0; y < y0 + 20; ++y)
+        for (x = 40; x < 440; ++x)
+            n += cov[(size_t) y * (size_t) w + (size_t) x] != 0;
+    free(cov);
+    return n;
+}
+#endif
+
 /*
  *  The eleventh audit's medium findings (.blake/Bugs10.md) that this
  *  harness can show; the object memory's that need workers are in
@@ -27455,6 +27500,76 @@ test_bugs10_medium(void)
             }
         }
     }
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-3.  The coverage plane took any blit from the font strike for
+     *  black ink drawn over, whatever its rule or mask, and the window
+     *  shows the plane where it is non-zero: text drawn twice with Form
+     *  reverse stayed on the window over a blank Form, white text put on
+     *  black with Form erase was a black box, grey-masked text was solid.
+     *  Only rule over with no mask or a black one is stamped now.  The
+     *  audit's probe, as a desktop image's startup: `GHOST TEXT' over at
+     *  y 310, reversed twice at 350, erased onto black at 390, over with
+     *  Form gray at 430; the plane's non-zero pixels in each band, where
+     *  the first must have some and the others none.  Before: 683 in
+     *  every band.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[8192];
+            char        base[600];
+            long        a, b, c, d;
+
+            snprintf(command, sizeof command,
+                "rm -f %s/gui3.pbm %s/gui3.cov;"
+                " " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile "
+                PROFILE " -startup \"[ | t box | (Delay forMilliseconds: 500)"
+                " wait. box := Display boundingBox. Display fill: (40@300"
+                " extent: 400@260) rule: Form over mask: Form white."
+                " t := Paragraph withText: 'GHOST TEXT' asText."
+                " t displayOn: Display at: 50@310 clippingBox: box rule:"
+                " Form over mask: Form black."
+                " t := Paragraph withText: 'GHOST TEXT' asText."
+                " t displayOn: Display at: 50@350 clippingBox: box rule:"
+                " Form reverse mask: Form black."
+                " t displayOn: Display at: 50@350 clippingBox: box rule:"
+                " Form reverse mask: Form black."
+                " Display fill: (50@390 extent: 200@30) rule: Form over"
+                " mask: Form black."
+                " t := Paragraph withText: 'GHOST TEXT' asText."
+                " t displayOn: Display at: 50@390 clippingBox: box rule:"
+                " Form erase mask: Form black."
+                " t := Paragraph withText: 'GHOST TEXT' asText."
+                " t displayOn: Display at: 50@430 clippingBox: box rule:"
+                " Form over mask: Form gray] fork. Display beDisplay."
+                " ScheduledControllers restore. [true] whileTrue:"
+                " [ScheduledControllers searchForActiveController]\""
+                " -o %s/gui3.im"
+                " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 150 \"$ST2026\" -screenshot %s/gui3.pbm"
+                " -inject 'w 350' -run %s/gui3.im 22000000",
+                dir, dir, dir, dir, dir);
+            (void) bugs5_sys_output_has(dir, command, "");
+            snprintf(base, sizeof base, "%s/gui3", dir);
+            a = bugs10_coverage_in_band(base, 310);
+            b = bugs10_coverage_in_band(base, 350);
+            c = bugs10_coverage_in_band(base, 390);
+            d = bugs10_coverage_in_band(base, 430);
+            ++st_test_checks;
+            if (a <= 0 || b != 0 || c != 0 || d != 0) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL GUI-3 (Bugs10): only text drawn over in black"
+                       " should be stamped on the coverage plane: over %ld,"
+                       " reverse twice %ld, erase %ld, gray %ld, want some and"
+                       " three 0 (output in %s/out.txt)\n", a, b, c, d, dir);
+            }
+        }
+    }
+#endif
 
     test_dialect = saved;
 }

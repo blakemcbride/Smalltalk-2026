@@ -229,7 +229,11 @@ So the smooth text is not *in* the image. There is a second plane, ink coverage 
 else in the system is — is a character being drawn, and the source x says *which* character,
 because that is precisely what the xTable means. The same glyph is stamped from an eight-bit
 coverage table at the same advance, so the two agree by construction: the image lays out
-from the one-bit strike, and the screen shows the eight-bit one.
+from the one-bit strike, and the screen shows the eight-bit one. Only a character drawn as
+black ink is stamped: rule over, with no mask or a solid black one. The plane holds black
+coverage and the window shows it in place of the Form, so a character drawn with any other
+rule or mask — reverse, erase, under, a grey halftone — is one more of the blits below
+(Bugs10 GUI-3).
 
 Anything else that lands on the display **drops** the coverage under it. That is the
 conservative half and it is what keeps this honest — scroll a pane, clear a window, invert a

@@ -1880,6 +1880,31 @@ GFX_write_coverage(const char *shot_path)
     return werr ? -1 : 0;
 }
 
+/*
+ *  Whether a halftone is solid black, every bit of it ink -- `Form black',
+ *  the mask a character is drawn with when it is drawn as itself.  A Form
+ *  with no bits is not (Bugs10 GUI-3).
+ */
+static int
+halftone_is_black(const gfx_form *h)
+{
+    uint32_t    i;
+    uint32_t    n;
+
+    if (!h->bits || h->width <= 0 || h->height <= 0 || h->raster <= 0)
+        return 0;
+    n = (uint32_t) h->raster * (uint32_t) h->height;
+    if (n > h->words)
+        n = h->words;
+    if (n == 0)
+        return 0;
+    for (i = 0; i < n; ++i) {
+        if (h->bits[i] != 0xFFFFu)
+            return 0;
+    }
+    return 1;
+}
+
 void
 GFX_note_blit(const gfx_blit *b)
 {
@@ -1892,9 +1917,26 @@ GFX_note_blit(const gfx_blit *b)
      || b->damage_y + b->damage_h > coverage_h)
         return;
 
+    /*
+     *  A blit from the font strike is a character the plane can draw only
+     *  when it is black ink put down over what was there: rule 3, `Form
+     *  over', with no halftone or an all-black one.  The plane holds black
+     *  glyph coverage and present() shows it in place of the Form wherever
+     *  it is non-zero, so any other blit from the strike -- `Form reverse',
+     *  1983's idiom for drawing something to be taken off by drawing it
+     *  again; `Form erase', white text on black; `Form under'; a grey mask
+     *  -- left the window showing a black glyph the Form does not hold:
+     *  text drawn twice with reverse stayed on the window over a blank
+     *  Form, white glyphs cut into a black box were painted back in ink,
+     *  and grey text was shown solid (Bugs10 GUI-3).  Those are what the
+     *  comment above calls anything else: the coverage under them is
+     *  dropped and the Form shows through.
+     */
     if (b->has_source
      && b->source.width == ST_FONT_STRIKE_WIDTH
-     && b->source.height == ST_FONT_HEIGHT) {
+     && b->source.height == ST_FONT_HEIGHT
+     && b->rule == 3
+     && (!b->has_halftone || halftone_is_black(&b->halftone))) {
         /*
          *  A character.  The clipped rectangle may be a part of it, so the
          *  source corner is taken from how far the destination moved rather
