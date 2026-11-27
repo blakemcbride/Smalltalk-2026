@@ -211,22 +211,23 @@ to it. 1983's assumed every signal was the one it had armed for,
 and two workers waiting on one-millisecond delays hung it every time.
 
 \begin{stnote}
-Two bugs were found building that, both worth knowing as shapes. A timer that
-has fired but not yet delivered is \emph{still pending}: clearing the armed
-flag before posting the signal leaves a window in which a waiter asks "is
-anything still coming?", hears no, and gives up just before it arrives. And a
-new producer turns latent races into real ones---the moment the timer existed,
-ThreadSanitizer found two races in the async queue that were older than the
-timer and had never been executed by any test before.
+Three shapes in this machinery are worth knowing. A timer that has fired but
+not yet delivered is \emph{still pending}: the VM counts it as pending from
+the moment it fires until its signal is in the queue, because clearing the
+armed flag before posting the signal leaves a window in which a waiter asks
+"is anything still coming?", hears no, and gives up just before it arrives.
+A new producer turns latent races into real ones: a queue that one thread
+has always posted to can hold races that no test executes until a second
+thread posts to it as well.
 
-The REST server's gates (Chapter~\ref{ch:serving}) added a third shape.
-The timing process that resumes Delays is the one process every worker runs
-in turn, and it lost a reference count about once a minute on 31 workers:
-the scheduler's \ct{activeProcess} slot is written by every worker on every
-switch, and a plain store---read the old value, store the new, release the
-old---lets two workers release the same old occupant. The slot is exchanged
-atomically now. When every \ct{Delay} in a system stops waking at once, the
-timing process is the first thing to look for.
+And the timing process that resumes Delays is the one process every worker
+runs in turn. The scheduler's \ct{activeProcess} slot is written by every
+worker on every switch, and it is exchanged atomically, because a plain
+store---read the old value, store the new, release the old---lets two
+workers release the same old occupant, and the occupant every worker sets
+there in turn is the timing process. When every
+\ct{Delay} in a system stops waking at once, the timing process is the first
+thing to look for.
 \end{stnote}
 
 \section{Timing things}

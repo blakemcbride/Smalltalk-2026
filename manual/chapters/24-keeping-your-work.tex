@@ -241,7 +241,7 @@ both directions. \ct{TonelSource reloadIfChanged: Adder} reads the file again
 if its time or size has changed---which is what the REST server does before
 every request (Chapter~\ref{ch:serving}). And a method accepted or removed in
 the Browser, on a class that came from a file, writes the file: the Browser's
-accept goes through \ct{compile:classified:notifying:}, which now tells
+accept goes through \ct{compile:classified:notifying:}, which tells
 \ct{TonelSource}, which asks \ct{TonelWriter} for the class as a file. A
 redefinition of the class through its template writes the file's header. The
 file on disk is the class, and the Browser is one way to edit it. An accept
@@ -257,7 +257,7 @@ method in it compiled, none of them installed, before anything reaches the
 disk.
 
 \begin{stnote}
-The Tonel reader and writer are the image's own now---\ct{TonelReader} and
+The image has a Tonel reader and writer of its own---\ct{TonelReader} and
 \ct{TonelWriter} in \ct{lib/Tonel}---and read and write exactly what the C
 reader the bootstrap uses reads. \ct{tests/unit/test_image.c} checks that the
 C reader accepts what the writer wrote.

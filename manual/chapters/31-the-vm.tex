@@ -143,15 +143,15 @@ collects, and everybody resumes. No Smalltalk code observes a partially
 collected heap.
 
 Reference counts are rebuilt from the root walk, which has a consequence that
-bit the bootstrap for months: \textbf{a reference held only in C protects
-nothing}. Anything the VM holds must be visited by the root walk, or the
+everything written in C has to respect: \textbf{a reference held only in C
+protects nothing}. Anything the VM holds must be visited by the root walk, or the
 collector will reclaim it and hand its table slot to the next allocation.
 
 The shape of that bug is worth recognising. A message sent to an object of a
 class that has no business being there---\ct|aMethodContext does not understand #priority|---is rarely a wrong send. It is almost always a freed
 object whose table slot has been handed to something else.
 
-Three rules follow from it that the server's gates enforced. A primitive
+Three rules follow from it. A primitive
 that makes more than one object makes the container first and pushes it on
 the stack before making the elements, because an allocation can run a
 collection and the stack is a root where a C variable is not. A slot that

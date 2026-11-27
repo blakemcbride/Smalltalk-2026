@@ -245,9 +245,9 @@ process is waiting on wakes that process, which then finds the socket closed.
 A temporary declared inside a \ct{whileTrue:} body is one variable for every
 iteration, so a process forked in one iteration that captured it reads
 whatever the next iteration stored. \ct{HttpServer}'s accept loop hands each
-socket to its process as a \emph{method argument} for exactly this reason.
-The gate on the socket layer found two processes reading one socket before
-it did.
+socket to its process as a \emph{method argument} for exactly this reason:
+with a temporary of the loop's, two processes can end up reading one
+socket.
 \end{stwarn}
 
 Under \ct{-bootstrap -tests} there is one interpreter and every process is

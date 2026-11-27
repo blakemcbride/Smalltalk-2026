@@ -186,7 +186,21 @@ HISTORY = re.compile(r"""(?ix)
   | \baddress\ now\b | \bno\ longer\ (?:does|did|needs)\b
   | \bspent\ (?:weeks|days|months|years|a\ long\ time)\b
   | \bfor\ a\ while,?\ because\b | \buntil\ it\ did\b
-  | \bfound\ out\ later\b""")
+  | \bfound\ out\ later\b
+  | \b(?:which|that)\ now\ [a-z]+s\b | \bown\ now\b | \bwere\ found\b
+  | \bfor\ (?:weeks|months|years)\b | \bbit\ the\b | \bfound\ while\b
+  | \b(?:was|were)\ split\b""")
+#  A phrase list catches the last offence and not the next, so narration
+#  is also looked for by its shape: one of the things that test this
+#  system -- a gate, a suite, a test, the sanitizer, an audit -- as the
+#  subject of a verb in the past tense: `the server's gates enforced',
+#  `ThreadSanitizer found two races', `the tests found'.  `tests that
+#  stopped being found' describes a count in the present, and the names in
+#  \label and \ref are not prose.
+PAST = re.compile(r"""(?ix)
+    \b(?:gates?|suites?|tests?|ThreadSanitizer|sanitizers?|audits?)\b
+    [^.;:]{0,40}?
+    (?<!being\ )\b(?:found|enforced|added|caught|exposed|showed|turned\ up)\b""")
 for f in sorted(glob.glob('chapters/*.tex')):
     env = None
     for n, line in enumerate(open(f, encoding='utf-8'), 1):
@@ -196,7 +210,8 @@ for f in sorted(glob.glob('chapters/*.tex')):
             continue
         if env:
             continue
-        m = HISTORY.search(line)
+        prose = re.sub(r'\\(?:label|ref|pageref)\{[^}]*\}', '', line)
+        m = HISTORY.search(prose) or PAST.search(prose)
         if m:
             bad.append((f, n, 'history in the manual (present tense only): '
                         + repr(m.group(0)), line.strip()[:60]))
