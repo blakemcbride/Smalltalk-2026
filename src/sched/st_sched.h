@@ -138,6 +138,16 @@ void        SCHED_visit_async_roots(om_visit_fn visit);
 void        SCHED_set_external_wait_hook(int (*hook)(void));
 
 /*
+ *  The desktop's window, a wait of the same kind: `-run' installs a hook
+ *  that answers whether the open window can still end one, and the idle
+ *  loop goes on pumping it rather than declaring every process blocked
+ *  (Bugs10 GUI-9).  SCHED_outside_wait_pending answers whether anything
+ *  other than the window -- a delay, a socket -- is owed.
+ */
+void        SCHED_set_window_wait_hook(int (*hook)(void));
+int         SCHED_outside_wait_pending(void);
+
+/*
  *  Stop every worker at its next bytecode boundary or idle slice.  Safe
  *  from a signal handler: one atomic store.
  */
@@ -240,6 +250,7 @@ void        SCHED_timer_stop(void);
 
 void        SCHED_set_input_semaphore(st_oop semaphore);
 st_oop      SCHED_input_semaphore(void);
+int         SCHED_input_is_awaited(void);   /*  a process waits on it  */
 
 /*
  *  Called while no process can run and the system is waiting on the timer.

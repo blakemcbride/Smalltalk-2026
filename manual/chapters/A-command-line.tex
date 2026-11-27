@@ -115,10 +115,12 @@ For \ct{-inject}, semicolon-separated:
 \begin{tabular}{@{}ll@{}}
 \toprule
 \ctp{m X Y} & move the pointer to X, Y\\
-\ctp{d CODE} & press a button: 128 right, 129 middle, 130 left\\
+\ctp{d CODE} & press a button: 128 right, 129 middle, 130 left;\\
+ & or hold a key: 136 left shift, 137 right shift, 138 control, 139 lock\\
 \ctp{u CODE} & release it\\
 \ctp{k CODE} & type a key\\
-\ctp{w N} & wait N bytecode slices\\
+\ctp{w N} & wait N bytecode slices (N turns of the window, while only the window\\
+ & can wake the image)\\
 \ctp{W N} & roll the wheel N notches (negative is up)\\
 \ctp{x} & post a window-exposed event\\
 \bottomrule

@@ -565,6 +565,11 @@ static const char *shot_path;
  *  "m X Y" moves the pointer, "d CODE" presses a button, "u CODE" releases
  *  it, "k CODE" taps a key, "W N" turns the wheel N notches, away from the
  *  user for a positive N: 128 is the blue button, 129 yellow, 130 red.
+ *  "d" and "u" also hold and let go of the four keys InputState keeps a
+ *  state for, 136 to 139 (left shift, right shift, control, lock), since
+ *  "k" lets go of a key at once and the interrupt key is control-c: a test
+ *  of the way out of a blocked desktop has to be able to press it (Bugs10
+ *  GUI-9).
  *  It exists so the interactive half can be driven without a person at the
  *  mouse -- what it posts goes through the same queue SDL fills, so what it
  *  drives is the real path.
@@ -1646,7 +1651,30 @@ report_font_age(const char *path)
  */
 static st_thread_id run_thread;
 static int          idle_saw_close;
+static void         run_inject_script(void);
 
+/*
+ *  The window holds the image when it is the only thing that can end a
+ *  wait: no delay armed, no socket outstanding, and the image waiting on
+ *  its input.  Then the scheduler stays in its idle loop until the window
+ *  says something, and two things that used to happen between slices have
+ *  to happen in here instead, or never happen at all.
+ *
+ *  A close.  The run loop is what acts on one, and with nothing to run the
+ *  scheduler never returns to it, so the window would close on a VM that
+ *  went on waiting.  Asking the scheduler to stop is what returns control:
+ *  it gives up with no verdict, and the run loop then sees the close and
+ *  ends the run as `the window was closed'.  With a delay armed the close
+ *  waits for the delay, as it always has, because the delay will return.
+ *
+ *  A script.  -inject posts its events between slices, and with nothing to
+ *  run there are no slices, so a script that does a blocking do-it could
+ *  post nothing after it -- not even the interrupt key that is the way out
+ *  (Bugs10 GUI-9).  While the window holds the image the script goes on at
+ *  one step a turn of this pump, and `w N' waits N turns.  Not while a
+ *  delay or a socket is outstanding: those waits end on their own, and a
+ *  script timed in slices around them is timed as it always was.
+ */
 static void
 pump_while_idle(void)
 {
@@ -1654,8 +1682,30 @@ pump_while_idle(void)
         return;
     if (!GFX_is_open())
         return;
-    if (!GFX_pump())
+    if (!GFX_pump()) {
         idle_saw_close = 1;
+        if (!SCHED_outside_wait_pending())
+            SCHED_request_stop();
+        return;
+    }
+    if (inject_script && !SCHED_outside_wait_pending())
+        run_inject_script();
+}
+
+/*
+ *  The window can still end a wait (Bugs10 GUI-9): it is open, it has not
+ *  been closed, and a process waits on the input semaphore that its events
+ *  signal.  That last is InputState's process, and it is the one the
+ *  interrupt key reaches.  Without it an event would wake nothing, and an
+ *  image stuck with its window open is as stuck as one without.
+ *
+ *  Asked by the scheduler from the run's own thread -- `-run' starts no
+ *  workers -- so reading the window here is reading it where it lives.
+ */
+static int
+window_can_end_a_wait(void)
+{
+    return GFX_is_open() && !idle_saw_close && SCHED_input_is_awaited();
 }
 
 /*
@@ -1820,11 +1870,15 @@ run_inject_script(void)
             b = strtol(p, (char **) &p, 10);
             GFX_inject_mouse((int) a, (int) b);
         }  else if (what == 'd' || what == 'u') {
-            char    note[64];
+            char    note[96];
 
-            if (a < 128 || a > 135) {
+            if (a >= 136 && a <= 139) {
+                /*  A held shift, control or lock: see the note at the top.  */
+                GFX_inject_key((unsigned) a, what == 'd');
+            }  else if (a < 128 || a > 135) {
                 snprintf(note, sizeof note,
-                         "button %ld -- codes are 128 to 135", a);
+                         "button %ld -- codes are 128 to 135, or 136 to 139 "
+                         "for a held key", a);
                 inject_reject(note);
             }  else {
                 GFX_inject_button((unsigned) a, what == 'd');
@@ -1901,6 +1955,7 @@ do_run(const char *path, uint64_t max_cycles)
     }
     run_thread = ST_thread_self();
     SCHED_set_idle_hook(pump_while_idle);
+    SCHED_set_window_wait_hook(window_can_end_a_wait);
     while (st_vm.running) {
         total += ST_interp_run(SLICE_BYTECODES);
         /*

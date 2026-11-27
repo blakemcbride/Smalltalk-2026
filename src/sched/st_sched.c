@@ -182,12 +182,57 @@ SCHED_set_external_wait_hook(int (*hook)(void))
     external_wait_hook = hook;
 }
 
+/*
+ *  The desktop's window is a third wait of the same kind (Bugs10 GUI-9).
+ *
+ *  The desktop's process polls, so for as long as it ran nothing else
+ *  mattered: something was always running.  But a do-it runs in that
+ *  process, and a do-it that waits -- `SharedQueue new next', a
+ *  `Semaphore new wait', a Mutex somebody left held -- makes it wait.  On
+ *  a quiet desktop no Delay is armed and no socket is open, so every
+ *  process was then waiting: the Finalizer, Delay's timer, the desktop on
+ *  the do-it's semaphore, and InputState on the window's.  The verdict
+ *  below said so, `-run' exited with status 1, and the window and
+ *  everything unsaved in it vanished the instant `do it' was chosen.  The
+ *  last of those four is not stuck.  The window signals it at the next key
+ *  or click, and the interrupt key that wakes it is 1983's way out of
+ *  exactly this: `interruptName:' takes the desktop's process off the
+ *  semaphore it waits on and opens a notifier on it.
+ *
+ *  A slot of its own rather than the external-wait hook, which the network
+ *  layer installs the first time a socket is used and would overwrite.
+ *  Installed only by `-run', which pumps the window while idle; `-serve'
+ *  and the test harnesses have no window and keep the verdict as it was.
+ */
+static int  (*window_wait_hook)(void);
+
+void
+SCHED_set_window_wait_hook(int (*hook)(void))
+{
+    window_wait_hook = hook;
+}
+
+/*  A delay armed, or a socket somebody is parked on: owed from outside.  */
 static int
-waits_pending(void)
+outside_waits_pending(void)
 {
     if (SCHED_timer_pending())
         return 1;
     return external_wait_hook && external_wait_hook();
+}
+
+int
+SCHED_outside_wait_pending(void)
+{
+    return outside_waits_pending();
+}
+
+static int
+waits_pending(void)
+{
+    if (outside_waits_pending())
+        return 1;
+    return window_wait_hook && window_wait_hook();
 }
 
 /*  ----------  The delay timer  ----------
@@ -4601,4 +4646,24 @@ st_oop
 SCHED_input_semaphore(void)
 {
     return input_semaphore;
+}
+
+/*
+ *  Whether a process waits on the input semaphore, so that an event from
+ *  the window would make something ready (Bugs10 GUI-9).  Without such a
+ *  waiter the window can end no wait, and an image whose every process is
+ *  stuck is stuck whether its window is open or not: the verdict stays
+ *  reachable for it.
+ *
+ *  Read without the semaphore's stripe lock.  It is asked from the idle
+ *  wait and the verdict, on the one thread `-run' has, when no process is
+ *  running to change the list; a stale answer costs one more turn of the
+ *  idle loop, which asks again.
+ */
+int
+SCHED_input_is_awaited(void)
+{
+    st_oop  semaphore = input_semaphore;
+
+    return is_list_shaped(semaphore) && !SCHED_is_empty_list(semaphore);
 }

@@ -25695,6 +25695,72 @@ test_bugs9_low(void)
     test_dialect = saved;
 }
 
+/*
+ *  The eleventh audit's critical finding (.blake/Bugs10.md).
+ */
+static void
+test_bugs10_critical(void)
+{
+#ifdef ST_HAVE_SDL3
+    /*
+     *  GUI-9.  A do-it that waits on something nothing will signal --
+     *  `SharedQueue new next' here -- makes the desktop's process wait, and
+     *  on a quiet desktop no Delay is armed and no socket is open, so every
+     *  process was waiting: the scheduler declared the image deadlocked and
+     *  `-run' exited with status 1, the window and everything unsaved in it
+     *  gone the instant `do it' was chosen.  InputState's process was
+     *  waiting on the window's semaphore all along, and the interrupt key
+     *  that wakes it is 1983's way out.  The window now counts as a wait
+     *  while it is open and InputState waits on it.
+     *
+     *  The real desktop, through the binary with SDL's dummy driver: open a
+     *  workspace, type the do-it, select it, choose `do it', then press
+     *  control-c (`d 138' holds control: `k' lets a key go at once).  The
+     *  interrupt opens a notifier on the waiting process and the desktop
+     *  goes on running, so the run reaches its bytecode limit.  Before:
+     *  `every process was blocked; nothing could run' at the do-it, and
+     *  the control-c was never posted.  A close of the window while it
+     *  waits ends the run as `the window was closed' -- seen by hand, with
+     *  the SIGTERM SDL turns into a close, and not asserted here, since
+     *  waiting on purpose for a timeout would cost the suite its length.
+     */
+    const char *dir;
+
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[4096];
+        static char inject[3072];
+        const char *doit = "SharedQueue new next";
+        size_t      n;
+        const char *c;
+
+        n = (size_t) snprintf(inject, sizeof inject,
+            "w 100; m 900 60; w 10; d 129; w 30; m 900 190; w 30; u 129;"
+            " w 60; m 100 100; w 20; d 130; w 20; m 500 300; w 30; u 130;"
+            " w 80; m 300 200; w 10; d 130; w 10; u 130; w 30;");
+        for (c = doit; *c && n < sizeof inject - 32; ++c)
+            n += (size_t) snprintf(inject + n, sizeof inject - n,
+                                   " k %d; w 3;", (unsigned char) *c);
+        snprintf(inject + n, sizeof inject - n,
+            " w 20; m 104 126; w 10; d 130; w 10; m 490 290; w 20; u 130;"
+            " w 30; m 300 200; w 10; d 129; w 30; m 300 330; w 30; u 129;"
+            " w 260; w 200; d 138; w 5; k 99; w 5; u 138; w 2000; x;");
+        snprintf(command, sizeof command,
+            ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile " PROFILE
+            " -o %s/gui9.im >/dev/null 2>&1"
+            " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+            ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject '%s' -run %s/gui9.im 40000000",
+            dir, inject, dir);
+        ++st_test_checks;
+        if (!bugs5_sys_output_has(dir, command, "the bytecode limit was reached")) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL GUI-9: a desktop do-it that waits should leave the desktop"
+                   " up for the interrupt key (output in %s/out.txt)\n", dir);
+        }
+    }
+#endif
+}
+
 int
 main(void)
 {
@@ -25889,6 +25955,7 @@ main(void)
     test_bugs9_medium();
     test_bugs9_lowmed();
     test_bugs9_low();
+    test_bugs10_critical();
     bugs9_cleanup();
     test_bugs7f_net();
     test_bugs7f_gui();
