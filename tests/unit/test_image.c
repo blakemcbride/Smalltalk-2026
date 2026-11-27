@@ -26608,6 +26608,37 @@ test_bugs10_medium(void)
                  " Smalltalk removeClassNamed: #Bugs10O8."
                  " ^r printString", "(12 12 7 )");
 
+    /*
+     *  INTERP-3.  A recursion that yields in every frame, beside a process
+     *  that yields back, under a ceiling of two thousand.  The activation
+     *  at the ceiling is let through untold and the telling comes at the
+     *  next; the yield in between switched out, and the switch back took
+     *  the stack one frame over the ceiling as told -- so RecursionDepth
+     *  Exceeded was never raised, the handler and the ensure: block never
+     *  ran, and the process was ended by the VM past the allowance.
+     *  Before: the doIt's own process was ended ('the call stack went on
+     *  past its ceiling after RecursionDepthExceeded was raised and not
+     *  handled').
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| c res stop | c := Object subclass: #Bugs10I3"
+                     "  instanceVariableNames: '' classVariableNames: ''"
+                     "  poolDictionaries: '' category: 'Bugs10'."
+                     " c compile: 'rec: n Processor yield. ^self rec: n + 1'"
+                     "  classified: 'probe' notifying: nil."
+                     " res := Array new: 2. stop := false."
+                     " [[stop] whileFalse: [Processor yield]] fork."
+                     " res at: 1 put: ([[c new rec: 0] ensure: [res at: 2 put:"
+                     "  #ensureRan]] on: RecursionDepthExceeded do: [:e |"
+                     "  e return: #told])."
+                     " stop := true. Processor yield."
+                     " Smalltalk removeClassNamed: #Bugs10I3."
+                     " ^res printString", "(told ensureRan )");
+        ST_interp_set_max_call_depth(depth);
+    }
+
     test_dialect = saved;
 }
 

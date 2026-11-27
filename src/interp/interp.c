@@ -1783,6 +1783,34 @@ ST_remember_depth(st_oop process)
 }
 
 /*
+ *  Whether a stack arriving at st_vm.call_depth has been told it is over
+ *  the ceiling (Bugs09 INTERP-4): over it by two frames or more, for the
+ *  stack's own depth is all a switch has to go on.
+ *
+ *  Two, and not one (Bugs10 INTERP-3).  depth_stops_activation decides
+ *  before the activation, so it lets one through at `limit' itself and
+ *  the stack is at limit + 1 with the flag clear; the telling comes at
+ *  the next activation.  Taken as told there, a process switched out in
+ *  that frame -- `Processor yield', a Semaphore wait or signal from the
+ *  recursing method, a preemption that landed there -- came back marked
+ *  told, ran on through the allowance and was ended by
+ *  abandon_active_process with no RecursionDepthExceeded raised, no
+ *  handler and no ensure: block run, and one line on stderr saying it
+ *  had been raised and not handled.  A told stack can be at limit + 1
+ *  too -- the refused frame, once the telling has returned into it --
+ *  and switched in there it is told a second time at its next
+ *  activation; the error is delivered twice, where the other reading
+ *  delivered it never.  Every frame of a telling in progress is at
+ *  limit + 2 or above and is still taken as told, which is what INTERP-4
+ *  needs: a handler that waits is not told again from inside itself.
+ */
+static int
+depth_told_on_arrival(int limit)
+{
+    return limit > 0 && (long long) st_vm.call_depth > (long long) limit + 1;
+}
+
+/*
  *  The switch in: st_vm.active_process is the process arriving and `ctx'
  *  its context.  ST_set_active_context, with the depth from the memo when
  *  it holds.
@@ -1814,7 +1842,7 @@ ST_switch_to_context(st_oop ctx)
     set_active_context(ctx);
     st_vm.call_depth      = depth;
     limit                 = max_call_depth();
-    st_vm.depth_signalled = limit > 0 && st_vm.call_depth > limit;
+    st_vm.depth_signalled = depth_told_on_arrival(limit);
 #else
     ST_set_active_context(ctx);
 #endif
@@ -1845,11 +1873,13 @@ ST_set_active_context(st_oop ctx)
      *  every few milliseconds was told again on every resumption, inside
      *  the previous telling, and never finished being told or ended: its
      *  stack grew a thousand frames a second without limit.  So the flag
-     *  is what the arriving stack's depth says it is.
+     *  is what the arriving stack's depth says it is -- which is not
+     *  quite "over the ceiling": one frame over it a stack has not been
+     *  told yet (Bugs10 INTERP-3; see depth_told_on_arrival).
      */
     st_vm.call_depth      = ST_stack_depth();
     limit                 = max_call_depth();
-    st_vm.depth_signalled = limit > 0 && st_vm.call_depth > limit;
+    st_vm.depth_signalled = depth_told_on_arrival(limit);
 }
 
 /*
@@ -2473,6 +2503,15 @@ static void abandon_active_process(const char *why);
  *  was told -- nobody handled the error and the program carried on -- so
  *  the PROCESS is ended, as a runaway that cannot be told again; never
  *  the pool.
+ *
+ *  The test is made before the activation it decides on, so the deepest
+ *  an untold stack gets is limit + 1, and the telling's own frames are
+ *  at limit + 2 and above; the refused frame, at limit + 1, keeps the
+ *  flag once the telling returns into it, until a return takes the
+ *  stack back to `limit' (rearm_depth_ceiling).  So limit + 1 is the one
+ *  depth at which a stack can be either, and a process switched in
+ *  there takes the flag as untold (depth_told_on_arrival, Bugs10
+ *  INTERP-3).
  */
 static int
 depth_stops_activation(uint32_t argc)
