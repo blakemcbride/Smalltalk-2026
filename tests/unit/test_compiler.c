@@ -1475,6 +1475,49 @@ test_bugs10_comp4(void)
     }
 }
 
+/*
+ *  Bugs10 COMP-2.  A radix Float was built a digit at a time, rounding at
+ *  every step, and in a radix that is not a power of two the literal was
+ *  often a neighbour of the number written.  It is rounded once now.
+ *  Before: 0.30000000000000004, 1.9500000000000002 and the rest.
+ */
+static void
+test_bugs10_comp2(void)
+{
+    static const struct { const char *text; double want; } cases[] = {
+        { "10r0.3",            0.3 },
+        { "10r1.95",           1.95 },
+        { "7r0.5360553223",    0.7933469597543394 },
+        { "5r1.31231",         1.66112 },
+        { "10r5.66329e-28",    5.66329e-28 },
+        { "5r4.33243113340e7", 370581.752 },
+        { "3r0.1",             1.0 / 3.0 },
+        { "2r1e-3",            0.125 },
+        { "16r1.8",            1.5 },
+        { "2r0e3000",          0.0 },
+        { "10r1e-400",         0.0 },
+        { "10r4.9406564584124654e-324", 4.9406564584124654e-324 },
+        { "10r2.2250738585072014e-308", 2.2250738585072014e-308 },
+        { "10r1.7976931348623157e308",  1.7976931348623157e308 }
+    };
+    unsigned    i;
+
+    for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        st_lexer   *lx = LEX_open(cases[i].text);
+        st_token    t;
+
+        LEX_next(lx, &t);
+        CHECK_EQ_INT(t.kind, ST_TOK_FLOAT);
+        if (t.real != cases[i].want) {
+            printf("  COMP-2: %s read as %.17g, not %.17g\n", cases[i].text,
+                   t.real, cases[i].want);
+            CHECK(0);
+        }  else
+            CHECK(1);
+        LEX_close(lx);
+    }
+}
+
 int
 main(void)
 {
@@ -1505,6 +1548,7 @@ main(void)
     test_bugs8l_3a();
     test_bugs10_comp3();
     test_bugs10_comp4();
+    test_bugs10_comp2();
 
     return ST_TEST_END();
 }

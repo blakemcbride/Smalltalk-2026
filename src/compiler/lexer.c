@@ -418,6 +418,284 @@ note_big_integer(st_token *out, st_lexer *lx, size_t from, unsigned radix,
     out->integer_big = 1;
 }
 
+/*
+ *  ----------  A radix Float, rounded once  ----------
+ *
+ *  The value of digits d1..dn in radix r times r^e is the integer M those
+ *  digits spell, times r^e: a rational number N/D with N = M * r^e and
+ *  D = 1 for e >= 0, N = M and D = r^-e below.  The double nearest it is
+ *  found by dividing, exactly, N * 2^k by D for the k that puts the
+ *  quotient's top bit at bit 52, and rounding the quotient once on the
+ *  remainder, to even at a tie.
+ *
+ *  It was built a digit at a time -- `scale /= radix; fraction += digit *
+ *  scale' and then a multiply by pow(radix, exponent) -- and every one of
+ *  those steps rounds in any radix that is not a power of two, so the
+ *  literal was often a neighbour of the number written: 10r0.3 was
+ *  0.30000000000000004 and 10r1.95 1.9500000000000002, 136 of 1,500
+ *  random radix literals in radices 3 to 12, where strtod rounds the
+ *  decimal text once and Number class>>readFrom: reads the same radix
+ *  text exactly -- so a workspace and a Debugger pane disagreed about one
+ *  literal (Bugs10 COMP-2).
+ *
+ *  The numbers are small: a literal past the largest double or below the
+ *  smallest is answered as infinity or zero from its size alone, before
+ *  any arithmetic, so neither side grows past a few thousand bits.
+ */
+typedef struct {
+    uint32_t   *limb;                   /*  least significant first  */
+    size_t      used;
+    size_t      room;
+} lex_big;
+
+static int
+big_room(lex_big *b, size_t want)
+{
+    uint32_t   *grown;
+
+    if (want <= b->room)
+        return 1;
+    grown = (uint32_t *) realloc(b->limb, want * 2 * sizeof *grown);
+    if (!grown)
+        return 0;
+    memset(grown + b->room, 0, (want * 2 - b->room) * sizeof *grown);
+    b->limb = grown;
+    b->room = want * 2;
+    return 1;
+}
+
+/*  b = b * m + a  */
+static int
+big_mul_add(lex_big *b, uint32_t m, uint32_t a)
+{
+    uint64_t    carry = a;
+    size_t      i;
+
+    for (i = 0; i < b->used; ++i) {
+        uint64_t    t = (uint64_t) b->limb[i] * m + carry;
+
+        b->limb[i] = (uint32_t) t;
+        carry      = t >> 32;
+    }
+    if (carry) {
+        if (!big_room(b, b->used + 1))
+            return 0;
+        b->limb[b->used++] = (uint32_t) carry;
+    }
+    return 1;
+}
+
+static size_t
+big_bits(const lex_big *b)
+{
+    size_t      n = b->used;
+    uint32_t    top;
+    size_t      bits;
+
+    while (n > 0 && b->limb[n - 1] == 0)
+        --n;
+    if (n == 0)
+        return 0;
+    top  = b->limb[n - 1];
+    bits = (n - 1) * 32;
+    while (top) {
+        ++bits;
+        top >>= 1;
+    }
+    return bits;
+}
+
+/*  out = b * 2^s  */
+static int
+big_shifted(const lex_big *b, size_t s, lex_big *out)
+{
+    size_t      words = s / 32;
+    unsigned    bits  = (unsigned) (s % 32);
+    size_t      i;
+
+    out->used = 0;
+    if (!big_room(out, b->used + words + 1))
+        return 0;
+    memset(out->limb, 0, out->room * sizeof *out->limb);
+    for (i = 0; i < b->used; ++i) {
+        uint64_t    v = (uint64_t) b->limb[i] << bits;
+
+        out->limb[i + words]     |= (uint32_t) v;
+        out->limb[i + words + 1] |= (uint32_t) (v >> 32);
+    }
+    out->used = b->used + words + 1;
+    return 1;
+}
+
+static int
+big_compare(const lex_big *a, const lex_big *b)
+{
+    size_t  n = a->used > b->used ? a->used : b->used;
+
+    while (n-- > 0) {
+        uint32_t    x = n < a->used ? a->limb[n] : 0;
+        uint32_t    y = n < b->used ? b->limb[n] : 0;
+
+        if (x != y)
+            return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
+/*  a -= b, where a >= b  */
+static void
+big_subtract(lex_big *a, const lex_big *b)
+{
+    int64_t     borrow = 0;
+    size_t      i;
+
+    for (i = 0; i < a->used; ++i) {
+        int64_t t = (int64_t) a->limb[i] - borrow
+                  - (int64_t) (i < b->used ? b->limb[i] : 0);
+
+        borrow     = t < 0;
+        a->limb[i] = (uint32_t) (t + (borrow ? INT64_C(0x100000000) : 0));
+    }
+}
+
+/*
+ *  floor(N * 2^k / D) for a quotient below 2^54, leaving the remainder in
+ *  *rem (on the same scale as *den); -1 for no memory.
+ */
+static int64_t
+big_quotient(const lex_big *num, const lex_big *den, long k,
+             lex_big *rem, lex_big *scaled_den)
+{
+    lex_big     shifted = {0};
+    int64_t     q = 0;
+    int         bit;
+
+    if (!big_shifted(num, k > 0 ? (size_t) k : 0, rem)
+     || !big_shifted(den, k < 0 ? (size_t) -k : 0, scaled_den))
+        return -1;
+    for (bit = 54; bit >= 0; --bit) {
+        if (!big_shifted(scaled_den, (size_t) bit, &shifted)) {
+            free(shifted.limb);
+            return -1;
+        }
+        if (big_compare(&shifted, rem) <= 0) {
+            big_subtract(rem, &shifted);
+            q |= (int64_t) 1 << bit;
+        }
+    }
+    free(shifted.limb);
+    return q;
+}
+
+/*
+ *  The double nearest `digits' -- n digits of `radix', no sign, no point
+ *  -- times radix^exponent; HUGE_VAL past the largest double, and -1.0
+ *  (which no digits can make) when there is no memory.
+ */
+static double
+radix_float_value(const char *digits, size_t n, int radix, long exponent)
+{
+    lex_big     num = {0};
+    lex_big     den = {0};
+    lex_big     rem = {0};
+    lex_big     scaled = {0};
+    double      answer = -1.0;
+    double      size;
+    long        k;
+    int64_t     q;
+    size_t      i;
+
+    if (!big_room(&num, 4) || !big_room(&den, 4))
+        goto done;
+    num.used = 1;
+    den.used = 1;
+    den.limb[0] = 1;
+    for (i = 0; i < n; ++i) {
+        int d = radix_digit_value((unsigned char) digits[i], radix);
+
+        if (d >= 0 && !big_mul_add(&num, (uint32_t) radix, (uint32_t) d))
+            goto done;
+    }
+    if (big_bits(&num) == 0) {
+        answer = 0.0;
+        goto done;
+    }
+    /*  Out of range from the size alone, with a margin for the estimate.  */
+    size = (double) big_bits(&num) + (double) exponent * log2((double) radix);
+    if (size > 1100.0) {
+        answer = HUGE_VAL;
+        goto done;
+    }
+    if (size < -1200.0) {
+        answer = 0.0;
+        goto done;
+    }
+    for (; exponent > 0; --exponent)
+        if (!big_mul_add(&num, (uint32_t) radix, 0))
+            goto done;
+    for (; exponent < 0; ++exponent)
+        if (!big_mul_add(&den, (uint32_t) radix, 0))
+            goto done;
+    /*
+     *  N/D lies in [2^(bN - bD - 1), 2^(bN - bD + 1)), so this k puts the
+     *  quotient in [2^51, 2^53), and one more step up when it is short.
+     *  Never past 2^-1074, the smallest double's unit: there the quotient
+     *  is short on purpose, and rounding it is rounding the subnormal.
+     */
+    k = 52 - ((long) big_bits(&num) - (long) big_bits(&den));
+    if (k > 1074)
+        k = 1074;
+    q = big_quotient(&num, &den, k, &rem, &scaled);
+    if (q < 0)
+        goto done;
+    if (q < ((int64_t) 1 << 52) && k < 1074) {
+        ++k;
+        q = big_quotient(&num, &den, k, &rem, &scaled);
+        if (q < 0)
+            goto done;
+    }
+    /*  Round once: up past half, and to even at exactly half.  */
+    if (!big_mul_add(&rem, 2, 0))
+        goto done;
+    {
+        int c = big_compare(&rem, &scaled);
+
+        if (c > 0 || (c == 0 && (q & 1)))
+            ++q;
+    }
+    answer = ldexp((double) q, (int) -k);
+done:
+    free(num.limb);
+    free(den.limb);
+    free(rem.limb);
+    free(scaled.limb);
+    return answer;
+}
+
+/*
+ *  A radix Float's value from its text: the whole digits, then the
+ *  fraction's, times radix^exponent, each fraction digit taking one off
+ *  the power.  Negative when there was no memory.
+ */
+static double
+radix_literal(st_lexer *lx, size_t whole_from, size_t whole_to,
+              size_t fraction_from, size_t fraction_to, int radix,
+              long exponent)
+{
+    size_t  nw = whole_to - whole_from;
+    size_t  nf = fraction_to - fraction_from;
+    char   *digits = (char *) malloc(nw + nf + 1);
+    double  value;
+
+    if (!digits)
+        return -1.0;
+    memcpy(digits, lx->source + whole_from, nw);
+    memcpy(digits + nw, lx->source + fraction_from, nf);
+    value = radix_float_value(digits, nw + nf, radix, exponent - (long) nf);
+    free(digits);
+    return value;
+}
+
 static void
 scan_number(st_lexer *lx, st_token *out, int negative)
 {
@@ -510,27 +788,22 @@ scan_number(st_lexer *lx, st_token *out, int negative)
          *  error wherever a period could legally follow.
          */
         {
-            double      whole = (double) value;
-            double      fraction = 0.0;
-            double      scale = 1.0;
+            size_t      whole_end = lx->pos;
+            size_t      fraction_start = lx->pos;
+            size_t      fraction_end;
             int         radix_float = 0;
 
             if (!at_end(lx) && lx->source[lx->pos] == '.'
              && radix_digit_value(peek_char(lx, 1), radix) >= 0) {
                 radix_float = 1;
                 ++lx->pos;
-                for (;;) {
-                    int digit = radix_digit_value(
-                                    at_end(lx) ? '\0' : lx->source[lx->pos],
-                                    radix);
-
-                    if (digit < 0)
-                        break;
-                    scale /= radix;
-                    fraction += digit * scale;
+                fraction_start = lx->pos;
+                while (radix_digit_value(at_end(lx) ? '\0'
+                                                    : lx->source[lx->pos],
+                                         radix) >= 0)
                     ++lx->pos;
-                }
             }
+            fraction_end = lx->pos;
             if (!at_end(lx) && lx->source[lx->pos] == 'e') {
                 size_t  save = lx->pos;
                 int     exponent = 0;
@@ -566,15 +839,20 @@ scan_number(st_lexer *lx, st_token *out, int negative)
                     if (exp_negative)
                         exponent = -exponent;
                     /*
-                     *  A zero mantissa is zero whatever the power: 0 times
-                     *  an infinite power is NaN, and `2r0e3000' compiled
-                     *  to a method that answered NaN.
+                     *  Rounded once (Bugs10 COMP-2; see radix_float_value).
+                     *  A zero mantissa is zero whatever the power -- 0
+                     *  times an infinite power was NaN, and `2r0e3000'
+                     *  compiled to a method that answered NaN -- which
+                     *  radix_float_value answers before any power.
                      */
-                    if (whole + fraction == 0.0)
-                        out->real = 0.0;
-                    else
-                        out->real = (whole + fraction)
-                                  * pow((double) radix, (double) exponent);
+                    out->real = radix_literal(lx, digits_start, whole_end,
+                                              fraction_start, fraction_end,
+                                              radix, exponent);
+                    if (out->real < 0.0) {
+                        lex_fail(lx, out, "line %u: out of memory reading a "
+                                          "radix Float", out->line);
+                        return;
+                    }
                     /*
                      *  The same refusal the decimal path makes below, for
                      *  the same reason: `2r1e3000' compiled to a method
@@ -617,8 +895,17 @@ scan_number(st_lexer *lx, st_token *out, int negative)
                                       "digits than can be read", out->line);
                     return;
                 }
+                out->real = radix_literal(lx, digits_start, whole_end,
+                                          fraction_start, fraction_end,
+                                          radix, 0);
+                if (out->real < 0.0) {
+                    lex_fail(lx, out, "line %u: out of memory reading a "
+                                      "radix Float", out->line);
+                    return;
+                }
                 out->kind = ST_TOK_FLOAT;
-                out->real = negative ? -(whole + fraction) : whole + fraction;
+                if (negative)
+                    out->real = -out->real;
                 return;
             }
         }
