@@ -61,7 +61,7 @@ reference count histogram (count: objects)
 A summary of the object memory. The object table's entries are those its
 objects hold and those free inside it, which add up to the table; the table
 grows on demand, and \ct{entries left} is how many more objects the ceiling
-(\ct{ST\_MAX\_OBJECTS}) allows. \ct{words in objects} counts 16-bit words.
+(\ct{ST_MAX_OBJECTS}) allows. \ct{words in objects} counts 16-bit words.
 The figures above are a freshly bootstrapped \ct{st2026.image}; they vary
 with the image. Useful for noticing that something is retaining far more
 than it should. Under \ctp{OM=bb} the census of the Xerox image gives the
