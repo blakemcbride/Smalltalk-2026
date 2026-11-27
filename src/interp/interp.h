@@ -390,6 +390,13 @@ typedef struct {
      */
     int         call_depth;
     /*
+     *  The chain epoch (ST_chain_edited) at which call_depth was last
+     *  counted or taken from a memo: a park under a later epoch writes no
+     *  memo, so the next switch in walks (Bugs10 INTERP-4; see
+     *  ST_remember_depth).
+     */
+    unsigned    depth_epoch;
+    /*
      *  Whether #recursionDepthExceeded has already been sent on this stack
      *  and not yet unwound.
      *

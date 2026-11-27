@@ -8142,12 +8142,25 @@ primitive_compare_and_swap_slot(void)
     st_oop      expected = ST_stack_value(1);
     st_oop      wanted = ST_stack_value(0);
     uint32_t    field;
+    int         swapped;
 
     if (!OM_is_object(receiver) || !OM_pointer_bit(receiver)
      || !field_index_arg(2, OM_fetch_word_length(receiver), &field))
         return 0;
-    return answer_boolean(OM_compare_and_swap_pointer(field, receiver,
-                                                      expected, wanted), 4);
+    swapped = OM_compare_and_swap_pointer(field, receiver, expected, wanted);
+    /*
+     *  A sender written into a context, as instVarAt:put: writes one: the
+     *  depth a parked process keeps cannot see it (ST_switch_to_context).
+     *  This primitive writes any pointer field of any object, a context's
+     *  sender among them, and was the one writer of field 1 that did not
+     *  say so -- a process 2,000 frames deep whose chain another cut to a
+     *  few frames with it came back with its old depth, and was told
+     *  RecursionDepthExceeded recursing 1,500 under a ceiling of 3,000
+     *  (Bugs10 INTERP-4).
+     */
+    if (swapped && field == ST_CTX_SENDER && is_a_context(receiver))
+        ST_chain_edited();
+    return answer_boolean(swapped, 4);
 }
 
 /*

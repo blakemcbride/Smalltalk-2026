@@ -1770,6 +1770,24 @@ ST_remember_depth(st_oop process)
 
     if (!OM_is_object(process) || !OM_is_object(st_vm.active_context))
         return;
+    /*
+     *  No memo when a sender has been written anywhere since this process's
+     *  depth was last counted (Bugs10 INTERP-4).  The memo trusts
+     *  st_vm.call_depth at the park, and a process that writes a sender
+     *  into its OWN chain -- `thisContext swapSender: c', `thisContext
+     *  instVarAt: 1 put: c' -- moves the epoch without recounting: its
+     *  counter goes on from the depth before the cut.  Before the memo
+     *  that drift lasted until the next switch, which walked (the remedy
+     *  ST_restart_at's comment names); with it, the stale count was
+     *  stamped with the epoch the edit itself had produced and taken back
+     *  at every switch in, until some other process wrote a sender
+     *  somewhere -- a stack cut from 2,000 frames to 6 was told
+     *  RecursionDepthExceeded recursing 1,500 under a ceiling of 3,000.
+     *  Any edit since the count, by this process or another, may have
+     *  been to this chain; the switch in walks, as every switch did.
+     */
+    if (st_vm.depth_epoch != (unsigned) ST_load_relaxed(&chain_epoch))
+        return;
     m = take_depth_memo(process);
     m->process = process;
     m->context = st_vm.active_context;
@@ -1822,6 +1840,7 @@ ST_switch_to_context(st_oop ctx)
     depth_memo *m;
     int         depth = -1;
     int         limit;
+    unsigned    epoch = 0;
 
     if (!OM_is_object(st_vm.active_process) || !OM_is_object(ctx)) {
         ST_set_active_context(ctx);
@@ -1830,8 +1849,10 @@ ST_switch_to_context(st_oop ctx)
     m = take_depth_memo(st_vm.active_process);
     if (m->process == st_vm.active_process) {
         if (m->context == ctx && m->hash == OM_head(ctx)->hash
-         && m->epoch == (unsigned) ST_load_relaxed(&chain_epoch))
+         && m->epoch == (unsigned) ST_load_relaxed(&chain_epoch)) {
             depth = m->depth;
+            epoch = m->epoch;
+        }
         m->process = ST_NIL;        /*  used: it describes a park now over  */
     }
     give_depth_memo(m);
@@ -1841,6 +1862,7 @@ ST_switch_to_context(st_oop ctx)
     }
     set_active_context(ctx);
     st_vm.call_depth      = depth;
+    st_vm.depth_epoch     = epoch;
     limit                 = max_call_depth();
     st_vm.depth_signalled = depth_told_on_arrival(limit);
 #else
@@ -1876,7 +1898,12 @@ ST_set_active_context(st_oop ctx)
      *  is what the arriving stack's depth says it is -- which is not
      *  quite "over the ceiling": one frame over it a stack has not been
      *  told yet (Bugs10 INTERP-3; see depth_told_on_arrival).
+     *
+     *  The epoch is read before the walk, so that a sender written while
+     *  it walks leaves the count stamped as older than that write (Bugs10
+     *  INTERP-4; see ST_remember_depth).
      */
+    st_vm.depth_epoch     = (unsigned) ST_load_relaxed(&chain_epoch);
     st_vm.call_depth      = ST_stack_depth();
     limit                 = max_call_depth();
     st_vm.depth_signalled = depth_told_on_arrival(limit);

@@ -9125,6 +9125,92 @@ bugs10_files2_sockets(void)
 }
 
 /*
+ *  Bugs10 INTERP-4.  The depth a parked process keeps (Bugs09 INTERP-7)
+ *  was taken back at the switch in unless a sender had been written
+ *  since, and two writes did not count: one process cut its own stack
+ *  from 2,000 frames to a few with swapSender: (and another with
+ *  instVarAt:put:) and parked with the depth from before the cut, and a
+ *  third, parked 2,000 deep, had its chain cut by another process with
+ *  compareAndSwapSlot:from:to:, which did not move the epoch.  Each then
+ *  recurses 1,500 under a ceiling of 3,000, which a stack a few frames
+ *  deep is nowhere near.  One case at a time: run together, an edit
+ *  one made moved the epoch for all and hid another's fault.  Before:
+ *  `(spurious spurious spurious )'.
+ */
+static void
+bugs10_interp4(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-interp4.st");
+    char        batch[1024];
+    char        command[2048];
+    int         status;
+
+    if (write_file(probe,
+        "| c r go done s here k cutter |\n"
+        "c := Object subclass: #Bugs10I4 instanceVariableNames: ''\n"
+        "  classVariableNames: '' poolDictionaries: '' category: 'Bugs10'.\n"
+        "c compile: 'down: n then: aBlock ^n = 0 ifTrue: [aBlock value] "
+        "ifFalse: [(self down: n - 1 then: aBlock) + 0]'\n"
+        "  classified: 'probe' notifying: nil.\n"
+        "c compile: 'rec: n ^n = 0 ifTrue: [0] ifFalse: [1 + (self rec: n - 1)]'\n"
+        "  classified: 'probe' notifying: nil.\n"
+        "r := Array new: 3. go := Semaphore new. done := Semaphore new.\n"
+        "s := Semaphore new.\n"
+        "cutter := [:i :how |\n"
+        " [[c new down: 2000 then: [ | k1 | k1 := thisContext. 1995 "
+        "timesRepeat: [k1 := k1 sender]. how value: thisContext value: k1. 0]]\n"
+        "   on: RecursionDepthExceeded do: [:e | e return: #cutErr].\n"
+        "  go wait.\n"
+        "  r at: i put: ([c new rec: 1500] on: RecursionDepthExceeded do: "
+        "[:e | e return: #spurious]).\n"
+        "  done signal] fork.\n"
+        " (Delay forMilliseconds: 300) wait. go signal. done wait].\n"
+        "cutter value: 1 value: [:ctx :to | ctx swapSender: to].\n"
+        "cutter value: 2 value: [:ctx :to | ctx instVarAt: 1 put: to].\n"
+        "[[c new down: 2000 then: [here := thisContext. s wait.\n"
+        "     r at: 3 put: ([c new rec: 1500] on: RecursionDepthExceeded do: "
+        "[:e | e return: #spurious]). 0]]\n"
+        "   on: RecursionDepthExceeded do: [:e | r at: 3 put: #cutErr].\n"
+        " done signal] fork.\n"
+        "(Delay forMilliseconds: 300) wait.\n"
+        "k := here. 1990 timesRepeat: [k := k sender].\n"
+        "here compareAndSwapSlot: 1 from: here sender to: k.\n"
+        "s signal. done wait.\n"
+        "Smalltalk removeClassNamed: #Bugs10I4.\n"
+        "^r printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 INTERP-4: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    if (write_file(BATCH, batch) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 INTERP-4: could not write the batch\n");
+        unlink(probe);
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_MAX_CALL_DEPTH=3000 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 INTERP-4: could not run the server\n");
+    } else
+        expect(out, "==> '(1500 1500 1500 )'",
+               "Bugs10 INTERP-4 a stack cut by hand is counted from where "
+               "it was cut");
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10081,6 +10167,7 @@ main(void)
     bugs10_interp6();
     bugs10_sched10();
     bugs10_files2_sockets();
+    bugs10_interp4();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
