@@ -1464,8 +1464,13 @@
  *  3910 -> 3913 with Bugs10 KERNA-18: Interval>>first, the element do:
  *  begins with, and St80CollectionTest>>testAnIntervalsFirstIsAnElement
  *  and testKeysSortedSafelySortsKeysOfAnyKind.
+ *
+ *  3913 -> 3912 with Bugs10 KERNA-12: St80NumberTest>>
+ *  testATimeSuffixIsAWholeWord leaves for test_bugs10_lib, because under
+ *  the Pharo profiles, which load Library-Tests too, Pharo's Time
+ *  replaces the readFrom: it checks.
  */
-#define LIB_METHODS             3913
+#define LIB_METHODS             3912
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3834,8 +3839,12 @@ test_sunit(void)
      *  614 -> 616 with Bugs10 KERNA-18's two in St80CollectionTest: an
      *  Interval's first is an element, and keysSortedSafely sorts keys of
      *  any kind.
+     *
+     *  616 -> 615 with Bugs10 KERNA-12: St80NumberTest>>
+     *  testATimeSuffixIsAWholeWord leaves for test_bugs10_lib, as under the
+     *  Pharo profiles Pharo's Time replaces the readFrom: it checks.
      */
-    check_integer("TestCase allTests tests size", 616);
+    check_integer("TestCase allTests tests size", 615);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4696,8 +4705,12 @@ test_browsing(void)
      *  fast arm of Interval>>= comparing firsts, keysSortedSafely's sort
      *  block, Date class>>newDay:month:year: resolving a month name as
      *  readFrom: does, their comments, and the two tests.
+     *
+     *  3672434 -> 3671385 with Bugs10 KERNA-11, KERNA-12 and KERNA-13: the
+     *  Time suffix test leaving St80NumberTest, and the class and text
+     *  assertions leaving St80CollectionTest's two, for test_bugs10_lib.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3672434);
+    check_integer("(SourceFiles at: 1) contents size", 3671385);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26895,6 +26908,62 @@ test_bugs10_lib(void)
                  "on: Error do: [:e | e messageText]",
                  "62");
     evaluate("Object removeSelector: #zzNear. ^nil");
+
+    /*
+     *  KERNA-11.  select:thenCollect:, collect:thenSelect: and flatCollect:
+     *  on a Dictionary raised `key' not understood by a SmallInteger.  The
+     *  first two answer what a Dictionary's collect: answers, a Bag, and
+     *  flatCollect: an OrderedCollection.  St80CollectionTest checks the
+     *  values in every profile; the Bag is this profile's, as under the
+     *  Pharo profiles a Dictionary's collect: keeps the keys, so it is
+     *  checked here.
+     */
+    check_string("((Dictionary new at: 1 put: 2; yourself) "
+                 "select: [:v | true] thenCollect: [:v | v * 2]) printString",
+                 "a Bag(4 )");
+    check_string("((Dictionary new at: 1 put: 2; yourself) "
+                 "collect: [:v | v * 2] thenSelect: [:v | true]) printString",
+                 "a Bag(4 )");
+    check_string("((Dictionary new at: 1 put: #(2 3); yourself) "
+                 "flatCollect: [:v | v]) printString",
+                 "an OrderedCollection(2 3 )");
+
+    /*
+     *  KERNA-12.  Time class>>readFrom: took the first letter of any word
+     *  beginning with a or p as the suffix, so `1:02 pizza' read as 1:02 pm
+     *  leaving `izza'.  The suffix is a whole word, a, am, p or pm; another
+     *  a- or p-word is left to read, the stream where the digits ended, and
+     *  a word beginning with any other letter is refused as before.
+     *  Checked here and not in St80NumberTest, where it was first written,
+     *  because every profile loads Library-Tests and under the Pharo
+     *  profiles Pharo's Time, whose readFrom: refuses trailing text,
+     *  replaces this one.
+     */
+    check_string("(#('1:02 pizza' '1:02 and' '1:02 pm' '1:02 PM rest' '8AM' '8p' "
+                 "'12:00:00 pm') collect: [:t | | s | s := t readStream. "
+                 "(Time readFrom: s) asSeconds printString, s upToEnd]) printString",
+                 "('3720 pizza' '3720 and' '46920' '46920 rest' '28800' '72000' "
+                 "'43200' )");
+    check_string("[Time readFromString: '1:02 xyz'] on: Error do: [:e | e messageText]",
+                 "not a time: '1:02 xyz'");
+
+    /*
+     *  KERNA-13.  A missing key, value or element, and a detect: that
+     *  finds nothing, were plain Errors.  They are NotFound, with the
+     *  collection and 1983's words.  St80CollectionTest checks the class
+     *  in every profile; the texts are this profile's, as Pharo's
+     *  KeyNotFound names the key, so they are checked here.
+     */
+    check_boolean("| d | d := Dictionary new at: 1 put: 2; yourself. "
+                  "^([d at: 9] on: NotFound do: [:e | e collection]) == d", 1);
+    check_string("| d | d := Dictionary new at: 1 put: 2; yourself. "
+                 "^(#(#at: #removeKey: #associationAt: #keyAtValue:) collect: [:s | "
+                 "[d perform: s with: 9] on: NotFound do: [:e | e messageText]]) printString",
+                 "('key not found' 'key not found' 'key not found' 'value not found' )");
+    check_string("[#(1 2) asOrderedCollection remove: 7] on: NotFound do: [:e | e messageText]",
+                 "element not found");
+    check_string("[#(1 2) detect: [:x | x > 5]] on: NotFound do: [:e | e messageText]",
+                 "Object is not in the collection.");
 
     /*
      *  KERNA-18.  Date newDay:month:year: resolved a month name with

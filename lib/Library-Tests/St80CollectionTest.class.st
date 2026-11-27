@@ -845,13 +845,15 @@ St80CollectionTest >> testTheCombinedFormsWorkOnADictionary [
 	"select:thenCollect:, collect:thenSelect: and flatCollect: rebuilt
 	 their answer with `self species withAll:' from what do: yields, which
 	 for a Dictionary is its values, so all three raised `key' not
-	 understood by a SmallInteger (Bugs10 KERNA-11).  The first two answer
-	 what collect: answers, a Bag; flatCollect: an OrderedCollection, as
-	 Pharo's Dictionary does."
+	 understood by a SmallInteger (Bugs10 KERNA-11).  They answer the
+	 values asked for, flatCollect: in an OrderedCollection, as Pharo's
+	 Dictionary does.  Which class holds the other two is the profile's --
+	 a Bag here, as collect: answers, a Dictionary under the Pharo
+	 profiles, whose collect: keeps the keys -- so test_image checks the
+	 Bag."
 	| d |
 	d := Dictionary new at: 1 put: 2; at: 3 put: 4; yourself.
 	self assert: (d select: [:v | v > 2] thenCollect: [:v | v * 10]) asArray equals: #(40).
-	self assert: (d select: [:v | true] thenCollect: [:v | v]) class equals: Bag.
 	self assert: (d collect: [:v | v * 10] thenSelect: [:v | v > 25]) asArray equals: #(40).
 	self assert: (d reject: [:v | v > 2] thenCollect: [:v | v * 10]) asArray equals: #(20).
 	d := Dictionary new at: 1 put: #(2 3); yourself.
@@ -883,7 +885,9 @@ St80CollectionTest >> testAMissingKeyOrElementIsNotFound [
 	 Errors, so `on: NotFound do:' -- the handler NotFound was added for
 	 -- never ran, and the only way to catch a failed lookup and nothing
 	 else was to match its text (Bugs10 KERNA-13).  Each is a NotFound,
-	 which is an Error, with 1983's text."
+	 which is an Error.  The texts and the collection are each profile's
+	 own -- Pharo's KeyNotFound names the key -- so test_image checks the
+	 st2026 profile's, which are 1983's."
 	| d |
 	d := Dictionary new at: 1 put: 2; yourself.
 	self should: [d at: 9] raise: NotFound.
@@ -895,11 +899,6 @@ St80CollectionTest >> testAMissingKeyOrElementIsNotFound [
 	self should: [#(1 2) asOrderedCollection remove: 7] raise: NotFound.
 	self should: [#(1 2) asSet remove: 7] raise: NotFound.
 	self should: [#(1 2) asBag remove: 7] raise: NotFound.
-	self assert: ([d at: 9] on: NotFound do: [:e | e collection]) == d.
-	self assert: ([d at: 9] on: Error do: [:e | e messageText]) equals: 'key not found'.
-	self assert: ([d keyAtValue: 9] on: Error do: [:e | e messageText]) equals: 'value not found'.
-	self assert: ([#(1 2) asOrderedCollection remove: 7] on: Error do: [:e | e messageText])
-		equals: 'element not found'.
 	self assert: (d at: 9 ifAbsent: [#absent]) equals: #absent.
 	self should: [#(1 2 3) at: 9] raise: SubscriptOutOfBounds
 ]

@@ -535,9 +535,15 @@
 # the element do: begins with, and keysSortedSafely sorts keys of any kind.
 # Every profile loads Library-Tests, so every row moved by two.
 #
+# St80NumberTest loses KERNA-12's testATimeSuffixIsAWholeWord (Bugs10
+# KERNA-12) to test_image: every profile loads Library-Tests, and under the
+# Pharo profiles Pharo's Time, whose readFrom: refuses trailing text,
+# replaces the one it checks, so it failed in four rows.  Every row moved
+# down by one.
+#
 # profile               run  passed
-st2026                  616  616
-pharo-announcements     681  681
-pharo-time              1241 1241
-pharo-weak              3277 3277
-pharo-collections       2355 2355
+st2026                  615  615
+pharo-announcements     680  680
+pharo-time              1240 1240
+pharo-weak              3276 3276
+pharo-collections       2354 2354
