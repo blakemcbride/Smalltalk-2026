@@ -7284,6 +7284,108 @@ bugs9_om2(void)
 }
 
 /*
+ *  Bugs10 KERNB-5.  Under the pharo-collections and pharo-weak profiles a
+ *  method removal ended in Pharo's `self copyFrom: copy', atomic on
+ *  Pharo's VM and here a Smalltalk loop storing a field at a time, so a
+ *  lookup on another worker read the selectors of one layout beside the
+ *  methods of the other: a selector nobody was removing ran another's
+ *  method, or was not understood.  lib/Collections-Compat finishes the
+ *  removal with become: now, as 1983's MethodDictionary does.  One
+ *  process removes a random one of 22 methods and puts it back for three
+ *  seconds; three others perform all 22 and count an answer that is
+ *  another method's, and a doesNotUnderstand: for a selector that was
+ *  not the one being removed.  Before: thousands of each.
+ */
+static void
+bugs10_kernb5(void)
+{
+    static char out[65536];
+    const char *image = fixture("bugs10-kernb5.im");
+    const char *setup = fixture("bugs10-kernb5-setup.st");
+    const char *race = fixture("bugs10-kernb5-race.st");
+    char        command[2048];
+    char        batch[2048];
+    char        changes[1024];
+    int         status;
+
+    snprintf(command, sizeof command,
+             "%s -bootstrap -profile profiles/pharo-collections.profile "
+             "-startup \"$(cat %s)\" -o %s 2>&1", st2026, STARTUP, image);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-5: cannot build the pharo-collections "
+               "image (exit %d)\n", status);
+        return;
+    }
+    if (write_file(setup,
+            "| c | c := Object subclass: #Kernb5Probe instanceVariableNames: '' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+            "1 to: 22 do: [:i | c compile: 'k', i printString, ' ^', "
+            "i printString classified: 'x'].\n"
+            "c compile: 'doesNotUnderstand: aMessage ^#dnu' classified: 'x'.\n"
+            "Smalltalk at: #Kernb5State put: (Array with: false with: 0 with: 0).\n"
+            "^c selectors size\n") != 0
+     || write_file(race,
+            "| st sels meths wrong spurious done lock t0 r |\n"
+            "st := Kernb5State. done := Semaphore new. lock := Mutex new.\n"
+            "wrong := 0. spurious := 0.\n"
+            "sels := (1 to: 22) collect: [:i | ('k', i printString) asSymbol].\n"
+            "meths := sels collect: [:s | Kernb5Probe compiledMethodAt: s].\n"
+            "1 to: 3 do: [:w | [ | o myWrong mySpur |\n"
+            "  o := Kernb5Probe new. myWrong := 0. mySpur := 0.\n"
+            "  [st at: 1] whileFalse: [1 to: 22 do: [:i | | s1 r1 res |\n"
+            "    s1 := st at: 2. r1 := st at: 3.\n"
+            "    res := o perform: (sels at: i).\n"
+            "    res = i ifFalse: [res == #dnu\n"
+            "      ifTrue: [(s1 = (st at: 2) and: [r1 ~= i]) ifTrue: [mySpur := mySpur + 1]]\n"
+            "      ifFalse: [myWrong := myWrong + 1]]]].\n"
+            "  lock critical: [wrong := wrong + myWrong. spurious := spurious + mySpur].\n"
+            "  done signal] fork].\n"
+            "r := 99. t0 := Time millisecondClockValue.\n"
+            "[Time millisecondClockValue - t0 < 3000] whileTrue: [ | i |\n"
+            "  r := (r * 1103515245 + 12345) \\\\ 2147483648.\n"
+            "  i := 1 + (r // 65536 \\\\ 22).\n"
+            "  st at: 3 put: i. st at: 2 put: (st at: 2) + 1.\n"
+            "  Kernb5Probe removeSelector: (sels at: i).\n"
+            "  Kernb5Probe addSelector: (sels at: i) withMethod: (meths at: i).\n"
+            "  st at: 2 put: (st at: 2) + 1. st at: 3 put: 0].\n"
+            "st at: 1 put: true. 3 timesRepeat: [done wait].\n"
+            "^{wrong. spurious. (1 to: 22) allSatisfy: [:i | "
+            "(Kernb5Probe new perform: (sels at: i)) = i]}\n") != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-5: cannot write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             setup, race);
+    if (write_file(BATCH, batch) != 0)
+        return;
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s "
+             "-serve %s -workers 4 \"$(cat %s)\" 2>&1", st2026, image, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-5: could not run the server\n");
+    } else {
+        expect(out, "contentsOfEntireFile ==> 23",
+               "Bugs10 KERNB-5 the probe class has its 23 methods");
+        expect(out, "==> (0 0 true )",
+               "Bugs10 KERNB-5 a lookup never sees half a removal");
+    }
+    snprintf(changes, sizeof changes, "%s.changes", image);
+    unlink(changes);
+    unlink(image);
+    unlink(setup);
+    unlink(race);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -8482,6 +8584,7 @@ main(void)
     bugs8_om1();
     bugs8_om16();
     bugs9_om2();
+    bugs10_kernb5();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

@@ -17,4 +17,9 @@ repository's, naming the package for the loader.
 
 ## Local edits
 
-None.
+None to the file here.  `lib/Collections-Compat/MethodDictionary.extension.st`,
+loaded after it, replaces `removeKey:ifAbsent:`, `rehash`, `compact` and
+`removeAll`: each ends here in `become:` where Pharo's ends in
+`self copyFrom:`, which is one primitive on Pharo's VM and a field at a time
+on this one, so that a lookup on another worker read half of each layout
+(Bugs10 KERNB-5).
