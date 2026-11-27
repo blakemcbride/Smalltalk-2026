@@ -10,6 +10,7 @@
 #include "compiler.h"
 #include "source.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,11 +22,29 @@
  *  every global 3000, and the compiler reuses a literal slot for an
  *  identical value, so a method of seventy distinct Symbols surveyed as a
  *  method of one literal and the 63-literal ceiling, which the bootstrap
- *  then refused it for, was never reached here (Bugs6 COMP-16).  Now a
- *  Symbol or a global is interned by its text, as the image interns them,
- *  and everything else -- a String, a Float, a LargeInteger, an Array --
- *  is a fresh value every time, as every one is a fresh object in the
- *  bootstrap.  Characters are by value, as the image's are.
+ *  then refused it for, was never reached here (Bugs6 COMP-16).  A Symbol
+ *  or a global is interned by its text, as the image interns them, and
+ *  Characters are by value, as the image's are.
+ *
+ *  Everything else -- a String, a Float, a LargeInteger, an Array, a
+ *  ByteArray -- is interned by its class and its contents, per method.
+ *  Bugs6 COMP-16 made each a fresh value every time, which was what the
+ *  compiler then did: every literal it read was a new object and only
+ *  identical ones shared a slot.  Bugs08 KERNB-3 taught the compiler to
+ *  merge literals of one class with equal contents (same_literal in
+ *  compiler.c), as 1983's LiteralDictionary and Pharo do, and the survey
+ *  went on counting each as new -- so a method naming one String seventy
+ *  times, which the bootstrap compiles to two literals, was reported here
+ *  as `more than 63 literals referenced; split this method', and -syntax
+ *  exited 1 (Bugs10 COMP-11).  The key carries a letter for the class, so
+ *  that 'a' and #a, or 3 and 3.0, stay two literals as same_literal keeps
+ *  them, and an Array's key is its elements' stand-ins, which are equal
+ *  exactly when the elements are.  Per method, because merging is within
+ *  one method's frame, and a table that lived for the whole survey would
+ *  be searched across every literal of a Pharo intake.  A LargeInteger
+ *  read from digits is keyed by its radix and digits, so one written two
+ *  ways (16rFFFFFFFFFFFFFFFFFF and its decimal) counts twice here where
+ *  the compiler merges it -- the error on the side of refusing.
  */
 static unsigned
 intern_name(st_survey_names *names, const char *text)
@@ -69,20 +88,93 @@ fresh_value(void *u)
     st_survey  *s = (st_survey *) u;
 
     s->fresh += 2;
-    return (st_oop) (100000000u + s->fresh);
+    return (st_oop) (200000000u + s->fresh);
+}
+
+/*
+ *  The stand-in for the literal whose class letter and contents are
+ *  `key'; see above.  The key is built in a buffer the caller may grow,
+ *  so a long String is keyed by all of it.
+ */
+static st_oop
+literal_value(void *u, const char *key)
+{
+    return (st_oop) (100000000u
+                     + 2 * intern_name(&((st_survey *) u)->literals, key));
+}
+
+/*  A key of `letter' and then `n' bytes as hexadecimal pairs.  */
+static st_oop
+literal_of_bytes(void *u, char letter, const uint8_t *bytes, size_t n)
+{
+    static const char   hex[] = "0123456789abcdef";
+    char               *key = (char *) malloc(2 * n + 2);
+    st_oop              value;
+    size_t              i;
+
+    if (!key)
+        return fresh_value(u);
+    key[0] = letter;
+    for (i = 0; i < n; ++i) {
+        key[1 + 2 * i] = hex[bytes[i] >> 4];
+        key[2 + 2 * i] = hex[bytes[i] & 15];
+    }
+    key[1 + 2 * n] = '\0';
+    value = literal_value(u, key);
+    free(key);
+    return value;
 }
 
 static st_oop syn_symbol(const char *t, void *u)
 { return (st_oop) (10000 + 2 * intern_name(&((st_survey *) u)->symbols, t)); }
-static st_oop syn_string(const char *t, void *u) { (void) t; return fresh_value(u); }
-static st_oop syn_float(double v, void *u)       { (void) v; return fresh_value(u); }
-static st_oop syn_large(int64_t v, void *u)      { (void) v; return fresh_value(u); }
-static st_oop syn_large_digits(const char *d, unsigned r, int n, void *u)
-{ (void) d; (void) r; (void) n; return fresh_value(u); }
-static st_oop syn_array(st_oop *e, unsigned n, void *u)
-{ (void) e; (void) n; return fresh_value(u); }
+
+static st_oop
+syn_string(const char *t, void *u)
+{
+    return literal_of_bytes(u, 'S', (const uint8_t *) t, strlen(t));
+}
+
+static st_oop
+syn_float(double v, void *u)
+{
+    uint8_t bits[sizeof v];
+
+    memcpy(bits, &v, sizeof v);
+    return literal_of_bytes(u, 'F', bits, sizeof bits);
+}
+
+static st_oop
+syn_large(int64_t v, void *u)
+{
+    char    key[32];
+
+    snprintf(key, sizeof key, "L%lld", (long long) v);
+    return literal_value(u, key);
+}
+
+static st_oop
+syn_large_digits(const char *d, unsigned r, int n, void *u)
+{
+    size_t  len = strlen(d);
+    char   *key = (char *) malloc(len + 32);
+    st_oop  value;
+
+    if (!key)
+        return fresh_value(u);
+    snprintf(key, len + 32, "D%u:%d:%s", r, n, d);
+    value = literal_value(u, key);
+    free(key);
+    return value;
+}
+
+static st_oop
+syn_array(st_oop *e, unsigned n, void *u)
+{
+    return literal_of_bytes(u, 'A', (const uint8_t *) e, (size_t) n * sizeof *e);
+}
+
 static st_oop syn_byte_array(const uint8_t *b, unsigned n, void *u)
-{ (void) b; (void) n; return fresh_value(u); }
+{ return literal_of_bytes(u, 'B', b, n); }
 static st_oop syn_method_state(st_oop pragmas, void *u)
 { (void) pragmas; return fresh_value(u); }
 static st_oop syn_character(unsigned c, void *u)
@@ -120,6 +212,7 @@ SURVEY_free(st_survey *s)
 
     free_names(&s->symbols);
     free_names(&s->globals);
+    free_names(&s->literals);
     for (i = 0; i < s->class_count; ++i) {
         free(s->classes[i].name);
         free(s->classes[i].superclass);
@@ -364,6 +457,8 @@ survey_method(const char *class_name, int class_side, const char *category,
     (void) category;
     (void) lines;
 
+    /*  Literals merge within one method only (Bugs10 COMP-11).  */
+    free_names(&s->literals);
     memset(&ctx, 0, sizeof ctx);
     ctx.instance_variable_count = instance_variables_of(s, class_name, class_side,
                                                         ivars, 256);

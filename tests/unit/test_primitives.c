@@ -776,6 +776,60 @@ test_bugs8l_bb9(void)
 }
 #endif
 
+/*
+ *  Bugs10 COMP-11.  The compiler merges literals of one class with equal
+ *  contents (Bugs08 KERNB-3), and the survey -- st2026 -syntax -- went on
+ *  counting each String, Float, LargeInteger, Array and ByteArray as a
+ *  new literal, so a method naming one of them seventy times, which the
+ *  bootstrap compiles to two literals, was reported `more than 63
+ *  literals referenced'.  Five such methods compile now, and two that
+ *  really do hold 64 different literals -- one of Strings that are each
+ *  some other String's text as a Symbol, one of Integers and their Floats
+ *  -- are still refused, because a String is not its Symbol and 3 is not
+ *  3.0.  Before: `0 compiled, 7 failed'.
+ */
+static void
+test_bugs10_comp11(void)
+{
+    st_survey   s;
+    char        text[16384];
+    size_t      n;
+    unsigned    i;
+    static const char *const repeated[] = {
+        "'same'", "2.5", "123456789012345678901234567890", "#(1 $a 'b' #(2.5))",
+        "#[1 2 3]"
+    };
+
+    n = (size_t) snprintf(text, sizeof text,
+                          "Class { #name : 'SvA', #superclass : 'Object' }\n");
+    for (i = 0; i < sizeof repeated / sizeof repeated[0]; ++i) {
+        unsigned    k;
+
+        n += (size_t) snprintf(text + n, sizeof text - n,
+                               "SvA >> many%u [ ^{", i);
+        for (k = 0; k < 70; ++k)
+            n += (size_t) snprintf(text + n, sizeof text - n, "%s. ",
+                                   repeated[i]);
+        n += (size_t) snprintf(text + n, sizeof text - n, "nil} ]\n");
+    }
+    n += (size_t) snprintf(text + n, sizeof text - n, "SvA >> mixed [ ^{");
+    for (i = 0; i < 32; ++i)
+        n += (size_t) snprintf(text + n, sizeof text - n, "'s%u'. #s%u. ",
+                               i, i);
+    n += (size_t) snprintf(text + n, sizeof text - n, "nil} ]\n");
+    n += (size_t) snprintf(text + n, sizeof text - n, "SvA >> numbers [ ^{");
+    for (i = 0; i < 32; ++i)
+        n += (size_t) snprintf(text + n, sizeof text - n, "%u. %u.0. ",
+                               i + 10, i + 10);
+    snprintf(text + n, sizeof text - n, "nil} ]\n");
+
+    if (!survey_text(&s, "comp11.class.st", text))
+        return;
+    CHECK_EQ_INT((int) s.methods, 7);
+    CHECK_EQ_INT((int) s.failed, 2);
+    SURVEY_free(&s);
+}
+
 int
 main(void)
 {
@@ -796,6 +850,7 @@ main(void)
     test_a_named_primitive_is_not_just_117();
     test_class_side_methods_are_labelled();
     test_the_1983_library();
+    test_bugs10_comp11();
 
     return ST_TEST_END();
 }

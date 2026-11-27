@@ -85,7 +85,8 @@ typedef struct {
 
     st_survey_names     symbols;        /*  see above  */
     st_survey_names     globals;
-    unsigned            fresh;          /*  one more each String, Float, ...  */
+    st_survey_names     literals;       /*  this method's, by contents  */
+    unsigned            fresh;          /*  one more each method state  */
     int                 dialect;        /*  ST_DIALECT_*, or -1: by the file's format  */
     st_survey_class    *classes;        /*  every class the source defined  */
     unsigned            class_count;
