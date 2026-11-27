@@ -117,6 +117,12 @@ m critical: [ queue add: x. m signalAll ].
 \ct{waitUntil:} re-tests its condition after every wake, which is the correct
 discipline and saves you from writing the loop wrong.
 
+An exception signalled into a waiting process---a timeout, say---is raised
+once the waiter holds the monitor again, wherever in the wait it lands,
+including while a woken waiter queues to take the monitor back. A handler
+inside the \ct{critical:} therefore runs holding the monitor, and one the
+exception resumes returns from the wait as from a wakeup.
+
 Reentrant means that a \ct{critical:} sent from inside another on the same
 monitor, by the same process, goes one level deeper rather than waiting for
 itself; the monitor is released when the outermost block ends, however it

@@ -737,7 +737,12 @@ the lock; a handler outside unwinds through `critical:`, which lets go. An
 exception the handler resumes comes back as a wakeup with nothing changed,
 which `waitUntil:` tests and waits again. Raised without the monitor, a
 handler inside the section ran the rest of it beside the next process to
-enter.
+enter. The wait is the whole of it, the take-back included (Bugs10
+KERNB-3): a waiter a `signalAll` has woken waits for the lock for as long
+as the signaller stays inside, and an exception that lands then is
+raised once the waiter has the monitor back. Only the wait for the wakeup
+was guarded, and a timeout landing in the take-back reached a handler
+inside the section beside the signaller.
 A terminator runs its victim's unwind blocks, and one that re-enters a
 Monitor the victim holds is let in as the victim would be (Bugs09
 KERNB-4): `Monitor>>critical:` takes an owner whose stack the active

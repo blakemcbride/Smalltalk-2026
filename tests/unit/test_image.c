@@ -4325,8 +4325,11 @@ test_browsing(void)
      *  isHeldByActiveProcess counting a terminator running the owner's
      *  cleanup, waitForChange and waitForChangeWithin: refusing it with a
      *  sentence, and the comments that say why.
+     *
+     *  3568970 -> 3570524 with Bugs10 KERNB-3: Monitor's two waits taking
+     *  the monitor back inside their guarded region, and why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3568970);
+    check_integer("(SourceFiles at: 1) contents size", 3570524);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25875,6 +25878,39 @@ test_bugs10_lib(void)
                  "(Delay forMilliseconds: 50) wait. r add: got. "
                  "^r asArray printString",
                  "(true true free true free )");
+
+    /*
+     *  KERNB-3.  A waiter that a signalAll has woken waits in Mutex>>
+     *  waitFor: to take the monitor back for as long as the signaller
+     *  stays inside, and waitForChange's handler covered only the wait
+     *  before it: an exception signalled into it there reached the
+     *  handler inside the section without the monitor, beside the
+     *  signaller, and the rest of the section ran without it too.  The
+     *  take-back is guarded with the wait now, and the handler finishes
+     *  it.  Each round: the handler's held, the signaller leaving, the
+     *  section's held after the handler; for waitUntil: and
+     *  waitUntil:within:.  Before: (false released signallerLeaves false
+     *  false released signallerLeaves false ).
+     */
+    check_string("| m w h r hgate ready run | r := OrderedCollection new. "
+                 "run := [:waitBlock | m := Monitor new. hgate := Semaphore new. "
+                 "  ready := false. "
+                 "  w := [m critical: [waitBlock on: ZeroDivide do: [:e | "
+                 "      r add: m isHeldByActiveProcess. e return: nil]. "
+                 "    r add: m isHeldByActiveProcess]] fork. "
+                 "  (Delay forMilliseconds: 50) wait. "
+                 "  h := [m critical: [ready := true. m signalAll. hgate wait. "
+                 "    r add: #signallerLeaves]] fork. "
+                 "  (Delay forMilliseconds: 50) wait. "
+                 "  w signalException: ZeroDivide new. "
+                 "  (Delay forMilliseconds: 50) wait. "
+                 "  r add: #released. hgate signal. "
+                 "  (Delay forMilliseconds: 100) wait]. "
+                 "run value: [m waitUntil: [ready]]. "
+                 "run value: [m waitUntil: [ready] within: 5000]. "
+                 "^r asArray printString",
+                 "(released signallerLeaves true true released signallerLeaves"
+                 " true true )");
 
     test_dialect = saved;
 }

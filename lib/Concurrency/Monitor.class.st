@@ -137,7 +137,7 @@ Monitor >> waitForChange [
 	 its victim's lock, which the victim's own critical: lets go of as
 	 the unwind leaves it, and a terminator that released it and took it
 	 back would hold the lock of a process that is gone."
-	| me mine savedDepth back abandoned |
+	| me mine savedDepth back abandoned woken |
 	self isHeldByActiveProcess ifFalse: [
 		^Error new signal: 'waitForChange must be sent from inside critical:'].
 	me := Processor activeProcess.
@@ -179,29 +179,49 @@ Monitor >> waitForChange [
 	 given up before the monitor is taken back, as an unwound waiter
 	 gives it up, and the curtailing below has nothing left to give.  A
 	 terminate is not an exception: it unwinds straight out, or lets the
-	 section finish, and the claim goes as before."
-	back := abandoned := false.
+	 section finish, and the claim goes as before.
+
+	 And the take-back is inside the guarded region, not after it
+	 (Bugs10 KERNB-3).  A waiter is in `mine wait' only until a signal
+	 chooses it; from then until it has the monitor again it waits in
+	 Mutex>>waitFor:, for as long as the signaller and everyone queued
+	 ahead stay inside -- every woken waiter passes through that state,
+	 and with signalAll all of them at once.  An exception signalled
+	 into it there was raised with no handler of this method in force: a
+	 handler inside the section ran beside the process that held the
+	 monitor (at 101 ms, held=false, while the signaller stayed in until
+	 151), and so did the rest of the section after it.  Now the handler
+	 finishes the take-back -- the acquire the exception cut short, or
+	 none if the stop found the mutex already handed over and recorded
+	 it -- and keeps the claim, since the wakeup was this waiter's and
+	 it is used: resumed, this returns as that wakeup; unwound, the
+	 curtailing passes it on.  Once the mutex is held again a
+	 signalException: is put off to the end of the section, and the
+	 stopIfDeferred below raises it there, holding the monitor."
+	back := abandoned := woken := false.
 	[waiters addLast: mine.
 	 savedDepth := depth.
 	 depth := 0.
 	 owner := nil.
 	 mutex release.
 	 [me stopIfDeferred.
-	  mine wait]
+	  mine wait.
+	  woken := true.
+	  mutex acquire.
+	  owner := me.
+	  depth := savedDepth.
+	  back := true]
 		on: Exception
 		do: [:e |
 			back ifFalse: [
-				self abandonWait: mine of: me.
-				abandoned := true.
-				mutex acquire.
+				woken ifFalse: [
+					self abandonWait: mine of: me.
+					abandoned := true].
+				mutex owner == me ifFalse: [mutex acquire].
 				owner := me.
 				depth := savedDepth.
 				back := true].
 			e outer].
-	 back ifFalse: [
-		mutex acquire.
-		owner := me.
-		depth := savedDepth].
 	 me stopIfDeferred]
 		ifCurtailed: [abandoned ifFalse: [self abandonWait: mine of: me]]
 ]
@@ -223,7 +243,7 @@ Monitor >> waitForChangeWithin: milliseconds [
 	 Semaphore nobody will wait on again.  The Delay is retired on the way
 	 out whichever way the wait ends, which is nothing if it has fired.
 	 No longer than Delay maximumMilliseconds, which is six days."
-	| me mine savedDepth timer signalled back abandoned |
+	| me mine savedDepth timer signalled back abandoned woken |
 	self isHeldByActiveProcess ifFalse: [
 		^Error new signal: 'waitForChangeWithin: must be sent from inside critical:'].
 	me := Processor activeProcess.
@@ -242,8 +262,11 @@ Monitor >> waitForChangeWithin: milliseconds [
 
 	 And an exception raised in the wait is raised holding the monitor,
 	 as in waitForChange (Bugs09 KERNB-1); resumed, this answers false,
-	 as a wait that no signal ended."
-	back := abandoned := false.
+	 as a wait that no signal ended.  The take-back is guarded with the
+	 wait, as in waitForChange (Bugs10 KERNB-3), and an exception that
+	 lands in it keeps the claim: the wake, by a signal or the timer, was
+	 this waiter's, and resumed, this answers which it was."
+	back := abandoned := woken := false.
 	[waiters addLast: mine.
 	 savedDepth := depth.
 	 depth := 0.
@@ -251,23 +274,26 @@ Monitor >> waitForChangeWithin: milliseconds [
 	 mutex release.
 	 [me stopIfDeferred.
 	  timer schedule.
-	  mine wait]
+	  mine wait.
+	  woken := true.
+	  timer retire.
+	  mutex acquire.
+	  owner := me.
+	  depth := savedDepth.
+	  back := true]
 		on: Exception
 		do: [:e |
 			back ifFalse: [
 				timer retire.
-				self abandonWait: mine of: me.
-				abandoned := true.
-				mutex acquire.
+				woken ifFalse: [
+					self abandonWait: mine of: me.
+					abandoned := true].
+				mutex owner == me ifFalse: [mutex acquire].
 				owner := me.
 				depth := savedDepth.
 				back := true].
 			e outer].
 	 timer retire.
-	 back ifFalse: [
-		mutex acquire.
-		owner := me.
-		depth := savedDepth].
 	 me stopIfDeferred]
 		ifCurtailed: [timer retire. abandoned ifFalse: [self abandonWait: mine of: me]].
 	abandoned ifTrue: [^false].
