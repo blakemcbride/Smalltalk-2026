@@ -22004,10 +22004,23 @@ test_bugs8l_5b(void)
           && bugs8n_output_has(dir, "closed 1");
         ++st_test_checks;
         if (!ok) {
+            char    from[600];
+            char    to[600];
+
+            /*
+             *  The later checks of this function write out.txt again, so
+             *  the FAIL line pointed at another check's output: this one
+             *  failed once in a full `make test' with the machine loaded
+             *  and passed 18 times alone, and what it had printed was
+             *  gone.  Its output is kept under a name of its own.
+             */
+            snprintf(from, sizeof from, "%s/out.txt", dir);
+            snprintf(to, sizeof to, "%s/out-eval.txt", dir);
+            (void) rename(from, to);
             ++st_test_failures;
             keep = 1;
             printf("  FAIL FILES-9: an -eval whose answer could not be"
-                   " written should exit 1 (output in %s/out.txt)\n", dir);
+                   " written should exit 1 (output in %s)\n", to);
         }
     }
 
