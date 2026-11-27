@@ -185,6 +185,56 @@ Scanner >> xBinary [
 ]
 
 { #category : '*Compiler-Fixes' }
+Scanner >> xLetter [
+	"A word or a keyword: a letter, then letters and digits, and a colon
+	 after them if there is one.
+
+	 1983's took a period followed by a letter or a binary character as
+	 part of the word -- `Allow embedded period in selectors' -- so `a.b'
+	 was the one identifier #'a.b' and `self foo.self bar' sent the unary
+	 selector #'foo.self'.  No selector or variable of the library has a
+	 period in it, and every other reader of this language takes the
+	 period for what it is everywhere else: the C compiler, which compiles
+	 every method and every doIt that has no context, Pharo, and the
+	 closure dialect's grammar all read `a.b' as the two statements `a. b'.
+	 Where 1983's Parser is still the compiler -- the Debugger's do-its in
+	 a context, the Browser's format and explain -- the same text meant
+	 something else, silently: a print-it of `{a.b}' in the Debugger
+	 answered `(nil)', an Array of an undeclared global #'a.b' that the
+	 compile had just added to Undeclared, where the method's own `{a.b}'
+	 answered `(10 20)'; `x := a.b := 3' lost the statement `a' it ended;
+	 and format rewrote `^{a.b}' as a one-element Array.  A refusal is the
+	 accepted cost of two compilers; a different answer is not (Bugs10
+	 COMP-8).  So a period always ends a word here, as in src/compiler/
+	 lexer.c.
+
+	 And a colon followed by `=' is not taken into the word, which is the
+	 same file's other rule: `a:=5' is `a := 5', where 1983 read the
+	 keyword `a:' before scanToken could see the `:=' and refused the
+	 statement with `Nothing more expected'.  No argument begins with `=',
+	 so no keyword is lost.  The rest is 1983's."
+
+	| type |
+	buffer reset.
+	[type := typeTable at: hereChar asciiValue.
+	type == #xLetter or: [type == #xDigit]]
+		whileTrue:
+			["open code step for speed"
+			buffer nextPut: hereChar.
+			hereChar := aheadChar.
+			source atEnd
+				ifTrue: [aheadChar := EndChar "doit"]
+				ifFalse: [aheadChar := source next]].
+	(type == #colon and: [aheadChar ~= $=])
+		ifTrue:
+			[buffer nextPut: self step.
+			tokenType := #keyword]
+		ifFalse:
+			[tokenType := #word].
+	token := buffer contents
+]
+
+{ #category : '*Compiler-Fixes' }
 Scanner >> scanFieldNames: stringOrArray [
 	"The names in stringOrArray -- a class definition's instance
 	 variables, class variables or pools -- as an Array of Strings.  An

@@ -1342,8 +1342,11 @@
  *  3834 -> 3836 with Bugs10 SCHED-8: ProcessorScheduler>>highestPriority:,
  *  which refuses to change the number of levels, and >>anyProcessesAbove:,
  *  which answers the right way round and counts live processes only.
+ *
+ *  3836 -> 3837 with Bugs10 COMP-8: Scanner>>xLetter, which ends a word
+ *  at a period and before `:='.
  */
-#define LIB_METHODS             3836
+#define LIB_METHODS             3837
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4364,8 +4367,11 @@ test_browsing(void)
      *  3579272 -> 3581242 with Bugs10 SCHED-8: ProcessorScheduler>>
      *  highestPriority:, refusing, and >>anyProcessesAbove:, the right
      *  way round, with the comments that say why.
+     *
+     *  3581242 -> 3583354 with Bugs10 COMP-8: Scanner>>xLetter without
+     *  1983's embedded period, and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3581242);
+    check_integer("(SourceFiles at: 1) contents size", 3583354);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26133,6 +26139,30 @@ test_bugs10_lib(void)
         }
     }
 #endif
+
+    /*
+     *  COMP-8.  1983's Scanner took a period followed by a letter as part
+     *  of the word, so where its Parser is still the compiler -- a do-it in
+     *  a context, as the Debugger makes, and the Browser's format -- `a.b'
+     *  was one undeclared global #'a.b': `{a.b}' answered (nil), `x :=
+     *  a.b := 3' answered 3, the name went into Undeclared, and format
+     *  wrote a one-element Array.  `a:=5' was refused, `a:' read as a
+     *  keyword.  A period ends a word now, and a colon before `=' is not
+     *  taken into it, as in the C lexer.  Before: ((nil ) 3 true refused
+     *  false ).
+     */
+    check_string("| c r | c := Object subclass: #Bugs10Comp8 instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs10-Probe'. "
+                 "c compile: 'run: text | a b x ctx | a := 10. b := 20. x := 0. "
+                 "ctx := thisContext. ^[Compiler new evaluate: text in: ctx to: self "
+                 "notifying: nil ifFail: [#failed]] on: Error do: [:e | e return: #refused]' "
+                 "classified: 'x'. r := OrderedCollection new. "
+                 "r add: (c new run: '{a.b}'); add: (c new run: 'x := a.b := 3. x'); "
+                 "add: (Undeclared includesKey: #'a.b'); add: (c new run: 'a:=5. a'); "
+                 "add: ((Compiler new format: 'm | a b | a := 1.b := 2. ^{a.b}' in: c "
+                 "notifying: nil) includesSubstring: 'Array new: 2'). "
+                 "c removeFromSystem. ^r asArray printString",
+                 "((10 20 ) 10 false 5 true )");
 
     test_dialect = saved;
 }
