@@ -440,3 +440,24 @@ St80NumberTest >> testLogOfALargePowerOfTenIsWhole [
 	self assert: (2 raisedTo: 1100) log equals: 331.1329952303793.
 	self assert: ((10 raisedTo: 500) / 7) log equals: 499.15490195998575
 ]
+
+{ #category : 'bugs10' }
+St80NumberTest >> testATimeSuffixIsAWholeWord [
+	"Time readFrom: took the first letter of any word beginning with a or
+	 p as the suffix, so `1:02 pizza' read as 1:02 pm leaving `izza'
+	 (Bugs10 KERNA-12).  The suffix is a, am, p or pm with no letter after
+	 it; another word beginning with a or p is left to read."
+	| read |
+	read := [:text | | s t |
+		s := text readStream.
+		t := Time readFrom: s.
+		Array with: t asSeconds with: s upToEnd].
+	self assert: (read value: '1:02 pizza') equals: #(3720 ' pizza').
+	self assert: (read value: '1:02 and') equals: #(3720 ' and').
+	self assert: (read value: '1:02 pm') equals: #(46920 '').
+	self assert: (read value: '1:02 PM rest') equals: #(46920 ' rest').
+	self assert: (read value: '8AM') equals: #(28800 '').
+	self assert: (read value: '8p') equals: #(72000 '').
+	self assert: (read value: '12:00:00 pm') equals: #(43200 '').
+	self should: [Time readFromString: '1:02 xyz'] raise: Error
+]

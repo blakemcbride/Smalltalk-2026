@@ -1446,8 +1446,14 @@
  *  3895 -> 3897 with Bugs10 KERNA-11: Dictionary>>flatCollect:, which
  *  answers an OrderedCollection, and St80CollectionTest>>
  *  testTheCombinedFormsWorkOnADictionary.
+ *
+ *  3897 -> 3904 with Bugs10 KERNA-12: Text>><, <=, > and >=, which
+ *  compare as its String, and St80CollectionTest>>
+ *  testIfNotEmptyAnswersAnEmptyReceiver, St80NumberTest>>
+ *  testATimeSuffixIsAWholeWord and St80TextTest>>
+ *  testATextComparesAsItsString.
  */
-#define LIB_METHODS             3897
+#define LIB_METHODS             3904
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3801,8 +3807,13 @@ test_sunit(void)
      *
      *  608 -> 609 with Bugs10 KERNA-11: St80CollectionTest>>
      *  testTheCombinedFormsWorkOnADictionary.
+     *
+     *  609 -> 612 with Bugs10 KERNA-12's three: St80CollectionTest>>
+     *  testIfNotEmptyAnswersAnEmptyReceiver, St80NumberTest>>
+     *  testATimeSuffixIsAWholeWord and St80TextTest>>
+     *  testATextComparesAsItsString.
      */
-    check_integer("TestCase allTests tests size", 609);
+    check_integer("TestCase allTests tests size", 612);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4648,8 +4659,12 @@ test_browsing(void)
      *  3656635 -> 3659124 with Bugs10 KERNA-11: select:thenCollect: and
      *  collect:thenSelect: written as their two sends, Dictionary>>
      *  flatCollect:, and the test.
+     *
+     *  3659124 -> 3662926 with Bugs10 KERNA-12: ifNotEmpty: answering the
+     *  empty receiver, Time class>>readFrom: taking a whole-word suffix,
+     *  Text's four comparisons, their comments, and the three tests.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3659124);
+    check_integer("(SourceFiles at: 1) contents size", 3662926);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

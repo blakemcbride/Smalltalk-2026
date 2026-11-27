@@ -291,3 +291,19 @@ St80TextTest >> testNoSymbolIsMadeOutsideTheTable [
 	self assert: #abc copy == #abc.
 	self assert: (#abc , 'd') equals: 'abcd'
 ]
+
+{ #category : 'bugs10' }
+St80TextTest >> testATextComparesAsItsString [
+	"A String compared with a Text, and a Text had no <, <=, > or >=, so
+	 a sort over Strings and Texts failed or not by which side the Text
+	 landed (Bugs10 KERNA-12)."
+	self assert: 'abc' < 'abd' asText.
+	self assert: 'abc' asText < 'abd'.
+	self assert: 'abc' asText <= 'abc'.
+	self assert: 'abd' asText > 'abc' asText.
+	self deny: 'abc' asText >= 'abd'.
+	self should: ['abc' asText < 3] raise: Error.
+	self assert: ({'b' asText. 'a'. 'c' asText} asSortedCollection asArray
+			collect: [:x | x asString])
+		equals: #('a' 'b' 'c')
+]

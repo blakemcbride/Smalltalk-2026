@@ -512,9 +512,14 @@
 # and an OrderedCollection rather than raising.  Every profile loads
 # Library-Tests, so every row moved by one.
 #
+# St80CollectionTest, St80NumberTest and St80TextTest add one each with
+# Bugs10 KERNA-12: ifNotEmpty: answers an empty receiver, a Time's suffix is
+# a whole word, and a Text compares with <, <=, > and >= as its String does.
+# Every profile loads Library-Tests, so every row moved by three.
+#
 # profile               run  passed
-st2026                  609  609
-pharo-announcements     674  674
-pharo-time              1233 1233
-pharo-weak              3270 3270
-pharo-collections       2348 2348
+st2026                  612  612
+pharo-announcements     677  677
+pharo-time              1236 1236
+pharo-weak              3273 3273
+pharo-collections       2351 2351

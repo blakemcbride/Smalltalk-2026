@@ -116,8 +116,18 @@ Time class >> readFrom: aStream [
 	 reader that turns every mistake into a valid time hides the mistake,
 	 so the hour, the minute and the second are each checked against the
 	 clock, a suffix has to be am or pm, and text with no hour at all is
-	 refused -- in one error, which quotes the text."
-	| hour minute second suffix |
+	 refused -- in one error, which quotes the text.
+
+	 The suffix is a word -- a, am, p or pm, in either case, with no
+	 letter after it.  The reader took the first letter of any word that
+	 began with a or p and an m if one came next, so `1:02 pizza' read as
+	 1:02 pm and left `izza', and `1:02 and' as 1:02 am leaving `nd'
+	 (Bugs10 KERNA-12).  A word that begins with a or p and is not a
+	 suffix is not this Time's: the Time ends before it, and the stream is
+	 left where the digits ended, so `1:02 pizza' is 1:02 with ` pizza'
+	 still to read.  A word beginning with any other letter is refused, as
+	 it was."
+	| hour minute second suffix letter afterDigits |
 	aStream skipSeparators.
 	(aStream atEnd not and: [aStream peek isDigit])
 		ifFalse: [^self notATime: aStream].
@@ -140,12 +150,16 @@ Time class >> readFrom: aStream [
 					ifFalse: [^self notATime: aStream].
 				[aStream atEnd not and: [aStream peek isDigit]]
 					whileTrue: [aStream next]]]].
+	afterDigits := aStream position.
 	aStream skipSeparators.
 	suffix := nil.
 	(aStream atEnd not and: [aStream peek isLetter]) ifTrue: [
-		suffix := aStream next asLowercase.
-		(suffix = $a or: [suffix = $p]) ifFalse: [^self notATime: aStream].
-		(aStream peekFor: $m) ifFalse: [aStream peekFor: $M]].
+		letter := aStream next asLowercase.
+		(letter = $a or: [letter = $p]) ifFalse: [^self notATime: aStream].
+		(aStream peekFor: $m) ifFalse: [aStream peekFor: $M].
+		(aStream atEnd not and: [aStream peek isLetter])
+			ifTrue: [aStream position: afterDigits]
+			ifFalse: [suffix := letter]].
 	suffix notNil ifTrue: [
 		"A twelve-hour clock: 12 is the first hour of its half, not the
 		 thirteenth, and there is no hour 13 on it at all."

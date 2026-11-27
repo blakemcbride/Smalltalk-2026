@@ -19,6 +19,8 @@ further out (Bugs10 KERNA-1).
 
 select:, reject:, collect:, reverse, copyWith: and copyWithout: keep each
 character's emphasis, as copyFrom:to: does (Bugs10 KERNA-7).
+
+A Text compares with <, <=, > and >= as its String does (Bugs10 KERNA-12).
 "
 Extension { #name : 'Text' }
 
@@ -166,4 +168,35 @@ Text >> collect: aBlock [
 	 select:).  The String's collect: refuses an answer that is not a
 	 Character, as filling a Text one character at a time did."
 	^Text string: (string collect: aBlock) runs: runs deepCopy
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> < aString [
+	"Whether my characters collate before aString's, as a String's would.
+
+	 String>>< and its three siblings accept a Text (Bugs08 KERNA-23), but
+	 a Text had none of the four, so `'abc' < 'abd' asText' was true and
+	 `'abc' asText < 'abd'' not understood: a sort block over values that
+	 were sometimes Strings and sometimes Texts failed or not depending on
+	 which side the Text landed (Bugs10 KERNA-12).  Each is my String's,
+	 refusals included."
+	^string < aString
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> <= aString [
+	"As my String's <=.  See <."
+	^string <= aString
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> > aString [
+	"As my String's >.  See <."
+	^string > aString
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> >= aString [
+	"As my String's >=.  See <."
+	^string >= aString
 ]

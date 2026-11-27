@@ -863,3 +863,16 @@ St80CollectionTest >> testTheCombinedFormsWorkOnADictionary [
 	self assert: ('abc' select: [:c | c ~= $b] thenCollect: [:c | c asUppercase]) equals: 'AC'.
 	self assert: (#(#(1 2) #(3)) flatCollect: [:x | x]) equals: #(1 2 3)
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testIfNotEmptyAnswersAnEmptyReceiver [
+	"ifNotEmpty: answered nil for an empty receiver, where ifEmpty:
+	 answers the receiver when its block is not run, so `(names
+	 ifNotEmpty: [:n | n sorted]) do: [...]' failed for no names (Bugs10
+	 KERNA-12)."
+	self assert: (#() ifNotEmpty: [:c | 1]) equals: #().
+	self assert: ('' ifNotEmpty: [:s | s size]) equals: ''.
+	self assert: (#(9) ifNotEmpty: [:c | c first]) equals: 9.
+	self assert: (#(1) ifEmpty: [7]) equals: #(1).
+	self assert: ((#() ifNotEmpty: [:n | n asSortedCollection asArray]) collect: [:e | e]) equals: #()
+]

@@ -98,8 +98,15 @@ Collection >> ifEmpty: aBlock [
 
 { #category : '*Collections-Protocol' }
 Collection >> ifNotEmpty: aBlock [
+	"What aBlock answers for me, or me when I am empty.
+
+	 This answered nil for an empty receiver, where ifEmpty: beside it
+	 answers the receiver when its block is not run, as Pharo has both:
+	 `(names ifNotEmpty: [:n | n sorted]) do: [...]', the idiom the pair
+	 exists for, was a doesNotUnderstand on nil for an empty names
+	 (Bugs10 KERNA-12)."
 	^self isEmpty
-		ifTrue: [nil]
+		ifTrue: [self]
 		ifFalse: [aBlock cull: self]
 ]
 
