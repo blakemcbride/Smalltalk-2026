@@ -216,3 +216,37 @@ JSONArrayTest >> testAnEnumerationMayTouchTheArray [
 	self assert: seen asArray equals: #(1 2).
 	self assert: array size equals: 4
 ]
+
+{ #category : 'tests - locking' }
+JSONArrayTest >> testAnIndexOutsideNamesTheSizeItWasRefusedAgainst [
+	"Every refusal of an index names the size it was refused against, read
+	 under the lock that refused it (Bugs10 KERNA-19), and the ifAbsent:
+	 forms still answer their block's value, or the object given."
+
+	| array message |
+	message := [:block | [block value. nil] on: JSONError do: [:e | e messageText]].
+	array := JSONParser parse: '[1,"a",true]'.
+	self assert: (message value: [array at: 4])
+		equals: 'index 4 is outside an array of 3 elements'.
+	self assert: (message value: [array at: 0])
+		equals: 'index 0 is outside an array of 3 elements'.
+	self assert: (message value: [array removeAt: 7])
+		equals: 'index 7 is outside an array of 3 elements'.
+	#(#stringAt: #numberAt: #integerAt: #floatAt: #booleanAt: #objectAt: #arrayAt:) do: [:selector |
+		self assert: (message value: [array perform: selector with: 5])
+			equals: 'index 5 is outside an array of 3 elements'].
+	self assert: (message value: [array at: nil])
+		equals: 'index nil is outside an array of 3 elements'.
+	self assert: (message value: [JSONArray new removeFirst])
+		equals: 'index 1 is outside an array of 0 elements'.
+	self assert: (array at: 9 ifAbsent: [#none]) equals: #none.
+	self assert: (array at: 9 ifAbsent: 0) equals: 0.
+	self assert: (array at: #x ifAbsent: [#none]) equals: #none.
+	self assert: (array stringAt: 9 ifAbsent: [#none]) equals: #none.
+	self assert: (array integerAt: 9 ifAbsent: [#none]) equals: #none.
+	self assert: (array floatAt: 9 ifAbsent: [#none]) equals: #none.
+	self assert: (array stringAt: 2) equals: 'a'.
+	self assert: (array integerAt: 1) equals: 1.
+	self assert: (array booleanAt: 3) equals: true.
+	self assert: (array at: 1) equals: 1
+]

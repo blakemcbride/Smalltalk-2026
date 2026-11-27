@@ -1469,8 +1469,13 @@
  *  testATimeSuffixIsAWholeWord leaves for test_bugs10_lib, because under
  *  the Pharo profiles, which load Library-Tests too, Pharo's Time
  *  replaces the readFrom: it checks.
+ *
+ *  3912 -> 3922 with Bugs10 KERNA-19: JSONArray>>at:ifOutside: and the
+ *  seven typed accessors' ifOutside: forms, which hand on the size an
+ *  index was refused against, outOfRange:size:, and JSONArrayTest>>
+ *  testAnIndexOutsideNamesTheSizeItWasRefusedAgainst.
  */
-#define LIB_METHODS             3912
+#define LIB_METHODS             3922
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3843,8 +3848,11 @@ test_sunit(void)
      *  616 -> 615 with Bugs10 KERNA-12: St80NumberTest>>
      *  testATimeSuffixIsAWholeWord leaves for test_bugs10_lib, as under the
      *  Pharo profiles Pharo's Time replaces the readFrom: it checks.
+     *
+     *  615 -> 616 with Bugs10 KERNA-19's JSONArrayTest>>
+     *  testAnIndexOutsideNamesTheSizeItWasRefusedAgainst.
      */
-    check_integer("TestCase allTests tests size", 615);
+    check_integer("TestCase allTests tests size", 616);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4709,8 +4717,13 @@ test_browsing(void)
      *  3672434 -> 3671385 with Bugs10 KERNA-11, KERNA-12 and KERNA-13: the
      *  Time suffix test leaving St80NumberTest, and the class and text
      *  assertions leaving St80CollectionTest's two, for test_bugs10_lib.
+     *
+     *  3671385 -> 3675428 with Bugs10 KERNA-19: JSONArray's refusals
+     *  reading the size under the lock that refused (at:ifOutside:, the
+     *  typed accessors' ifOutside: forms, outOfRange:size:), their
+     *  comments, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3671385);
+    check_integer("(SourceFiles at: 1) contents size", 3675428);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

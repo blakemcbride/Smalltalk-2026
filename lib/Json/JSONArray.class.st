@@ -90,27 +90,47 @@ JSONArray >> at: anIndex [
 	"The value at that index.
 
 	 The bounds check and the read are one critical section -- which is what
-	 at:ifAbsent: already does -- because as two of them the array could
-	 shrink in between and turn a checked index into an unchecked one."
+	 at:ifOutside: does -- because as two of them the array could shrink in
+	 between and turn a checked index into an unchecked one.  The size the
+	 refusal names is read in that section too (Bugs10 KERNA-19; see
+	 at:ifOutside:)."
 
-	^self at: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self at: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing' }
 JSONArray >> at: anIndex ifAbsent: aBlock [
-	"The value at that index, or the block's answer.
+	"The value at that index, or the block's answer."
+
+	^self at: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> at: anIndex ifOutside: aBlock [
+	"The value at that index, or aBlock's answer to the size I had when the
+	 index was found outside me.
 
 	 My own Mutex stands in for `not there', so that the block runs outside
 	 the lock; a Mutex is not a JSON value and so cannot be one of my
-	 elements.  See JSONObject>>at:ifAbsent:."
+	 elements.  See JSONObject>>at:ifAbsent:.
 
-	| found |
-	anIndex isInteger ifFalse: [^aBlock value].
+	 The size is read in the critical section that refused the index.
+	 at: and the typed accessors refused in at:ifAbsent: and then asked
+	 `self size' for the message, a second critical section, and on real
+	 workers another process can add in between: a shared array refused
+	 `removeFirst' with `index 1 is outside an array of 2 elements', a
+	 size the index fits, in two runs of three of eight workers adding and
+	 removing (Bugs10 KERNA-19).  The refusal was right when it was made;
+	 the size it named was not the one it was made on.  A non-Integer
+	 index is outside any size, and the block has my size as it is."
+
+	| found seen |
+	anIndex isInteger ifFalse: [^aBlock value: self size].
 	found := mutex critical: [
 		(anIndex between: 1 and: elements size)
 			ifTrue: [elements at: anIndex]
-			ifFalse: [mutex]].
-	found == mutex ifTrue: [^aBlock value].
+			ifFalse: [seen := elements size. mutex]].
+	found == mutex ifTrue: [^aBlock value: seen].
 	^found
 ]
 
@@ -202,15 +222,17 @@ JSONArray >> removeAt: anIndex [
 
 	 The bounds check is here rather than left to the collection so that
 	 the error names the JSONArray and the index, under the lock and
-	 without an exception crossing it."
+	 without an exception crossing it.  The size it names is the one the
+	 check saw, read in the same critical section (Bugs10 KERNA-19; see
+	 at:ifOutside:)."
 
-	| found |
+	| found seen |
 	anIndex isInteger ifFalse: [^self outOfRange: anIndex].
 	found := mutex critical: [
 		(anIndex between: 1 and: elements size)
-			ifFalse: [mutex]
+			ifFalse: [seen := elements size. mutex]
 			ifTrue: [elements removeIndex: anIndex]].
-	found == mutex ifTrue: [^self outOfRange: anIndex].
+	found == mutex ifTrue: [^self outOfRange: anIndex size: seen].
 	^found
 ]
 
@@ -320,13 +342,18 @@ JSONArray >> inject: aValue into: aBlock [
 
 { #category : 'accessing values' }
 JSONArray >> stringAt: anIndex [
-	^self stringAt: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self stringAt: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing values' }
 JSONArray >> stringAt: anIndex ifAbsent: aBlock [
+	^self stringAt: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> stringAt: anIndex ifOutside: aBlock [
 	| value |
-	value := self at: anIndex ifAbsent: [^aBlock value].
+	value := self at: anIndex ifOutside: [:seen | ^aBlock value: seen].
 	value isNil ifTrue: [^nil].
 	value isString ifTrue: [^value].
 	^self wrongType: 'a string' at: anIndex was: value
@@ -334,13 +361,18 @@ JSONArray >> stringAt: anIndex ifAbsent: aBlock [
 
 { #category : 'accessing values' }
 JSONArray >> numberAt: anIndex [
-	^self numberAt: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self numberAt: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing values' }
 JSONArray >> numberAt: anIndex ifAbsent: aBlock [
+	^self numberAt: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> numberAt: anIndex ifOutside: aBlock [
 	| value |
-	value := self at: anIndex ifAbsent: [^aBlock value].
+	value := self at: anIndex ifOutside: [:seen | ^aBlock value: seen].
 	value isNil ifTrue: [^nil].
 	value isNumber ifTrue: [^value].
 	^self wrongType: 'a number' at: anIndex was: value
@@ -348,16 +380,21 @@ JSONArray >> numberAt: anIndex ifAbsent: aBlock [
 
 { #category : 'accessing values' }
 JSONArray >> integerAt: anIndex [
-	^self integerAt: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self integerAt: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing values' }
 JSONArray >> integerAt: anIndex ifAbsent: aBlock [
+	^self integerAt: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> integerAt: anIndex ifOutside: aBlock [
 	"Whole numbers written with a point answer as Integers, for the reason
 	 given in JSONObject>>integerAt:ifAbsent:."
 
 	| value |
-	value := self numberAt: anIndex ifAbsent: [^aBlock value].
+	value := self numberAt: anIndex ifOutside: [:seen | ^aBlock value: seen].
 	value isNil ifTrue: [^nil].
 	value isInteger ifTrue: [^value].
 	value = value truncated ifTrue: [^value truncated].
@@ -366,26 +403,36 @@ JSONArray >> integerAt: anIndex ifAbsent: aBlock [
 
 { #category : 'accessing values' }
 JSONArray >> floatAt: anIndex [
-	^self floatAt: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self floatAt: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing values' }
 JSONArray >> floatAt: anIndex ifAbsent: aBlock [
+	^self floatAt: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> floatAt: anIndex ifOutside: aBlock [
 	| value |
-	value := self numberAt: anIndex ifAbsent: [^aBlock value].
+	value := self numberAt: anIndex ifOutside: [:seen | ^aBlock value: seen].
 	value isNil ifTrue: [^nil].
 	^value asFloat
 ]
 
 { #category : 'accessing values' }
 JSONArray >> booleanAt: anIndex [
-	^self booleanAt: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self booleanAt: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing values' }
 JSONArray >> booleanAt: anIndex ifAbsent: aBlock [
+	^self booleanAt: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> booleanAt: anIndex ifOutside: aBlock [
 	| value |
-	value := self at: anIndex ifAbsent: [^aBlock value].
+	value := self at: anIndex ifOutside: [:seen | ^aBlock value: seen].
 	value isNil ifTrue: [^nil].
 	(value == true or: [value == false]) ifTrue: [^value].
 	^self wrongType: 'a boolean' at: anIndex was: value
@@ -393,13 +440,18 @@ JSONArray >> booleanAt: anIndex ifAbsent: aBlock [
 
 { #category : 'accessing values' }
 JSONArray >> objectAt: anIndex [
-	^self objectAt: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self objectAt: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing values' }
 JSONArray >> objectAt: anIndex ifAbsent: aBlock [
+	^self objectAt: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> objectAt: anIndex ifOutside: aBlock [
 	| value |
-	value := self at: anIndex ifAbsent: [^aBlock value].
+	value := self at: anIndex ifOutside: [:seen | ^aBlock value: seen].
 	value isNil ifTrue: [^nil].
 	(value isKindOf: JSONObject) ifTrue: [^value].
 	^self wrongType: 'an object' at: anIndex was: value
@@ -407,13 +459,18 @@ JSONArray >> objectAt: anIndex ifAbsent: aBlock [
 
 { #category : 'accessing values' }
 JSONArray >> arrayAt: anIndex [
-	^self arrayAt: anIndex ifAbsent: [self outOfRange: anIndex]
+	^self arrayAt: anIndex ifOutside: [:seen | self outOfRange: anIndex size: seen]
 ]
 
 { #category : 'accessing values' }
 JSONArray >> arrayAt: anIndex ifAbsent: aBlock [
+	^self arrayAt: anIndex ifOutside: [:seen | aBlock value]
+]
+
+{ #category : 'private' }
+JSONArray >> arrayAt: anIndex ifOutside: aBlock [
 	| value |
-	value := self at: anIndex ifAbsent: [^aBlock value].
+	value := self at: anIndex ifOutside: [:seen | ^aBlock value: seen].
 	value isNil ifTrue: [^nil].
 	(value isKindOf: JSONArray) ifTrue: [^value].
 	^self wrongType: 'an array' at: anIndex was: value
@@ -495,8 +552,19 @@ JSONArray >> errorEmpty [
 
 { #category : 'private' }
 JSONArray >> outOfRange: anIndex [
+	"For an index refused for what it is, not for my size: not an Integer,
+	 or below 1."
+
+	^self outOfRange: anIndex size: self size
+]
+
+{ #category : 'private' }
+JSONArray >> outOfRange: anIndex size: aSize [
+	"aSize is the size the index was refused against, read under the lock
+	 that refused it (Bugs10 KERNA-19; see at:ifOutside:)."
+
 	^JSONError signal: 'index ', anIndex printString,
-		' is outside an array of ', self size printString, ' elements'
+		' is outside an array of ', aSize printString, ' elements'
 ]
 
 { #category : 'private' }

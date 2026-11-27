@@ -541,9 +541,13 @@
 # replaces the one it checks, so it failed in four rows.  Every row moved
 # down by one.
 #
+# JSONArrayTest adds one with Bugs10 KERNA-19: an index outside names the
+# size it was refused against.  Every profile loads Json-Tests through
+# st2026, so every row moved by one.
+#
 # profile               run  passed
-st2026                  615  615
-pharo-announcements     680  680
-pharo-time              1240 1240
-pharo-weak              3276 3276
-pharo-collections       2354 2354
+st2026                  616  616
+pharo-announcements     681  681
+pharo-time              1241 1241
+pharo-weak              3277 3277
+pharo-collections       2355 2355

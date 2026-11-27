@@ -8138,6 +8138,44 @@ bugs10_kernb12_cvar(void)
 }
 
 /*
+ *  Bugs10 KERNA-19.  A shared JSONArray refusing an index for its size
+ *  found the index outside in one critical section and asked `self size'
+ *  for the message in a second, later one, so with another worker adding
+ *  in between the refusal named a size the index fits: `index 1 is
+ *  outside an array of 2 elements'.  The size is read in the section
+ *  that refused.  Eight workers: two adding 3,000 Strings each, slowly,
+ *  and six refusing through removeFirst, at: 1 and stringAt: 1 on the
+ *  array they keep empty until the two are done.  Every refusal names 0
+ *  elements; the library before named another size in 5,219 of 5,950,
+ *  and 5,262 of 6,024.
+ */
+static void
+bugs10_kerna19(void)
+{
+    bugs7_probe("bugs10-kerna19.st",
+        "| a done finished refused wrong lock |\n"
+        "a := JSONArray new. done := Semaphore new. finished := 0.\n"
+        "refused := 0. wrong := 0. lock := Mutex new.\n"
+        "1 to: 8 do: [:p | [| r w | r := 0. w := 0.\n"
+        "  p <= 2\n"
+        "    ifTrue: [1 to: 3000 do: [:i | a add: i printString.\n"
+        "        1 to: 300 do: [:j | j * j]].\n"
+        "      lock critical: [finished := finished + 1]]\n"
+        "    ifFalse: [[finished < 2] whileTrue: [#(1 2 3) do: [:k |\n"
+        "      [k = 1 ifTrue: [a removeFirst]. k = 2 ifTrue: [a at: 1].\n"
+        "       k = 3 ifTrue: [a stringAt: 1]]\n"
+        "        on: JSONError do: [:e | r := r + 1.\n"
+        "          e messageText = 'index 1 is outside an array of 0 elements'\n"
+        "            ifFalse: [w := w + 1]]]]].\n"
+        "  lock critical: [refused := refused + r. wrong := wrong + w].\n"
+        "  done signal] fork].\n"
+        "8 timesRepeat: [done wait].\n"
+        "^Array with: refused > 0 with: wrong\n",
+        8, "==> (true 0 )",
+        "Bugs10 KERNA-19 a JSONArray's refusal names the size it was refused against");
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -10402,6 +10440,7 @@ main(void)
     bugs10_files10();
     bugs10_files11();
     bugs10_kernb12_cvar();
+    bugs10_kerna19();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();
