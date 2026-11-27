@@ -1325,8 +1325,11 @@
  *
  *  3828 -> 3829 with Bugs10 KERNA-3: St80CollectionTest>>
  *  testSumOfABlockAddsEveryElement.
+ *
+ *  3829 -> 3830 with Bugs10 KERNA-15: St80CollectionTest>>
+ *  testAnIdentitySetKeepsNilThroughRemovals.
  */
-#define LIB_METHODS             3829
+#define LIB_METHODS             3830
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3628,8 +3631,12 @@ test_sunit(void)
      *  588 -> 589 with Bugs10 KERNA-3's one in St80CollectionTest: sum:
      *  adds the block's value over every element of a Set, an
      *  IdentitySet, a String and a ByteArray.
+     *
+     *  589 -> 590 with Bugs10 KERNA-15's one in St80CollectionTest: an
+     *  IdentitySet holding nil still finds it after other elements are
+     *  removed.
      */
-    check_integer("TestCase allTests tests size", 589);
+    check_integer("TestCase allTests tests size", 590);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4309,8 +4316,12 @@ test_browsing(void)
      *
      *  3563080 -> 3564867 with Bugs10 KERNA-3: Collection>>sum: walking
      *  the receiver and its comment, and St80CollectionTest's test.
+     *
+     *  3564867 -> 3567150 with Bugs10 KERNA-15: IdentitySet>>
+     *  findElementOrNil: hashing a CollectionElement by what it encloses,
+     *  its comment, and St80CollectionTest's test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3564867);
+    check_integer("(SourceFiles at: 1) contents size", 3567150);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

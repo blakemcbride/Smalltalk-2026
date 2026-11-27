@@ -736,3 +736,41 @@ St80CollectionTest >> testSumOfABlockAddsEveryElement [
 	self assert: (#(1 2 3) sum: [:e | e * e]) equals: 14.
 	self should: [#() sum: [:e | 1]] raise: Error
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testAnIdentitySetKeepsNilThroughRemovals [
+	"nil is stored as a CollectionElement, and the remove: of another
+	 element re-homed the rest of its cluster by each slot's contents --
+	 for nil the wrapper, hashed by its own identity rather than nil's --
+	 so the wrapper moved out of nil's reach: includes: nil was false,
+	 remove: nil ran the absent block and add: nil stored a second one, in
+	 90 of 200 small sets (Bugs10 KERNA-15).  Set, which hashes through
+	 the wrapper, is the control."
+	| s bad |
+	s := IdentitySet new.
+	s add: nil.
+	1 to: 5 do: [:i | s add: i].
+	1 to: 5 do: [:i | s remove: i].
+	self assert: s size equals: 1.
+	self assert: (s includes: nil).
+	s add: nil.
+	self assert: s asArray equals: #(nil).
+	self assert: (s remove: nil ifAbsent: [#absent]) isNil.
+	self assert: s isEmpty.
+	bad := 0.
+	1 to: 200 do: [:k | | t |
+		t := IdentitySet new.
+		t add: nil.
+		1 to: k \\ 7 + 1 do: [:i | t add: i * k].
+		1 to: k \\ 7 + 1 do: [:i | t remove: i * k].
+		(t includes: nil) ifFalse: [bad := bad + 1]].
+	self assert: bad equals: 0.
+	bad := 0.
+	1 to: 200 do: [:k | | t |
+		t := IdentitySet new.
+		t add: nil.
+		1 to: k \\ 7 + 1 do: [:i | t add: Object new].
+		t copy do: [:e | e notNil ifTrue: [t remove: e]].
+		((t includes: nil) and: [t size = 1]) ifFalse: [bad := bad + 1]].
+	self assert: bad equals: 0
+]

@@ -65,8 +65,24 @@ IdentitySet >> findElementOrNil: anObject [
 	 (Bugs3 B33).  An IdentitySet of SmallIntegers has the same
 	 round-number fault as a Set of them, and an identity hash is an
 	 allocation number: sequential, and the better for being spread.
+
+	 And it is the identity hash of what the probe stands for: a
+	 CollectionElement, the wrapper nil is stored as, is hashed by the nil
+	 it encloses.  Every public path hands this method the raw nil, but
+	 1983's fixCollisionsFrom:, re-homing the rest of a cluster after a
+	 remove:, hands it a slot's contents -- the wrapper itself -- and the
+	 wrapper's own identity hash is its allocation number, so it was moved
+	 out of nil's cluster to wherever that number led: from then on
+	 `includes: nil' was false, `remove: nil' ran the absent block and
+	 `add: nil' stored a second nil beside the lost one, in 90 of 200
+	 small sets that held nil and had other elements removed (Bugs10
+	 KERNA-15).  Set is not caught, as its probe hashes with hash, which
+	 the wrapper forwards; this one's became the identity hash with Bugs08
+	 OM-6, which the wrapper rightly does not forward.
 	"
-	hash := anObject identityHash.
+	hash := (anObject class == CollectionElement
+		ifTrue: [anObject enclosedElement]
+		ifFalse: [anObject]) identityHash.
 	index := (((hash + (hash bitShift: -30) bitAnd: 16r3FFFFFFF) * 16r9E3779B1)
 				bitShift: -16) \\ length + 1.
 	[(probe := self basicAt: index) == nil
