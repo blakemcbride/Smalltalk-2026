@@ -4577,8 +4577,12 @@ test_browsing(void)
      *
      *  3636005 -> 3637438 with Bugs10 INTERP-2: ContextPart>>
      *  interpretNextInstructionFor: and why.
+     *
+     *  3637438 -> 3638294 with Bugs10 SCHED-10, comment: Delay class>>
+     *  snapshotClocks's comment says the clock is carried across a
+     *  snapshot by an image of format 8, and what the pair is kept for.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3637438);
+    check_integer("(SourceFiles at: 1) contents size", 3638294);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

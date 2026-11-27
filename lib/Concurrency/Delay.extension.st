@@ -289,12 +289,25 @@ Delay class >> snapshotClocks [
 	 resumptionTime is a reading of, and the wall clock in milliseconds
 	 since 1 January 1901, UTC.
 
-	 The monotonic clock counts from when the MACHINE started, so it means
-	 nothing to the image that resumes a file -- another machine, or the
-	 same one after a reboot.  The wall clock is a fact about the world.
+	 The host's monotonic clock counts from when the MACHINE started, so
+	 on its own it would mean nothing to the image that resumes a file --
+	 another machine, or the same one after a reboot.  It is not on its
+	 own: an image file of format 8 carries this VM's clock and the wall
+	 clock as they stood at the write, and the loader makes the clock read
+	 on from there plus the wall clock's time away, floored at none
+	 (Bugs10 SCHED-10).  So for such a file the shift postSnapshot:
+	 measures with this pair is about nothing -- the few milliseconds
+	 between this reading and the write's, by both clocks alike -- and it
+	 is kept for what it still does: an image of format 6 or 7, which
+	 carries no clock and is loaded with none carried, has every delay
+	 moved from the old machine's clock to this one's, as before; and a
+	 resume on a host whose wall clock is behind the writer's, where the
+	 loader's floor holds the clock and the pair does not, has every delay
+	 moved on by the step back.  The wall clock is a fact about the world.
 	 UTC, not `Time totalSeconds', which 1983 uses and which is corrected
 	 for the local zone: an image saved before a daylight-saving change and
 	 resumed after it would have every pending delay moved by an hour.
+	 (Bugs10 SCHED-10, comment.)
 
 	 Read once, by the run that writes the file, before the write, and
 	 used only by a run that resumes it: there the pair says where both
