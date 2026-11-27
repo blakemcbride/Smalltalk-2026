@@ -4808,8 +4808,12 @@ test_browsing(void)
      *  3691212 -> 3694435 with Bugs10 NET-3: HttpRequest>>isHost:,
      *  refuseWithoutAHost and setTarget: asking it, and the comments that
      *  say why.
+     *
+     *  3694435 -> 3695033 with Bugs10 NET-5: HttpClient>>
+     *  request:url:body:contentType:do: choosing the untimed handshake for
+     *  a nil readTimeout, and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3694435);
+    check_integer("(SourceFiles at: 1) contents size", 3695033);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27998,6 +28002,24 @@ test_bugs10_medium(void)
                  "run value: '/' value: 'x:65535'} printString",
                  "(400 400 400 400 400 400 400 400 400 'Example.com:8080' "
                  "'[::1]:8080' '127.0.0.1' '' 'y:65535' 'x:65535' )");
+
+    /*
+     *  NET-5.  A client given readTimeout: nil, which totalTimeout and
+     *  SocketStream take as no bound, fetched http URLs and failed every
+     *  https one after the connect: the handshake was always the timed
+     *  form, which added nil to the clock.  The peer here accepts, sends
+     *  text that is not TLS and closes, so the handshake fails as a
+     *  network fault.  Before: `Error' (`a UndefinedObject is not a
+     *  Number').  A build without TLS refuses with a NetError too.
+     */
+    check_string("| l r | "
+                 "l := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 5. "
+                 "[[ | s | s := l accept. s send: 'not TLS at all'. "
+                 "(Delay forMilliseconds: 100) wait. s close] ensure: [l close]] fork. "
+                 "r := [(HttpClient new readTimeout: nil; yourself) get: 'https://127.0.0.1:', "
+                 "l localPort printString, '/'. 'fetched'] on: Error do: [:e | "
+                 "(e isKindOf: NetError) ifTrue: ['NetError'] ifFalse: [e class name]]. ^r",
+                 "NetError");
 
     test_dialect = saved;
 }

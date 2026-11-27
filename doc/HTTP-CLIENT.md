@@ -71,7 +71,8 @@ version number* from a peer that does not speak TLS at all. Neither check
 can be turned off, on purpose: a client that can be asked to trust
 anything will one day be asked to. The handshake is bounded by the same
 `readTimeout:` as the reply, since a peer that accepts and then says
-nothing would otherwise hold the process for ever.
+nothing would otherwise hold the process for ever; `readTimeout: nil`
+waits for it, as for the reply, as long as it takes.
 
 OpenSSL is optional in the build the way ODBC is (`Makefile`, `make deps`,
 `NOTLS=1`); a build without it refuses `https` by name, in the same

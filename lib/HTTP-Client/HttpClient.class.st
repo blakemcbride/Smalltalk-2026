@@ -338,7 +338,18 @@ HttpClient >> request: aMethod url: aUrlString body: aStringOrNil contentType: a
 	^[socket := connectTimeout isNil
 		ifTrue: [Socket connectTo: url connectHost port: url port]
 		ifFalse: [Socket connectTo: url connectHost port: url port timeout: connectTimeout].
-	  url isSecure ifTrue: [socket startTls: url host timeout: readTimeout].
+	  "The handshake is waited for as the connect above is: bounded by
+	   readTimeout, or without a bound when it is nil.  It was always
+	   the timed form, which adds the timeout to the clock, so a client
+	   given readTimeout: nil -- a setting totalTimeout and SocketStream
+	   both take as `for as long as it takes' -- fetched every http URL
+	   and failed every https one after the connect with `a
+	   UndefinedObject is not a Number', a plain Error and not the
+	   NetError or TimedOut a failed fetch is (Bugs10 NET-5)."
+	  url isSecure ifTrue: [
+		readTimeout isNil
+			ifTrue: [socket startTls: url host]
+			ifFalse: [socket startTls: url host timeout: readTimeout]].
 	  stream := SocketStream on: socket.
 	  stream readTimeout: readTimeout.
 	  "The request is bounded as the reply is (Bugs08 NET-4): a peer that
