@@ -27419,6 +27419,43 @@ test_bugs10_medium(void)
     }
 #endif
 
+    /*
+     *  FILES-14.  `-bootstrap -o x.im' where x.im.changes cannot be made
+     *  sent the image's FileStream to make it anyway, and printed the
+     *  errors that raised -- an open, two reads, and three messages to
+     *  nil from the half-made stream -- before `wrote x.im' and status 0.
+     *  It is said in one sentence now, and the image keeps its changes in
+     *  memory as before.  x.im.changes is a directory here; the build's
+     *  status, the count of error lines, whether the sentence was said and
+     *  whether the image was written.  Before: `files14: 0 6 silent image'.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[4096];
+
+            snprintf(command, sizeof command,
+                "D=%s/files14; rm -rf \"$D\"; mkdir -p \"$D/x.im.changes\";"
+                " " ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile "
+                PROFILE " -o \"$D/x.im\" >\"$D/b.txt\" 2>&1; a=$?;"
+                " n=$(grep -c 'Error\\|MessageNotUnderstood' \"$D/b.txt\");"
+                " m=silent; grep -q 'x.im.changes cannot be made (Is a"
+                " directory); the image keeps its changes in memory'"
+                " \"$D/b.txt\" && m=said;"
+                " w=none; test -s \"$D/x.im\" && w=image;"
+                " echo \"files14: $a $n $m $w\"", dir);
+            ++st_test_checks;
+            if (!bugs5_sys_output_has(dir, command, "files14: 0 0 said image")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL FILES-14 (Bugs10): a changes file that cannot"
+                       " be made should be said in one sentence (output in"
+                       " %s/out.txt and %s/files14)\n", dir, dir);
+            }
+        }
+    }
+
     test_dialect = saved;
 }
 

@@ -3443,10 +3443,53 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
                 snprintf(changes, sizeof changes, "%s.changes.new", out_path);
                 (void) ST_remove(changes);  /*  a stopped build's  */
             }
-            snprintf(bootstrap_changes_made, sizeof bootstrap_changes_made,
-                     "%s", changes);
-            atexit(unmake_unused_bootstrap_changes);
-            BOOT_set_changes_file(changes);
+            /*
+             *  And a changes file that cannot be made is said here, once,
+             *  in a sentence, and the image's FileStream is not asked to
+             *  make it (Bugs10 FILES-14).  It was asked, and when the path
+             *  was a directory, or a name this process may not create, the
+             *  errors its open raised were printed as they fell -- `open:,
+             *  Is a directory', two `read:', then asFileStream:, file and
+             *  close sent to nil from the half-made stream it answered,
+             *  which went into SourceFiles -- and then `wrote x.im' and
+             *  status 0, with nothing to say the image keeps its changes in
+             *  memory.  It does, which is right: SourceFiles keeps the
+             *  in-memory stream install_sources gave it, and the image
+             *  saves it, as a start of the image does when its changes file
+             *  cannot be written (keep_changes_in_memory_if_unwritable).
+             *  The test is the one that start makes, an open to append
+             *  that creates the file if it is not there; a file it creates
+             *  is this run's, taken away below if no image is written.
+             */
+            {
+                FILE   *probe = NULL;
+                int     reason = 0;
+
+                if (ST_path_kind(changes, NULL) == 1)
+                    reason = EISDIR;
+                else {
+                    errno = 0;
+                    probe = ST_fopen(changes, "ab");
+                    if (!probe)
+                        reason = errno ? errno : EACCES;
+                    else
+                        fclose(probe);
+                }
+                if (reason) {
+                    fprintf(stderr, "st2026: %s cannot be made (%s); the "
+                                    "image keeps its changes in memory, and "
+                                    "saves them with itself\n",
+                            changes, strerror(reason));
+                    changes[0] = '\0';
+                    bootstrap_changes_replaces[0] = '\0';
+                }
+            }
+            if (changes[0]) {
+                snprintf(bootstrap_changes_made,
+                         sizeof bootstrap_changes_made, "%s", changes);
+                atexit(unmake_unused_bootstrap_changes);
+                BOOT_set_changes_file(changes);
+            }
         }
         /*
          *  Its failure is the end of the build (Bugs07 X-12).  It answers
