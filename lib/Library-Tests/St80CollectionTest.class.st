@@ -804,3 +804,38 @@ St80CollectionTest >> testCopyReplaceAllAnswersACopyWhenNothingMatches [
 	self assert: s asString equals: 'hello'.
 	self assert: t asString equals: 'Jello'
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testARunArrayHoldsToItsIndexes [
+	"RunArray's walk over its runs checked nothing, so at: answered the
+	 last run's value for any index past the end and the first run's for
+	 any index below 1, copyFrom:to: past the end built elements that
+	 were not there, new: -1 withAll: made a RunArray of size -1, and a
+	 Text answered an emphasis for character 4000 of three (Bugs10
+	 KERNA-1).  The one place past the end the scanners and the editor
+	 ask about -- just after the last character -- still answers the last
+	 run."
+	| r t |
+	r := RunArray runs: #(1 2) values: #(7 8).
+	self assert: (r at: 1) equals: 7.
+	self assert: (r at: 3) equals: 8.
+	self should: [r at: 4] raise: SubscriptOutOfBounds.
+	self should: [r at: 100] raise: SubscriptOutOfBounds.
+	self should: [r at: 0] raise: SubscriptOutOfBounds.
+	self should: [r at: -5] raise: SubscriptOutOfBounds.
+	self should: [r copyFrom: 3 to: 4] raise: SubscriptOutOfBounds.
+	self should: [r copyFrom: 0 to: 1] raise: SubscriptOutOfBounds.
+	self assert: (r copyFrom: 2 to: 3) asArray equals: #(8 8).
+	self assert: (r copyFrom: 4 to: 3) size equals: 0.
+	self assert: (r runLengthAt: 4) equals: 0.
+	self should: [r runLengthAt: 5] raise: SubscriptOutOfBounds.
+	self should: [RunArray new: -1 withAll: 7] raise: Error.
+	self should: [(RunArray new: 0 withAll: 7) at: 1] raise: SubscriptOutOfBounds.
+	t := 'abcdef' asText emphasizeFrom: 4 to: 6 with: 2; yourself.
+	self assert: (t emphasisAt: 3) equals: 1.
+	self assert: (t emphasisAt: 7) equals: 2.
+	self should: [t emphasisAt: 4000] raise: SubscriptOutOfBounds.
+	self assert: ('' asText emphasisAt: 1) equals: 1.
+	self assert: (t copyReplaceFrom: 7 to: 6 with: 'gh' asText) runs asArray
+		equals: #(1 1 1 2 2 2 1 1)
+]

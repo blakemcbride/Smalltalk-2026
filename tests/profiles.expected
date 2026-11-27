@@ -483,9 +483,15 @@
 # loaders and `#tight-ops' accepted by both.  Every profile loads
 # Tonel-Tests, so every row moved by one.
 #
+# St80CollectionTest adds one with Bugs10 KERNA-1: a RunArray refuses an
+# index outside its elements in at: and copyFrom:to:, and a negative size,
+# and a Text answers the emphasis one past its last character and refuses an
+# index further out.  Every profile loads Library-Tests, so every row moved
+# by one.
+#
 # profile               run  passed
-st2026                  603  603
-pharo-announcements     668  668
-pharo-time              1227 1227
-pharo-weak              3264 3264
-pharo-collections       2342 2342
+st2026                  604  604
+pharo-announcements     669  669
+pharo-time              1228 1228
+pharo-weak              3265 3265
+pharo-collections       2343 2343

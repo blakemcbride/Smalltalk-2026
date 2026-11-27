@@ -13,6 +13,9 @@ anything else, without raising (Bugs07 KERNA-10), and hashes as that String
 does (Bugs10 KERNA-16).
 
 A Text displays as its characters, as a String does (Bugs10 KERNA-6).
+
+emphasisAt: answers for one past the last character and refuses an index
+further out (Bugs10 KERNA-1).
 "
 Extension { #name : 'Text' }
 
@@ -79,4 +82,21 @@ Text >> displayString [
 	 (Bugs6 KERNA-13, Bugs07 KERNA-10), and here too.  The String is mine,
 	 as asString answers it."
 	^string
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> emphasisAt: characterIndex [
+	"Answer the code for characters in the run beginning at characterIndex.
+
+	 1983's sends my runs at:, which answered a value for any index at all,
+	 so `'abc' asText emphasisAt: 4000' was 1 (Bugs10 KERNA-1).  RunArray>>
+	 at: holds to its elements now, but the scanners and the editor ask
+	 for the emphasis one past my last character -- where a line that ends
+	 me begins, and where the cursor stands after the last character typed
+	 -- and that is the last run's.  So this reads the runs through the
+	 walk that tolerates that index and refuses anything further, and an
+	 empty Text answers 1 for any index, as 1983's `null text tolerates
+	 access' has it."
+	self size = 0 ifTrue: [^1].
+	^runs at: characterIndex setRunOffsetAndValue: [:run :offset :value | value]
 ]

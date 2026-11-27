@@ -1420,8 +1420,14 @@
  *  3873 -> 3874 with Bugs10 INTERP-2: ContextPart>>
  *  interpretNextInstructionFor:, which runs the == and class bytecodes
  *  as the interpreter does rather than as sends a class can answer.
+ *
+ *  3874 -> 3879 with Bugs10 KERNA-1: RunArray class>>new:withAll:, which
+ *  refuses a negative size, RunArray>>at: and at:setRunOffsetAndValue:,
+ *  which hold to the elements and to one past each end, Text>>emphasisAt:,
+ *  which reads one past the last character through the walk, and
+ *  St80CollectionTest>>testARunArrayHoldsToItsIndexes.
  */
-#define LIB_METHODS             3874
+#define LIB_METHODS             3879
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3757,8 +3763,11 @@ test_sunit(void)
      *
      *  602 -> 603 with Bugs10 COMP-10: TonelReaderTest>>
      *  testAKeyIsReadAsTheBootstrapReadsIt.
+     *
+     *  603 -> 604 with Bugs10 KERNA-1: St80CollectionTest>>
+     *  testARunArrayHoldsToItsIndexes.
      */
-    check_integer("TestCase allTests tests size", 603);
+    check_integer("TestCase allTests tests size", 604);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4581,8 +4590,13 @@ test_browsing(void)
      *  3637438 -> 3638294 with Bugs10 SCHED-10, comment: Delay class>>
      *  snapshotClocks's comment says the clock is carried across a
      *  snapshot by an image of format 8, and what the pair is kept for.
+     *
+     *  3638294 -> 3644668 with Bugs10 KERNA-1: RunArray's new:withAll:, at:
+     *  and at:setRunOffsetAndValue: and Text>>emphasisAt:, restated with
+     *  their bounds, copyFrom:to:'s check, and the test, with the comments
+     *  that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3638294);
+    check_integer("(SourceFiles at: 1) contents size", 3644668);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -42,10 +42,19 @@ RunArray >> copyFrom: start to: stop [
 	"Answer the runs and values of my elements from start to stop.
 
 	 1983's own, its two blocks now writing the temporaries rather than being
-	 them (Bugs10 COMP-1; see the head of this file)."
+	 them (Bugs10 COMP-1; see the head of this file).
+
+	 A range that is not inside 1..size is refused, as Array refuses it:
+	 the walk below answers for one past each end, so 1983's `copyFrom: 3
+	 to: 4' of three elements answered two, the last one made up, and
+	 `copyFrom: 0 to: 1' two where there is one (Bugs10 KERNA-1).  An empty
+	 range, stop < start, is the empty RunArray wherever it lies, as 1983
+	 has it and copyReplaceFrom:to:with: relies on."
 
 	| run1 offset1 value1 run2 offset2 value2 newRuns |
 	stop < start ifTrue: [^RunArray new].
+	start < 1 ifTrue: [^self errorSubscriptBounds: start].
+	stop > self size ifTrue: [^self errorSubscriptBounds: stop].
 	self at: start setRunOffsetAndValue: [:r :o :v | run1 := r. offset1 := o. value1 := v].
 	self at: stop setRunOffsetAndValue: [:r :o :v | run2 := r. offset2 := o. value2 := v].
 	run1 = run2
