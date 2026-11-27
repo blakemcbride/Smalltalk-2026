@@ -32,7 +32,10 @@ Host header is 400, and so is a request of any version with two: RFC 7230
 section 5.4 requires both refusals, and with two Hosts a Dictionary kept
 the last, which is the one HttpServer>>allowsOrigin: compares the Origin
 against, while a proxy in front may have routed by the first -- two
-parsers disagreeing about which host the request is for.  A target in
+parsers disagreeing about which host the request is for.  A Host whose
+value is not a host -- `x y', `x/y', `localhost:8080, evil', a port
+over 65535 -- is 400 as well, as RFC 9112 section 3.2 says (Bugs10
+NET-3; isHost:).  A target in
 absolute form, `POST http://host:8001/rest HTTP/1.1', is read as the path
 and query after its authority, as section 5.3.2 says a server must, and
 the authority is then the request's Host, as RFC 9112 says an origin
@@ -303,9 +306,69 @@ HttpRequest >> refuseWithoutAHost [
 	 settled, so that each framing refusal keeps the status that names
 	 it, and before a client holding its body back is told to send it.
 	 An empty Host is a Host: the RFC allows one for a target with no
-	 authority."
-	(version ~= 'HTTP/1.0' and: [(headers includesKey: 'host') not])
-		ifTrue: [HttpError status: 400 reason: 'an HTTP/1.1 request must have a Host header']
+	 authority.
+
+	 AND A HOST IS A HOST (Bugs10 NET-3).  Only its presence and its
+	 count were asked, so `Host: x y', `Host: x/y' and `Host:
+	 localhost:8080, evil' were served, and every handler's headerAt:
+	 'host' answered that text -- the last of them exactly what a front
+	 end that joins repeated lines forwards for the two-Host request
+	 refused above, so the refusal was one comma away from not being
+	 one.  RFC 9112 section 3.2 makes the invalid value a 400 as it does
+	 the missing one and the second; see isHost:.  Asked of every
+	 version, since an HTTP/1.0 request's Host reaches the handlers too."
+	| host |
+	host := headers at: 'host' ifAbsent: [nil].
+	host isNil ifTrue: [
+		version ~= 'HTTP/1.0'
+			ifTrue: [HttpError status: 400 reason: 'an HTTP/1.1 request must have a Host header'].
+		^self].
+	(self isHost: host)
+		ifFalse: [HttpError status: 400 reason: 'not a host: ', host printString]
+]
+
+{ #category : 'private - reading' }
+HttpRequest >> isHost: aString [
+	"Whether aString is a Host header's value, or an absolute-form
+	 target's authority: RFC 9112 section 3.2's uri-host [ `:' port ], or
+	 nothing at all, which the RFC allows for a target with no authority.
+
+	 The host is an IP literal in brackets -- hexadecimal digits, colons
+	 and dots, so `[::1]' and `[::ffff:1.2.3.4]' -- or a name of letters,
+	 digits, `-', `.', `_' and `~', RFC 3986's unreserved characters, which
+	 a dotted IPv4 address is one of.  The port is one to five digits and
+	 at most 65535, or there is no colon.  That is narrower than RFC
+	 3986's reg-name, which admits percent escapes and the sub-delims
+	 ! $ & ' ( ) * + , ; = as well, and deliberately: a comma is the separator a
+	 front end joins two Host lines with, the others are no part of any
+	 host name DNS or a hosts file can hold, and a request naming one is
+	 for no host this server is.  Whitespace, a slash, an `@' and every
+	 control character are refused with them (Bugs10 NET-3)."
+	| host rest close colon port |
+	aString isEmpty ifTrue: [^true].
+	aString first = $[
+		ifTrue: [
+			close := aString indexOf: $].
+			close < 3 ifTrue: [^false].
+			host := aString copyFrom: 2 to: close - 1.
+			(host allSatisfy: [:c | c isDigit
+				or: [('abcdefABCDEF:.' includes: c)]]) ifFalse: [^false].
+			rest := aString copyFrom: close + 1 to: aString size]
+		ifFalse: [
+			colon := aString indexOf: $:.
+			host := colon = 0 ifTrue: [aString] ifFalse: [aString copyFrom: 1 to: colon - 1].
+			(host notEmpty and: [host allSatisfy: [:c | | v |
+				v := c asInteger.
+				(v between: 48 and: 57) or: [(v between: 65 and: 90)
+					or: [(v between: 97 and: 122) or: ['-._~' includes: c]]]]])
+				ifFalse: [^false].
+			rest := colon = 0 ifTrue: [''] ifFalse: [aString copyFrom: colon to: aString size]].
+	rest isEmpty ifTrue: [^true].
+	rest first = $: ifFalse: [^false].
+	port := rest copyFrom: 2 to: rest size.
+	^(port size between: 1 and: 5)
+		and: [(port allSatisfy: [:c | c asInteger between: 48 and: 57])
+		and: [port asInteger between: 1 and: 65535]]
 ]
 
 { #category : 'private - reading' }
@@ -384,7 +447,11 @@ HttpRequest >> setTarget: aString [
 		[end <= aString size and: [('/?#' includes: (aString at: end)) not]]
 			whileTrue: [end := end + 1].
 		authority := aString copyFrom: start to: end - 1.
-		(authority isEmpty or: [authority includes: $@])
+		"The authority becomes the request's Host, so it is held to what a
+		 Host is: `http://x:99999999/' was served, with that as every
+		 handler's host (Bugs10 NET-3).  An empty one, or one holding the
+		 userinfo an http URI may not carry, was refused already."
+		(authority isEmpty or: [(self isHost: authority) not])
 			ifTrue: [HttpError status: 400 reason: 'not a request target: ', aString].
 		rest := aString copyFrom: end to: aString size.
 		(rest isEmpty or: [rest first ~= $/]) ifTrue: [rest := '/', rest]].

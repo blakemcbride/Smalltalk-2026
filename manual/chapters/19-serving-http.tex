@@ -178,7 +178,10 @@ name with whitespace in it, a second
 escape in the target are each 400---a proxy in front that divided those bytes
 differently would be a second opinion about where one request ends. An
 HTTP/1.1 request with no \ct{Host}, and any request with two, is 400 as well,
-as RFC 7230 requires; so is a request line that is not three parts with one
+as RFC 7230 requires, and so is a \ct{Host} that is not a host: a name of
+letters, digits, \ct{-}, \ct{.}, \ct{_} and \ctp{\textasciitilde}, or an IP literal in
+brackets, with a port of 1 to 65535 or none, which an absolute-form target's
+authority is held to as well; so is a request line that is not three parts with one
 space between each, a method that is not a token, a version that is not
 \ct{HTTP/} digit \ct{.} digit, and a target that neither begins with
 \ct{/} nor is in absolute form nor is the \ct{*} of \ct{OPTIONS *}. The

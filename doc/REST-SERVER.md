@@ -397,7 +397,12 @@ percent escape in the target — `%zz`, `%2`, a trailing `%` — is 400 as well,
 rather than passed through as the characters that spell it. So is an HTTP/1.1
 request with no `Host`, and a request with two (RFC 7230 §5.4): with two, a
 proxy routing by one and the origin rule reading the other would disagree
-about which host the request is for. So is a request line that is not three
+about which host the request is for. So is a `Host` whose value is not a
+host (RFC 9112 §3.2): the host is a name of letters, digits, `-`, `.`, `_`
+and `~`, or an IP literal in brackets, with a port of 1 to 65535 or none,
+so `x y`, `x/y` and `localhost:8080, evil` — what a front end that joins two
+`Host` lines forwards — are refused, and an absolute-form target's
+authority is held to the same rule. So is a request line that is not three
 parts with one space between each, a method that is not a token (the method
 is kept as sent: `get` is not `GET`), a version that is not `HTTP/` digit `.`
 digit (a major version other than 1 is 505; `HTTP/1.9` is read as

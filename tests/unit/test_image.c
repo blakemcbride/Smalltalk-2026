@@ -1503,8 +1503,12 @@
  *  3937 -> 3938 with Bugs10 NET-2: HttpStaticFileHandler>>
  *  asksWithItsSlash:, which asks the last segment of the path whether it
  *  was asked for with its slash.
+ *
+ *  3938 -> 3939 with Bugs10 NET-3: HttpRequest>>isHost:, which holds a
+ *  Host's value, and an absolute-form target's authority, to what a host
+ *  is.
  */
-#define LIB_METHODS             3938
+#define LIB_METHODS             3939
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4800,8 +4804,12 @@ test_browsing(void)
      *
      *  3689858 -> 3691212 with Bugs10 NET-2: HttpStaticFileHandler>>
      *  asksWithItsSlash:, handle: asking it, and the comments that say why.
+     *
+     *  3691212 -> 3694435 with Bugs10 NET-3: HttpRequest>>isHost:,
+     *  refuseWithoutAHost and setTarget: asking it, and the comments that
+     *  say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3691212);
+    check_integer("(SourceFiles at: 1) contents size", 3694435);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27965,6 +27973,31 @@ test_bugs10_medium(void)
         snprintf(expression, sizeof expression, "rm -rf '%s'", root);
         (void) system(expression);
     }
+
+    /*
+     *  NET-3.  A Host whose value is not a host was served: `x y', `x/y',
+     *  `localhost:8080, evil' (what a front end that joins two Host lines
+     *  forwards), an absolute-form target's `x:99999999', a port of 0, an
+     *  empty port, a `@', an unclosed `[' and a port with a letter in it,
+     *  each the request's Host.  Each is 400; a name with its port, an IP
+     *  literal with one, a dotted address, the empty Host the RFC allows
+     *  and a port of 65535 are kept.  Before: the nine values as given.
+     */
+    check_string("| crlf run | "
+                 "crlf := String with: (Character value: 13) with: (Character value: 10). "
+                 "run := [:t :h | [(HttpRequest fromString: 'GET ', t, ' HTTP/1.1', crlf, "
+                 "'Host: ', h, crlf, crlf) headerAt: 'host'] on: HttpError do: [:e | e status]]. "
+                 "^{run value: '/' value: 'x y'. run value: '/' value: 'x/y'. "
+                 "run value: '/' value: 'localhost:8080, evil'. "
+                 "run value: 'http://x:99999999/hdr' value: 'x'. run value: '/' value: 'x:0'. "
+                 "run value: '/' value: 'x:'. run value: '/' value: 'a@b'. "
+                 "run value: '/' value: '[::1'. run value: '/' value: 'x:8o'. "
+                 "run value: '/' value: 'Example.com:8080'. "
+                 "run value: '/' value: '[::1]:8080'. run value: '/' value: '127.0.0.1'. "
+                 "run value: '/' value: ''. run value: 'http://y:65535/' value: 'x'. "
+                 "run value: '/' value: 'x:65535'} printString",
+                 "(400 400 400 400 400 400 400 400 400 'Example.com:8080' "
+                 "'[::1]:8080' '127.0.0.1' '' 'y:65535' 'x:65535' )");
 
     test_dialect = saved;
 }
