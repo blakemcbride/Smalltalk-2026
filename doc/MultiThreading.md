@@ -153,13 +153,14 @@ and the table never moves. That matters beyond memory: the delay timer and the
 network thread, which no safepoint stops, look objects up and count them while
 the table grows.
 
-One other knob lives in the environment: `ST_IDLE_BACKSTOP_SECONDS`. A worker
-with nothing to run decides that every process is blocked when every worker
-has been idle for ten milliseconds with no delay armed and no socket waited
-on; behind that criterion sits a five-minute backstop, counted only while no
-worker is running Smalltalk, for a pool that flickers in and out of idle
-without ever settling. The variable shortens the backstop so a test can reach
-it; nothing else should set it.
+A worker with nothing to run decides that every process is blocked when every
+worker has been idle for ten milliseconds with no delay armed, no socket waited
+on and no snapshot freezing the pool, and at no other time: there is no clock
+behind that criterion. A five-minute backstop used to sit behind it, with
+`ST_IDLE_BACKSTOP_SECONDS` to shorten it for a test, but once a look that finds
+a worker running Smalltalk started its count again the count could never pass
+the hundred all-idle looks that end the wait first, so it was removed and the
+variable with it (Bugs10 SCHED-4).
 
 The counts beside the table grow with it, through the same function, and that
 is not tidiness: the image loader used to double `st_om_table` until it covered

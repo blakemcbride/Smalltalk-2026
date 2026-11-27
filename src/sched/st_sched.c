@@ -1994,42 +1994,18 @@ SCHED_wake_highest_priority(void)
  */
 #define IDLE_WAIT_SLICE_NS  INT64_C(100000)     /*  0.1 ms  */
 /*
- *  A backstop, not the criterion.  Five minutes is longer than any real
- *  wait and short enough that a wedged run still ends.  Counted only
- *  while nobody is running Smalltalk (see the loop): a worker computing
- *  for six minutes while three others idle is not a wedged run, and the
- *  backstop used to end it as one, at five minutes to the second, with
- *  the verdict's own dump showing a worker still executing -- found under
- *  the thread sanitizer, where a few seconds' test takes long enough.
- *  ST_IDLE_BACKSTOP_SECONDS in the environment shortens it, so that a
- *  test can reach it in seconds; read once, like the table ceiling.
+ *  And nothing behind the criterion (Bugs10 SCHED-4).  There was a
+ *  five-minute backstop, counted in slices, with ST_IDLE_BACKSTOP_SECONDS
+ *  to shorten it for a test; since Bugs6 had every look that finds a
+ *  worker running Smalltalk, a delay armed or a socket waited on start
+ *  the count again -- a worker computing for six minutes while three
+ *  others idled was ended under them as blocked -- the count went on
+ *  only through looks that found every worker idle, and those end the
+ *  wait at the hundredth.  So it never passed 99, against 10,000 slices a
+ *  second asked for: the variable changed nothing, and the test written
+ *  for it could not fail.  The wait ends when the pool is still, when it
+ *  is stopped, or when there is something to run; never by the clock.
  */
-#define IDLE_WAIT_SECONDS   300
-
-/*
- *  Atomic because every idle worker asks, and the first ask on each may
- *  be at the same moment: each computes the same number from the same
- *  text, so whichever store lands is right, but the sanitizer is owed a
- *  word that says so.
- */
-static st_atomic_int    idle_slices;
-
-static unsigned
-idle_wait_slices(void)
-{
-    int     slices = ST_load_relaxed(&idle_slices);
-
-    if (slices == 0) {
-        const char *text = getenv("ST_IDLE_BACKSTOP_SECONDS");
-        long        seconds = text ? strtol(text, NULL, 10) : 0;
-
-        if (seconds < 1)
-            seconds = IDLE_WAIT_SECONDS;
-        slices = (int) (seconds * (1000000000L / IDLE_WAIT_SLICE_NS));
-        ST_store_relaxed(&idle_slices, slices);
-    }
-    return (unsigned) slices;
-}
 /*
  *  How many consecutive looks must agree that every worker is idle.  A
  *  hundred of them is ten milliseconds of a genuinely still system.
@@ -2358,8 +2334,6 @@ SCHED_suspend_active(void)
      *  worker that is waiting for the collector.
      */
     if (next == ST_NIL && WORKER_count() > 1) {
-        unsigned    slice;
-
         unsigned    all_idle = 0;
         int64_t     wait_ns  = IDLE_WAIT_SLICE_NS;
         unsigned    seen;
@@ -2369,7 +2343,7 @@ SCHED_suspend_active(void)
         ST_fetch_add_relaxed(&idle_workers, 1);
         st_vm.idling        = 1;
         st_vm.idle_since_ns = ST_time_monotonic_ns();
-        for (slice = 0; slice < idle_wait_slices(); ++slice) {
+        for (;;) {
             int     fine = idle_hook != NULL;
 
             if (SCHED_stop_requested())
@@ -2389,12 +2363,11 @@ SCHED_suspend_active(void)
             /*
              *  And it has to be true with nothing owed from outside.  A
              *  delay armed, or a socket a process is parked on, is a wait
-             *  somebody else will end: not a deadlock, and not the five-
-             *  minute backstop's business either, so the slice count is
-             *  reset while one is outstanding.  A quiet server -- every
-             *  worker idle, a listener armed, no client yet -- sits here
-             *  counted, and the verdict stays reachable the moment the
-             *  last socket is closed.
+             *  somebody else will end: not a deadlock, so the count of
+             *  confirmations starts again while one is outstanding.  A
+             *  quiet server -- every worker idle, a listener armed, no
+             *  client yet -- sits here, and the verdict stays reachable
+             *  the moment the last socket is closed.
              */
             /*
              *  A freeze is a wait of the same kind: the worker writing
@@ -2403,7 +2376,6 @@ SCHED_suspend_active(void)
              */
             if (waits_pending() || ST_load_relaxed(&frozen)) {
                 all_idle = 0;
-                slice    = 0;
             }  else if (ST_load_seq(&idle_workers) >= (int) WORKER_count()) {
                 fine = 1;               /*  the looks are the point  */
                 if (++all_idle >= ALL_IDLE_CONFIRMATIONS)
@@ -2412,14 +2384,14 @@ SCHED_suspend_active(void)
                 /*
                  *  Somebody is running Smalltalk, and what it does next
                  *  can make anything ready: a wait of the same kind as a
-                 *  delay or a socket, which reset the backstop above, and
-                 *  this one used not to.  One worker computing past five
+                 *  delay or a socket.  One worker computing past five
                  *  minutes -- a long request, a batch under -serve with
                  *  no listener and no Delay -- had the idle workers end
-                 *  the image under it as `every process is blocked'.
+                 *  the image under it as `every process is blocked',
+                 *  when a backstop counted on through it (see
+                 *  ALL_IDLE_CONFIRMATIONS).
                  */
                 all_idle = 0;
-                slice    = 0;
             }
             WORKER_poll();
             if (idle_hook)

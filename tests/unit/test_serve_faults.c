@@ -2345,17 +2345,18 @@ bugs6_low_vm(void)
      *  five-minute backstop gave the verdict while another worker was
      *  still computing -- one process allocating for six minutes under
      *  TSAN, three workers idle, and the image ended under it as blocked,
-     *  the dump showing interpreter 0 executing.  The backstop now counts
-     *  only while nobody runs Smalltalk.  ST_IDLE_BACKSTOP_SECONDS brings
-     *  it within reach of a test: two seconds, and a six-second loop on
-     *  one of four workers must finish, with no verdict printed.
+     *  the dump showing interpreter 0 executing.  There is no backstop
+     *  now (Bugs10 SCHED-4: the count it kept could not reach it, and
+     *  ST_IDLE_BACKSTOP_SECONDS=2 here changed nothing): the verdict is
+     *  every worker idle, and a six-second loop on one of four workers
+     *  must finish with none printed.
      */
     if (write_file(BATCH,
             "| start x | start := Time millisecondClockValue. x := 0. "
             "[Time millisecondClockValue - start < 6000] whileTrue: [x := x + 1]. "
             "'busy done'\n") == 0) {
         snprintf(command, sizeof command,
-                 "ST_IDLE_BACKSTOP_SECONDS=2 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+                 ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
                  " %s -serve %s -workers 4 \"$(cat %s)\" 2>&1",
                  st2026, IMAGE, BATCH);
         status = run(command, out, sizeof out);
