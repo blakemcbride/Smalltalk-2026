@@ -16,9 +16,9 @@ p := Processor forkParallel: [ (1 to: 1000000) inject: 0 into: [:a :b | a + b] ]
 p value                          "waits if it is not ready yet"
 \end{st}
 
-The value comes back, and so does the failure: if the block raises, the
-exception is re-signalled in whoever asks for the value---the process able to
-do something about it.
+The value comes back, and so does the failure: if the block raises an error,
+or an assertion in it fails, the exception is re-signalled in whoever asks
+for the value---the process able to do something about it.
 
 An error the block does not handle is also reported on the standard error
 where it is raised, as \ct{fork}'s is, and the process ends there, its unwind

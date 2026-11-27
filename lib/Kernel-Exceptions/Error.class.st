@@ -13,6 +13,12 @@ Error >> description [
 	^'An error has occurred'
 ]
 
+{ #category : 'testing' }
+Error >> errorWhenUnhandled [
+	"Unhandled, I am the error reported (see Exception)."
+	^self
+]
+
 { #category : 'handling' }
 Error >> defaultAction [
 	"Nobody was listening -- nearly.

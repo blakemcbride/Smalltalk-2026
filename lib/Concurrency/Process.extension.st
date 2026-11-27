@@ -372,7 +372,7 @@ Process >> isBeingUnwoundByActiveProcess [
 
 { #category : '*Concurrency' }
 Process >> runUnwindBlockOf: anUnwindContext [
-	"Run anUnwindContext's unwind block for terminate, and let no Error
+	"Run anUnwindContext's unwind block for terminate, and let no failure
 	 it raises out: report it, as an error nobody handled, and carry on.
 
 	 Bugs07 KERNB-3.  The blocks of a process terminated from outside run
@@ -395,13 +395,26 @@ Process >> runUnwindBlockOf: anUnwindContext [
 	 process it belonged to is being ended -- so it is said, the way an
 	 unhandled error is said, and counted as one (Error>>noteUnhandled,
 	 which -eval's exit status reads), and the rest of the cleanup runs.
-	 Only Error: a Warning or a Notification raised there is resumed by
-	 its own default action, as anywhere."
+	 Only failures: a Warning or a Notification raised there is resumed
+	 by its own default action, as anywhere.
+
+	 Every failure, and not only Error (Bugs10 KERNB-13, termination
+	 guard).  A failed assertion is a TestFailure, an Exception and not
+	 an Error, and went past `on: Error do:' here: with no handler on the
+	 terminator its default action, an unhandled Error's, unwound the
+	 terminator and ended it -- `[victim terminate. log add: #after]
+	 fork' never logged #after -- and a TestFailure handler on the
+	 terminator, the runner of the test doing the terminate, took the
+	 victim's failure for the test's own and its return: left the loop.
+	 AnyFailure takes both kinds, and what is said and counted for a
+	 failed assertion is the AssertionFailure its default action reports."
+	| error |
 	[anUnwindContext runUnwindBlock]
-		on: Error
+		on: AnyFailure
 		do: [:e |
-			e noteUnhandled.
-			[e reportAsText]
+			error := e errorWhenUnhandled.
+			error noteUnhandled.
+			[error reportAsText]
 				on: Error
 				do: [:inner | e reportOnStandardError:
 					'an error was raised that could not describe itself'].

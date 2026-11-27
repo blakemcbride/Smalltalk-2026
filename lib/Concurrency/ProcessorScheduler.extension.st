@@ -132,11 +132,21 @@ ProcessorScheduler >> forkParallel: aBlock reportingErrors: aBoolean [
 	 of reach of the handlers inside the block.)
 
 	 With false, the error goes to the asker alone: the promise holds it
-	 and the process ends, and nothing is said unless the asker says it."
+	 and the process ends, and nothing is said unless the asker says it.
+
+	 Every failure is the asker's, a failed assertion among them (Bugs10
+	 KERNB-13, termination guard).  TestFailure is an Exception and not
+	 an Error, and went past `on: Error do:': unhandled on the task's
+	 process it was reported there and ended it, the ensure: broke the
+	 promise with the text below, and a test asserting inside
+	 parallelCollect: was counted an ERROR about a promise where the
+	 assertion was a failure.  AnyFailure takes it, the promise holds it,
+	 and value raises it in the asker, where the test's runner takes it
+	 as the failure it is."
 	| promise |
 	promise := Promise new.
 	[[[promise fulfill: aBlock value]
-		on: Error
+		on: AnyFailure
 		do: [:e |
 			promise signalError: e.
 			aBoolean ifTrue: [e pass]]]

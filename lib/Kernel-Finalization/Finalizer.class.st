@@ -165,9 +165,13 @@ Finalizer class >> drainSignalling: aSemaphoreOrNil [
 		 finalization for the rest of the run, and the next symptom would
 		 be a dictionary that grows without bound -- a very long way from
 		 the method that raised.  Said on stderr, because a headless image
-		 has no Transcript to draw on."
+		 has no Transcript to draw on.  Any failure, a failed assertion's
+		 TestFailure as well as an Error: it is an Exception and not an
+		 Error, and went past `on: Error do:' to its default action, which
+		 unwinds and can end this process as an unhandled Error does
+		 (Bugs10 KERNB-13, termination guard)."
 		[each mourn]
-			on: Error
+			on: AnyFailure
 			do: [:e |
 				self reportOnStandardError:
 					'st2026: ', e class name, ' mourning ',
@@ -206,7 +210,7 @@ Finalizer class >> finishMourning [
 	pending isNil ifTrue: [^self].
 	pending do: [:each |
 		[each finishMourning]
-			on: Error
+			on: AnyFailure
 			do: [:e |
 				self reportOnStandardError:
 					'st2026: ', e class name, ' finishing the mourning of ',

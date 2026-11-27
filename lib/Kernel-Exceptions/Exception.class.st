@@ -71,6 +71,16 @@ Exception >> isResumable [
 	^false
 ]
 
+{ #category : 'testing' }
+Exception >> errorWhenUnhandled [
+	"The Error that is reported for me if nobody takes me, or nil if my
+	 default action is not an unhandled Error's.  An Error answers
+	 itself, and TestFailure the AssertionFailure it hands its default
+	 action to.  AnyFailure's question, and what its guards report, count
+	 and say (Bugs10 KERNB-13, termination guard)."
+	^nil
+]
+
 { #category : 'signalling' }
 Exception >> signal [
 	"thisContext is this activation of #signal, so its sender is where the

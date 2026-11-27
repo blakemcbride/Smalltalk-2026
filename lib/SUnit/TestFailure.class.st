@@ -52,8 +52,19 @@ TestFailure >> defaultAction [
 	 a copy of Error's methods, which a Debugger's step and -eval's count
 	 recognise by their identity (ContextPart>>stopsSimulation, primitive
 	 239's one sender)."
+	^self errorWhenUnhandled defaultAction
+]
+
+{ #category : 'testing' }
+TestFailure >> errorWhenUnhandled [
+	"The AssertionFailure that stands in for me when nobody takes me (see
+	 defaultAction): what AnyFailure's guards report and count, so that a
+	 failed assertion in a victim's ensure: block, a parallel task or a
+	 #mourn is said there as an unhandled Error is and does not get past
+	 the guard to a process it does not belong to (Bugs10 KERNB-13,
+	 termination guard)."
 	^AssertionFailure new
 		messageText: self messageText;
 		signalContext: signalContext;
-		defaultAction
+		yourself
 ]

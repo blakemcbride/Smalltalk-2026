@@ -223,8 +223,13 @@
  *  162 -> 163 with Bugs10 GUI-8: UserInterrupt in lib/Concurrency, the
  *  interrupt key handed to the desktop's process, which opens the
  *  notifier on itself once it is outside every library lock.
+ *
+ *  163 -> 164 with Bugs10 KERNB-13, termination guard: AnyFailure in
+ *  lib/Kernel-Exceptions, the guard of an on:do: that takes an Error and
+ *  a failed assertion alike, for terminate's unwind blocks, a
+ *  forkParallel: task and the Finalizer.
  */
-#define LIB_CLASSES             163
+#define LIB_CLASSES             164
 /*
  *  This number is a ratchet and is meant to move: lib/ is where every
  *  divergence from the frozen 1983 sources lives, so it grows whenever a
@@ -1517,8 +1522,12 @@
  *  3941 -> 3945 with Bugs10 GUI-11: Change>>chunkPosition and
  *  sharesChunkWith:, and ChangeList>>doThis: and fileOutOn:, 1983's,
  *  restated to act once on the two entries of a rename: chunk.
+ *
+ *  3945 -> 3950 with Bugs10 KERNB-13, termination guard: AnyFailure
+ *  class>>handles: and the new the bootstrap synthesizes for the class,
+ *  and errorWhenUnhandled in Exception, Error and TestFailure.
  */
-#define LIB_METHODS             3945
+#define LIB_METHODS             3950
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4854,8 +4863,13 @@ test_browsing(void)
      *  3703247 -> 3704008 with Bugs10 SCHED-10, postSnapshot: Delay class>>
      *  postSnapshot: flooring the wall clock's time away at none, and the
      *  comments of it and of snapshotClocks that say why.
+     *
+     *  3704008 -> 3708475 with Bugs10 KERNB-13, termination guard:
+     *  AnyFailure, errorWhenUnhandled in Exception, Error and TestFailure,
+     *  and the guards of Process>>runUnwindBlockOf:, forkParallel:
+     *  reportingErrors: and the Finalizer's two loops with their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3704008);
+    check_integer("(SourceFiles at: 1) contents size", 3708475);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27141,6 +27155,61 @@ test_bugs10_lib(void)
                  "(1 6 9 1 12 )");
     check_string("(Date newDay: 29 month: #February year: 2020) printString",
                  "29 February 2020");
+
+    /*
+     *  KERNB-13, termination guard.  TestFailure is an Exception and not
+     *  an Error, and the guards that run code on somebody else's behalf
+     *  caught only Error.  A failed assertion in an ensure: block of a
+     *  process terminated from outside was taken by a TestFailure handler
+     *  of the TERMINATOR's, the victim's failure counted as its own, and
+     *  with no handler it ended the terminator (Bugs07 KERNB-3's two
+     *  shapes, which the checks above make with an Error); in a
+     *  parallelCollect: task it ended the task, and the asker was told
+     *  `the process computing this Promise ended without settling it'
+     *  where the assertion had failed; in a #finishMourning its default
+     *  action unwound the process draining the queue, the ensure: round
+     *  the drain ran before the drain was over.  Each guard is
+     *  `on: AnyFailure' now: the failure is said and the next block runs,
+     *  the asker gets the TestFailure, and the drain goes on.
+     */
+    check_string("| log victim terminator m r | log := OrderedCollection new. m := Mutex new. "
+                 "victim := [m critical: [[Semaphore new wait] ensure: [log add: #victimEnsure. "
+                 "TestFailure new signal: 'failed in ensure']]] fork. "
+                 "(Delay forMilliseconds: 20) wait. "
+                 "terminator := [[victim terminate] on: TestFailure do: [:e | "
+                 "log add: #terminatorCaught. e return: nil]. log add: #terminatorDone] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "r := [m critical: [log add: #gotIt]] fork. (Delay forMilliseconds: 50) wait. "
+                 "^{log asArray. m isHeld. victim suspendedContext isNil. "
+                 "r suspendedContext isNil} printString",
+                 "((victimEnsure terminatorDone gotIt ) false true true )");
+    check_string("| log victim terminator m | log := OrderedCollection new. m := Mutex new. "
+                 "victim := [m critical: [[Semaphore new wait] ensure: [log add: #victimEnsure. "
+                 "TestFailure new signal: 'failed in ensure']]] fork. "
+                 "(Delay forMilliseconds: 20) wait. "
+                 "terminator := [[victim terminate. log add: #terminatorContinues] "
+                 "ensure: [log add: #terminatorEnsure]] fork. (Delay forMilliseconds: 50) wait. "
+                 "^{log asArray. m isHeld. terminator suspendedContext isNil} printString",
+                 "((victimEnsure terminatorContinues terminatorEnsure ) false true )");
+    check_string("[[(Processor parallelCollect: #(1 2) do: [:x | "
+                 "x = 2 ifTrue: [TestFailure new signal: 'x was 2']. x]) printString] "
+                 "on: TestFailure do: [:e | 'failure: ', e messageText]] "
+                 "on: Error do: [:e | 'error: ', e messageText]",
+                 "failure: x was 2");
+    check_string("| c log | log := OrderedCollection new. "
+                 "Smalltalk at: #Bugs10MournLog put: log. "
+                 "c := Object subclass: #Bugs10Mourner instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs10'. "
+                 "c compile: 'finishMourning (Smalltalk at: #Bugs10MournLog) add: #first. "
+                 "TestFailure new signal: ''mourn failed''. "
+                 "(Smalltalk at: #Bugs10MournLog) add: #after' classified: 'x'. "
+                 "Finalizer afterMourning: c new. "
+                 "[Finalizer drainSignalling: nil. log add: #drained] ensure: [log add: #ensure]. "
+                 "^log asArray printString",
+                 "(first drained ensure )");
+    check_boolean("(AnyFailure handles: Error new) & (AnyFailure handles: TestFailure new) "
+                  "& (AnyFailure handles: ZeroDivide new) & (AnyFailure handles: Warning new) not "
+                  "& (AnyFailure handles: Exception new) not", 1);
 
     test_dialect = saved;
 }
