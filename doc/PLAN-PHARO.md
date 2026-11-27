@@ -1566,4 +1566,4 @@ stranding.
 | `src/sched/st_sched.c` | Statics (24-29) become per-worker; stripe-locked semaphores (375-409) |
 | `src/sched/worker.c`, `worker.h` | Per-worker ready queues, stealing, idle parking, pinning |
 | `src/main.c` | `do_run` (267-350) becomes the thread-0 pump; `-audit` |
-| `doc/` | `CONCURRENCY.md` (primitive table, lock rules, and the audit ledger: its section "The audit, and what it found"), `MultiThreading.md` (status), `LICENSING.md` (Pharo MIT + Apache parts) |
+| `doc/` | `CONCURRENCY.md` (the contract, the thread map, and the audit ledger: its section "The audit, and what it found"), `MultiThreading.md` (status), `LICENSING.md` (Pharo MIT + Apache parts) |

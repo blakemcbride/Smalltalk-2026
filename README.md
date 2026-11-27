@@ -353,7 +353,7 @@ tools/          make_font.py — rasterises an outline face into the strike
 
 | | |
 |---|---|
-| [`doc/CONCURRENCY.md`](doc/CONCURRENCY.md) | the semantic break, the primitive table, the locking rules |
+| [`doc/CONCURRENCY.md`](doc/CONCURRENCY.md) | the semantic break, the thread map, the audit's ledger of shared state |
 | [`doc/MultiThreading.md`](doc/MultiThreading.md) | how bytecodes run on more than one CPU: workers, the object memory, safepoints |
 | [`doc/SCALING.md`](doc/SCALING.md) | the benchmark, and what each kernel is actually measuring |
 | [`doc/Display.md`](doc/Display.md) | the window, the face, antialiasing, and what the interface expects of you |

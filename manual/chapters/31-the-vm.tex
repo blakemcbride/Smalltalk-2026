@@ -14,11 +14,19 @@ src/interp/     bytecode interpreter, contexts, method lookup, primitives
 src/gfx/        BitBlt, display, SDL3 pump, the rasterised face
 src/sched/      Process, Semaphore, the scheduler
 src/compiler/   Smalltalk compiler in C, chunk and Tonel readers
+src/db/         ODBC, and nothing else that knows what a database is
+src/net/        TCP sockets, TLS through OpenSSL, and the thread that polls them
+src/crypto/     SHA-256, HMAC, PBKDF2 -- what a stored password rests on
 src/boot/       image bootstrap
+src/main.c      the command line
 \end{plain}
 
-About 40,000 lines of C11 with no dependency but SDL3, and that only for the
-window.
+Some seventy thousand lines of C11. SDL3 draws the window, ODBC reaches a
+database and OpenSSL makes the https connections, and each is optional. A
+build without SDL3 (\ct{make HEADLESS=1}) runs everything but the window;
+one without ODBC or OpenSSL (\ct{NODB=1}, \ct{NOTLS=1}) keeps every class
+and method, and an attempt to use what is missing raises with a sentence
+that says so.
 
 \section{Objects}
 
@@ -86,9 +94,12 @@ falls through to a full lookup if it is not what it expected---so overriding
 \ct{+} in your class works.
 
 \textbf{Inlined control flow.} \ct{ifTrue:}, \ct{and:}, \ct{whileTrue:} and
-\ct{to:do:} with literal blocks compile to jumps. No block is created and no
-message is sent, which is why they cost nothing and why a non-Boolean receiver
-reports \ct{must be a boolean} from a jump rather than a doesNotUnderstand.
+their relatives with literal blocks compile to jumps. No block is created and
+no message is sent, which is why they cost nothing and why a non-Boolean
+receiver raises \ct{NonBooleanReceiver} from a jump rather than a
+doesNotUnderstand:
+\ct{nil is not a Boolean, so it cannot decide a conditional}.
+\ct{to:do:} is not among them: it is a real send with a real block.
 
 \section{Primitives}
 
@@ -196,7 +207,7 @@ Thread 0 copies damaged regions out and presents them, and never writes back.
 \small
 \begin{tabular}{@{}ll@{}}
 \toprule
-\ctp{doc/CONCURRENCY.md} & the contract, the primitive table, the locking rules\\
+\ctp{doc/CONCURRENCY.md} & the contract, the thread map, the audit's ledger\\
 \ctp{doc/SCALING.md} & the benchmark and what each kernel measures\\
 \ctp{doc/Display.md} & the window, the face, antialiasing\\
 \ctp{doc/LanguageExtensions.md} & every post-1983 syntax and where it stands\\
