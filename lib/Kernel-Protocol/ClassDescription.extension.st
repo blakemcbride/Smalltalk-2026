@@ -97,6 +97,23 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 				[self error: fieldName , ' is reserved (maybe in a superclass)'.
 				^badBlock value].
 		usedNames add: fieldName].
+	"A byte or word object has no named fields: its body is all indexed,
+	 and the object memory lays it out so whatever the format's count
+	 says.  1983's variableByteSubclass: and variableWordSubclass: refuse
+	 a receiver with named fields, and looked no further, so the names a
+	 definition DECLARES were taken: `String subclass: #Tagged
+	 instanceVariableNames: ''tag''' -- subclass: of a byte class is a byte
+	 subclass -- made a class of instSize 1 whose instances had nowhere to
+	 keep tag, and every accessor compiled against it was abandoned at its
+	 first run as a CorruptMethod, far from the definition that was wrong
+	 (Bugs10 KERNB-10).  Refused here, where every definition, an
+	 addInstVarName: and the Tonel loader pass, as Pharo's and Squeak's
+	 class builders refuse it."
+	(p not and: [new notEmpty])
+		ifTrue:
+			[self error: self name , ' holds ' , (w ifTrue: ['words'] ifFalse: ['bytes'])
+				, ', which have no room for named instance variables (' , new first , ')'.
+			^badBlock value].
 	(new ~= old and: [self layoutOfSubclassesOf: oldClass isRefusedUnder: new])
 		ifTrue: [^badBlock value].
 	invalid
@@ -202,6 +219,15 @@ ClassDescription >> layoutOfSubclassesOf: oldClass isRefusedUnder: names [
 			ifTrue:
 				[self error: sub name , ' would have ' , all size printString
 					, ' instance variables, its superclasses'' included; the bytecode set addresses 64'.
+				^true].
+		"A byte or word subclass cannot take a named field from above
+		 either (Bugs10 KERNB-10): `addInstVarName:' on a class with
+		 such a subclass is refused as a definition of the subclass
+		 would be."
+		(sub isPointers not and: [all notEmpty])
+			ifTrue:
+				[self error: sub name , ' holds ' , (sub isBytes ifTrue: ['bytes'] ifFalse: ['words'])
+					, ', which have no room for named instance variables (' , all first , ')'.
 				^true].
 		used := #(self super thisContext true false nil ) asSet.
 		all do:

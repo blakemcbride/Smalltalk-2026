@@ -2124,6 +2124,22 @@ resolve_ivars(boot_class *c, unsigned depth)
                   c->name, c->all_ivars.count);
         return 0;
     }
+    /*
+     *  A byte or word object has no named fields: its whole body is
+     *  indexed, and the object memory lays it out that way whatever the
+     *  format's count says.  A class that declares names over such a body
+     *  -- `#type : #bytes' with `#instVars : [ 'tag' ]', or one under
+     *  String -- was built with an instance size its instances have no
+     *  room for, and every accessor compiled against it was refused at
+     *  its first run as a CorruptMethod (Bugs10 KERNB-10).  The image's
+     *  definition messages refuse it at the definition, and so does this.
+     */
+    if ((c->bytes || c->words) && c->all_ivars.count > 0) {
+        boot_fail("class %s holds %s, which have no room for named instance "
+                  "variables (%s)", c->name, c->bytes ? "bytes" : "words",
+                  c->all_ivars.items[0]);
+        return 0;
+    }
     c->resolved = 1;
     return 1;
 }

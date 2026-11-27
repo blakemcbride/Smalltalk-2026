@@ -51,14 +51,17 @@ Variants of the message make the other shapes:
 \toprule
 \ctp{subclass:} & ordinary, fixed instance variables\\
 \ctp{variableSubclass:} & plus an indexed part of object pointers\\
-\ctp{variableByteSubclass:} & plus an indexed part of bytes\\
+\ctp{variableByteSubclass:} & an indexed part of bytes, and no named ones\\
 \bottomrule
 \end{tabular}
 \end{center}
 
 \ct{Array} is a \ct{variableSubclass:}, \ct{String} is a
 \ct{variableByteSubclass:}. If your class holds a fixed number of named
-things---which is nearly always---use the plain one.
+things---which is nearly always---use the plain one. A class of bytes holds
+nothing but its bytes, so a definition that names an instance variable for
+one---or for a subclass of \ct{String}, which is one---is refused with an
+error naming the variable.
 
 \section{Adding methods}
 

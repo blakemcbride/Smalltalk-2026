@@ -4427,8 +4427,12 @@ test_browsing(void)
      *  acquire refusing a terminator running the holder's cleanup,
      *  Process>>isBeingUnwoundByActiveProcess, Monitor>>isUnwinding:
      *  asking it, and the comments that say why.
+     *
+     *  3597075 -> 3598522 with Bugs10 KERNB-10: the definition funnel
+     *  and layoutOfSubclassesOf:isRefusedUnder: refusing named fields in
+     *  a byte or word class, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3597075);
+    check_integer("(SourceFiles at: 1) contents size", 3598522);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26269,6 +26273,91 @@ test_bugs10_lib(void)
                  "^res asArray printString",
                  "('Mutex is already held by this process' returned false "
                  "'Mutex is already held by this process' returned false )");
+
+    /*
+     *  KERNB-10.  A byte or word object has no named fields, and 1983's
+     *  byte and word definition messages refused a receiver with named
+     *  fields but never looked at the names being declared: `String
+     *  subclass: #T instanceVariableNames: ''tag''' made a class of
+     *  instSize 1 whose every accessor was a CorruptMethod at its first
+     *  run, and addInstVarName: on a pointer class gave its byte subclass
+     *  a field too.  The funnel every definition passes refuses them now,
+     *  saying why.  Before: (accepted accepted accepted true accepted
+     *  accepted accepted accepted accepted 1 1 ).
+     */
+    check_string("| r t | r := OrderedCollection new. t := [:b | [b value. #accepted] "
+                 "on: Error do: [:e | e return: e messageText]]. "
+                 "r add: (t value: [String subclass: #Kb10St instanceVariableNames: 'tag' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs10-Probe']); "
+                 "add: (t value: [Object variableByteSubclass: #Kb10By "
+                 "instanceVariableNames: 'a' classVariableNames: '' poolDictionaries: '' "
+                 "category: 'Bugs10-Probe']); "
+                 "add: (t value: [Object variableWordSubclass: #Kb10Wd "
+                 "instanceVariableNames: 'a' classVariableNames: '' poolDictionaries: '' "
+                 "category: 'Bugs10-Probe']); add: (Smalltalk includesKey: #Kb10St); "
+                 "add: (t value: [Object subclass: #Kb10P instanceVariableNames: '' "
+                 "classVariableNames: '' poolDictionaries: '' category: 'Bugs10-Probe']); "
+                 "add: (t value: [(Smalltalk at: #Kb10P) variableByteSubclass: #Kb10PB "
+                 "instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' "
+                 "category: 'Bugs10-Probe']); "
+                 "add: (t value: [(Smalltalk at: #Kb10P) addInstVarName: 'y']); "
+                 "add: (Smalltalk at: #Kb10PB) instSize. "
+                 "#(Kb10St Kb10By Kb10Wd Kb10PB Kb10P) do: [:n | (Smalltalk includesKey: n) "
+                 "ifTrue: [(Smalltalk at: n) removeFromSystem]]. ^r asArray printString",
+                 "('Kb10St holds bytes, which have no room for named instance variables "
+                 "(tag)' 'Kb10By holds bytes, which have no room for named instance "
+                 "variables (a)' 'Kb10Wd holds words, which have no room for named "
+                 "instance variables (a)' false accepted accepted 'Kb10PB holds bytes, "
+                 "which have no room for named instance variables (y)' 0 )");
+
+    /*
+     *  KERNB-10, the bootstrap's half.  A Tonel class of #type bytes, or
+     *  under String, that declares an instance variable is refused by
+     *  name, as the image refuses it.  Before: both built, instSize 1.
+     */
+    {
+        static const char *const cases[] = {
+            "#superclass : 'Object', #type : 'bytes', #instVars : [ 'tag' ]",
+            "#superclass : 'String', #instVars : [ 'tag' ]"
+        };
+        char        dir[] = "/tmp/st2026-bugs10k10-XXXXXX";
+        char        command[4096];
+        char        path[512];
+        char        text[16384];
+        FILE       *f;
+        unsigned    i;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL KERNB-10 (Bugs10): no temporary directory\n");
+        } else {
+            for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+                snprintf(path, sizeof path, "%s/p%u", dir, i);
+                mkdir(path, 0700);
+                snprintf(path, sizeof path, "%s/p%u/package.st", dir, i);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fprintf(f, "Package { #name : 'Bugs10k10P%u' }\n", i);
+                    fclose(f);
+                }
+                snprintf(path, sizeof path, "%s/p%u/Bugs10k10T.class.st", dir, i);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fprintf(f, "Class { #name : 'Bugs10k10T', %s, #category : "
+                               "'Bugs10k10' }\n", cases[i]);
+                    fclose(f);
+                }
+                snprintf(command, sizeof command,
+                         "\"$ST2026\" -bootstrap -profile " PROFILE " '%s/p%u'"
+                         " -eval \"^Bugs10k10T instSize\"", dir, i);
+                bugs7f_shell(dir, command, text, sizeof text);
+                bugs7f_expect(text, "class Bugs10k10T holds bytes, which have no room "
+                              "for named instance variables (tag)",
+                              "KERNB-10 (Bugs10) a byte class declaring a name");
+            }
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = saved;
 }
