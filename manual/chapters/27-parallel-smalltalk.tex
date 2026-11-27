@@ -74,7 +74,10 @@ Two things it does that a bare \ct{Semaphore} does not:
   diagnostic---the single most common way to deadlock a Smalltalk image. The
   owner is recorded, so that case raises an error naming it. It is not made to
   work: a recursive mutex is a different promise, and one that hides the design
-  mistake rather than reporting it.
+  mistake rather than reporting it. A process terminating the holder counts as
+  the holder while it runs the holder's \ct{ensure:} blocks, so a cleanup that
+  takes the same mutex gets the same error whoever runs it, and the
+  \ct{critical:} outside it still lets go.
 \end{description}
 
 \begin{stnote}

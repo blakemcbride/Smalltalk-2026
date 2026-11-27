@@ -799,7 +799,14 @@ was let in and then told it was outside, and the cleanup that exists to
 wake the waiters -- `m critical: [done := true. m signalAll]` -- raised on
 the terminator, and every waiter slept on with its condition true.
 `waitForChange` and `waitForChangeWithin:` are refused it, with a sentence
-saying why: what it would give up is the victim's lock.
+saying why: what it would give up is the victim's lock. A `Mutex` is not
+reentrant, and refuses the terminator as it refuses the victim (Bugs10
+KERNB-8): `critical:` and `acquire` raise `Mutex is already held by this
+process` for an owner whose stack the active process is unwinding, the
+predicate `Process>>isBeingUnwoundByActiveProcess` that the Monitor asks
+too. Taken for a second process, a cleanup that took its victim's Mutex
+waited for good on a lock only the next unwind block out would have
+released, where the same cleanup run by the victim got the error.
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process

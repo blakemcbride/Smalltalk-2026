@@ -80,11 +80,29 @@ Mutex >> critical: aBlock [
 
 	 The re-entry check stays outside, where an error it raises unwinds
 	 through nothing of ours: inside, its unwind would release the lock
-	 the OUTER critical: holds."
-	| me |
+	 the OUTER critical: holds.
+
+	 And a process ending another is the other process here, for as long
+	 as it runs that process's cleanup (Bugs10 KERNB-8), as it is in
+	 Monitor>>critical: (Bugs09 KERNB-4).  terminate takes its victim's
+	 stack and runs the victim's ensure: blocks on itself, so a cleanup
+	 that took the Mutex the victim holds asked `owner == Processor
+	 activeProcess', found the terminator, and queued for the victim's
+	 own lock, which only the next unwind block out of the stack being
+	 unwound would have released: terminate never returned, the rest of
+	 the cleanup never ran, and the Mutex stayed held by a process that
+	 had ended -- the silent deadlock this class exists to turn into an
+	 error.  The same cleanup run by the victim itself, unwound by an
+	 exception of its own, got the error.  So it gets it here too, and
+	 the critical: outside, whose ensure: the unwind runs next, lets go.
+	 The owner is read once: another process can release between two
+	 reads."
+	| me holder |
 	me := Processor activeProcess.
-	(me notNil and: [owner == me]) ifTrue: [
-		^Error new signal: 'Mutex is already held by this process'].
+	holder := owner.
+	(me notNil and: [holder notNil
+		and: [holder == me or: [holder isBeingUnwoundByActiveProcess]]]) ifTrue: [
+			^Error new signal: 'Mutex is already held by this process'].
 	^[self waitFor: me.
 	  aBlock value]
 		ensure: [owner == me ifTrue: [self release]]
@@ -97,11 +115,16 @@ Mutex >> acquire [
 	 Public because Monitor has to release and retake the lock around a
 	 wait, which critical: alone cannot express.  Anything that calls this
 	 owes a release on every path out, which is what critical: exists to
-	 guarantee -- prefer it."
-	| me |
+	 guarantee -- prefer it.
+
+	 Re-entry is refused as critical: refuses it, a terminator running
+	 the holder's cleanup included (Bugs10 KERNB-8)."
+	| me holder |
 	me := Processor activeProcess.
-	(me notNil and: [owner == me]) ifTrue: [
-		^Error new signal: 'Mutex is already held by this process'].
+	holder := owner.
+	(me notNil and: [holder notNil
+		and: [holder == me or: [holder isBeingUnwoundByActiveProcess]]]) ifTrue: [
+			^Error new signal: 'Mutex is already held by this process'].
 	self waitFor: me
 ]
 

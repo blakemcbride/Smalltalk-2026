@@ -363,14 +363,10 @@ Monitor >> isUnwinding: aProcess [
 	 is aProcess is on the active stack (Bugs09 KERNB-4).  The frame is
 	 the one DeferredStop>>howLeftFrom: reads for the same question.
 	 Asked only when the monitor is held by another process, the path on
-	 which the active one is about to wait anyway."
-	| terminator ctx |
-	terminator := Process compiledMethodAt: #runUnwindBlocksFrom:.
-	ctx := thisContext sender.
-	[ctx isNil] whileFalse: [
-		(ctx method == terminator and: [ctx receiver == aProcess]) ifTrue: [^true].
-		ctx := ctx sender].
-	^false
+	 which the active one is about to wait anyway.  The walk is Process>>
+	 isBeingUnwoundByActiveProcess, which Mutex's re-entry check asks too
+	 (Bugs10 KERNB-8); aProcess may be nil, read from owner a moment ago."
+	^aProcess notNil and: [aProcess isBeingUnwoundByActiveProcess]
 ]
 
 { #category : 'private' }

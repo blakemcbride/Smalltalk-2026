@@ -349,6 +349,28 @@ Process >> runUnwindBlocksFrom: aContext [
 ]
 
 { #category : '*Concurrency' }
+Process >> isBeingUnwoundByActiveProcess [
+	"Whether the active process is running my unwind blocks for
+	 terminate: a frame of runUnwindBlocksFrom: whose receiver is me is
+	 on the active stack.  It is then me, for as long as it runs my
+	 cleanup, to a lock I hold: Monitor>>critical: lets it in (Bugs09
+	 KERNB-4) and Mutex>>critical: and acquire refuse it as they refuse
+	 me (Bugs10 KERNB-8), where both took it for a second process and
+	 queued it for my own lock, which only the next of my unwind blocks
+	 would have released.  The frame is the one DeferredStop>>howLeftFrom:
+	 reads for the same question.  A stack walk: asked only where a lock
+	 is held by a process other than the asker, the path on which the
+	 asker is about to wait anyway."
+	| terminator ctx |
+	terminator := Process compiledMethodAt: #runUnwindBlocksFrom:.
+	ctx := thisContext sender.
+	[ctx isNil] whileFalse: [
+		(ctx method == terminator and: [ctx receiver == self]) ifTrue: [^true].
+		ctx := ctx sender].
+	^false
+]
+
+{ #category : '*Concurrency' }
 Process >> runUnwindBlockOf: anUnwindContext [
 	"Run anUnwindContext's unwind block for terminate, and let no Error
 	 it raises out: report it, as an error nobody handled, and carry on.

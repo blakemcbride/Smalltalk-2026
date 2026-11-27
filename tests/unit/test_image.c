@@ -1363,8 +1363,12 @@
  *  waiter takes the monitor back in after an exception, and Process>>
  *  deferringFrameFrom:, which deliver: asks so that a second exception
  *  waits for it.
+ *
+ *  3846 -> 3847 with Bugs10 KERNB-8: Process>>
+ *  isBeingUnwoundByActiveProcess, the walk Monitor>>isUnwinding: made,
+ *  which Mutex's re-entry check asks too.
  */
-#define LIB_METHODS             3846
+#define LIB_METHODS             3847
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4418,8 +4422,13 @@ test_browsing(void)
      *  3591284 -> 3594840 with Bugs10 KERNB-2: the waits' take-back in
      *  Monitor>>takeBack:, Process>>deferringFrameFrom: and deliver:
      *  asking it, and the comments that say why.
+     *
+     *  3594840 -> 3597075 with Bugs10 KERNB-8: Mutex>>critical: and
+     *  acquire refusing a terminator running the holder's cleanup,
+     *  Process>>isBeingUnwoundByActiveProcess, Monitor>>isUnwinding:
+     *  asking it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3594840);
+    check_integer("(SourceFiles at: 1) contents size", 3597075);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26234,6 +26243,32 @@ test_bugs10_lib(void)
                  "hgate signal. (Delay forMilliseconds: 100) wait. "
                  "^res asArray printString",
                  "(handled true true )");
+
+    /*
+     *  KERNB-8.  A terminator runs its victim's ensure: blocks, and a
+     *  cleanup that takes the Mutex the victim holds asked `owner ==
+     *  Processor activeProcess', found the terminator, and queued for the
+     *  victim's own lock: terminate never returned and the Mutex stayed
+     *  held.  The terminator counts as the holder now, so the cleanup gets
+     *  the re-entry error the victim gets unwinding itself, and the
+     *  critical: outside lets go.  Through critical: and through acquire.
+     *  Before: (true true ) -- no error, terminate not returned, the Mutex
+     *  held -- and two terminators left waiting.
+     */
+    check_string("| m gate v t res | res := OrderedCollection new. gate := Semaphore new. "
+                 "m := Mutex new. v := [m critical: [[gate wait] ensure: [[m critical: "
+                 "[res add: #ran]] on: Error do: [:e | res add: e messageText]]]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "t := [v terminate. res add: #returned] fork. "
+                 "(Delay forMilliseconds: 300) wait. res add: m isHeld. t terminate. "
+                 "m := Mutex new. v := [m critical: [[gate wait] ensure: [[m acquire. "
+                 "res add: #ran] on: Error do: [:e | res add: e messageText]]]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "t := [v terminate. res add: #returned] fork. "
+                 "(Delay forMilliseconds: 300) wait. res add: m isHeld. t terminate. "
+                 "^res asArray printString",
+                 "('Mutex is already held by this process' returned false "
+                 "'Mutex is already held by this process' returned false )");
 
     test_dialect = saved;
 }
