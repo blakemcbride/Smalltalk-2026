@@ -34,7 +34,7 @@ is the one respect in which the port is better than its source.
 **`getGeneratedKeys` and `createArrayOf` have no ODBC equivalent.** The first is
 done per database in `DbRecord>>insertReturningKey:` — the Java has the same
 switch in the same method. The second was never portable JDBC either (the Java
-calls it with PostgreSQL type names); `whereIn:` binds one parameter per
+calls it with PostgreSQL type names); `where:in:` binds one parameter per
 element, which works everywhere.
 
 **`restServer/`'s protocol was ported; its Groovy, Java and Lisp loaders and

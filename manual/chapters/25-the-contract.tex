@@ -241,7 +241,8 @@ this chapter is the list of places to look.
 \begin{stnote}
 A \ct{-bootstrap -eval} run has one worker. Concurrency code written against
 this contract still works there---it is the same scheduler---but nothing will
-actually run in parallel, so a race will not show up. Test with \ct{-run} and
-several workers, or with the unit suites, which run at up to 31 threads under
-ThreadSanitizer.
+actually run in parallel, so a race will not show up, and the same holds
+under \ct{-run}, whose desktop runs the interpreter on one thread. Test with
+\ct{-serve} and several workers (Chapter~\ref{ch:serving}), or with the unit
+suites, which run at up to 31 threads under ThreadSanitizer.
 \end{stnote}

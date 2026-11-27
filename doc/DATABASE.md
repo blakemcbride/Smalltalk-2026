@@ -59,7 +59,7 @@ differently.
   `last_insert_rowid()`, MySQL's `LAST_INSERT_ID()` or SQL Server's
   `SCOPE_IDENTITY()`.
 - **No `createArrayOf`.** It was never portable JDBC either — the Java calls it
-  with PostgreSQL type names. `whereIn:` binds one parameter per element, which
+  with PostgreSQL type names. `where:in:` binds one parameter per element, which
   works everywhere.
 
 ## It does not stop the world
