@@ -1334,8 +1334,12 @@
  *  recursion only when the process's own stack is inside one, and
  *  Object>>primitiveError:, which leaves the desktop alone in a process
  *  that is not the desktop's.
+ *
+ *  3833 -> 3834 with Bugs10 SCHED-5: Delay class>>
+ *  holdingAccessProtectForSnapshot:thenGiveBack:, the snapshot's hold of
+ *  the timer queue's lock as a frame suspend can see.
  */
-#define LIB_METHODS             3833
+#define LIB_METHODS             3834
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4347,8 +4351,13 @@ test_browsing(void)
      *  3575256 -> 3576219 with Bugs10 GUI-7: Object>>canOpenUserInterface
      *  asking for the desktop's process rather than for a controller in
      *  control, and its comment and Error>>canOpenNotifier's saying why.
+     *
+     *  3576219 -> 3579272 with Bugs10 SCHED-5: Delay class>>
+     *  holdingAccessProtectForSnapshot:thenGiveBack:, snapshotAs:thenQuit:
+     *  holding the lock through it, Process>>isInTimingSection knowing
+     *  both holders, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3576219);
+    check_integer("(SourceFiles at: 1) contents size", 3579272);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

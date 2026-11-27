@@ -796,7 +796,12 @@ Process >> suspend [
 	 1 ms Delays, a 10 ms Delay did not return in 3,000 ms, and nothing
 	 said so, since the timing process's retry keeps a timer armed.  A
 	 process found in that section is let finish it, as one found in a
-	 stop of its own is; the section is a few sends long."
+	 stop of its own is; the section is a few sends long.  So is a
+	 process writing a snapshot, which holds the same lock from before
+	 the write of the image to after it (Bugs10 SCHED-5): suspended
+	 there, it stopped every Delay as surely, and is let finish the
+	 write, tens of milliseconds, the suspender's own retry waiting on
+	 the lock meanwhile."
 	<primitive: 88>
 	| where stopping |
 	Processor activeProcess == self ifTrue: [^self primitiveFailed].
@@ -813,16 +818,23 @@ Process >> suspend [
 
 { #category : '*Concurrency' }
 Process >> isInTimingSection [
-	"Whether I was stopped inside Delay class>>holdingAccessProtect:, the
-	 section that holds the timer queue's lock (Bugs09 SCHED-3; see
-	 suspend).  Asked of a process that is stopped and held, whose
-	 suspendedContext is where it stands; the section is this package's,
-	 lib/Concurrency/Delay.extension.st."
-	| section ctx |
+	"Whether I was stopped holding the timer queue's lock, or on my way to
+	 it: inside Delay class>>holdingAccessProtect:, the section every
+	 Delay>>wait passes through (Bugs09 SCHED-3; see suspend), or inside
+	 Delay class>>holdingAccessProtectForSnapshot:thenGiveBack:, where a
+	 snapshot holds it across the write of the image (Bugs10 SCHED-5).
+	 The question is the lock's, not one method's: knowing only the first,
+	 a saver suspended after the write kept the lock while it slept, and
+	 no Delay in the image fired.  Asked of a process that is stopped and
+	 held, whose suspendedContext is where it stands; both sections are
+	 this package's, lib/Concurrency/Delay.extension.st."
+	| section snapshot ctx |
 	section := Delay class compiledMethodAt: #holdingAccessProtect:.
+	snapshot := Delay class compiledMethodAt:
+		#holdingAccessProtectForSnapshot:thenGiveBack:.
 	ctx := suspendedContext.
 	[ctx isNil] whileFalse: [
-		ctx method == section ifTrue: [^true].
+		(ctx method == section or: [ctx method == snapshot]) ifTrue: [^true].
 		ctx := ctx sender].
 	^false
 ]

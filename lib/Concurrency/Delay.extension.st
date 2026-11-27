@@ -205,6 +205,45 @@ Delay class >> holdingAccessProtect: aBlock [
 ]
 
 { #category : '*Concurrency' }
+Delay class >> holdingAccessProtectForSnapshot: aBlock thenGiveBack: clocksBlock [
+	"Evaluate aBlock with AccessProtect held, as a snapshot holds it --
+	 from preSnapshot: to postSnapshot:, across the write of the image --
+	 and give the lock back however aBlock ends, after evaluating
+	 clocksBlock, still holding it, for what postSnapshot: is to be handed
+	 (see SystemDictionary>>snapshotAs:thenQuit:).  Answers what aBlock
+	 answers.
+
+	 The other way the lock is held, and a method of its own so that a
+	 frame of it on a process's stack says the process holds the lock
+	 (Bugs10 SCHED-5).  Process>>suspend lets a process found inside
+	 holdingAccessProtect: finish the section before it is suspended
+	 (Bugs09 SCHED-3), and knew that one holder only: snapshotAs:thenQuit:
+	 took the lock in preSnapshot: and gave it back in postSnapshot:, from
+	 its own frame, so a suspend that landed in the tens of milliseconds
+	 the write and the changes copy take -- anywhere outside primitive 97
+	 itself, during which the suspender is stopped with everyone else --
+	 parked the saver holding the lock, and until somebody resumed it no
+	 Delay in the image fired: 10 of 11 suspends of a process looping on
+	 snapshotAs:thenQuit: left a 5 ms Delay unfired after 300 ms.  Here
+	 the whole hold is one frame, from before the wait to after the
+	 signal, and Process>>isInTimingSection looks for it as it looks for
+	 holdingAccessProtect:.
+
+	 The wait is the first thing inside the protected block and is marked
+	 in a cell, as Semaphore>>critical: marks its own, so that the ensure:
+	 gives the lock back only if this process got it: stopped while still
+	 waiting, it did not; stopped the moment the wait returned,
+	 Process>>noteMutexOwnerIn:waiting: marks the cell (Bugs07 SCHED-6).
+	 Not raised to the timing priority as holdingAccessProtect: raises its
+	 caller: the hold spans a collection and a write of the whole image,
+	 and the saver is not to outrank everything for that long."
+	| held |
+	held := Array new: 1.
+	^[self preSnapshot: held. aBlock value]
+		ensure: [(held at: 1) == true ifTrue: [self postSnapshot: clocksBlock value]]
+]
+
+{ #category : '*Concurrency' }
 Delay class >> initialize [
 	"Set up the class variables and fork the timing process.  Once.
 

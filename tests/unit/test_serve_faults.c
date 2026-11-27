@@ -8054,6 +8054,77 @@ bugs10_files9(void)
 }
 
 /*
+ *  Bugs10 SCHED-5.  A process looping on snapshotAs:thenQuit: is
+ *  suspended from another worker at random moments, and each time a
+ *  5 ms Delay is forked and given 300 ms to fire before the saver is
+ *  resumed.  The snapshot holds Delay's AccessProtect across the write of
+ *  the image, and suspend let only a process inside holdingAccessProtect:
+ *  finish its section, so the saver was parked holding the lock and no
+ *  Delay fired until it was resumed.  The snapshot's hold is a section of
+ *  its own now, and a suspend lets it finish.  Before: 'suspended true
+ *  unfired 8', every suspend made (7 of 9 in the audit's run).
+ */
+static void
+bugs10_sched5(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-sched5.st");
+    const char *snap  = fixture("bugs10-sched5");
+    char        text[4096];
+    char        batch[512];
+    char        path[1024];
+    int         status;
+
+    snprintf(text, sizeof text,
+        "| v n done tries made dead busy r |\n"
+        "n := 0. done := Semaphore new. tries := 0. made := 0. dead := 0.\n"
+        "busy := [:ms | | e | e := Time millisecondClockValue + ms.\n"
+        "  [Time millisecondClockValue < e] whileTrue].\n"
+        "v := [1 to: 8 do: [:i | (Smalltalk snapshotAs: '%s' thenQuit: false)\n"
+        "  ifTrue: [n := n + 1]]. done signal] forkAt: 4.\n"
+        "r := 7.\n"
+        "[v suspendedContext notNil and: [n < 8 and: [tries < 20]]] whileTrue: [\n"
+        "  | ok fired |\n"
+        "  r := r * 1103515245 + 12345 \\\\ 2147483648.\n"
+        "  busy value: 3 + (r \\\\ 25).\n"
+        "  tries := tries + 1.\n"
+        "  ok := [v suspend. true] on: Error do: [:e | false].\n"
+        "  ok ifTrue: [\n"
+        "    made := made + 1. fired := false.\n"
+        "    [(Delay forMilliseconds: 5) wait. fired := true] forkAt: 5.\n"
+        "    busy value: 300.\n"
+        "    fired ifFalse: [dead := dead + 1].\n"
+        "    [v resume] on: Error do: [:e | nil]]].\n"
+        "done wait.\n"
+        "^'suspended ', (made > 0) printString, ' unfired ', dead printString\n",
+        snap);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-5: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 4, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-5: could not run the server\n");
+    } else
+        expect(out, "==> 'suspended true unfired 0'",
+               "Bugs10 SCHED-5 a suspended snapshot does not stop every Delay");
+    unlink(probe);
+    snprintf(path, sizeof path, "%s.im", snap);
+    unlink(path);
+    snprintf(path, sizeof path, "%s.changes", snap);
+    unlink(path);
+    snprintf(path, sizeof path, "%s.changes.saving", snap);
+    unlink(path);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8988,6 +9059,7 @@ main(void)
     bugs10_files2();
     bugs10_files4();
     bugs10_files9();
+    bugs10_sched5();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

@@ -695,7 +695,7 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 on disk as it was.  Between the image's rename and the copy's there
 	 is still an instant in which the pair disagree; it is two renames in
 	 one directory, where it was the whole of the image's write."
-	| justSnapped imageFile finalizer socket clocks held stamps copy aside inherited |
+	| justSnapped imageFile finalizer socket clocks stamps copy aside inherited |
 	Cursor execute show.
 	self logChange: '''----SNAPSHOT----'''.
 	Disk == nil ifFalse:
@@ -726,23 +726,25 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	inherited := FileDirectory externalReferences.
 	Transcript cr; show: 'Snapshot at: ', Time dateAndTimeNow printString.
 	clocks := Delay snapshotClocks.
-	held := Array new: 1.
 	stamps := self changesFileStamps.
-	[[Delay preSnapshot: held.
-	 Cursor wait show.
-	 "Name the file for primitive 97, which is how beSnapshotFile and
-	  snapshotPrimitive are one mechanism split across two sends."
-	 imageFile == nil ifFalse: [imageFile beSnapshotFile. stamps at: 4 put: copy].
-	 justSnapped := self snapshotPrimitive isNil.
-	 (justSnapped and: [aside notNil]) ifTrue: [
-		self putChangesCopy: aside in: imageFilePrefix , '.changes'].
-	 "A snapshot that quits releases everything, as quit does: the image is
-	  written, nothing goes on writing, and an open stream's last page is
-	  wanted on the disk."
-	 justSnapped & quitIfTrue ifTrue: [self releaseExternalViews. self quitPrimitive]]
-		ensure: [(held at: 1) == true ifTrue: [
-			stamps at: 4 put: nil.
-			Delay postSnapshot: (justSnapped == true ifFalse: [clocks])]]]
+	"The lock is taken, marked and given back in Delay, whose frame then
+	 says to Process>>suspend that this process holds it (Bugs10
+	 SCHED-5): the ensure: described above is that method's."
+	[Delay holdingAccessProtectForSnapshot: [
+		Cursor wait show.
+		"Name the file for primitive 97, which is how beSnapshotFile and
+		 snapshotPrimitive are one mechanism split across two sends."
+		imageFile == nil ifFalse: [imageFile beSnapshotFile. stamps at: 4 put: copy].
+		justSnapped := self snapshotPrimitive isNil.
+		(justSnapped and: [aside notNil]) ifTrue: [
+			self putChangesCopy: aside in: imageFilePrefix , '.changes'].
+		"A snapshot that quits releases everything, as quit does: the image is
+		 written, nothing goes on writing, and an open stream's last page is
+		 wanted on the disk."
+		justSnapped & quitIfTrue ifTrue: [self releaseExternalViews. self quitPrimitive]]
+	 thenGiveBack: [
+		stamps at: 4 put: nil.
+		justSnapped == true ifFalse: [clocks]]]
 		ifCurtailed: [(justSnapped ~~ true and: [aside notNil])
 			ifTrue: [self removeChangesCopy: aside]].
 	(justSnapped and: [imageFile notNil])

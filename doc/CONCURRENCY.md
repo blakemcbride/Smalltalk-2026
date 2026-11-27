@@ -659,7 +659,11 @@ the shape of each is the argument for it:
   process suspended inside Delay's `AccessProtect` section, which every
   `Delay>>wait` passes through; it is let finish the section first, as a
   stopper is (Bugs09 SCHED-3). Suspended there, no Delay in the image
-  fired until it was resumed. Before the
+  fired until it was resumed. The lock has one other holder, a process
+  writing a snapshot, which holds it from before the write of the image
+  to after it inside `Delay class>>holdingAccessProtectForSnapshot:thenGiveBack:`;
+  a process found there is let finish the write the same way (Bugs10
+  SCHED-5). Before the
   primitive the stopper holds
   nothing and is stopped like any other process: two processes
   terminating each other must not both be let go on to do it. A stopper used to
