@@ -447,9 +447,14 @@
 # writing into it leaves the receiver alone.  Every profile loads
 # Library-Tests, so every row moved by one.
 #
+# St80NumberTest adds one with Bugs10 KERNA-5: to:by:do: with a Float step
+# runs as many times as the Interval of the same name has elements, and
+# delivers those elements.  Every profile loads Library-Tests, so every row
+# moved by one.
+#
 # profile               run  passed
-st2026                  591  591
-pharo-announcements     656  656
-pharo-time              1215 1215
-pharo-weak              3252 3252
-pharo-collections       2330 2330
+st2026                  592  592
+pharo-announcements     657  657
+pharo-time              1216 1216
+pharo-weak              3253 3253
+pharo-collections       2331 2331

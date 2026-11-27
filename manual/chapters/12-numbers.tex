@@ -200,6 +200,12 @@ never matters.
 (1 to: 10) inject: 0 into: [:a :b | a + b]   "55"
 \end{st}
 
+\ct{to:by:do:} visits the same numbers as the \ct{Interval} of the same
+name. With a \ct{Float} start or step each one is computed from its index,
+\ct{start + (step * (i - 1))}, rather than by adding the step to a running
+total, whose rounding drifts: \ct{1 to: 2 by: 0.1 do:} runs eleven times and
+ends at \ct{2.0}, as \ct{(1 to: 2 by: 0.1) size} says.
+
 \section{Coercion, and how to join in}
 
 Mixed arithmetic works because of \emph{generality}: each number class knows a

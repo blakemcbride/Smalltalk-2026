@@ -1348,8 +1348,11 @@
  *
  *  3837 -> 3838 with Bugs10 KERNA-4: St80CollectionTest>>
  *  testCopyReplaceAllAnswersACopyWhenNothingMatches.
+ *
+ *  3838 -> 3839 with Bugs10 KERNA-5: St80NumberTest>>
+ *  testToByDoWithAFloatStepWalksTheInterval.
  */
-#define LIB_METHODS             3838
+#define LIB_METHODS             3839
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3658,8 +3661,11 @@ test_sunit(void)
      *
      *  590 -> 591 with Bugs10 KERNA-4's one in St80CollectionTest:
      *  copyReplaceAll:with: answers a new object when nothing matches.
+     *
+     *  591 -> 592 with Bugs10 KERNA-5's one in St80NumberTest:
+     *  to:by:do: with a Float step walks the Interval of the same name.
      */
-    check_integer("TestCase allTests tests size", 591);
+    check_integer("TestCase allTests tests size", 592);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4380,8 +4386,12 @@ test_browsing(void)
      *  3583354 -> 3585553 with Bugs10 KERNA-4: copyReplaceAll:with:
      *  answering a copy when nothing matches, its comment, and
      *  St80CollectionTest's test.
+     *
+     *  3585553 -> 3587441 with Bugs10 KERNA-5: to:by:do: walking the
+     *  Interval when the start or the step is a Float, its comment, and
+     *  St80NumberTest's test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3585553);
+    check_integer("(SourceFiles at: 1) contents size", 3587441);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

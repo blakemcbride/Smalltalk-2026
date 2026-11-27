@@ -385,3 +385,35 @@ St80NumberTest >> testLargeIntegerMultiplyIsSchoolbookAtEverySize [
 	self assert: ((2 raisedTo: 200) * (3 raisedTo: 150)) // (3 raisedTo: 150)
 		equals: (2 raisedTo: 200)
 ]
+
+{ #category : 'bugs10' }
+St80NumberTest >> testToByDoWithAFloatStepWalksTheInterval [
+	"to:by:do: added a Float step to a running value, so `1 to: 2 by:
+	 0.1 do:' ran ten times and ended at 1.9000000000000008 where `(1 to:
+	 2 by: 0.1) do:' ran eleven and ended at 2.0, and 59 of the loops `0
+	 to: k by: 0.1' for k up to 300 ran a different number of times from
+	 the Interval's size (Bugs10 KERNA-5).  The loop walks the Interval,
+	 element for element; Integers and Fractions still add."
+	| n seen bad |
+	n := 0.
+	1 to: 2 by: 0.1 do: [:i | n := n + 1].
+	self assert: n equals: 11.
+	seen := OrderedCollection new.
+	1 to: 2 by: 0.1 do: [:i | seen add: i].
+	self assert: seen asArray equals: (1 to: 2 by: 0.1) asArray.
+	bad := 0.
+	1 to: 300 do: [:k | | m |
+		m := 0.
+		0 to: k by: 0.1 do: [:i | m := m + 1].
+		m = (0 to: k by: 0.1) size ifFalse: [bad := bad + 1].
+		m := 0.
+		k to: 0 by: -0.1 do: [:i | m := m + 1].
+		m = (k to: 0 by: -0.1) size ifFalse: [bad := bad + 1]].
+	self assert: bad equals: 0.
+	n := 0.
+	1 to: 10 by: 3 do: [:i | n := n + i].
+	self assert: n equals: 22.
+	n := 0.
+	1 to: 2 by: 1/4 do: [:i | n := n + i].
+	self assert: n equals: 15/2
+]

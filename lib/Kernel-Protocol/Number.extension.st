@@ -477,9 +477,23 @@ Number >> to: stop by: step do: aBlock [
 	 passes stop, so `1 to: 10 by: 0 do: [...]' -- or a step held in a
 	 variable that happens to be 0, or 0.0, or sent by perform: -- ran the
 	 block for ever, while `(1 to: 10 by: 0) do:' raised (Bugs5 KERN-7).
-	 Neither compiler inlines to:by:do:, so this is every path."
+	 Neither compiler inlines to:by:do:, so this is every path.
+
+	 With a Float start or step the numbers are the Interval's, each
+	 computed from its index as Interval>>do: computes it, and not a
+	 running sum (Bugs10 KERNA-5).  Repeated addition rounds at every
+	 step, which is why Bugs6 KERNA-2 took it out of Interval; it stayed
+	 here, so `1 to: 2 by: 0.1 do:' ran ten times and ended at
+	 1.9000000000000008 while `(1 to: 2 by: 0.1) do:' ran eleven and
+	 ended at 2.0, and 59 of the loops `0 to: k by: 0.1' for k from 1 to
+	 300 ran a different number of times from the Interval's size.  The
+	 loop and the collection it is named after agree, element for
+	 element.  Integers and Fractions add exactly and keep the loop."
 	| nextValue |
 	step = 0 ifTrue: [^self error: 'to:by:do: cannot count by a step of zero'].
+	(self isFloat or: [step isFloat]) ifTrue: [
+		(Interval from: self to: stop by: step) do: aBlock.
+		^self].
 	nextValue := self.
 	step < 0
 		ifTrue: [
