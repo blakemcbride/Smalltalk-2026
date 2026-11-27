@@ -9060,7 +9060,7 @@ bugs10_sched10(void)
  *  userInterruptPriority, and every NetError must carry its own process's
  *  words.  The words are filed under the process now.  Skipped where the
  *  host lets a socket bind an address it does not have.  Before:
- *  `sockets 24000 wrong 9' (and 12, 7).
+ *  `sockets 24000 wrong 79', a number that varies from run to run.
  */
 static void
 bugs10_files2_sockets(void)
