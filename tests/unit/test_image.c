@@ -1355,8 +1355,11 @@
  *  3839 -> 3842 with Bugs10 KERNA-6: Text>>displayString and Text>>
  *  putOn:, which give a Text's characters, and St80TextTest>>
  *  testATextDisplaysAsItsCharacters.
+ *
+ *  3842 -> 3844 with Bugs10 KERNA-16: Text>>hash, which is its String's,
+ *  and St80TextTest>>testATextHashesAsTheStringItEquals.
  */
-#define LIB_METHODS             3842
+#define LIB_METHODS             3844
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3671,8 +3674,11 @@ test_sunit(void)
      *
      *  592 -> 593 with Bugs10 KERNA-6's one in St80TextTest: a Text on a
      *  stream, in format:, join: and displayString is its characters.
+     *
+     *  593 -> 594 with Bugs10 KERNA-16's one in St80TextTest: a Text of
+     *  more than 32 characters hashes as the String it is equal to.
      */
-    check_integer("TestCase allTests tests size", 593);
+    check_integer("TestCase allTests tests size", 594);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4400,8 +4406,11 @@ test_browsing(void)
      *
      *  3587441 -> 3589371 with Bugs10 KERNA-6: Text>>displayString and
      *  Text>>putOn:, their comments, and St80TextTest's test.
+     *
+     *  3589371 -> 3591284 with Bugs10 KERNA-16: Text>>hash and its
+     *  comment, and St80TextTest's test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3589371);
+    check_integer("(SourceFiles at: 1) contents size", 3591284);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

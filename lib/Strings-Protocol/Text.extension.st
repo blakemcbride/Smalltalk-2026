@@ -9,7 +9,8 @@ KERNA-13).  The String is given the emphasis of plain text, which is what
 asText does.
 
 A Text is equal to a Text or a String with its characters and unequal to
-anything else, without raising (Bugs07 KERNA-10).
+anything else, without raising (Bugs07 KERNA-10), and hashes as that String
+does (Bugs10 KERNA-16).
 
 A Text displays as its characters, as a String does (Bugs10 KERNA-6).
 "
@@ -42,6 +43,27 @@ Text >> = anObject [
 	 Symbol>>= answer the same way from the other side."
 	(anObject isKindOf: Text) ifTrue: [^string = anObject string].
 	^(anObject isKindOf: String) and: [string = anObject]
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> hash [
+	"What a String with my characters answers, since = says I am equal to
+	 it.
+
+	 A Text hashed through SequenceableCollection>>hash, which folds each
+	 element's hash into FNV-1a as String's primitive 223 folds each byte
+	 -- the same number for as long as every element is walked, which is
+	 to thirty-two -- and past that mixes in the size and sixteen sampled
+	 elements (Bugs3 B33's bound), while String>>hash walks every
+	 character.  So from thirty-three characters on, `=' said equal and
+	 hash said different, the one pair a hashed collection cannot hold: a
+	 Set holding 'The quick brown fox jumps over the lazy dog' did not
+	 include it asText, a Dictionary keyed by the String or the Symbol did
+	 not find it, and 168 of the lengths 1 to 200 disagreed (Bugs10
+	 KERNA-16).  Bugs07 KERNA-10 made the three equal; this makes all
+	 three hash through primitive 223, and the emphasis, which = ignores,
+	 is ignored here too."
+	^string hash
 ]
 
 { #category : '*Strings-Protocol' }

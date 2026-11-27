@@ -193,3 +193,30 @@ St80TextTest >> testATextDisplaysAsItsCharacters [
 	self assert: (', ' join: {'a' asText. 'b'}) equals: 'a, b'.
 	self assert: t printString equals: 'Text for ''abc'''
 ]
+
+{ #category : 'bugs10' }
+St80TextTest >> testATextHashesAsTheStringItEquals [
+	"A Text is = to the String and the Symbol with its characters, and
+	 hashed through SequenceableCollection>>hash, which samples past
+	 thirty-two elements where String>>hash walks them all: from
+	 thirty-three characters on the two hashes differed, and a Set or a
+	 Dictionary holding the one did not find the other (Bugs10
+	 KERNA-16)."
+	| s d bad |
+	s := 'The quick brown fox jumps over the lazy dog'.
+	self assert: s asText hash equals: s hash.
+	self assert: ((Set with: s) includes: s asText).
+	self assert: ((Set with: s asText) includes: s).
+	d := Dictionary new.
+	d at: s put: 1.
+	self assert: (d at: s asText ifAbsent: [nil]) equals: 1.
+	d := Dictionary new.
+	d at: s asSymbol put: 2.
+	self assert: (d at: s asText ifAbsent: [nil]) equals: 2.
+	bad := 0.
+	1 to: 200 do: [:n | | t |
+		t := String new: n withAll: $x.
+		t at: n put: $y.
+		t asText hash = t hash ifFalse: [bad := bad + 1]].
+	self assert: bad equals: 0
+]

@@ -165,7 +165,9 @@ aText asString                   "back to plain characters"
 
 You will meet \ct{Text} mostly by accident---as the thing a view hands you.
 \ct{asString} is the usual response, and often not needed: a Text is
-\ct{=} to the String with its characters, and \ct{displayString}, \ct{<<},
+\ct{=} to the String with its characters and hashes as that String does, so
+either one finds the other in a \ct{Set} or a \ct{Dictionary}; and
+\ct{displayString}, \ct{<<},
 \ct{format:} and \ct{join:} take its characters. Only \ct{printString}
 says what it is: \ct{'Text for ''hello'''}.
 

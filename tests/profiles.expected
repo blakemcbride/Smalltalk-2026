@@ -456,9 +456,14 @@
 # format: or join:, or asked for its displayString gives its characters.
 # Every profile loads Library-Tests, so every row moved by one.
 #
+# St80TextTest adds one with Bugs10 KERNA-16: a Text of more than 32
+# characters hashes as the String it is equal to, so a Set or a Dictionary
+# holding the one finds the other.  Every profile loads Library-Tests, so
+# every row moved by one.
+#
 # profile               run  passed
-st2026                  593  593
-pharo-announcements     658  658
-pharo-time              1217 1217
-pharo-weak              3254 3254
-pharo-collections       2332 2332
+st2026                  594  594
+pharo-announcements     659  659
+pharo-time              1218 1218
+pharo-weak              3255 3255
+pharo-collections       2333 2333
