@@ -982,11 +982,12 @@ set_active_context(st_oop ctx)
  *  without touching their counts.  new_method and message_selector are
  *  NOT covered by the method dictionary that yielded them, though this
  *  said so: on several workers another can replace the entry while a send
- *  is between its lookup and its context (Bugs10 OM-6).  Neither is
- *  visited here -- each is left naming whatever it last named, which may
- *  since have been freed -- so the code that needs one across an
+ *  is between its lookup and its context (Bugs10 OM-6), and perform:
+ *  sends selectors that are in no dictionary at all (Bugs10 OM-7).
+ *  Neither is visited here -- each is left naming whatever it last named,
+ *  which may since have been freed -- so the code that needs one across an
  *  allocation holds it (ST_hold): activate_method_from and
- *  run_method_found the method.
+ *  run_method_found the method, send_does_not_understand the selector.
  *
  *  The display form and the input semaphore are genuinely held by C, and
  *  their setters count them, so they belong here.
@@ -4048,8 +4049,38 @@ return_value(st_oop result)
 /*  ----------  Sending  ----------  */
 
 static void
+send_does_not_understand_held(st_oop receiver, const st_oop *held,
+                              st_oop lookup_class);
+
+/*
+ *  The selector is held while the Message is made (Bugs10 OM-7).  A
+ *  selector perform: was given need be in no Symbol table and no method,
+ *  and by the time the send fails its slot on the stack is gone -- the
+ *  arguments moved down over it -- so whatever names it here may be all
+ *  that does: primitives 83 and 84 keep a count on it, which stops a count
+ *  falling to zero from freeing it, but the two allocations below can
+ *  collect, and a collection rebuilds every count from what the walk
+ *  reaches.  Under workers, with a collection in the window, 200
+ *  Messages of 200 were built round a freed entry and named a String the
+ *  image made later in it; the Message stored the stale oop, counted, and
+ *  its death later took that count from whatever lived there.
+ */
+static void
 send_does_not_understand(st_oop receiver, st_oop selector, st_oop lookup_class)
 {
+    st_held     held;
+
+    ST_hold_enter(&held);
+    ST_hold(&held, &selector);
+    send_does_not_understand_held(receiver, &selector, lookup_class);
+    ST_hold_leave(&held);
+}
+
+static void
+send_does_not_understand_held(st_oop receiver, const st_oop *held,
+                              st_oop lookup_class)
+{
+    st_oop  selector = *held;
     st_oop  args;
     st_oop  message;
     st_oop  method;
@@ -4122,7 +4153,7 @@ send_does_not_understand(st_oop receiver, st_oop selector, st_oop lookup_class)
             dnu_out_of_memory();
             return;
         }
-        OM_store_pointer(ST_MESSAGE_SELECTOR, message, selector);
+        OM_store_pointer(ST_MESSAGE_SELECTOR, message, *held);
         OM_store_pointer(ST_MESSAGE_ARGUMENTS, message, args);
     }  else  {
         args = OM_instantiate_pointers(ST_CLASS_ARRAY, st_vm.argument_count);
@@ -4145,7 +4176,7 @@ send_does_not_understand(st_oop receiver, st_oop selector, st_oop lookup_class)
          *  that holds the Array's one count, and with no workers a count
          *  that reaches zero frees on the spot.
          */
-        OM_store_pointer(ST_MESSAGE_SELECTOR, message, selector);
+        OM_store_pointer(ST_MESSAGE_SELECTOR, message, *held);
         OM_store_pointer(ST_MESSAGE_ARGUMENTS, message, args);
         ST_pop_n(st_vm.argument_count);
         ST_push(message);

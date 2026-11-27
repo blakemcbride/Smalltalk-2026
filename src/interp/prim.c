@@ -5574,12 +5574,33 @@ primitive_perform(void)
     /*
      *  Shuffle the real arguments down over the selector, leaving the stack
      *  exactly as an ordinary send of that selector would have left it.
+     *
+     *  Holding a count on the selector from before the shuffle until the
+     *  send is made (Bugs10 OM-7).  The shuffle's first store goes over
+     *  the selector's slot -- or, with no arguments, the pop leaves it
+     *  above the stack pointer for the next push to release -- and from
+     *  there it was held in this C local alone.  A Symbol is held by the
+     *  Symbol table as well, but anything else ST_argument_count_matches
+     *  lets through -- a selector in no method dictionary is accepted,
+     *  since doesNotUnderstand: takes any -- had that slot for its only
+     *  reference: a String computed from a request or a file, `obj perform:
+     *  ('set', key, ':') with: v', the commonest mistake perform: is put
+     *  to.  With no workers its count reached zero and it was freed on the
+     *  spot, and the next allocation, the doesNotUnderstand's argument
+     *  Array, was given its entry: the Message was built with the Array as
+     *  its selector, `e message selector' answered `(4 )', and `e
+     *  messageText' failed with `Strings only store Characters'.  The
+     *  count goes back once the send is made; by then the Message holds
+     *  the selector, counted, if one was made.  send_does_not_understand
+     *  holds it across its own allocations, which a count does not do.
      */
+    OM_increase_ref(selector);
     for (i = 0; i + 1 < argc; ++i)
         ST_stack_put(argc - 1 - i, ST_stack_value(argc - 2 - i));
     ST_pop_n(1);
 
     ST_send_selector(selector, argc - 1);
+    OM_decrease_ref(selector);
     return 1;
 }
 
@@ -5634,12 +5655,14 @@ primitive_perform_with_arguments(void)
      *  same shape is in primitives 82 and 188.
      */
     OM_increase_ref(arguments);
+    OM_increase_ref(selector);      /*  as in 83 (Bugs10 OM-7)  */
     ST_pop_n(2);
     for (i = 0; i < count; ++i)
         ST_push(OM_fetch_pointer(i, arguments));
     OM_decrease_ref(arguments);
 
     ST_send_selector(selector, count);
+    OM_decrease_ref(selector);
     return 1;
 }
 

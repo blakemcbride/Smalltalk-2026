@@ -314,6 +314,15 @@ walk does not read: a collection in that allocation freed it, and the send
 was abandoned with `CorruptMethod` (Bugs10 OM-6). The method is held across
 the activation, and across a primitive that may fail into the method's body.
 
+And a selector `perform:` is given need be in no dictionary at all. A String
+computed at run time is held by the slot of the stack the arguments move down
+over, and by nothing once they have: with no workers its count fell to zero
+and it was freed on the spot, under workers a collection in
+`doesNotUnderstand:`'s allocations freed it, and either way the Message named
+some other object as its selector (Bugs10 OM-7). The perform primitives keep
+a count on the selector until the send is made, and `doesNotUnderstand:` holds
+it while it makes the Message.
+
 ## A process belongs to nobody twice on its way to running
 
 Scheduling a process is a sequence of handoffs, and at three points in it the

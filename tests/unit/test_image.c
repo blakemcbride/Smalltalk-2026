@@ -26117,6 +26117,48 @@ test_bugs10_high(void)
 }
 
 /*
+ *  The eleventh audit's medium findings (.blake/Bugs10.md) that this
+ *  harness can show; the object memory's that need workers are in
+ *  test_serve_faults.
+ */
+static void
+test_bugs10_medium(void)
+{
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  OM-7.  perform: dropped the stack's reference to its selector
+     *  before the send, and a selector that is not a Symbol -- a String
+     *  computed at run time -- had no other: with no workers, as here, it
+     *  was freed on the spot, and doesNotUnderstand:'s argument Array was
+     *  given its entry, so the Message named the Array as its selector.
+     *  Before: `(3 (4 ) (4 ) )', `(3 () () )', and messageText raised
+     *  `Strings only store Characters'.  The literal 'zork:' was always
+     *  right, because the method's literals hold it.
+     */
+    check_string("^([3 perform: ('zo', 'rk:') with: 4] on: MessageNotUnderstood"
+                 " do: [:e | e return: {e receiver. e message selector."
+                 " e message arguments}]) printString",
+                 "(3 'zork:' (4 ) )");
+    check_string("^([3 perform: ('zo', 'rk')] on: MessageNotUnderstood"
+                 " do: [:e | e return: {e receiver. e message selector."
+                 " e message arguments}]) printString",
+                 "(3 'zork' () )");
+    check_string("^([3 perform: ('zo', 'rk:') withArguments: {4}]"
+                 " on: MessageNotUnderstood"
+                 " do: [:e | e return: {e receiver. e message selector."
+                 " e message arguments}]) printString",
+                 "(3 'zork:' (4 ) )");
+    check_string("^([3 perform: ('zo', 'rk:') with: 4] on: MessageNotUnderstood"
+                 " do: [:e | e return: e messageText]) isString printString",
+                 "true");
+
+    test_dialect = saved;
+}
+
+/*
  *  The eleventh audit's critical finding (.blake/Bugs10.md).
  */
 static void
@@ -26378,6 +26420,7 @@ main(void)
     test_bugs9_low();
     test_bugs10_critical();
     test_bugs10_high();
+    test_bugs10_medium();
     bugs9_cleanup();
     test_bugs7f_net();
     test_bugs7f_gui();

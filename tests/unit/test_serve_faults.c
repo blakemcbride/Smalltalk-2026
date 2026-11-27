@@ -7479,6 +7479,33 @@ bugs10_om6(void)
 }
 
 /*
+ *  Bugs10 OM-7.  perform: held its selector in a C local alone from the
+ *  shuffle to the send, and a String selector -- in no Symbol table and
+ *  no method -- was freed when a collection ran in doesNotUnderstand:'s
+ *  allocations: the Message named whatever the image made later in that
+ *  entry.  With a collection at every Array, 200 of 200 did.  The
+ *  selector is counted from the shuffle to the send now, and held across
+ *  the Message's making.  test_image checks the same with no workers,
+ *  where the count alone was the fault.
+ */
+static void
+bugs10_om7(void)
+{
+    bugs10_oracle_probe("bugs10-om7",
+        "| bad n |\n"
+        "(Smalltalk snapshotAs: '%s' thenQuit: true) ifTrue: [^'saved'].\n"
+        "bad := 0. n := 0.\n"
+        "1 to: 30 do: [:i | | r |\n"
+        "    r := [3 perform: ('zo', 'rk:') with: 4] on: MessageNotUnderstood\n"
+        "        do: [:e | e return: e message selector].\n"
+        "    n := n + 1.\n"
+        "    (r isString and: [r = 'zork:']) ifFalse: [bad := bad + 1]].\n"
+        "^'om7 ', n printString, ' bad ', bad printString\n",
+        "16", "==> 'om7 30 bad 0'",
+        "Bugs10 OM-7 a String selector not understood under a collection");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8405,6 +8432,7 @@ main(void)
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();
+    bugs10_om7();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
