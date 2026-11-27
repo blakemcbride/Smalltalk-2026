@@ -325,13 +325,24 @@ Monitor >> waitUntil: aConditionBlock within: milliseconds [
 	"waitUntil: with a limit: answer true once aConditionBlock answers
 	 true, or false when milliseconds have passed and it still does not --
 	 holding the monitor either way, and re-testing after every wake as
-	 waitUntil: does.  Send only from inside critical:."
+	 waitUntil: does.  Send only from inside critical:.
+
+	 waitForChangeWithin:'s answer is not asked.  It is false for the
+	 timer, and false too for a wait a resumed exception came back from
+	 (Bugs09 KERNB-1) -- a Warning nobody handles, whose default action
+	 prints and resumes, or anything sent with signalException: -- and
+	 false was taken for the time running out: `q nextWithin: 3000
+	 ifNone: [#none]' poked at 100 ms answered #none at 100 ms, and a
+	 consumer with a deadline gave up on work that would have come in
+	 time (Bugs10 KERNB-7).  Every wake is a re-test, as in waitUntil:,
+	 and the deadline, recomputed each time round, says when the time is
+	 spent."
 	| deadline left |
 	deadline := Time millisecondClockValue + milliseconds.
 	[aConditionBlock value] whileFalse: [
 		left := deadline - Time millisecondClockValue.
 		left <= 0 ifTrue: [^false].
-		(self waitForChangeWithin: left) ifFalse: [^aConditionBlock value]].
+		self waitForChangeWithin: left].
 	^true
 ]
 

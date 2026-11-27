@@ -1485,8 +1485,11 @@
  *  3925 -> 3928 with Bugs10 KERNB-6: SUnitBrokenTest>>errsWithANumber and
  *  failsWithAnArray, fixtures run by name and outside its suite, and
  *  SUnitReportingTest>>testATextThatIsNoStringIsRecordedAsOne.
+ *
+ *  3928 -> 3929 with Bugs10 KERNB-7's MonitorTest>>
+ *  testATimedWaitOutlastsAResumedException.
  */
-#define LIB_METHODS             3928
+#define LIB_METHODS             3929
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3872,8 +3875,11 @@ test_sunit(void)
      *  618 -> 619 with Bugs10 KERNB-6's SUnitReportingTest>>
      *  testATextThatIsNoStringIsRecordedAsOne; the two fixtures beside it
      *  are not tests.
+     *
+     *  619 -> 620 with Bugs10 KERNB-7's MonitorTest>>
+     *  testATimedWaitOutlastsAResumedException.
      */
-    check_integer("TestCase allTests tests size", 619);
+    check_integer("TestCase allTests tests size", 620);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4755,8 +4761,11 @@ test_browsing(void)
      *  3680898 -> 3682500 with Bugs10 KERNB-6: TestResult>>runCase:
      *  recording a text that is no String as its displayString, its
      *  comment, the two fixtures and the test.
+     *
+     *  3682500 -> 3684635 with Bugs10 KERNB-7: Monitor>>waitUntil:within:
+     *  going round its loop on every wake, its comment, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3682500);
+    check_integer("(SourceFiles at: 1) contents size", 3684635);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

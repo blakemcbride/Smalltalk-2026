@@ -554,9 +554,12 @@
 # SUnitReportingTest adds one with Bugs10 KERNB-6: a failure's text that is
 # no String is recorded as one.  Every row moved by one.
 #
+# MonitorTest adds one with Bugs10 KERNB-7: a timed wait outlasts a resumed
+# exception.  Every row moved by one.
+#
 # profile               run  passed
-st2026                  619  619
-pharo-announcements     684  684
-pharo-time              1244 1244
-pharo-weak              3280 3280
-pharo-collections       2358 2358
+st2026                  620  620
+pharo-announcements     685  685
+pharo-time              1245 1245
+pharo-weak              3281 3281
+pharo-collections       2359 2359
