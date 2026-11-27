@@ -8125,6 +8125,65 @@ bugs10_sched5(void)
 }
 
 /*
+ *  Bugs10 SCHED-7.  Four workers: the waker at priority 6, two loops at
+ *  4, and a priority-3 process inside a key derivation, a native call.
+ *  The waker signals a priority-5 process, which does not outrank it, so
+ *  the worker running the lowest priority below 5 is asked to look -- and
+ *  that was the worker inside the call, which cannot look until the call
+ *  returns, while the two at priority 4 were asked nothing.  A worker in
+ *  a native call is passed over now, and one of the priority-4 workers
+ *  gives way at once.  Before: 'late 1000', the whole of the waker's
+ *  spin after the signal.
+ */
+static void
+bugs10_sched7(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-sched7.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| s lat t0 stop e w busy fin |\n"
+        "s := Semaphore new. stop := false. fin := Semaphore new.\n"
+        "busy := [:ms | e := Time millisecondClockValue + ms.\n"
+        "  [Time millisecondClockValue < e] whileTrue].\n"
+        "[w := [s wait. lat := Time millisecondClockValue - t0] forkAt: 5.\n"
+        " busy value: 100.\n"
+        " Processor workerCount - 2 timesRepeat: [[[stop] whileFalse] forkAt: 4].\n"
+        " busy value: 100.\n"
+        " [Crypto pbkdf2: 'password' salt: 'saltsaltsaltsalt'\n"
+        "   iterations: 4000000] forkAt: 3.\n"
+        " busy value: 300.\n"
+        " t0 := Time millisecondClockValue.\n"
+        " s signal.\n"
+        " busy value: 1000.\n"
+        " stop := true.\n"
+        " fin signal] forkAt: 6.\n"
+        "fin wait.\n"
+        "(Delay forMilliseconds: 1500) wait.\n"
+        "^lat isNil ifTrue: ['never'] ifFalse: [lat < 250 ifTrue: ['prompt']\n"
+        "  ifFalse: ['late ', lat printString]]\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-7: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 4, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SCHED-7: could not run the server\n");
+    } else
+        expect(out, "==> 'prompt'",
+               "Bugs10 SCHED-7 a wake does not ask a worker in a native call");
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -9060,6 +9119,7 @@ main(void)
     bugs10_files4();
     bugs10_files9();
     bugs10_sched5();
+    bugs10_sched7();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

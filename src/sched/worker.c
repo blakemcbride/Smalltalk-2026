@@ -7,6 +7,7 @@
 
 #include "worker.h"
 #include "interp.h"
+#include "st_sched.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +129,13 @@ WORKER_enter_native(void)
         return;
 
     /*
+     *  Out of the reach of a wake's ask first, while this worker may still
+     *  read the object memory to pass on one that came already: it takes
+     *  no look until the call returns (Bugs10 SCHED-7).
+     */
+    SCHED_enter_native();
+
+    /*
      *  The same store, for the same reason, as the poll does: the collector
      *  marks a context only as far as the stack pointer recorded IN the
      *  context, and the interpreter keeps its live copy in a register.
@@ -181,6 +189,9 @@ WORKER_leave_native(void)
     /*  As the poll does, and for its reason: a reshape may have run while
      *  this worker was out (Bugs07 KERNB-4).  */
     ST_refresh_receiver_limit();
+    /*  And a look, if something above this process was made ready while
+     *  no wake could ask this worker (Bugs10 SCHED-7).  */
+    SCHED_leave_native();
 }
 
 /*

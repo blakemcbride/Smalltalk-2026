@@ -210,6 +210,16 @@ void        SCHED_publish_active(void);
 void        SCHED_look_at_ready_lists(void);
 
 /*
+ *  This worker is going into a native call -- a database driver, a key
+ *  derivation, a name lookup -- and will reach no bytecode until it
+ *  returns; and it is back.  WORKER_enter_native and WORKER_leave_native
+ *  say so, so that a wake does not spend its ask on a worker that cannot
+ *  look (Bugs10 SCHED-7).
+ */
+void        SCHED_enter_native(void);
+void        SCHED_leave_native(void);
+
+/*
  *  Stop every other worker taking or running anything, wait until each
  *  has parked what it ran onto a ready list, and let them go again: what
  *  a snapshot needs so that the image it writes holds every process

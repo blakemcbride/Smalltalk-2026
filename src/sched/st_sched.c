@@ -721,6 +721,15 @@ SCHED_set_idle_hook(void (*hook)(void))
  *
  *  priority is written by the owning worker; look by anyone, taken by an
  *  exchange so that look_count counts each raised flag once.
+ *
+ *  And one for a worker that cannot look (Bugs10 SCHED-7):
+ *
+ *      native    set while the worker is inside a native call
+ *                (SCHED_enter_native), where it reaches no bytecode
+ *                boundary -- and so takes no look -- until the call
+ *                returns
+ *
+ *  written by the owning worker; read by a wake choosing whom to ask.
  */
 typedef struct {
     st_atomic_ptr   held;
@@ -728,6 +737,7 @@ typedef struct {
     st_atomic_ptr   taken;
     st_atomic_int   priority;
     st_atomic_int   look;
+    st_atomic_int   native;
 } st_hands;
 
 static st_hands     hands[ST_MAX_INTERPRETERS];
@@ -750,6 +760,7 @@ clear_hands(st_hands *h)
     ST_store_release(&h->nominee, (uintptr_t) ST_OOP_INVALID);
     ST_store_release(&h->taken,   (uintptr_t) ST_OOP_INVALID);
     ST_store_relaxed(&h->priority, 0);
+    ST_store_seq(&h->native, 0);
     if (ST_exchange_acq_rel(&h->look, 0) != 0)
         ST_fetch_sub_acq_rel(&look_count, 1);
 }
@@ -2690,40 +2701,75 @@ effective_active_process(void)
  *  run.  The worker asked re-checks the lists before it gives anything
  *  up (take_a_look), so when the idle worker got there first the ask
  *  costs one look and nothing more.
+ *
+ *  And not a worker inside a native call (Bugs10 SCHED-7).  It goes on
+ *  publishing the priority of the process that made the call, so it was
+ *  chosen like any other -- and it reaches no bytecode boundary, where a
+ *  look is taken, until the call returns: a database query's length, a
+ *  key derivation's.  The ask was spent on it and no other worker was
+ *  asked, so the woken process waited for the call although a worker
+ *  running a lower priority was interpreting beside it -- a priority-5
+ *  process woken beside priority-4 loops and a priority-3 process in a
+ *  3.4 s key derivation ran after 2,500 ms, when the waker itself
+ *  stopped, where it ran at once beside a priority-3 loop.  A worker in a
+ *  native call is passed over.  One that goes into a call between this
+ *  scan and the raise below is caught by a second look at its flag
+ *  after the raise, as SCHED_enter_native looks at the raise after
+ *  setting the flag: each side writes, fences and reads the other's
+ *  word, so at least one of the two sees the other, and whichever takes
+ *  the raised flag back by exchange passes the ask on -- this side by
+ *  scanning again, the other by asking for the highest ready process.
  */
 static void
 ask_a_lower_worker_to_look(int woken)
 {
     st_hands   *mine = my_hands();
-    st_hands   *lowest = NULL;
-    int         lowest_priority = woken;
     unsigned    in_use = ST_load_relaxed(&hands_in_use);
-    unsigned    i;
+    unsigned    tries;
 
-    for (i = 0; i < in_use; ++i) {
-        st_hands   *h = &hands[i];
-        int         priority;
+    for (tries = 0; tries <= in_use; ++tries) {
+        st_hands   *lowest = NULL;
+        int         lowest_priority = woken;
+        unsigned    i;
 
-        /*
-         *  Not a worker already asked: it is about to look, and will take
-         *  one process; a second made ready in the same instant -- two
-         *  waiters of one signalAll -- goes to the next lowest.
-         */
-        if (h == mine || ST_load_relaxed(&h->look))
-            continue;
-        priority = ST_load_relaxed(&h->priority);
-        if (priority > 0 && priority < lowest_priority) {
-            lowest          = h;
-            lowest_priority = priority;
+        for (i = 0; i < in_use; ++i) {
+            st_hands   *h = &hands[i];
+            int         priority;
+
+            /*
+             *  Not a worker already asked: it is about to look, and will
+             *  take one process; a second made ready in the same instant
+             *  -- two waiters of one signalAll -- goes to the next lowest.
+             *  Nor one inside a native call, which cannot look (above).
+             */
+            if (h == mine || ST_load_relaxed(&h->look)
+             || ST_load_acquire(&h->native))
+                continue;
+            priority = ST_load_relaxed(&h->priority);
+            if (priority > 0 && priority < lowest_priority) {
+                lowest          = h;
+                lowest_priority = priority;
+            }
         }
-    }
-    /*
-     *  An exchange, so that a flag already raised is not counted twice;
-     *  and with release, so that the worker taking it back with acquire
-     *  sees the process on its list.
-     */
-    if (lowest && ST_exchange_acq_rel(&lowest->look, 1) == 0)
+        /*
+         *  An exchange, so that a flag already raised is not counted twice;
+         *  and with release, so that the worker taking it back with acquire
+         *  sees the process on its list.
+         */
+        if (!lowest || ST_exchange_acq_rel(&lowest->look, 1) != 0)
+            return;
         ST_fetch_add_acq_rel(&look_count, 1);
+        ST_fence_seq();
+        if (!ST_load_relaxed(&lowest->native))
+            return;
+        /*
+         *  It went into a call after the scan.  Whoever takes the flag
+         *  back passes the ask on; if it was the worker, it has.
+         */
+        if (ST_exchange_acq_rel(&lowest->look, 0) == 0)
+            return;
+        ST_fetch_sub_acq_rel(&look_count, 1);
+    }
 }
 
 /*
@@ -3179,6 +3225,66 @@ take_a_look(void)
     store_active_for_suspension();
     SCHED_sleep(active);
     SCHED_suspend_active();
+}
+
+/*
+ *  Bugs10 SCHED-7: a worker inside a native call reaches no bytecode
+ *  boundary, so it can take no look, and a wake asking it was an ask
+ *  spent on nobody (see ask_a_lower_worker_to_look).  Its row says so for
+ *  the length of the call.  Called by WORKER_enter_native before the
+ *  worker parks, while it may still read the object memory.
+ *
+ *  An ask that reached it before the flag did -- raised while it was on
+ *  its way into the call -- is taken back and passed on to the next
+ *  worker down, for the highest process ready, as take_a_look passes on
+ *  an ask it cannot act on.  The fence pairs with the asker's: flag
+ *  written then raise read here, raise written then flag read there.
+ */
+void
+SCHED_enter_native(void)
+{
+    st_hands   *h = my_hands();
+
+    if (!h)
+        return;
+    ST_store_release(&h->native, 1);
+    ST_fence_seq();
+    if (take_back_look()) {
+        intptr_t    ready = highest_ready_priority();
+
+        if (ready > 0)
+            ask_a_lower_worker_to_look((int) ready);
+    }
+}
+
+/*
+ *  Back from the call, and asked about nothing while it lasted: whatever
+ *  was made ready meanwhile was offered to the other workers, and when
+ *  every one of them ran a higher priority it was offered to none.  So
+ *  the worker looks at its next bytecode boundary if a ready list above
+ *  its own process's priority holds anything, as it would have looked
+ *  had it been asked.  Called by WORKER_leave_native once the worker is
+ *  back in the object memory.  Not for an idle worker, whose sleeps are
+ *  native regions too (idle_sleep) and whose process is given up: it
+ *  takes the highest ready process when it wakes, asked or not.
+ */
+void
+SCHED_leave_native(void)
+{
+    st_hands   *h = my_hands();
+    st_oop      active;
+    st_oop      priority;
+
+    if (!h)
+        return;
+    ST_store_release(&h->native, 0);
+    if (disowned || new_process_waiting)
+        return;
+    active   = SCHED_active_process();
+    priority = OM_is_object(active)
+             ? OM_fetch_pointer(ST_PROCESS_PRIORITY, active) : ST_NIL;
+    if (OM_is_int(priority) && ready_above(OM_int_value(priority)))
+        SCHED_look_at_ready_lists();
 }
 
 void

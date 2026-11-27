@@ -58,7 +58,11 @@ It is not exclusive, and it never was a lock here. A process made ready
 while every worker is busy does not wait for one of them to finish: the
 worker running the lowest priority below it puts that process back on its
 ready list at its next bytecode and runs the new one, so a priority-4
-process woken beside a \ct{userBackgroundPriority} loop runs at once. The
+process woken beside a \ct{userBackgroundPriority} loop runs at once. A
+worker inside a native call---a database query, a key derivation---reaches
+no bytecode until the call returns, so a wake passes it over for the worker
+running the next lowest priority, and the worker looks at the ready lists
+again as its call returns. The
 same goes for the process a wake displaces: a priority-5 process that signals
 a priority-6 one gives its worker up to it and goes on at once on the worker
 running the lowest priority below 5. And a running process whose priority is
