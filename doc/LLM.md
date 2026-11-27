@@ -211,8 +211,10 @@ must be refused. Neither is in `tests/profiles.expected`, for the reason
   stream whose end event is cut off is an `LLMError`, not an answer.
 - **The JSON reader's exact decimals are the wrong thing for a vector.**
   `0.25` reads as `1/4`, correctly; `embed:` converts.
-- **`#(true false)` is two Symbols in this dialect.** A test that wrote it
-  to mean two Booleans failed, and now says so.
+- **`#(true false)` is two Booleans in this dialect and two Symbols in
+  1983's.** The `bluebook` profile reads the words of a literal array as
+  Symbols, as the Blue Book does; `st2026` and every profile built on it
+  read `true`, `false` and `nil` there as the objects, as Pharo does.
 - **Sixty-three literals is a method's limit** in the 1983 compiler; one
   test split in two.
 - **A peer that accepts and says nothing holds a handshake for ever**, and
