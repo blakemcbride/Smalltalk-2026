@@ -1268,8 +1268,21 @@
  *  3777 -> 3778 with Bugs09 GUI-5: ParagraphEditor>>processKeyboard in
  *  lib/Keyboard-Map, which takes a key that only moves the caret before
  *  readKeyboard can set UndoSelection to the empty caret.
+ *
+ *  3778 -> 3797 with Bugs10 COMP-1: nineteen 1983 methods restated in
+ *  lib/Scope-Fixes whose blocks handed a value out through an argument
+ *  named after a temporary -- RunArray>>copyFrom:to:, ContextPart>>
+ *  sourceCode, mclass and printOn:, Text class>>fromUser, FileStream
+ *  class>>fileNamed: and newFileNamed:, FormEditor>>fileInForm,
+ *  fileOutForm and promptRequest:, DisplayScanner>>displayLines:in:
+ *  clippedBy:, Browser>>prompt:initially:, ChangeListController>>
+ *  getFile:withPrompt:do:, FileList>>deleteFile and filesMatching:,
+ *  Explainer>>explain:for:, ChangeScanner>>scanExpression:do:, ParseNode>>
+ *  printSingleComment:on:indent: and MessageTally>>printOn:total: -- so
+ *  that a recompile in the closures dialect means what the bootstrap's
+ *  Blue Book compile meant.
  */
-#define LIB_METHODS             3778
+#define LIB_METHODS             3797
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4188,8 +4201,12 @@ test_browsing(void)
      *
      *  3512309 -> 3513708 with Bugs09 GUI-5:
      *  ParagraphEditor>>processKeyboard and its comment.
+     *
+     *  3513708 -> 3527353 with Bugs10 COMP-1: the nineteen methods
+     *  lib/Scope-Fixes restates with their blocks assigning a temporary,
+     *  and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3513708);
+    check_integer("(SourceFiles at: 1) contents size", 3527353);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25739,6 +25756,65 @@ test_bugs10_high(void)
                  "  do: [:s | Object removeSelector: s]. "
                  "^(r collect: [:x | x class name]) asArray printString",
                  "(Array Array String OrderedCollection String Array )");
+
+    /*
+     *  COMP-1.  Nineteen 1983 methods handed a value out of a block through
+     *  an argument named after one of their temporaries -- `| mclass | ...
+     *  setClass: [:mclass]' -- which in the Blue Book dialect they were
+     *  bootstrapped in IS the temporary.  Any later compile is in the
+     *  closures dialect, where the argument is a variable of its own and
+     *  the temporary stays nil, and nothing says so: one accept of
+     *  RunArray>>copyFrom:to: and Text copyFrom:to: failed, one recompile
+     *  of ContextPart>>mclass and no context could print.  lib/Scope-Fixes
+     *  restates the nineteen with the block assigning the temporary.  This
+     *  recompiles every one of them from the source the image holds, as an
+     *  accept would, and then runs the seven that need no window.  Before:
+     *  (error error error 2 error error error ).
+     */
+    {
+        const char *a = st_test_path("bugs10-comp1-a.txt");
+        const char *b = st_test_path("bugs10-comp1-b.txt");
+        char        expression[3000];
+
+        unlink(a);
+        unlink(b);
+        snprintf(expression, sizeof expression,
+                 "| r c n f a | "
+                 "a := #(#RunArray #copyFrom:to: #ContextPart #sourceCode #ContextPart #mclass "
+                 "  #ContextPart #printOn: #Text #fromUser #FileStream #fileNamed: "
+                 "  #FileStream #newFileNamed: #FormEditor #fileInForm #FormEditor #fileOutForm "
+                 "  #FormEditor #promptRequest: #DisplayScanner #displayLines:in:clippedBy: "
+                 "  #Browser #prompt:initially: #ChangeListController #getFile:withPrompt:do: "
+                 "  #FileList #deleteFile #FileList #filesMatching: #Explainer #explain:for: "
+                 "  #ChangeScanner #scanExpression:do: #ParseNode #printSingleComment:on:indent: "
+                 "  #MessageTally #printOn:total:). "
+                 "1 to: a size by: 2 do: [:i | | cls sel | "
+                 "  cls := Smalltalk at: (a at: i). sel := a at: i + 1. "
+                 "  (cls includesSelector: sel) ifFalse: [cls := cls class]. "
+                 "  cls recompile: sel]. "
+                 "r := OrderedCollection new. "
+                 "r add: ([((Text string: 'hello world' emphasis: 1) copyFrom: 2 to: 4) string] "
+                 "  on: Error do: [:e | #error]). "
+                 "#(1) do: [:x | c := thisContext sender]. "
+                 "r add: ([c printString] on: Error do: [:e | #error]). "
+                 "r add: ([c sourceCode size > 0] on: Error do: [:e | #error]). "
+                 "n := 0. "
+                 "ChangeScanner new scanExpression: (ReadStream on: 'Object removeSelector: #zork') "
+                 "  do: [:item | n := n + 1]. "
+                 "r add: n. "
+                 "r add: ([f := FileStream fileNamed: '%s'. f nextPutAll: 'abc'. f close. #ok] "
+                 "  on: Error do: [:e | #error]). "
+                 "r add: ([f := FileStream newFileNamed: '%s'. f close. #ok] "
+                 "  on: Error do: [:e | #error]). "
+                 "r add: ([(FileList new filesMatching: '%s/%ld-bugs10-comp1-*') size] "
+                 "  on: Error do: [:e | #error]). "
+                 "^r asArray printString",
+                 a, b, st_test_dir(), st_test_pid());
+        check_string(expression,
+                     "('ell' 'Array(SequenceableCollection)>>do:' true 1 ok ok 2 )");
+        unlink(a);
+        unlink(b);
+    }
 
     test_dialect = saved;
 }
