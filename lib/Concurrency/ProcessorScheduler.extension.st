@@ -205,3 +205,44 @@ ProcessorScheduler >> yield [
 	[semaphore signal] fork.
 	semaphore wait
 ]
+
+{ #category : '*Concurrency' }
+ProcessorScheduler >> highestPriority: newHighestPriority [
+	"The number of priority levels is fixed (Bugs10 SCHED-8).
+
+	 1983's method, the Blue Book's protocol for changing it, had three
+	 faults in fourteen lines.  Its guard asked anyProcessesAbove:, which
+	 answered whether NO process stood above the new top, so a shrink was
+	 refused exactly when it was safe and accepted when processes stood
+	 above -- and one always does here, the Delay timing process at 8:
+	 `Processor highestPriority: 6' was accepted, the timing process was
+	 dropped the next time it was made ready (SCHED_sleep queues nothing on
+	 a list that is not there), and from then on no Delay fired, and
+	 Delay>>wait itself raised `priority too high' from holdingAccessProtect:.
+	 It counted dead processes as well as live ones.  And a grow filled the
+	 new lists from the old size rather than one past it, so the old top
+	 list was replaced by an empty one and a process ready on it was never
+	 run.  Done right it is still a become: of the Array every worker reads
+	 its ready lists from, raced by any fork or priority: on another worker
+	 between the check and the swap.  Nothing in this system changes the
+	 number of levels, so the request is refused, and asking for the number
+	 there is already is answered as done."
+	newHighestPriority = self highestPriority ifTrue: [^self].
+	^self error: 'the number of priority levels is fixed at ',
+		self highestPriority printString
+]
+
+{ #category : '*Concurrency' }
+ProcessorScheduler >> anyProcessesAbove: aPriority [
+	"Whether a live process has a priority above aPriority (Bugs10 SCHED-8).
+
+	 1983 answered the opposite -- `(... select: [...]) isEmpty', true when
+	 there were none -- and counted processes that had ended and were not
+	 yet collected.  A process that has ended has no suspendedContext; the
+	 one asking is live whatever its field says."
+	^(Process allInstances
+		detect: [:each |
+			each priority > aPriority
+				and: [each suspendedContext notNil or: [each == self activeProcess]]]
+		ifNone: [nil]) notNil
+]

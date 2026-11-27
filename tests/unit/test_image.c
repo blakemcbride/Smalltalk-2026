@@ -1338,8 +1338,12 @@
  *  3833 -> 3834 with Bugs10 SCHED-5: Delay class>>
  *  holdingAccessProtectForSnapshot:thenGiveBack:, the snapshot's hold of
  *  the timer queue's lock as a frame suspend can see.
+ *
+ *  3834 -> 3836 with Bugs10 SCHED-8: ProcessorScheduler>>highestPriority:,
+ *  which refuses to change the number of levels, and >>anyProcessesAbove:,
+ *  which answers the right way round and counts live processes only.
  */
-#define LIB_METHODS             3834
+#define LIB_METHODS             3836
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4356,8 +4360,12 @@ test_browsing(void)
      *  holdingAccessProtectForSnapshot:thenGiveBack:, snapshotAs:thenQuit:
      *  holding the lock through it, Process>>isInTimingSection knowing
      *  both holders, and the comments that say why.
+     *
+     *  3579272 -> 3581242 with Bugs10 SCHED-8: ProcessorScheduler>>
+     *  highestPriority:, refusing, and >>anyProcessesAbove:, the right
+     *  way round, with the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3579272);
+    check_integer("(SourceFiles at: 1) contents size", 3581242);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26638,6 +26646,29 @@ test_bugs10_medium(void)
                      " ^res printString", "(told ensureRan )");
         ST_interp_set_max_call_depth(depth);
     }
+
+    /*
+     *  SCHED-8.  The number of priority levels is fixed: a shrink under
+     *  the timing process, a grow, and a shrink with nothing above are all
+     *  refused and the levels stay 8, the same number is answered as done,
+     *  and anyProcessesAbove: says whether a live process stands above --
+     *  a waiting one forked at 7 is above 6, nothing is above 8.  Before
+     *  (by the audit's probe): `highestPriority: 6' accepted, after which
+     *  no Delay fired, and anyProcessesAbove: answering the opposite,
+     *  false and true.
+     */
+    check_string("| r p | r := OrderedCollection new."
+                 " #(6 10 7) do: [:n | r add: ([Processor highestPriority: n."
+                 "  #accepted] on: Error do: [:e | #refused])]."
+                 " r add: ([Processor highestPriority: 8. #same]"
+                 "  on: Error do: [:e | #refused])."
+                 " r add: Processor highestPriority."
+                 " p := [Semaphore new wait] forkAt: 7."
+                 " r add: (Processor anyProcessesAbove: 6)."
+                 " p terminate."
+                 " r add: (Processor anyProcessesAbove: 8)."
+                 " ^r asArray printString",
+                 "(refused refused refused same 8 true false )");
 
     test_dialect = saved;
 }
