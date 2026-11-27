@@ -7439,6 +7439,46 @@ bugs10_om5(void)
 }
 
 /*
+ *  Bugs10 OM-6.  The method a send has just looked up was held by nothing
+ *  but a C register while its context was allocated, and another worker
+ *  replacing it in its dictionary left it unreachable: a collection in
+ *  the allocation freed it, and the send was abandoned with CorruptMethod,
+ *  `a context whose method is not a CompiledMethod' -- 13 sends of 7,795
+ *  in the audit's minute.  The method is held across the allocation now,
+ *  and across a primitive that may fail into it.  Twenty seconds, one
+ *  worker sending `foo' and one installing a copy of it over and over,
+ *  with a collection at every MethodContext.  Before: `errs' above nought
+ *  in most runs.
+ */
+static void
+bugs10_om6(void)
+{
+    bugs10_oracle_probe("bugs10-om6",
+        "| cls obj m stop errs wrong n done t0 |\n"
+        "cls := Object subclass: #OmRace10 instanceVariableNames: '' "
+        "classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+        "cls compile: 'foo ^1'.\n"
+        "obj := cls new. m := cls compiledMethodAt: #foo.\n"
+        "cls addSelector: #foo withMethod: m copy.\n"
+        "(Smalltalk snapshotAs: '%s' thenQuit: true) ifTrue: [^'saved'].\n"
+        "stop := false. errs := 0. wrong := 0. n := 0. done := Semaphore new.\n"
+        "t0 := Time millisecondClockValue.\n"
+        "[[stop] whileFalse: [ | r |\n"
+        "    r := [obj foo] on: Error do: [:e | #err].\n"
+        "    r == #err ifTrue: [errs := errs + 1]\n"
+        "      ifFalse: [r = 1 ifFalse: [wrong := wrong + 1]].\n"
+        "    n := n + 1]. done signal] fork.\n"
+        "[[Time millisecondClockValue - t0 < 20000] whileTrue: [\n"
+        "    cls addSelector: #foo withMethod: m copy].\n"
+        "  stop := true. done signal] fork.\n"
+        "done wait. done wait.\n"
+        "^'om6 ', (n > 0) printString, ' errs ', errs printString, "
+        "' wrong ', wrong printString\n",
+        "22", "==> 'om6 true errs 0 wrong 0'",
+        "Bugs10 OM-6 a method replaced while its send is activated");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8364,6 +8404,7 @@ main(void)
     bugs9_om2();
     bugs10_om3();
     bugs10_om5();
+    bugs10_om6();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

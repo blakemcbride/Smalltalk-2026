@@ -980,7 +980,13 @@ set_active_context(st_oop ctx)
  *  registers, all reachable through it -- a block context points at its
  *  home, a context at its method and receiver -- so reachability is covered
  *  without touching their counts.  new_method and message_selector are
- *  likewise reachable from the method dictionary that yielded them.
+ *  NOT covered by the method dictionary that yielded them, though this
+ *  said so: on several workers another can replace the entry while a send
+ *  is between its lookup and its context (Bugs10 OM-6).  Neither is
+ *  visited here -- each is left naming whatever it last named, which may
+ *  since have been freed -- so the code that needs one across an
+ *  allocation holds it (ST_hold): activate_method_from and
+ *  run_method_found the method.
  *
  *  The display form and the input semaphore are genuinely held by C, and
  *  their setters count them, so they belong here.
@@ -2535,10 +2541,11 @@ send_out_of_memory(void)
 static void
 activate_method_from(st_oop spread)
 {
-    st_oop      header = method_header(st_vm.new_method);
+    st_oop      method = st_vm.new_method;
+    st_oop      header = method_header(method);
     uint32_t    slots  = ST_context_slots_for(header);
     st_oop      ctx;
-    uint32_t    temps  = method_temporary_count(st_vm.new_method);
+    uint32_t    temps  = method_temporary_count(method);
     uint32_t    argc   = spread == ST_OOP_INVALID
                        ? st_vm.argument_count
                        : OM_fetch_word_length(spread);
@@ -2571,19 +2578,36 @@ activate_method_from(st_oop spread)
      *  primitive checked its length, as if the become: came after it.
      *  There are at most 31 of them: spread_activable has matched the
      *  length to the method's own argument count, which is five bits.
+     *
+     *  And the method is held too (Bugs10 OM-6).  The send has just found
+     *  it in a method dictionary, and the root set took that dictionary to
+     *  hold it, which is true on one thread: on two, another worker can
+     *  put a new method in its place -- addSelector:withMethod:, any
+     *  recompile, a Browser accept against a serving image -- and from
+     *  then on the one being activated was named by st_vm.new_method
+     *  alone, which the walk does not read.  A collection in this
+     *  allocation swept it, and the context was made round a freed entry:
+     *  its initial ip read from whatever was left there, and
+     *  fetch_context_registers abandoning the activation with
+     *  CorruptMethod, `a context whose method is not a CompiledMethod' --
+     *  13 sends of 7,795, with another worker re-installing a copy of the
+     *  method as fast as it could -- or, had the entry been taken again,
+     *  running whatever had taken it in a frame sized for this one.
+     *  Held, the send runs the method it found, which a send made a
+     *  moment earlier would have run in any case.
      */
+    ST_hold_enter(&held);
+    ST_hold(&held, &method);
     if (spread != ST_OOP_INVALID) {
         if (argc > ST_SPREAD_ARGS_MAX)
             argc = ST_SPREAD_ARGS_MAX;
         for (i = 0; i < argc; ++i)
             spread_args[i] = OM_fetch_pointer(i, spread);
-        ST_hold_enter(&held);
         ST_hold_n(&held, spread_args, argc);
     }
     ctx = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, slots);
-    if (spread != ST_OOP_INVALID && !OM_is_object(ctx))
-        ST_hold_leave(&held);
     if (!OM_is_object(ctx)) {
+        ST_hold_leave(&held);
         /*
          *  Out of room, which used to be the end of the image.
          *
@@ -2643,9 +2667,9 @@ activate_method_from(st_oop spread)
     }
     OM_store_pointer(ST_CTX_SENDER, ctx, st_vm.active_context);
     OM_store_pointer(ST_CTX_IP, ctx,
-                     OM_int_oop((st_int) method_initial_ip(st_vm.new_method) + 1));
+                     OM_int_oop((st_int) method_initial_ip(method) + 1));
     OM_store_pointer(ST_CTX_SP, ctx, OM_int_oop((st_int) temps));
-    OM_store_pointer(ST_CTX_METHOD, ctx, st_vm.new_method);
+    OM_store_pointer(ST_CTX_METHOD, ctx, method);
 
     /*
      *  Arguments sit above the receiver on the sender's stack, or in the
@@ -2659,8 +2683,7 @@ activate_method_from(st_oop spread)
 
         OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx, arg);
     }
-    if (spread != ST_OOP_INVALID)
-        ST_hold_leave(&held);
+    ST_hold_leave(&held);
     OM_store_pointer(ST_CTX_RECEIVER, ctx,
                      ST_stack_value(st_vm.argument_count));
     ST_pop_n(st_vm.argument_count + 1);
@@ -4376,6 +4399,8 @@ run_method_found(st_oop receiver, st_oop method)
 {
     st_oop      header;
     unsigned    flag;
+    st_held     held;
+    int         answered;
 
     st_vm.new_method = method;
     header = method_header(method);
@@ -4507,8 +4532,22 @@ run_method_found(st_oop receiver, st_oop method)
 #ifdef ST_OM_MT
         (void) OM_take_table_refused();
 #endif
-        if (ST_primitive_dispatch(st_vm.primitive_index))
+        /*
+         *  The method is held while its primitive runs (Bugs10 OM-6; see
+         *  activate_method_from): a primitive that fails goes on to the
+         *  method's body, and a primitive may allocate, or park the worker
+         *  for seconds in a native region -- a database call, a connect --
+         *  while another worker replaces the method and collects.  And the
+         *  register is set again from it: a primitive that sent something
+         *  before failing set it to the method that send found.
+         */
+        ST_hold_enter(&held);
+        ST_hold(&held, &method);
+        answered = ST_primitive_dispatch(st_vm.primitive_index);
+        ST_hold_leave(&held);
+        if (answered)
             return;                     /*  the primitive answered  */
+        st_vm.new_method = method;
 #ifdef ST_OM_MT
         /*
          *  Failed because the object table is at its ceiling: that is an

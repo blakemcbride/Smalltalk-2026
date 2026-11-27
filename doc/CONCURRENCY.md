@@ -307,6 +307,13 @@ an allocation it reads again after, or copied out before: the spread
 arguments are taken before the context is made, and a closure's activation and
 primitives 148 and 168 compare what they read and start again if it changed.
 
+Nor is a method dictionary a root for the method a send has just found in it.
+Another worker can replace the entry between the lookup and the allocation of
+the context, and the method is then named by one interpreter register the
+walk does not read: a collection in that allocation freed it, and the send
+was abandoned with `CorruptMethod` (Bugs10 OM-6). The method is held across
+the activation, and across a primitive that may fail into the method's body.
+
 ## A process belongs to nobody twice on its way to running
 
 Scheduling a process is a sequence of handoffs, and at three points in it the
