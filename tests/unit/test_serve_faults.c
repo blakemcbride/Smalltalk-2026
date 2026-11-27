@@ -7974,6 +7974,86 @@ bugs10_files4(void)
 }
 
 /*
+ *  Bugs10 FILES-9.  The pool's stop joined every worker, and a worker
+ *  inside the database driver saw the stop only when the driver returned:
+ *  behind a SQLite database another connection holds locked, after the
+ *  driver's Timeout.  The second connection's insert here waits on a
+ *  60-second Timeout, and the SIGTERM comes while it waits.  The stop
+ *  cancels the statement now and does not wait past two seconds for a
+ *  worker still in a native call.  Before: the server ended a minute
+ *  after the probe began, killed here at twenty seconds.  Skipped where
+ *  there is no SQLITE3 driver.
+ */
+static void
+bugs10_files9(void)
+{
+    const char *probe = fixture("bugs10-files9.st");
+    const char *db    = fixture("bugs10-files9.db");
+    const char *log   = fixture("bugs10-files9.log");
+    char        text[4096];
+    char        batch[512];
+    const char *args[] = { "-serve", IMAGE, "-workers", "2", batch, NULL };
+    int64_t     t0;
+    int64_t     took;
+    int         status;
+    pid_t       pid;
+
+    unlink(db);
+    snprintf(text, sizeof text,
+        "| a b |\n"
+        "a := [DbConnection open: 'DRIVER=SQLITE3;Database=%s;Timeout=60000;']"
+        " on: Error do: [:e | nil].\n"
+        "a isNil ifTrue: [^'no sqlite driver'].\n"
+        "a executeImmediate: 'create table t (id integer primary key)'.\n"
+        "a commit.\n"
+        "b := DbConnection open: 'DRIVER=SQLITE3;Database=%s;Timeout=60000;'.\n"
+        "a execute: 'insert into t (id) values (1)'.\n"
+        "Transcript show: 'files9: waiting'; cr.\n"
+        "b execute: 'insert into t (id) values (2)'.\n"
+        "^'not stopped'\n",
+        db, db);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-9: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    pid = net_spawn(args, log, NULL, 0, 0);
+    if (pid < 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-9: could not run the server\n");
+        unlink(probe);
+        return;
+    }
+    if (!net_log_wait(log, "files9: waiting", 1, 30000)) {
+        status = net_reap(pid, 30000);
+        if (strstr(net_log(log), "'no sqlite driver'"))
+            printf("  skipped Bugs10 FILES-9: no SQLITE3 driver\n");
+        else
+            net_check(0, "Bugs10 FILES-9 the probe reached its wait", log);
+        unlink(probe);
+        unlink(db);
+        return;
+    }
+    net_sleep_ms(500);              /*  into the driver's wait  */
+    t0 = net_now_ms();
+    kill(pid, SIGTERM);
+    status = net_reap(pid, 20000);
+    took = net_now_ms() - t0;
+    net_check(status >= 0 && took < 8000,
+              "Bugs10 FILES-9 a stop does not wait on a locked database", log);
+    if (status < 0 || took >= 8000)
+        printf("       the server ended %lld ms after the SIGTERM%s\n",
+               (long long) took, status < 0 ? " (killed)" : "");
+    unlink(probe);
+    unlink(db);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -8907,6 +8987,7 @@ main(void)
     bugs10_sched2();
     bugs10_files2();
     bugs10_files4();
+    bugs10_files9();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

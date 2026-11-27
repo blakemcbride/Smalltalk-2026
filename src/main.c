@@ -21,6 +21,7 @@
 #include "worker.h"
 #include "prim.h"
 #include "st_socket.h"
+#include "st_odbc.h"
 #include "st_atomic.h"
 #include "bootstrap.h"
 #include "profile.h"
@@ -2376,6 +2377,15 @@ install_stop_handlers(void)
 #endif
 
 /*
+ *  How long a stop waits for a worker that is inside a native call -- a
+ *  database driver, a file system -- once its statement has been
+ *  cancelled, before the process ends without it (Bugs10 FILES-9; see
+ *  do_serve).  Long enough for a cancelled call to come back, which takes
+ *  milliseconds; short beside a service manager's stop timeout.
+ */
+#define STOP_NATIVE_SECONDS     2
+
+/*
  *  The main thread's part of a stop the image was asked for (Bugs07 NET-5):
  *  wait for the pool to wind down, and stop it if the image has not quit
  *  within the grace period of being asked.
@@ -2518,7 +2528,36 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
      *  do_run's order.
      */
     watch_the_stop();
-    WORKER_stop();
+    /*
+     *  A worker waiting inside the database driver sees the stop only when
+     *  the driver returns, and nothing here could hurry it: SIGTERM was
+     *  answered 37 s later behind a locked SQLite database, and with the
+     *  driver's default Timeout two of them had not stopped the server in
+     *  130 s (Bugs10 FILES-9).  So every statement a worker waits on is
+     *  cancelled -- where the driver honours it the cancelled call answers
+     *  an error and the worker goes on to its next bytecode, where it sees
+     *  the stop -- and a worker still in a native call STOP_NATIVE_SECONDS
+     *  after that (SQLite's driver, which takes the cancel and goes on
+     *  waiting; a connect or a commit, which no SQLCancel reaches; a file
+     *  system that does not answer) is not waited for: it holds nothing of
+     *  the object memory, the file primitives write with write(2), so what
+     *  the image wrote is with the kernel already, and the process ends
+     *  without it.  Nothing after the join is run then -- the network and
+     *  the memory are not taken down under a thread that may come back
+     *  into them.
+     */
+    ST_odbc_cancel_waits();
+    if (!WORKER_stop_within((int64_t) STOP_NATIVE_SECONDS * 1000000000)) {
+        fprintf(stderr, "st2026: a worker was still inside a native call "
+                        "%d s after the stop; stopping without it\n",
+                STOP_NATIVE_SECONDS);
+        fprintf(stderr, "st2026: %s\n",
+                ST_quit_requested ? "the image quit"
+                : ST_load_relaxed(&serve_status) == 0 ? "stopped as asked"
+                : "the image stopped on its own");
+        fflush(NULL);
+        _exit(ST_load_relaxed(&serve_status));
+    }
     NET_shutdown();
     SCHED_timer_stop();
     fprintf(stderr, "st2026: %s\n",

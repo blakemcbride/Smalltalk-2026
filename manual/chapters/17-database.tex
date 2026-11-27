@@ -466,6 +466,13 @@ Without them the collector waits for the whole query. With them it does not
 wait at all. \ct{tests/unit/test_odbc_parallel.c} is that measurement, and
 it fails if the property regresses.
 
+A stop does not wait for the database either. When a \ct{-serve} image is
+stopped, every statement a worker is waiting on is cancelled, and where the
+driver honours the cancel the worker stops at once, with an error for the call
+that was cut short. A worker that is still inside the driver two seconds
+later---SQLite's driver waiting out its \ct{Timeout} on a locked database, a
+connect or a commit---is left behind, and the process ends without it.
+
 \begin{stnote}
 Nothing you write has to do anything about this. It is a property of the
 primitive, not a rule for callers. It is here because it is the answer to

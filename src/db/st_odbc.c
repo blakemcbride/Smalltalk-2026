@@ -327,14 +327,110 @@ blocking_disconnect(SQLHDBC dbc)
     return r;
 }
 
+/*
+ *  ----------  The statements workers wait on  ----------
+ *
+ *  A stop has to be able to reach a worker inside the driver (Bugs10
+ *  FILES-9).  The pool's stop joins every worker thread, and a worker in
+ *  SQLExecute sees the stop only when the driver returns -- after SQLite's
+ *  driver has retried a locked database for its whole Timeout (100 s by
+ *  default), or PostgreSQL has waited on a row lock for as long as
+ *  lock_timeout, unset by default.  A SIGTERM was answered 37 s later, and
+ *  two of them with the default Timeout not within 130 s.
+ *
+ *  So each worker says here which statement it is waiting on, for as long
+ *  as it waits, and ST_odbc_cancel_waits sends SQLCancel to every one --
+ *  the ODBC call for cancelling a function running on a statement on
+ *  another thread.  A driver that honours it (psqlODBC cancels the query
+ *  on the server, as MySQL's driver kills it) answers the call SQL_ERROR,
+ *  HY008, the worker reports it as any failure, and at its next bytecode
+ *  it sees the stop.  SQLite's driver answers the SQLCancel with success
+ *  and goes on waiting -- measured, its insert behind a locked database
+ *  still waited its 40 s -- and so does a connection-level wait (a
+ *  connect, a commit), which no SQLCancel reaches: WORKER_stop_within
+ *  bounds those.
+ *
+ *  Indexed by the worker's place in the pool; a thread that is no worker
+ *  is not stopped by the pool and does not say.  Each slot under a spin
+ *  lock of its own, so that a statement is never cancelled after its
+ *  worker has stopped waiting on it and may be freeing it -- the worker
+ *  takes its slot back under the lock before it does anything else with
+ *  the handle -- and so that workers fetching rows side by side, each a
+ *  slot taken and given back per row, never meet at one lock: only the
+ *  stop takes another worker's.
+ */
+typedef struct {
+    st_atomic_int   spin;
+    SQLHSTMT        stmt;
+} waiting_slot;
+
+static waiting_slot     waiting_on[ST_MAX_WORKERS];
+
+static void
+waiting_lock(waiting_slot *w)
+{
+    for (;;) {
+        int     expected = 0;
+
+        if (ST_cas_strong(&w->spin, &expected, 1))
+            return;
+        ST_thread_yield();
+    }
+}
+
+static void
+waiting_unlock(waiting_slot *w)
+{
+    ST_store_release(&w->spin, 0);
+}
+
+/*  Answers the slot to give back, or -1.  */
+static int
+wait_begin(SQLHSTMT stmt)
+{
+    st_worker  *self = WORKER_self();
+
+    if (!self || self->index >= ST_MAX_WORKERS)
+        return -1;
+    waiting_lock(&waiting_on[self->index]);
+    waiting_on[self->index].stmt = stmt;
+    waiting_unlock(&waiting_on[self->index]);
+    return (int) self->index;
+}
+
+static void
+wait_end(int slot)
+{
+    if (slot < 0)
+        return;
+    waiting_lock(&waiting_on[slot]);
+    waiting_on[slot].stmt = SQL_NULL_HSTMT;
+    waiting_unlock(&waiting_on[slot]);
+}
+
+void
+ST_odbc_cancel_waits(void)
+{
+    unsigned    i;
+
+    for (i = 0; i < ST_MAX_WORKERS; ++i) {
+        waiting_lock(&waiting_on[i]);
+        if (waiting_on[i].stmt != SQL_NULL_HSTMT)
+            (void) SQLCancel(waiting_on[i].stmt);
+        waiting_unlock(&waiting_on[i]);
+    }
+}
+
 static SQLRETURN
 blocking_prepare(SQLHSTMT stmt, SQLCHAR *sql)
 {
     SQLRETURN   r;
+    int         slot = wait_begin(stmt);
 
     WORKER_enter_native();
     r = SQLPrepare(stmt, sql, SQL_NTS);
     WORKER_leave_native();
+    wait_end(slot);
     return r;
 }
 
@@ -342,10 +438,12 @@ static SQLRETURN
 blocking_execute(SQLHSTMT stmt)
 {
     SQLRETURN   r;
+    int         slot = wait_begin(stmt);
 
     WORKER_enter_native();
     r = SQLExecute(stmt);
     WORKER_leave_native();
+    wait_end(slot);
     return r;
 }
 
@@ -369,10 +467,12 @@ static SQLRETURN
 blocking_execute_direct(SQLHSTMT stmt, SQLCHAR *sql)
 {
     SQLRETURN   r;
+    int         slot = wait_begin(stmt);
 
     WORKER_enter_native();
     r = SQLExecDirect(stmt, sql, SQL_NTS);
     WORKER_leave_native();
+    wait_end(slot);
     return r;
 }
 
@@ -388,10 +488,12 @@ static SQLRETURN
 blocking_fetch(SQLHSTMT stmt)
 {
     SQLRETURN   r;
+    int         slot = wait_begin(stmt);
 
     WORKER_enter_native();
     r = SQLFetch(stmt);
     WORKER_leave_native();
+    wait_end(slot);
     return r;
 }
 
@@ -400,10 +502,12 @@ blocking_get_data(SQLHSTMT stmt, SQLUSMALLINT column, SQLSMALLINT c_type,
                   SQLPOINTER buffer, SQLLEN capacity, SQLLEN *indicator)
 {
     SQLRETURN   r;
+    int         slot = wait_begin(stmt);
 
     WORKER_enter_native();
     r = SQLGetData(stmt, column, c_type, buffer, capacity, indicator);
     WORKER_leave_native();
+    wait_end(slot);
     return r;
 }
 
@@ -480,11 +584,13 @@ blocking_describe_column(SQLHSTMT stmt, SQLUSMALLINT column, SQLCHAR *name,
                          SQLSMALLINT *digits, SQLSMALLINT *nullable)
 {
     SQLRETURN   r;
+    int         slot = wait_begin(stmt);
 
     WORKER_enter_native();
     r = SQLDescribeCol(stmt, column, name, name_max, name_length, type, size,
                        digits, nullable);
     WORKER_leave_native();
+    wait_end(slot);
     return r;
 }
 
@@ -2035,6 +2141,7 @@ catalogue(st_odbc_handle connection, int which, const char *schema, const char *
     SQLHSTMT        stmt = SQL_NULL_HSTMT;
     SQLRETURN       r = SQL_ERROR;
     st_odbc_handle  id;
+    int             slot;
 
     if (dbc == SQL_NULL_HDBC)
         return -1;
@@ -2043,6 +2150,7 @@ catalogue(st_odbc_handle connection, int which, const char *schema, const char *
     if (id < 0)
         return -1;
 
+    slot = wait_begin(stmt);
     WORKER_enter_native();
     switch (which) {
     case 0:
@@ -2072,6 +2180,7 @@ catalogue(st_odbc_handle connection, int which, const char *schema, const char *
         break;
     }
     WORKER_leave_native();
+    wait_end(slot);
 
     if (!SQL_SUCCEEDED(r)) {
         record_diagnostic(SQL_HANDLE_STMT, stmt, "a catalogue query");
@@ -2128,6 +2237,7 @@ int         ST_odbc_available(void)                     { return 0; }
 const char *ST_odbc_last_error(void)                    { return absent; }
 const char *ST_odbc_last_state(void)                    { return ""; }
 void        ST_odbc_set_error(const char *t)            { (void) t; }
+void        ST_odbc_cancel_waits(void)                  { }
 
 st_odbc_handle ST_odbc_connect(const char *s)                     { (void) s; return -1; }
 int  ST_odbc_disconnect(st_odbc_handle c)                          { (void) c; return -1; }

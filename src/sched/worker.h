@@ -65,6 +65,12 @@ struct st_worker {
      *  the old timing, which is precisely how they came to be confused.
      */
     st_atomic_int   exited;
+    /*
+     *  Inside WORKER_enter_native's region: parked, and in a library call
+     *  that need not return soon.  at_safepoint says parked; this says why,
+     *  which a stop needs to know (WORKER_stop_within, Bugs10 FILES-9).
+     */
+    st_atomic_int   in_native;
 
     /*  Statistics, for the scaling benchmark.  */
     uint64_t        bytecodes;
@@ -82,6 +88,17 @@ int         WORKER_start(unsigned count,
                          void (*body)(st_worker *self, void *user),
                          void *user);
 void        WORKER_stop(void);
+/*
+ *  WORKER_stop, bounded for a worker that is in a native region (Bugs10
+ *  FILES-9): every worker is joined as it finishes, and when `ns' has
+ *  passed with every worker still unfinished inside a native call -- a
+ *  database driver waiting on a lock, a file system that does not answer
+ *  -- answers 0 without joining them.  Such a worker holds nothing of the
+ *  object memory, and the caller ends the process without it.  A worker
+ *  that is running bytecodes, or parked at a safepoint, is waited for as
+ *  WORKER_stop waits.  1 when every worker was joined.
+ */
+int         WORKER_stop_within(int64_t ns);
 
 unsigned    WORKER_count(void);
 st_worker  *WORKER_self(void);

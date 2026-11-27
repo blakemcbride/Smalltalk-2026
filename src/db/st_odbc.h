@@ -127,6 +127,14 @@ int         ST_odbc_is_connected(st_odbc_handle connection);
  */
 int         ST_odbc_is_alive(st_odbc_handle connection);
 
+/*
+ *  SQLCancel every statement a worker of the pool is waiting on in the
+ *  driver, from any thread: the stop's way into a driver that is waiting
+ *  on a lock (Bugs10 FILES-9).  Each cancelled call answers its worker an
+ *  error, and the worker then sees the stop.
+ */
+void        ST_odbc_cancel_waits(void);
+
 int         ST_odbc_set_autocommit(st_odbc_handle connection, int on);
 int         ST_odbc_set_read_only(st_odbc_handle connection, int on);
 int         ST_odbc_commit(st_odbc_handle connection);

@@ -147,6 +147,7 @@ WORKER_enter_native(void)
 #endif
     ST_mutex_lock(&safepoint_lock);
     ST_store_relaxed(&self->at_safepoint, 1);
+    ST_store_release(&self->in_native, 1);
     ST_fetch_add_acq_rel(&parked_count, 1);
     /*
      *  Broadcast even though nobody may be asking yet.  A requester that
@@ -166,6 +167,7 @@ WORKER_leave_native(void)
     if (!self || !lock_ready)
         return;
 
+    ST_store_release(&self->in_native, 0);
     ST_mutex_lock(&safepoint_lock);
     while (ST_load_relaxed(&st_safepoint_requested) != 0)
         ST_cond_wait(&safepoint_released, &safepoint_lock);
@@ -506,6 +508,7 @@ WORKER_start(unsigned count, void (*body)(st_worker *self, void *user),
         ST_store_seq(&workers[i].running, 1);
         ST_store_seq(&workers[i].exited, 0);
         ST_store_seq(&workers[i].at_safepoint, 0);
+        ST_store_seq(&workers[i].in_native, 0);
     }
     for (i = 0; i < count; ++i) {
         if (ST_thread_create(&workers[i].thread, worker_main, &workers[i]) != 0) {
@@ -528,4 +531,50 @@ WORKER_stop(void)
     for (i = 0; i < worker_count; ++i)
         ST_thread_join(workers[i].thread);
     worker_count = 0;
+}
+
+/*
+ *  A stop that cannot be held up for ever by a library call (Bugs10
+ *  FILES-9).  WORKER_stop joins every worker, and a worker inside a
+ *  database driver sees the stop only when the driver returns: SQLite's
+ *  driver retries a locked database for its whole Timeout, 100 s by
+ *  default, and PostgreSQL waits on a row lock for as long as lock_timeout,
+ *  unset by default -- so a SIGTERM was answered 37 s later with a 20 s
+ *  Timeout, and after two signals and 130 s with the default the service
+ *  manager's SIGKILL was the only way out, taking the reply of every
+ *  request in flight with it.
+ *
+ *  Joined as each finishes, as before, while the clock runs; after it, a
+ *  worker still inside a native region is given up on.  A worker running
+ *  bytecodes or parked at a safepoint reaches its next check and finishes
+ *  -- a collection on a large table takes seconds and is waited for -- so
+ *  the bound is only ever spent on a library call.  A worker given up on
+ *  stays a thread of the process until the process ends, which the
+ *  caller does at once; it is not joined, and the pool is not reused.
+ */
+int
+WORKER_stop_within(int64_t ns)
+{
+    int64_t     deadline = ST_time_monotonic_ns() + ns;
+    unsigned    i;
+
+    for (;;) {
+        int     waiting = 0;
+        int     held_up_elsewhere = 0;
+
+        for (i = 0; i < worker_count; ++i) {
+            if (ST_load_acquire(&workers[i].exited))
+                continue;
+            ++waiting;
+            if (!ST_load_acquire(&workers[i].in_native))
+                held_up_elsewhere = 1;
+        }
+        if (waiting == 0)
+            break;
+        if (!held_up_elsewhere && ST_time_monotonic_ns() >= deadline)
+            return 0;
+        ST_sleep_ns(10 * 1000000);
+    }
+    WORKER_stop();
+    return 1;
 }

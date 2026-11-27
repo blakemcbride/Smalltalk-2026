@@ -91,6 +91,17 @@ is that everything crossing into the driver manager is bracketed unless it
 demonstrably cannot block, and only `SQLBindParameter`, `SQLAllocHandle`,
 `SQLGetDiagRec`, `SQLNumResultCols` and `SQLRowCount` meet that bar.
 
+A stop reaches a worker in the driver. Each worker says which statement it is
+waiting on for as long as it waits, and a stop of `-serve`'s pool sends
+`SQLCancel` to every one: where the driver honours it (psqlODBC, MySQL's
+driver) the cancelled call answers an error (`HY008`) and the worker sees the
+stop at its next bytecode, so a `SIGTERM` behind a PostgreSQL row lock ends the
+server at once rather than when `lock_timeout` runs out. A worker still inside
+a native call two seconds after that is not waited for: SQLite's driver, which
+answers the cancel and goes on retrying a locked database for its whole
+`Timeout`; a connect or a commit, which `SQLCancel` does not reach. It holds
+nothing of the object memory, and the process ends without it.
+
 The payoff is the thing no other Smalltalk has. Every production Smalltalk
 schedules its processes green, so N processes share one connection and take
 turns at one socket. Here N workers hold N connections on N cores and the
