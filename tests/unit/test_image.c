@@ -4819,8 +4819,12 @@ test_browsing(void)
      *  3695033 -> 3696320 with Bugs10 NET-7: HttpResponse>>checkReason:,
      *  reason: and writeOn:keepAlive: asking it, and the comments that say
      *  why.
+     *
+     *  3696320 -> 3697241 with Bugs10 NET-8: HttpServer>>dispatch: asking
+     *  whether the handler answered an HttpResponse, and the comment that
+     *  says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3696320);
+    check_integer("(SourceFiles at: 1) contents size", 3697241);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28058,6 +28062,25 @@ test_bugs10_medium(void)
                  "(reply indexOfSubCollection: 'Set-Cookie' startingAt: 1) > 0. "
                  "raised. ws contents size} printString",
                  "('HTTP/1.1 500 Internal Server Error' false true 0 )");
+
+    /*
+     *  NET-8.  A handler that answered a String or nil raised nothing of
+     *  its own, so dispatch: passed the value on, and the first message
+     *  sent to it as a response was not understood outside the 500 net:
+     *  the connection was closed with nothing written.  The value is
+     *  asked about inside the net, and is a 500.  Before: `(200 'no
+     *  reply' 'no reply' )'.
+     */
+    check_string("| srv r | "
+                 "srv := HttpServer new port: 0; bindAddress: '127.0.0.1'; name: 'net8'; yourself. "
+                 "srv at: '/s' put: [:q | 'a String']. srv at: '/n' put: [:q | nil]. "
+                 "srv at: '/ok' put: [:q | HttpResponse text: 'fine']. "
+                 "srv start. "
+                 "r := [#('/ok' '/s' '/n') collect: [:p | [((HttpClient new readTimeout: 3000; "
+                 "yourself) get: 'http://127.0.0.1:', srv port printString, p) status] "
+                 "on: NetError do: [:e | 'no reply']]] ensure: [srv stop]. "
+                 "^r printString",
+                 "(200 500 500 )");
 
     test_dialect = saved;
 }

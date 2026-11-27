@@ -644,9 +644,25 @@ HttpServer >> dispatch: aRequest [
 	handler isNil ifTrue: [
 		staticHandler isNil ifTrue: [^HttpResponse notFound: 'not found: ', aRequest path].
 		handler := staticHandler].
-	^[(handler respondsTo: #handle:)
+	"WHAT THE HANDLER ANSWERS IS AN HttpResponse, or that is the handler's
+	 fault, a 500 like any other (Bugs10 NET-8).  The value was passed on
+	 as it came, and a handler written `[:request | 'hello']' -- the
+	 natural first mistake, HttpResponse text: being one word away -- or
+	 one whose last statement answered nil raised nothing of its own;
+	 the first message HttpConnection sent the value as a response was
+	 not understood outside this net, and the client got a closed
+	 connection and no reply, with the log blaming `connection:'.  So
+	 the value is asked about here, inside the protected block, where the
+	 refusal is the 500 HttpConnection's class comment promises and the
+	 log line names the request."
+	^[ | response |
+	  response := (handler respondsTo: #handle:)
 		ifTrue: [handler handle: aRequest]
-		ifFalse: [handler value: aRequest]]
+		ifFalse: [handler value: aRequest].
+	  (response isKindOf: HttpResponse) ifFalse: [
+		self error: 'the handler at ', aRequest path, ' answered ',
+			response printString, ' and not an HttpResponse'].
+	  response]
 		on: Error
 		do: [:e |
 			e class == HttpError ifTrue: [e pass].

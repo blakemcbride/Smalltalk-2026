@@ -195,7 +195,8 @@ joined by a comma, so \ct{Connection: close} on one line and
 preflight's answer---and any 1xx or 304 reply carries neither
 \ct{Content-Length} nor a body. A handler
 that raises \ct{HttpError} answers with that status; a handler that raises
-anything else answers 500, and the fault goes to standard error, not to the
+anything else, or answers anything but an \ct{HttpResponse}---a \ct{String},
+\ct{nil}---answers 500, and the fault goes to standard error, not to the
 client.
 \end{stnote}
 
