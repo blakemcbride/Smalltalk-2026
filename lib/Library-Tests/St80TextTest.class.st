@@ -176,3 +176,20 @@ St80TextTest >> testStreamsOverAnOrderedCollection [
 	self assert: (ReadStream on: #sym) upToEnd equals: 'sym'.
 	self should: [(WriteStream on: SortedCollection new) nextPut: 1] raise: Error
 ]
+
+{ #category : 'bugs10' }
+St80TextTest >> testATextDisplaysAsItsCharacters [
+	"A Text had no displayString or putOn: of its own, so << wrote its
+	 printString -- `Text for ''abc''' -- and so did format:, join: and
+	 displayString, where nextPutAll: wrote abc (Bugs10 KERNA-6).  It
+	 displays as its characters, as a String and a Symbol do; printString
+	 is unchanged."
+	| t |
+	t := 'abc' asText.
+	self assert: ((WriteStream on: String new) << t; contents) equals: 'abc'.
+	self assert: ((WriteStream on: String new) nextPutAll: t; contents) equals: 'abc'.
+	self assert: t displayString equals: 'abc'.
+	self assert: ('x{1}' format: {t}) equals: 'xabc'.
+	self assert: (', ' join: {'a' asText. 'b'}) equals: 'a, b'.
+	self assert: t printString equals: 'Text for ''abc'''
+]

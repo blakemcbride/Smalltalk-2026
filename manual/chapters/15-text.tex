@@ -164,7 +164,10 @@ aText asString                   "back to plain characters"
 \end{st}
 
 You will meet \ct{Text} mostly by accident---as the thing a view hands you.
-\ct{asString} is the usual response.
+\ct{asString} is the usual response, and often not needed: a Text is
+\ct{=} to the String with its characters, and \ct{displayString}, \ct{<<},
+\ct{format:} and \ct{join:} take its characters. Only \ct{printString}
+says what it is: \ct{'Text for ''hello'''}.
 
 \section{Fonts, and why they matter here}
 

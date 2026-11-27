@@ -1351,8 +1351,12 @@
  *
  *  3838 -> 3839 with Bugs10 KERNA-5: St80NumberTest>>
  *  testToByDoWithAFloatStepWalksTheInterval.
+ *
+ *  3839 -> 3842 with Bugs10 KERNA-6: Text>>displayString and Text>>
+ *  putOn:, which give a Text's characters, and St80TextTest>>
+ *  testATextDisplaysAsItsCharacters.
  */
-#define LIB_METHODS             3839
+#define LIB_METHODS             3842
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3664,8 +3668,11 @@ test_sunit(void)
      *
      *  591 -> 592 with Bugs10 KERNA-5's one in St80NumberTest:
      *  to:by:do: with a Float step walks the Interval of the same name.
+     *
+     *  592 -> 593 with Bugs10 KERNA-6's one in St80TextTest: a Text on a
+     *  stream, in format:, join: and displayString is its characters.
      */
-    check_integer("TestCase allTests tests size", 592);
+    check_integer("TestCase allTests tests size", 593);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4390,8 +4397,11 @@ test_browsing(void)
      *  3585553 -> 3587441 with Bugs10 KERNA-5: to:by:do: walking the
      *  Interval when the start or the step is a Float, its comment, and
      *  St80NumberTest's test.
+     *
+     *  3587441 -> 3589371 with Bugs10 KERNA-6: Text>>displayString and
+     *  Text>>putOn:, their comments, and St80TextTest's test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3587441);
+    check_integer("(SourceFiles at: 1) contents size", 3589371);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

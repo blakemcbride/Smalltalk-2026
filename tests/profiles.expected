@@ -452,9 +452,13 @@
 # delivers those elements.  Every profile loads Library-Tests, so every row
 # moved by one.
 #
+# St80TextTest adds one with Bugs10 KERNA-6: a Text written with <<, given to
+# format: or join:, or asked for its displayString gives its characters.
+# Every profile loads Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  592  592
-pharo-announcements     657  657
-pharo-time              1216 1216
-pharo-weak              3253 3253
-pharo-collections       2331 2331
+st2026                  593  593
+pharo-announcements     658  658
+pharo-time              1217 1217
+pharo-weak              3254 3254
+pharo-collections       2332 2332

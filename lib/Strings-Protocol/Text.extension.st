@@ -10,6 +10,8 @@ asText does.
 
 A Text is equal to a Text or a String with its characters and unequal to
 anything else, without raising (Bugs07 KERNA-10).
+
+A Text displays as its characters, as a String does (Bugs10 KERNA-6).
 "
 Extension { #name : 'Text' }
 
@@ -40,4 +42,19 @@ Text >> = anObject [
 	 Symbol>>= answer the same way from the other side."
 	(anObject isKindOf: Text) ifTrue: [^string = anObject string].
 	^(anObject isKindOf: String) and: [string = anObject]
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> displayString [
+	"My characters: text for a person to read, as a String's and a
+	 Symbol's displayString are.
+
+	 Object>>displayString is printString, which for a Text is `Text for
+	 ''abc''', its class and its quoted characters -- so `'x{1}' format:
+	 {aText}' was `xText for ''abc''', `', ' join: {aText. ''b''}' began
+	 `Text for', and displayNl printed the same (Bugs10 KERNA-6).  A Text
+	 stands where a String is expected in `,', `=' and copyReplaceAll:with:
+	 (Bugs6 KERNA-13, Bugs07 KERNA-10), and here too.  The String is mine,
+	 as asString answers it."
+	^string
 ]
