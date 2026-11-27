@@ -478,9 +478,14 @@
 # over the Init of another back end that has run and stopped, whatever its
 # shape.  Every profile loads Rest-Server-Tests, so every row moved by one.
 #
+# TonelReaderTest adds one with Bugs10 COMP-10: a bare STON symbol is read
+# as the bootstrap reads it, so `#category:'tight'' is refused by both
+# loaders and `#tight-ops' accepted by both.  Every profile loads
+# Tonel-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  602  602
-pharo-announcements     667  667
-pharo-time              1226 1226
-pharo-weak              3263 3263
-pharo-collections       2341 2341
+st2026                  603  603
+pharo-announcements     668  668
+pharo-time              1227 1227
+pharo-weak              3264 3264
+pharo-collections       2342 2342

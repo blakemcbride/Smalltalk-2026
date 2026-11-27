@@ -371,6 +371,25 @@ TonelReader >> readWord [
 ]
 
 { #category : 'private - ston' }
+TonelReader >> readStonSymbol [
+	"A bare STON symbol or word -- a key after #, a symbol value, true --
+	 read as the bootstrap reads one (src/compiler/source.c, ston_scalar):
+	 letters, digits and _ : - . + * @ /.  A colon is part of it, as it is
+	 of #at:put:, so `{ #category:'tight' }' has the key category: and no
+	 separator, and is refused here as the bootstrap refuses it (Bugs10
+	 COMP-10).  This reader stopped the key at the colon and loaded the
+	 file, so a file hand-written that way worked through TonelSource and
+	 a back end's loader and then stopped the next bootstrap that took it
+	 in; and a symbol value with colons in it was read short."
+	| out |
+	out := WriteStream on: (String new: 32).
+	[self atEnd not and: [self peek isLetter or: [self peek isDigit
+		or: ['_:-.+*@/' includes: self peek]]]]
+			whileTrue: [out nextPut: self next].
+	^out contents
+]
+
+{ #category : 'private - ston' }
 TonelReader >> readSton [
 	"A STON object: `{ #key : value, ... }' as a Dictionary from key
 	 Strings to values.  Only what a Tonel header holds: symbols,
@@ -384,7 +403,7 @@ TonelReader >> readSton [
 	 self peek = $}] whileFalse: [
 		self peek = $# ifFalse: [^self fail: 'expected #key'].
 		self next.
-		key := self readWord.
+		key := self readStonSymbol.
 		self skipSeparators.
 		self peek = $: ifFalse: [^self fail: 'expected : after #', key].
 		self next.
@@ -405,12 +424,12 @@ TonelReader >> readStonValue [
 	c = $# ifTrue: [
 		self next.
 		self peek = $' ifTrue: [^self readQuoted: $'].
-		^self readWord].
+		^self readStonSymbol].
 	c = $[ ifTrue: [^self readStonList].
 	c = ${ ifTrue: [^self readSton].
 	c isDigit ifTrue: [^self readWord asNumber].
 	c isLetter ifTrue: [ | word |
-		word := self readWord.
+		word := self readStonSymbol.
 		word = 'true' ifTrue: [^true].
 		word = 'false' ifTrue: [^false].
 		word = 'nil' ifTrue: [^nil].

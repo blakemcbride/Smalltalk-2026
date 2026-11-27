@@ -194,6 +194,28 @@ TonelReaderTest >> testAnUndeclaredVariableIsRefused [
 ]
 
 { #category : 'tests' }
+TonelReaderTest >> testAKeyIsReadAsTheBootstrapReadsIt [
+	"A bare STON symbol takes a colon, a hyphen and the rest the bootstrap's
+	 ston_scalar takes, so `#category:''tight''' is the key category: with
+	 no separator after it, refused here as the bootstrap refuses it, and
+	 `#tight-ops' is one symbol, accepted here as the bootstrap accepts it.
+	 The reader stopped a word at the colon and at the hyphen, and loaded
+	 the first and refused the second (Bugs10 COMP-10)."
+	| lf header method class text |
+	lf := String with: (Character value: 10).
+	header := 'Class {', lf, '	#name : ''TonelTestSample'',', lf,
+		'	#superclass : ''Object'',', lf, '	#category : ''Tonel-Tests''', lf,
+		'}', lf, lf.
+	method := lf, 'TonelTestSample >> v [', lf, '	^1', lf, ']', lf.
+	text := [TonelReader loadString: header, '{ #category:''tight'' }', method named: 'x'.
+		'loaded'] on: TonelError do: [:e | e messageText].
+	self assert: text equals: 'x:7: expected : after #category:'.
+	class := TonelReader loadString: header, '{ #category : #tight-ops }', method named: 'x'.
+	self assert: class new v equals: 1.
+	self assert: (class organization categoryOfElement: #v) equals: #'tight-ops'
+]
+
+{ #category : 'tests' }
 TonelReaderTest >> testRefusals [
 	self should: [TonelReader loadString: 'Class { #superclass : ''Object'' }' named: 'x'] raise: TonelError.
 	self should: [TonelReader loadString: 'Class { #name : ''TonelTestSample'', #superclass : ''NoSuchClassAnywhere'' }' named: 'x'] raise: TonelError.

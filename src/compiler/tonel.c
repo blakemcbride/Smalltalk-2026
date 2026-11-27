@@ -80,6 +80,30 @@ fail(tonel *t, const char *fmt, ...)
                  detail);
 }
 
+/*
+ *  SRC_ston_object's own words, `line N: ...', put in the form every other
+ *  failure here has, `path:N: ...' (Bugs10 COMP-10).  A malformed class
+ *  header or method metadata brace stopped the bootstrap with `line 7:
+ *  expected : after a key' and no file, among the hundreds of package
+ *  files a profile reads, where an error in a body beside it named the
+ *  file.
+ */
+static void
+ston_failed(const char *path, char *error, size_t error_len)
+{
+    char        inner[256];
+    unsigned    line;
+    int         used = 0;
+
+    if (!error || !error_len)
+        return;
+    snprintf(inner, sizeof inner, "%s", error);
+    if (sscanf(inner, "line %u: %n", &line, &used) == 1 && used > 0)
+        snprintf(error, error_len, "%s:%u: %s", path, line, inner + used);
+    else
+        snprintf(error, error_len, "%s: %s", path, inner);
+}
+
 static int  at_end(const tonel *t) { return t->c.pos >= t->c.length; }
 static char here(const tonel *t)
 { return t->c.pos < t->c.length ? t->c.text[t->c.pos] : '\0'; }
@@ -645,6 +669,7 @@ TONEL_read(const char *path, const st_source_sink *sink, void *user,
     skip_separators(&t, NULL, 0);
     if (!SRC_ston_object(&t.c, pairs, &pair_count, ST_STON_MAX_PAIRS,
                          error, error_len)) {
+        ston_failed(path, error, error_len);
         free(comment);
         free(text);
         return 0;
@@ -810,6 +835,7 @@ TONEL_read(const char *path, const st_source_sink *sink, void *user,
 
             if (!SRC_ston_object(&t.c, method_meta, &meta_count,
                                  ST_STON_MAX_PAIRS, error, error_len)) {
+                ston_failed(path, error, error_len);
                 ok = 0;
                 break;
             }

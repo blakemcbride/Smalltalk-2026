@@ -1406,8 +1406,12 @@
  *
  *  3867 -> 3868 with Bugs10 COMP-9: Parser>>parseSelector:, 1983's,
  *  reading an underscore in the pattern as a letter.
+ *
+ *  3868 -> 3870 with Bugs10 COMP-10: TonelReader>>readStonSymbol, a bare
+ *  STON symbol read as the bootstrap reads one, and TonelReaderTest>>
+ *  testAKeyIsReadAsTheBootstrapReadsIt.
  */
-#define LIB_METHODS             3868
+#define LIB_METHODS             3870
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3740,8 +3744,11 @@ test_sunit(void)
      *
      *  601 -> 602 with Bugs10 TESTS-4's one in RestServerTest: another back
      *  end's Init, read and stopped, is replaced whatever its shape.
+     *
+     *  602 -> 603 with Bugs10 COMP-10: TonelReaderTest>>
+     *  testAKeyIsReadAsTheBootstrapReadsIt.
      */
-    check_integer("TestCase allTests tests size", 602);
+    check_integer("TestCase allTests tests size", 603);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4543,8 +4550,11 @@ test_browsing(void)
      *  3629505 -> 3631062 with Bugs10 COMP-9: Parser>>parseSelector:
      *  restated with an underscore a letter in the pattern, and the comment
      *  that says why.
+     *
+     *  3631062 -> 3633090 with Bugs10 COMP-10: TonelReader>>readStonSymbol
+     *  and the test, and readSton and readStonValue asking for it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3631062);
+    check_integer("(SourceFiles at: 1) contents size", 3633090);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26632,6 +26642,52 @@ test_bugs10_lib(void)
                  "'at: i put: x x _ 3') collect: [:s | Parser new parseSelector: s]) "
                  "printString",
                  "(under_score: under_bar under at:put: )");
+
+    /*
+     *  COMP-10.  A STON error in a Tonel file's method metadata stops the
+     *  bootstrap naming the file and the line, as an error in a body does.
+     *  Before: `line 7: expected : after a key', with no file.  The
+     *  run-time reader's half, which refuses `#category:'tight'' as this
+     *  one does, is TonelReaderTest>>testAKeyIsReadAsTheBootstrapReadsIt.
+     */
+    {
+        char        dir[] = "/tmp/st2026-bugs10c10-XXXXXX";
+        char        command[4096];
+        char        path[512];
+        char        want[1024];
+        char        text[16384];
+        FILE       *f;
+
+        if (!mkdtemp(dir)) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-10 (Bugs10): no temporary directory\n");
+        } else {
+            snprintf(path, sizeof path, "%s/p", dir);
+            mkdir(path, 0700);
+            snprintf(path, sizeof path, "%s/p/package.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("Package { #name : 'Bugs10c10P' }\n", f);
+                fclose(f);
+            }
+            snprintf(path, sizeof path, "%s/p/Bugs10c10T.class.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("Class {\n\t#name : 'Bugs10c10T',\n\t#superclass : 'Object',\n"
+                      "\t#category : 'Bugs10c10'\n}\n\n{ #category:'tight' }\n"
+                      "Bugs10c10T >> v [\n\t^1\n]\n", f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                     "\"$ST2026\" -bootstrap -profile " PROFILE " '%s/p'"
+                     " -eval \"^1\"", dir);
+            bugs7f_shell(dir, command, text, sizeof text);
+            snprintf(want, sizeof want, "bootstrap failed: %s:7: expected : after a key",
+                     path);
+            bugs7f_expect(text, want, "COMP-10 (Bugs10) a metadata error names its file");
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
 
     test_dialect = saved;
 }
