@@ -7826,6 +7826,97 @@ bugs10_files8(void)
 }
 
 /*
+ *  Bugs10 FILES-10.  snapshotAs: copied the changes file under the sources
+ *  lock and let it go when the copy was done, before primitive 97 wrote
+ *  the image, so a compile on another worker that had waited for the lock
+ *  wrote its chunk into the live file and installed its method in the
+ *  window: the saved image held a method pointing past the end of the
+ *  copy, and every start of it said the changes file was short.  The lock
+ *  is now held from the copy through primitive 97.  A 3 MB chunk makes the
+ *  copy long enough for a compile loop on another worker to be waiting
+ *  when it ends; the saved image, resumed, reads every method's source
+ *  back.  Before: 'unreadable 1' and `the image was saved with N'.
+ */
+static void
+bugs10_files10(void)
+{
+    static char out[65536];
+    const char *prefix = fixture("bugs10-files10");
+    const char *probe = fixture("bugs10-files10.st");
+    char        text[4096];
+    char        batch[2048];
+    char        image[1024];
+    char        changes[1024];
+    char        saving[1100];
+    char        command[2048];
+    int         status;
+
+    snprintf(image, sizeof image, "%s.im", prefix);
+    snprintf(changes, sizeof changes, "%s.changes", prefix);
+    snprintf(saving, sizeof saving, "%s.changes.saving", prefix);
+    unlink(image);
+    unlink(changes);
+    unlink(saving);
+    snprintf(text, sizeof text,
+        "| bad n |\n"
+        "Smalltalk at: #B10F10N put: 0.\n"
+        "Smalltalk at: #B10F10Stop put: false.\n"
+        "Smalltalk logChange: '\"', (String new: 3000000 withAll: $x), '\"'.\n"
+        "[[Smalltalk at: #B10F10Stop] whileFalse: [| k |\n"
+        "    k := (Smalltalk at: #B10F10N) + 1.\n"
+        "    Object class compile: 'b10f10m', k printString, ' ^', k printString\n"
+        "        classified: #probe.\n"
+        "    Smalltalk at: #B10F10N put: k]] forkAt: Processor userBackgroundPriority.\n"
+        "(Delay forMilliseconds: 400) wait.\n"
+        "(Smalltalk snapshotAs: '%s' thenQuit: true) ifTrue: [^'saved'].\n"
+        "Smalltalk at: #B10F10Stop put: true.\n"
+        "(Delay forMilliseconds: 200) wait.\n"
+        "bad := 0. n := 0.\n"
+        "1 to: (Smalltalk at: #B10F10N) do: [:k | | sel |\n"
+        "    sel := ('b10f10m', k printString) asSymbol.\n"
+        "    (Object class includesSelector: sel) ifTrue: [\n"
+        "        n := n + 1.\n"
+        "        ([(Object class compiledMethodAt: sel) getSource asString]\n"
+        "            on: Error do: [:e | 'ERR'])\n"
+        "          = ('b10f10m', k printString, ' ^', k printString)\n"
+        "            ifFalse: [bad := bad + 1]]].\n"
+        "^'compiled ', (n > 0) printString, ' unreadable ', bad printString\n",
+        prefix);
+    if (write_file(probe, text) != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             probe);
+    status = serve(batch, 3, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0 || access(image, R_OK) != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 FILES-10: the snapshot was not written\n");
+    } else {
+        snprintf(command, sizeof command,
+                 ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+                 " %s -serve %s -workers 3 2>&1",
+                 st2026, image);
+        status = run(command, out, sizeof out);
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL Bugs10 FILES-10: could not run the saved image\n");
+        } else {
+            expect(out, "==> 'compiled true unreadable 0'",
+                   "Bugs10 FILES-10 every method compiled beside a snapshot "
+                   "reads its source in the saved image");
+            expect_absent(out, "and the image was saved",
+                          "Bugs10 FILES-10 the saved image's changes file is "
+                          "as long as the image says");
+        }
+    }
+    unlink(probe);
+    unlink(image);
+    unlink(changes);
+    unlink(saving);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9607,6 +9698,7 @@ main(void)
     bugs10_kernb12();
     bugs10_net13();
     bugs10_files8();
+    bugs10_files10();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

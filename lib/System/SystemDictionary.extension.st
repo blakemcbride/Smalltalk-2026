@@ -710,56 +710,77 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 one directory, where it was the whole of the image's write."
 	| justSnapped imageFile finalizer socket clocks stamps copy aside inherited |
 	Cursor execute show.
-	self logChange: '''----SNAPSHOT----'''.
-	Disk == nil ifFalse:
-		[imageFile := Disk fileClass new.
-		 imageFile fileName: (Disk pathFor: imageFilePrefix , '.im').
-		 aside := self changesCopyAsideFor: imageFilePrefix , '.changes'.
-		 copy := self changesCopyFor: imageFilePrefix aside: aside].
-	"Every other process's open files are left as they are (Bugs10
-	 FILES-15).  1983's releaseExternalViews released every FileStream in
-	 the image from this process -- flushed its page, marked it closed,
-	 zeroed its limits, let go of its descriptor -- with nothing to stop
-	 the stream's own process, on another worker at the same moment, from
-	 being half way through nextPutAll: on that page: what it put in the
-	 buffer after the flush was gone when it next noticed the stream
-	 closed and read the page back from the disk, so a log written beside
-	 three snapshots lost a line in three runs of six, and in others its
-	 page turn found the descriptor gone (`cannot write!!!') and its close
-	 `Bad file descriptor'.  The release was for the image on the disk,
-	 and that image does not need it: a descriptor a resumed run inherits
-	 is not believed by the VM, which reopens the file by name (see
-	 prim.c, fd_owner).  What it does need is told below: the run that
-	 resumes forgets the streams that were open here, without writing
-	 them, so that their next use reads the file as it is then and a quit
-	 does not write a page from before the save over it.  The streams
-	 that are let go here are the source files, under the lock their
-	 readers and writers hold, and the disk, as before."
-	self releaseSourceFilesForSnapshot.
-	inherited := FileDirectory externalReferences.
-	Transcript cr; show: 'Snapshot at: ', Time dateAndTimeNow printString.
-	clocks := Delay snapshotClocks.
-	stamps := self changesFileStamps.
-	"The lock is taken, marked and given back in Delay, whose frame then
-	 says to Process>>suspend that this process holds it (Bugs10
-	 SCHED-5): the ensure: described above is that method's."
-	[Delay holdingAccessProtectForSnapshot: [
-		Cursor wait show.
-		"Name the file for primitive 97, which is how beSnapshotFile and
-		 snapshotPrimitive are one mechanism split across two sends."
-		imageFile == nil ifFalse: [imageFile beSnapshotFile. stamps at: 4 put: copy].
-		justSnapped := self snapshotPrimitive isNil.
-		(justSnapped and: [aside notNil]) ifTrue: [
-			self putChangesCopy: aside in: imageFilePrefix , '.changes'].
-		"A snapshot that quits releases everything, as quit does: the image is
-		 written, nothing goes on writing, and an open stream's last page is
-		 wanted on the disk."
-		justSnapped & quitIfTrue ifTrue: [self releaseExternalViews. self quitPrimitive]]
-	 thenGiveBack: [
-		stamps at: 4 put: nil.
-		justSnapped == true ifFalse: [clocks]]]
-		ifCurtailed: [(justSnapped ~~ true and: [aside notNil])
-			ifTrue: [self removeChangesCopy: aside]].
+	"Holding the sources lock from before the copy until primitive 97 has
+	 answered, in the run that writes the image and in the run that
+	 resumes (Bugs10 FILES-10).  The copy took the lock and let it go when
+	 it was done, so a compile on another worker that had been waiting for
+	 it wrote its chunk into the live changes file the moment the copy
+	 ended and installed its method while this process was still on its
+	 way to primitive 97: the image written held a method pointing past the
+	 end of the copy, primitive 97 noted the live file's length, and every
+	 start of the saved image said its changes file was short and the
+	 method's source was gone -- four snapshots of four, with a 3 MB file
+	 and a compile loop beside them.  Held, the copy is exactly the file
+	 the saved methods were written into, as the comment above says, and
+	 the length primitive 97 notes is the copy's.  A compile that wants the
+	 lock meanwhile waits on the Monitor's Semaphore, which does not hold
+	 up the safepoint; it goes on when this block ends, in either run,
+	 into the changes file that run is using.  Everything this block takes
+	 after it is ordered after the sources lock already: the files list
+	 and the Transcript are taken inside it by copyChangesTo:, the globals
+	 lock by nothing that then wants the sources, and Delay's lock by
+	 nothing that writes a method."
+	LibraryLocks holdingSources: [
+		self logChange: '''----SNAPSHOT----'''.
+		Disk == nil ifFalse:
+			[imageFile := Disk fileClass new.
+			 imageFile fileName: (Disk pathFor: imageFilePrefix , '.im').
+			 aside := self changesCopyAsideFor: imageFilePrefix , '.changes'.
+			 copy := self changesCopyFor: imageFilePrefix aside: aside].
+		"Every other process's open files are left as they are (Bugs10
+		 FILES-15).  1983's releaseExternalViews released every FileStream in
+		 the image from this process -- flushed its page, marked it closed,
+		 zeroed its limits, let go of its descriptor -- with nothing to stop
+		 the stream's own process, on another worker at the same moment, from
+		 being half way through nextPutAll: on that page: what it put in the
+		 buffer after the flush was gone when it next noticed the stream
+		 closed and read the page back from the disk, so a log written beside
+		 three snapshots lost a line in three runs of six, and in others its
+		 page turn found the descriptor gone (`cannot write!!!') and its close
+		 `Bad file descriptor'.  The release was for the image on the disk,
+		 and that image does not need it: a descriptor a resumed run inherits
+		 is not believed by the VM, which reopens the file by name (see
+		 prim.c, fd_owner).  What it does need is told below: the run that
+		 resumes forgets the streams that were open here, without writing
+		 them, so that their next use reads the file as it is then and a quit
+		 does not write a page from before the save over it.  The streams
+		 that are let go here are the source files, under the lock their
+		 readers and writers hold, and the disk, as before."
+		self releaseSourceFilesForSnapshot.
+		inherited := FileDirectory externalReferences.
+		Transcript cr; show: 'Snapshot at: ', Time dateAndTimeNow printString.
+		clocks := Delay snapshotClocks.
+		stamps := self changesFileStamps.
+		"The lock is taken, marked and given back in Delay, whose frame then
+		 says to Process>>suspend that this process holds it (Bugs10
+		 SCHED-5): the ensure: described above is that method's."
+		[Delay holdingAccessProtectForSnapshot: [
+			Cursor wait show.
+			"Name the file for primitive 97, which is how beSnapshotFile and
+			 snapshotPrimitive are one mechanism split across two sends."
+			imageFile == nil ifFalse: [imageFile beSnapshotFile. stamps at: 4 put: copy].
+			justSnapped := self snapshotPrimitive isNil.
+			(justSnapped and: [aside notNil]) ifTrue: [
+				self putChangesCopy: aside in: imageFilePrefix , '.changes'].
+			"A snapshot that quits releases everything, as quit does: the image is
+			 written, nothing goes on writing, and an open stream's last page is
+			 wanted on the disk."
+			justSnapped & quitIfTrue ifTrue: [self releaseExternalViews. self quitPrimitive]]
+		 thenGiveBack: [
+			stamps at: 4 put: nil.
+			justSnapped == true ifFalse: [clocks]]]
+			ifCurtailed: [(justSnapped ~~ true and: [aside notNil])
+				ifTrue: [self removeChangesCopy: aside]]].
 	(justSnapped and: [imageFile notNil])
 		ifTrue: [self noteChangesSavedAs: imageFilePrefix].
 	justSnapped ifFalse: [

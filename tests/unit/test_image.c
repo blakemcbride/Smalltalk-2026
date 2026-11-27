@@ -4492,8 +4492,12 @@ test_browsing(void)
      *  3616636 -> 3618762 with Bugs10 FILES-8: DbConnection>>
      *  rowsOf:namingTable: and tableExists: and columnsOf: asking it, and the
      *  comments that say why.
+     *
+     *  3618762 -> 3620210 with Bugs10 FILES-10: snapshotAs:thenQuit: holding
+     *  the sources lock from the copy through primitive 97, and the comment
+     *  that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3618762);
+    check_integer("(SourceFiles at: 1) contents size", 3620210);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
