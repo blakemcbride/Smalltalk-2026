@@ -267,10 +267,16 @@ Fraction >> ln [
 
 { #category : '*Kernel-Protocol' }
 Fraction >> log [
-	"My base-ten logarithm, for a Fraction of any size.  See above; the
-	 constant is ln 10, as in Integer>>log."
+	"My base-ten logarithm, for a Fraction of any size.  See above.
+
+	 This was `self ln / 2.302585092994046', the quotient Integer>>log
+	 had, and as there it was an ulp short at a power of ten: `(1 /
+	 (10 raisedTo: 400)) log' was -399.99999999999994 (Bugs10 KERNA-8).
+	 It is the difference of the two terms' base-ten logarithms, as ln is
+	 of their natural ones, and Integer>>log answers a power of ten
+	 exactly."
 	(self > 0 and: [self hasNormalFloat not]) ifFalse: [^self asFloat log].
-	^self ln / 2.302585092994046
+	^numerator log - denominator log
 ]
 
 { #category : '*Kernel-Protocol' }

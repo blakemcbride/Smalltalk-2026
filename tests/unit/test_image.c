@@ -1431,8 +1431,11 @@
  *  reverse, copyWith: and copyWithout:, and ReadStream>>upTo: and
  *  through:, which keep each character's emphasis, and St80TextTest>>
  *  testCopiesOfATextKeepItsEmphasis.
+ *
+ *  3888 -> 3889 with Bugs10 KERNA-8: St80NumberTest>>
+ *  testLogOfALargePowerOfTenIsWhole.
  */
-#define LIB_METHODS             3888
+#define LIB_METHODS             3889
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3774,8 +3777,11 @@ test_sunit(void)
      *
      *  604 -> 605 with Bugs10 KERNA-7: St80TextTest>>
      *  testCopiesOfATextKeepItsEmphasis.
+     *
+     *  605 -> 606 with Bugs10 KERNA-8: St80NumberTest>>
+     *  testLogOfALargePowerOfTenIsWhole.
      */
-    check_integer("TestCase allTests tests size", 605);
+    check_integer("TestCase allTests tests size", 606);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4607,8 +4613,12 @@ test_browsing(void)
      *  3644668 -> 3649663 with Bugs10 KERNA-7: Text's select:, reject:,
      *  collect:, reverse, copyWith: and copyWithout: and ReadStream's upTo:
      *  and through:, which keep the emphasis, and the test.
+     *
+     *  3649663 -> 3652527 with Bugs10 KERNA-8: Integer>>log split as frexp
+     *  splits and checked at a power of ten, Fraction>>log as a difference
+     *  of the terms' logs, their comments, and the test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3649663);
+    check_integer("(SourceFiles at: 1) contents size", 3652527);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -7654,7 +7664,14 @@ test_bugs3_hashing(void)
     check_string("((2 raisedTo: 1100) log: 2) printString", "1100.0");
     check_string("(2 raisedTo: 1100) ln printString", "762.4618986159398");
     check_string("(2 raisedTo: 1100) sqrt printString", "3.6855101804897865e165");
-    check_string("(2 raisedTo: 1100) log printString", "331.13299523037927");
+    /*
+     *  331.1329952303793, not B39's 331.13299523037927: 1100 log10 2 is
+     *  331.13299523037931473..., and the ln quotient B39 answered with was
+     *  an ulp below the double nearest it.  Bugs10 KERNA-8 has log split
+     *  the receiver as frexp does and add e log10 2 to the mantissa's
+     *  log10, which is what Python's math.log10 answers.
+     */
+    check_string("(2 raisedTo: 1100) log printString", "331.1329952303793");
     check_string("1000 log printString", "3.0");
     check_string("1000.0 log printString", "3.0");
     check_string("0.001 log printString", "-3.0");

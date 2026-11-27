@@ -1335,9 +1335,35 @@ Integer >> log [
 	 none; see Integer>>ln, which has the same fault and the same fix.
 	 A receiver a double can hold goes to Float>>log, which is the
 	 machine's log10 and answers 3.0 for 1000 rather than
-	 2.9999999999999996 (Bugs3 B39)."
+	 2.9999999999999996 (Bugs3 B39).
+
+	 A larger receiver was `self ln / 2.302585092994046', the quotient of
+	 two rounded numbers that Float>>log was written to get away from, and
+	 it brought B39 back past 2^1000: `(10 raisedTo: 302) log' was
+	 301.99999999999994, 543 of the 699 powers of ten from 10^302 to
+	 10^1000 answered a Float one ulp short, and `log floor + 1', the digit
+	 count, was one too few for them (Bugs10 KERNA-8).  The receiver is
+	 split as frexp splits a double, m * 2^e with m in [0.5, 1) and sixty
+	 bits of it kept, and its log10 is the machine's log10 of m plus e
+	 log10 2.  That is what Python's math.log10 does for an integer too
+	 large for a double, and keeping m below one keeps its logarithm, and
+	 so the rounding of the sum, small: over 3,000 random receivers of
+	 1,000 to 4,000 bits it agrees with Python's but for 6, where a split
+	 that leaves m near 2^60, as ln's does, disagreed at 489.  The sum is
+	 still rounded, so an answer within a hair of a whole number n is
+	 checked as log: checks one: when 10 raised to n IS the receiver, n is
+	 the answer.  The check costs nothing for a receiver that is not near
+	 a power of ten, and for one that is it builds a number of the
+	 receiver's own size."
+	| e result power |
 	(self > 0 and: [self highBit > 1000]) ifFalse: [^self asFloat log].
-	^self ln / 2.302585092994046
+	e := self highBit.
+	result := ((self bitShift: 60 - e) asFloat timesTwoPower: -60) log
+		+ (e * 0.3010299956639812).
+	power := result rounded.
+	((result - power) abs < 1.0e-9 and: [(10 raisedTo: power) = self])
+		ifTrue: [^power asFloat].
+	^result
 ]
 
 { #category : '*Kernel-Protocol' }

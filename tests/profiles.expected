@@ -494,9 +494,13 @@
 # and through: over it keep each character's emphasis.  Every profile loads
 # Library-Tests, so every row moved by one.
 #
+# St80NumberTest adds one with Bugs10 KERNA-8: the base-ten logarithm of a
+# power of ten past 2^1000, and of its reciprocal, is its exponent.  Every
+# profile loads Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  605  605
-pharo-announcements     670  670
-pharo-time              1229 1229
-pharo-weak              3266 3266
-pharo-collections       2344 2344
+st2026                  606  606
+pharo-announcements     671  671
+pharo-time              1230 1230
+pharo-weak              3267 3267
+pharo-collections       2345 2345

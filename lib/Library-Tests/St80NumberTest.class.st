@@ -417,3 +417,26 @@ St80NumberTest >> testToByDoWithAFloatStepWalksTheInterval [
 	1 to: 2 by: 1/4 do: [:i | n := n + i].
 	self assert: n equals: 15/2
 ]
+
+{ #category : 'bugs10' }
+St80NumberTest >> testLogOfALargePowerOfTenIsWhole [
+	"Integer>>log past 2^1000 was `self ln / 2.302585092994046', a
+	 quotient of two rounded numbers, so `(10 raisedTo: 302) log' was
+	 301.99999999999994 and 543 of the powers of ten from 10^302 to
+	 10^1000 were an ulp short; Fraction>>log the same for their
+	 reciprocals (Bugs10 KERNA-8).  A power of ten answers its exponent,
+	 and the rest answer what Python's math.log10 does."
+	| bad |
+	self assert: (10 raisedTo: 301) log equals: 301.0.
+	self assert: (10 raisedTo: 302) log equals: 302.0.
+	self assert: (10 raisedTo: 400) log equals: 400.0.
+	self assert: (1 / (10 raisedTo: 400)) log equals: -400.0.
+	bad := (302 to: 1000 by: 13) reject: [:n | (10 raisedTo: n) log = n].
+	self assert: bad isEmpty.
+	bad := (302 to: 1000 by: 29) reject: [:n | (1 / (10 raisedTo: n)) log = n negated].
+	self assert: bad isEmpty.
+	self assert: ((10 raisedTo: 400) * 3) log equals: 400.47712125471963.
+	self assert: ((10 raisedTo: 400) - 1) log equals: 400.0.
+	self assert: (2 raisedTo: 1100) log equals: 331.1329952303793.
+	self assert: ((10 raisedTo: 500) / 7) log equals: 499.15490195998575
+]
