@@ -26411,6 +26411,33 @@ test_bugs10_medium(void)
                  " r := cls new s4. Smalltalk removeClassNamed: #Bugs10C7."
                  " ^r printString", "7");
 
+    /*
+     *  OM-8.  withArgs:executeMethod: with two arguments or more pushed
+     *  the second over the method's slot, and a method only the stack
+     *  held -- a copy passed straight in -- was freed on the spot with no
+     *  workers, as here, and run from the free entry: `2 arguments sent
+     *  to #withArgs:executeMethod:, which expects 0' and a
+     *  MessageNotUnderstood.  The method is held until it has run.
+     *  Before: `(12 MessageNotUnderstood 7 )'.
+     */
+    check_string("| cls m r | cls := Object subclass: #Bugs10O8"
+                 "  instanceVariableNames: '' classVariableNames: ''"
+                 "  poolDictionaries: '' category: 'Bugs10'."
+                 " cls compile: 'two: a b: b ^(a + b) + 3' classified: 'probe'"
+                 "  notifying: nil."
+                 " cls compile: 'one: a ^a + 3' classified: 'probe'"
+                 "  notifying: nil."
+                 " m := (cls compiledMethodAt: #two:b:) copy."
+                 " r := {cls new withArgs: #(4 5) executeMethod: m."
+                 "  [cls new withArgs: #(4 5) executeMethod:"
+                 "   (cls compiledMethodAt: #two:b:) copy]"
+                 "   on: Error do: [:e | e class name]."
+                 "  [cls new withArgs: #(4) executeMethod:"
+                 "   (cls compiledMethodAt: #one:) copy]"
+                 "   on: Error do: [:e | e class name]}."
+                 " Smalltalk removeClassNamed: #Bugs10O8."
+                 " ^r printString", "(12 12 7 )");
+
     test_dialect = saved;
 }
 

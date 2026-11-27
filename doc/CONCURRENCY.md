@@ -321,7 +321,11 @@ and it was freed on the spot, under workers a collection in
 `doesNotUnderstand:`'s allocations freed it, and either way the Message named
 some other object as its selector (Bugs10 OM-7). The perform primitives keep
 a count on the selector until the send is made, and `doesNotUnderstand:` holds
-it while it makes the Message.
+it while it makes the Message. `withArgs:executeMethod:` is the same shape with
+a method in the selector's place: a copy passed straight in is held by its
+slot alone, the second argument lands there, and the method was run from the
+free entry (Bugs10 OM-8). Primitive 188 keeps a count on the method until it
+has run.
 
 ## A process belongs to nobody twice on its way to running
 

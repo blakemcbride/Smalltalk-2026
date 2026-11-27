@@ -6000,13 +6000,28 @@ primitive_execute_method(void)
      *  the Array (Bugs08 INTERP-14).  */
     if (count > ST_stack_room() + 2)
         return ST_execute_method_spread(method, arguments);
-    /*  Held across the spread, for the reason given in primitive 84.  */
+    /*
+     *  Held across the spread, for the reason given in primitive 84; and
+     *  the method from before the spread until it has been run (Bugs10
+     *  OM-8), as 83 and 84 hold their selector (OM-7).  The second
+     *  element pushed lands in the method's slot and releases it, and a
+     *  method the stack alone referred to -- `3 withArgs: #(4 5)
+     *  executeMethod: aMethod copy' -- was then freed on the spot with no
+     *  workers (-eval, -bootstrap, the desktop), and ST_execute_method
+     *  read its header out of the 16-byte block a free entry keeps: the
+     *  send was `2 arguments sent to #withArgs:executeMethod:, which
+     *  expects 0' and a MessageNotUnderstood, where the same method in a
+     *  temporary answered 12.  The activation's context holds the method
+     *  once it is made, and a primitive that succeeds is done with it.
+     */
     OM_increase_ref(arguments);
+    OM_increase_ref(method);
     ST_pop_n(2);
     for (i = 0; i < count; ++i)
         ST_push(OM_fetch_pointer(i, arguments));
     OM_decrease_ref(arguments);
     ST_execute_method(method, count);
+    OM_decrease_ref(method);
     return 1;
 }
 
