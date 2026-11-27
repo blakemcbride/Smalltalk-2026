@@ -226,11 +226,33 @@ OM_census(om_census *c)
 
         /*  Iterate in 32 bits; an st_oop counter would wrap at 65534.  */
         for (entry = 2; entry < st_om_ot_limit; entry += 2) {
+            ++c->table_entries;
             if (OM_free_bit((st_oop) entry))
                 ++c->free_entries;
         }
+        c->entries_left = c->free_entries;
     }
 #else
-    c->free_entries = OM_oops_left();
+    /*
+     *  The table's own entries, counted as the Blue Book's are: every
+     *  index below the table's end but 0, which is never handed out, and
+     *  those of them no object holds.  This was OM_oops_left(), which is
+     *  what the CEILING still allows -- the free entries and every one
+     *  the table may yet grow to -- so -census put 67,070,852 `free
+     *  entries' beside a table it called 65,522 entries long (Bugs10
+     *  FILES-16, DOCS-9).  That figure is kept, as entries_left.
+     */
+    {
+        uint32_t    limit = (uint32_t) ST_load_acquire(&st_om_table_limit);
+        uint32_t    index;
+
+        for (index = 1; index < limit; ++index) {
+            ++c->table_entries;
+            if (!OM_table_get(index)
+             || (OM_table_get(index)->flags & ST_FMT_FREE) != 0)
+                ++c->free_entries;
+        }
+    }
+    c->entries_left = OM_oops_left();
 #endif
 }

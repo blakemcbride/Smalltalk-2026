@@ -27571,6 +27571,45 @@ test_bugs10_medium(void)
     }
 #endif
 
+    /*
+     *  FILES-16 and DOCS-9.  -census of an image of this memory printed
+     *  the Blue Book file's header lines: `object space : 0 words' beside
+     *  the words its objects hold, `object table : 131045 words, 65522
+     *  entries' for a table of 65,522, and as `free entries' what the
+     *  ceiling still allows, 67 million of them.  It prints the table's
+     *  entries, its free ones and what the ceiling allows, each so named,
+     *  and the live objects and the free entries add up to the table.  The
+     *  count of `object space' lines, and whether they add up.  Before:
+     *  `census16: 1 none'.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[2048];
+
+            snprintf(command, sizeof command,
+                "F=%s/census16.txt; " ST_TEST_TIMEOUT " 120 \"$ST2026\""
+                " -census %s/base.im >\"$F\" 2>&1;"
+                " o=$(grep -c '^object space' \"$F\");"
+                " t=$(sed -n 's/^object table *: \\([0-9]*\\) entries$/\\1/p'"
+                " \"$F\"); l=$(sed -n 's/^live objects *: //p' \"$F\");"
+                " f=$(sed -n 's/^free entries *: //p' \"$F\");"
+                " a=none; test -n \"$t\" && test $((l + f)) -eq \"$t\""
+                " && grep -q '^entries left *: [0-9]*, to the ceiling of'"
+                " \"$F\" && a=adds;"
+                " echo \"census16: $o $a\"", dir, dir);
+            ++st_test_checks;
+            if (!bugs5_sys_output_has(dir, command, "census16: 0 adds")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL FILES-16/DOCS-9 (Bugs10): -census should give"
+                       " this memory's table in entries (output in %s/out.txt"
+                       " and %s/census16.txt)\n", dir, dir);
+            }
+        }
+    }
+
     test_dialect = saved;
 }
 

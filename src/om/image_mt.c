@@ -27,9 +27,6 @@
 
 st_oop      st_om_vm_state[ST_VM_STATE_SLOTS];
 
-uint32_t    st_om_image_object_words;
-uint32_t    st_om_image_ot_words;
-
 #define IMAGE_MAGIC     "ST26MT\0\0"
 #define IMAGE_MAGIC_LEN 8
 /*  2 added the VM-state slots; 3 added BlockClosure to them.  */
@@ -921,8 +918,13 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
         OM_continue_identity_hashes_after(max_hash);
     }
 
-    st_om_image_ot_words     = limit;
-    st_om_image_object_words = 0;
+    /*
+     *  The Blue Book loader's st_om_image_object_words and _ot_words were
+     *  set here to the table's entry count and zero, figures in units the
+     *  64-bit file does not have, and -census printed them as words; they
+     *  are gone from this memory, whose census counts its table itself
+     *  (Bugs10 FILES-16).
+     */
 
     /*
      *  Counts were not stored.  One collection rebuilds them all from

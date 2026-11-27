@@ -41,20 +41,32 @@ names either exist here or they do not.
 \end{sh}
 
 \begin{plain}
-live objects     : 15607
-pointer objects  : 5267
-non-pointer      : 10340
-words in objects : 1028771
-sum of refcounts : 49585
+image            : st2026.image
+object table     : 131001 entries
+live objects     : 38321
+free entries     : 92680
+entries left     : 67070542, to the ceiling of 67108864
+pointer objects  : 16728
+non-pointer      : 21593
+odd-length       : 0
+words in objects : 2654067
+sum of refcounts : 97872
 
 reference count histogram (count: objects)
- 10632 1
-   800 2
+ 29852 1
+  1215 2
    ...
 \end{plain}
 
-A summary of the object memory. Useful for noticing that something is
-retaining far more than it should.
+A summary of the object memory. The object table's entries are those its
+objects hold and those free inside it, which add up to the table; the table
+grows on demand, and \ct{entries left} is how many more objects the ceiling
+(\ct{ST\_MAX\_OBJECTS}) allows. \ct{words in objects} counts 16-bit words.
+The figures above are a freshly bootstrapped \ct{st2026.image}; they vary
+with the image. Useful for noticing that something is retaining far more
+than it should. Under \ctp{OM=bb} the census of the Xerox image gives the
+Blue Book file's own figures instead: its object space and its object table
+in words.
 
 \section{\texttt{-classes} and \texttt{-methods}}
 

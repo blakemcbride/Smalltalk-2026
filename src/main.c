@@ -454,12 +454,31 @@ do_census(const char *path)
         return 1;
     OM_census(&c);
     printf("image            : %s\n", path);
+#ifdef ST_OM_MT
+    /*
+     *  The 64-bit memory's own figures.  The two lines below this were
+     *  printed for it too -- an object space and a table in 16-bit words,
+     *  which is how the Blue Book file is laid out and which image_mt.c
+     *  filled with zero and with the table's entry count -- so the census
+     *  of every image this system builds opened `object space : 0 words'
+     *  above `words in objects : 2581819', and `object table : 131045
+     *  words, 65522 entries' above 67,070,852 `free entries', which were
+     *  what the ceiling allows (Bugs10 FILES-16, DOCS-9).  The objects'
+     *  words are the census's own line further down.
+     */
+    printf("object table     : %u entries\n", c.table_entries);
+    printf("live objects     : %u\n", c.objects);
+    printf("free entries     : %u\n", c.free_entries);
+    printf("entries left     : %u, to the ceiling of %u\n", c.entries_left,
+           st_om_table_max);
+#else
     printf("object space     : %u words (%u bytes)\n",
            st_om_image_object_words, st_om_image_object_words * 2);
     printf("object table     : %u words, %u entries\n",
            st_om_image_ot_words, st_om_image_ot_words / 2);
     printf("live objects     : %u\n", c.objects);
     printf("free entries     : %u\n", c.free_entries);
+#endif
     printf("pointer objects  : %u\n", c.pointer_objects);
     printf("non-pointer      : %u\n", c.nonpointer_objects);
     printf("odd-length       : %u\n", c.odd_objects);

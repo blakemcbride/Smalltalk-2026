@@ -835,9 +835,6 @@ void    OM_recount_live(void);
 int     OM_image_load(const char *path, char *errbuf, size_t errlen);
 int     OM_image_save(const char *path, char *errbuf, size_t errlen);
 
-extern uint32_t st_om_image_object_words;
-extern uint32_t st_om_image_ot_words;
-
 #ifdef __cplusplus
 }
 #endif

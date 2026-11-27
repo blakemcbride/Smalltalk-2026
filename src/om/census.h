@@ -18,7 +18,18 @@ extern "C" {
 
 typedef struct {
     uint32_t    objects;
+    /*
+     *  The entries of the table as it stands, and those of them no object
+     *  holds -- under either memory, so that objects + free_entries is
+     *  table_entries.  The 64-bit memory's table grows on demand, so what
+     *  it may still allocate is a third figure, entries_left: its free
+     *  entries and every one between the table's end and the ceiling
+     *  (Bugs10 FILES-16, DOCS-9).  Under the Blue Book memory, whose table
+     *  is fixed, entries_left is free_entries.
+     */
+    uint32_t    table_entries;
     uint32_t    free_entries;
+    uint32_t    entries_left;
     uint32_t    pointer_objects;
     uint32_t    nonpointer_objects;
     uint32_t    odd_objects;
