@@ -8026,6 +8026,85 @@ bugs10_files11(void)
 }
 
 /*
+ *  Bugs10 KERNB-12, class variables.  Dictionary>>declare:from:, which
+ *  moves a class variable's binding out of Undeclared into the class pool
+ *  -- addClassVarName: and a definition's classVariableNames: both come
+ *  to it -- took it out of Undeclared under the globals lock and added it
+ *  to the pool after letting the lock go.  A compile holds the lock across
+ *  its look at the pool, Smalltalk and Undeclared, and one that looked
+ *  between the two found the name in none of them, declared it again in
+ *  Undeclared and bound its method to that: a variable the class's setter
+ *  never set.  The move is one step under the lock now.  The window is a
+ *  few instructions wide, so the probe class's pool is a Dictionary whose
+ *  add: is slow -- a worker preempted there; two hundred rounds of a
+ *  compile of a reader racing addClassVarName: of the name a setter
+ *  already holds through Undeclared; the answer is (compiles refused,
+ *  names left in Undeclared, readers that do not see the setter's value).
+ *  Before: (0 96 72 ) and (0 109 81 ).
+ */
+static void
+bugs10_kernb12_cvar(void)
+{
+    static char out[65536];
+    const char *setup = fixture("bugs10-kernb12c-setup.st");
+    const char *race = fixture("bugs10-kernb12c-race.st");
+    char        batch[2048];
+    int         status;
+
+    if (write_file(setup,
+            "Dictionary subclass: #Kb12cPool instanceVariableNames: '' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Kb12cProbe'.\n"
+            "Kb12cPool compile: 'add: anAssociation 1 to: 20000 do: [:j | j * j]. "
+            "^super add: anAssociation' classified: 'x'.\n"
+            "Object subclass: #Kb12cProbe instanceVariableNames: '' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Kb12cProbe'.\n"
+            "Kb12cProbe instVarAt: (Class allInstVarNames indexOf: 'classPool') "
+            "put: Kb12cPool new.\n"
+            "^Kb12cProbe classPool class printString\n") != 0
+     || write_file(race,
+            "| refused stale wrong r next |\n"
+            "refused := 0. stale := 0. wrong := 0. r := 12345.\n"
+            "next := [r := (r * 1103515245 + 12345) \\\\ 2147483648. r // 65536].\n"
+            "1 to: 200 do: [:i | | go done name sym sel set k k2 |\n"
+            "  go := Semaphore new. done := Semaphore new.\n"
+            "  name := 'Kb12cV', i printString. sym := name asSymbol.\n"
+            "  sel := ('kb12cg', i printString) asSymbol.\n"
+            "  set := ('kb12cs', i printString, ':') asSymbol.\n"
+            "  Kb12cProbe compile: set, ' x ', name, ' := x' classified: 'x'.\n"
+            "  k := next value \\\\ 3000. k2 := next value \\\\ 3000.\n"
+            "  [go wait. 1 to: k2 do: [:j | j * j]. [Kb12cProbe compile: sel, ' ^', name\n"
+            "    classified: 'x'] on: Error do: [:e | refused := refused + 1. e return: nil].\n"
+            "    done signal] fork.\n"
+            "  [go wait. 1 to: k do: [:j | j * j]. Kb12cProbe addClassVarName: name.\n"
+            "    done signal] fork.\n"
+            "  go signal; signal. done wait; wait.\n"
+            "  (Undeclared includesKey: sym) ifTrue: [stale := stale + 1. Undeclared removeKey: sym].\n"
+            "  Kb12cProbe new perform: set with: i.\n"
+            "  ([Kb12cProbe new perform: sel] on: Error do: [:e | e return: #noMethod]) = i\n"
+            "    ifFalse: [wrong := wrong + 1]].\n"
+            "^Array with: refused with: stale with: wrong\n") != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             setup, race);
+    status = serve(batch, 8, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-12 (class variables): could not run the server\n");
+    } else {
+        expect(out, "contentsOfEntireFile ==> 'Kb12cPool'",
+               "Bugs10 KERNB-12 (class variables) the probe class is defined");
+        expect(out, "contentsOfEntireFile ==> (0 0 0 )",
+               "Bugs10 KERNB-12 (class variables) a compile racing the "
+               "declaration of the class variable it names binds the class's");
+    }
+    unlink(setup);
+    unlink(race);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9809,6 +9888,7 @@ main(void)
     bugs10_files8();
     bugs10_files10();
     bugs10_files11();
+    bugs10_kernb12_cvar();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

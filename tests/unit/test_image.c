@@ -4556,8 +4556,12 @@ test_browsing(void)
      *
      *  3633090 -> 3633683 with Bugs10 COMP-12: Parser>>braceExpression's comment
      *  says why it builds a BraceNode.
+     *
+     *  3633683 -> 3634196 with Bugs10 KERNB-12, class variables: Dictionary>>
+     *  declare:from: moves the binding under the globals lock, the add too, and
+     *  its comment says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3633683);
+    check_integer("(SourceFiles at: 1) contents size", 3634196);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
