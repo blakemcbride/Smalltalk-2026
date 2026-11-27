@@ -291,7 +291,7 @@ answer as it streams, a `conversation` that remembers, `LLMTool`s the model
 calls through your block in a loop that ends when it answers with text, a
 picture sent inline, `embed:` for the vector a text becomes and `Qdrant` to
 keep it in. One abstract class knows the shape; each subclass knows only its
-service's wire, and thirty-three tests check those wires against a listener
+service's wire, and the tests in `lib/LLM-Tests` check those wires against a listener
 that keeps every request. Underneath is the client side of TLS — OpenSSL,
 optional like ODBC — with the certificate and its name checked and no way to
 say "trust it anyway", and a reply read as it arrives. A key is read from the

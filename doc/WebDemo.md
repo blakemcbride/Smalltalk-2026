@@ -205,7 +205,8 @@ list to get wrong:
   `Access-Control-Request-Method` is a preflight: answered in
   `HttpServer>>handle:` before any handler sees it — 204 with
   `Allow-Origin` as above, `Allow-Methods: POST, GET, OPTIONS`,
-  `Allow-Headers: Content-Type`, `Max-Age: 86400`. No credentials mode:
+  `Allow-Headers` naming the headers the browser asked for (`Content-Type`
+  when it names none), `Max-Age: 86400`. No credentials mode:
   `Server.js` sends none.
 
 Why this is exactly the two-server demo's shape: `index.js` builds the

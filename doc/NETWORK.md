@@ -13,7 +13,7 @@ server receiveUpTo: 16                    "'hello'"
 ```
 
 Four classes in `lib/Network` — `Socket`, `ServerSocket`, `SocketStream`,
-`NetError` — over one primitive and one C file, `src/net/st_socket.c`; 28
+`NetError` — over one primitive and one C file, `src/net/st_socket.c`; the
 tests in `lib/Network-Tests`; and `tests/unit/test_parallel_net.c`, which is
 the gate.
 

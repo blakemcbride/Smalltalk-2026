@@ -25,7 +25,7 @@ talk ask: 'Is it raining in Paris?'.
 Ten classes in `lib/LLM`: `LLM`, the abstract model, with `Anthropic`,
 `OpenAI`, `OpenRouter` and `Ollama` under it; `LLMConversation`, `LLMTool`,
 `LLMToolCall` and `LLMError` beside it; and `Qdrant`, a vector database for
-the embeddings. Thirty-three tests in `lib/LLM-Tests` on a canned wire, and
+the embeddings. The tests in `lib/LLM-Tests` run on a canned wire, and
 `lib/LLM-Live-Tests` on the real one. It is Kiss's `org.kissweb.llm`
 (`lib/LLM/PROVENANCE.md`), and it rests on two things this system did not
 have until it was built: the client side of TLS, since every cloud service
@@ -176,7 +176,7 @@ arrangement Kiss has with Tomcat and nginx.
 `LLMTestCase` is a listener of the test's own that answers canned replies
 — one per connection, in order — and keeps every request parsed: the
 request line, the headers by lowercase name, the body. So what the
-thirty-three tests check is the wire: the header each service wants, the
+tests check is the wire: the header each service wants, the
 body a request carries and does not carry, a streamed reply cut into
 pieces with the chunk boundary falling inside an event, a tool call and
 its answer going back in the second request, an embedding, and what a
