@@ -474,9 +474,13 @@
 # with its conjunction, and a group of nothing but empty groups writes no
 # WHERE.  Every profile loads Database-Tests, so every row moved by two.
 #
+# RestServerTest adds one with Bugs10 TESTS-4: a back end's Init is read
+# over the Init of another back end that has run and stopped, whatever its
+# shape.  Every profile loads Rest-Server-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  601  601
-pharo-announcements     666  666
-pharo-time              1225 1225
-pharo-weak              3262 3262
-pharo-collections       2340 2340
+st2026                  602  602
+pharo-announcements     667  667
+pharo-time              1226 1226
+pharo-weak              3263 3263
+pharo-collections       2341 2341

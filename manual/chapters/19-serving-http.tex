@@ -547,7 +547,9 @@ log people in run at the same time in images of their own: two \ct{-serve}
 processes, each with its own port. Once a server has stopped, its classes are
 another back end's to replace. A class that another back end's file defined,
 read by a server in the same image that is no longer running, is replaced by
-the file of the same name, and is that file's alone from then on: an edit in
+the file of the same name, and is that file's alone from then on: the old
+class is taken out and the file defines a new one, whatever shape each has---a
+class variable in one and not the other is no obstacle---and an edit in
 the Browser writes that file and not the one it replaced.
 
 The other direction is the Browser. A method accepted or removed in it, on a

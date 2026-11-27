@@ -293,7 +293,23 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 	 rule above, as one of the image's.  When the name was free as the
 	 load began, whatever holds it once the load is cut short is the
 	 load's own leftover and is removed -- after TonelSource's own lock is
-	 given back, which is why it is not done in the handler."
+	 given back, which is why it is not done in the handler.
+
+	 And another file's class is taken out before the file is read, so
+	 that the file defines a class of its own rather than reshaping the
+	 other one (Bugs10 TESTS-4).  Read over it, the definition was a
+	 change of the other class's shape, and a shape the other back end's
+	 methods still used was refused: the demo's Init keeps its server in
+	 a class variable, as an application is told to, and once the demo had
+	 run in an image the test back end's Init, which has none, could not
+	 be read -- `Server is still used in code of class Init class' -- so
+	 no second back end with an Init could start in that image at all,
+	 and the suite passed only in its own order.  The other back end's
+	 server has stopped (or the refusal above would have been given), so
+	 nothing of its class is wanted; its methods that name the class are
+	 bound to the new one, as they were when it was read over.  Taken out
+	 as a leftover is, and the load is then a first one: a load cut short
+	 takes out what it left."
 	| declared class refusal |
 	(self fileExistsAt: path) ifFalse: [
 		^RestError new signal: 'No back-end code found for ', aClassPath].
@@ -306,6 +322,10 @@ RestServiceLoader >> load: className from: path for: aClassPath [
 		existing := Smalltalk at: className ifAbsent: [nil].
 		fresh := existing isNil.
 		refusal := self refusalToLoad: className from: path over: existing.
+		(refusal isNil and: [fresh not
+			and: [(TonelSource classFileOf: existing) ~= path]]) ifTrue: [
+				self removeLeftover: className.
+				fresh := true].
 		refusal isNil ifTrue: [
 			loaded := [[TonelSource loadFile: path]
 				on: TonelError
@@ -360,7 +380,8 @@ RestServiceLoader >> isInBackEnd: aPath [
 RestServiceLoader >> removeLeftover: className [
 	"What a cut-short first load left under className, taken out of the
 	 image, and out of TonelSource's registry if it got that far -- see
-	 load:from:for:.  Only a class: a load defines nothing else, and a
+	 load:from:for:; and another file's class, which a load is about to
+	 replace (Bugs10 TESTS-4).  Only a class: a load defines nothing else, and a
 	 global of another kind there is not the load's.  removeFromSystem
 	 writes nothing to the changes file, so it works where the load's own
 	 logging did not."

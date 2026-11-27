@@ -441,9 +441,36 @@ RestServerTest >> testInitFailureStopsTheStart [
 		port: 0; bindAddress: '127.0.0.1'; backendDirectory: 'tests/rest-init-backend'; name: 'init';
 		yourself.
 	s environmentAt: 'initMode' put: 'fail'.
-	self should: [s start] raise: Error.
+	"The error is Init's own, and not any error: with the demo's Init read
+	 first, the start failed on loading this one, and the test passed on
+	 that (Bugs10 TESTS-4)."
+	self assert: ([s start. nil] on: Error do: [:e | e return: e messageText])
+		equals: 'init: refused, as asked'.
 	self deny: s isRunning.
 	self assert: s httpServer isNil
+]
+
+{ #category : 'tests' }
+RestServerTest >> testAnotherBackEndsInitIsReplaced [
+	"Init is the name every back end's startup has.  The demo's keeps its
+	 server in a class variable, and once the demo had run, this suite's
+	 back end, whose Init has none, could not be read over it -- `Server
+	 is still used in code of class Init class' -- and did not start; the
+	 other back end's class is taken out and this one read fresh (Bugs10
+	 TESTS-4)."
+	| demo s |
+	demo := RestServer new
+		port: 0; bindAddress: '127.0.0.1'; backendDirectory: 'demo/backend';
+		documentRoot: 'demo/frontend'; name: 'demo';
+		yourself.
+	[demo start] ensure: [demo stop].
+	s := RestServer new
+		port: 0; bindAddress: '127.0.0.1'; backendDirectory: 'tests/rest-init-backend'; name: 'init';
+		yourself.
+	[s start.
+	 self assert: s isRunning.
+	 self assert: (Smalltalk at: #RestInitSeen) first == s]
+		ensure: [s stop]
 ]
 
 { #category : 'tests' }

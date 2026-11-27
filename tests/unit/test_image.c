@@ -1397,8 +1397,11 @@
  *
  *  3864 -> 3865 with Bugs10 GUI-5: ParagraphEditor>>backspaceOverSelection,
  *  which processKeyboard sends for a Backspace over a selection.
+ *
+ *  3865 -> 3866 with Bugs10 TESTS-4: RestServerTest>>
+ *  testAnotherBackEndsInitIsReplaced.
  */
-#define LIB_METHODS             3865
+#define LIB_METHODS             3866
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3728,8 +3731,11 @@ test_sunit(void)
      *  599 -> 601 with Bugs10 FILES-6's two in DbQueryBuilderTest: an empty
      *  group is left out with its conjunction, and only empty groups write
      *  no WHERE.
+     *
+     *  601 -> 602 with Bugs10 TESTS-4's one in RestServerTest: another back
+     *  end's Init, read and stopped, is replaced whatever its shape.
      */
-    check_integer("TestCase allTests tests size", 601);
+    check_integer("TestCase allTests tests size", 602);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4518,8 +4524,13 @@ test_browsing(void)
      *  3623146 -> 3624884 with Bugs10 GUI-5: ParagraphEditor>>
      *  backspaceOverSelection, processKeyboard sending it, and the comments
      *  that say why.
+     *
+     *  3624884 -> 3627207 with Bugs10 TESTS-4: RestServiceLoader taking
+     *  another file's class out before it reads the file, the test and
+     *  testInitFailureStopsTheStart's check of the error, and the comments
+     *  that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3624884);
+    check_integer("(SourceFiles at: 1) contents size", 3627207);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -183,7 +183,11 @@ end defines, while that file is still there -- `admin/Users` beside
 Between back ends the rule depends on whether the other server is running.
 A class some other back end's Tonel Class file defined, read by a server that
 has since stopped, is a file's class, and a back end's file of that name
-replaces it; from then on the class is that file's alone, and a Browser edit
+replaces it: the old class is taken out and the file defines a new one, so its
+shape need not match (Bugs10 TESTS-4: the demo's `Init`, which keeps its server
+in a class variable, made every later `Init` without one unloadable --
+`Server is still used in code of class Init class`); from then on the class is
+that file's alone, and a Browser edit
 writes that file and not the one it replaced. While the other server is
 running, its back end's classes are its own, and a file of another back end
 defining one of them is refused, naming both files (Bugs10 NET-6). The class
