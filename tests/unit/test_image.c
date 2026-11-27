@@ -1322,8 +1322,11 @@
  *
  *  3827 -> 3828 with Bugs10 KERNA-2: RestServerTest>>
  *  testAnExplicitLogoutHandsTheHandlerTheUser.
+ *
+ *  3828 -> 3829 with Bugs10 KERNA-3: St80CollectionTest>>
+ *  testSumOfABlockAddsEveryElement.
  */
-#define LIB_METHODS             3828
+#define LIB_METHODS             3829
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3621,8 +3624,12 @@ test_sunit(void)
      *  587 -> 588 with Bugs10 KERNA-2's one in RestServerTest: an explicit
      *  logout hands its handler, and answers, the RestUserData, and
      *  RestUserData>>removeKey: answers the value.
+     *
+     *  588 -> 589 with Bugs10 KERNA-3's one in St80CollectionTest: sum:
+     *  adds the block's value over every element of a Set, an
+     *  IdentitySet, a String and a ByteArray.
      */
-    check_integer("TestCase allTests tests size", 588);
+    check_integer("TestCase allTests tests size", 589);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4299,8 +4306,11 @@ test_browsing(void)
      *  3560988 -> 3563080 with Bugs10 KERNA-2: RestUserCache>>removeUser:
      *  and RestUserData>>removeKey: taking the value before removing the
      *  key, the comments that say why, and RestServerTest's test.
+     *
+     *  3563080 -> 3564867 with Bugs10 KERNA-3: Collection>>sum: walking
+     *  the receiver and its comment, and St80CollectionTest's test.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3563080);
+    check_integer("(SourceFiles at: 1) contents size", 3564867);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

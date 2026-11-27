@@ -143,7 +143,27 @@ Collection >> sum [
 
 { #category : '*Collections-Protocol' }
 Collection >> sum: aBlock [
-	^(self collect: aBlock) sum
+	"The sum of aBlock's value over every element, signalling on an empty
+	 collection as sum does.
+
+	 It walks the receiver, as Pharo's does.  It was `(self collect:
+	 aBlock) sum', and collect: answers a collection of the receiver's own
+	 kind, which is not a list of values: a Set keeps one of each equal
+	 value, so every element whose block value repeated an earlier one
+	 dropped out of the total -- `aSet sum: [:x | 1]' answered 1 and
+	 `(Set withAll: #(1 -1 2 -2)) sum: [:e | e abs]' 3 -- and a String or
+	 a ByteArray holds only Characters or bytes, so `'abc' sum: [:c | c
+	 asInteger]' raised in a message that needs no second collection
+	 (Bugs10 KERNA-3)."
+	| total first |
+	total := nil.
+	first := true.
+	self do: [:each |
+		first
+			ifTrue: [total := aBlock value: each. first := false]
+			ifFalse: [total := total + (aBlock value: each)]].
+	first ifTrue: [^self emptyCheck].
+	^total
 ]
 
 { #category : '*Collections-Protocol' }

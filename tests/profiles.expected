@@ -434,9 +434,13 @@
 # RestUserData>>removeKey: answers the value.  Every profile loads
 # Rest-Server-Tests, so every row moved by one.
 #
+# St80CollectionTest adds one with Bugs10 KERNA-3: sum: adds the block's value
+# over every element, of a Set, a String and a ByteArray as of an Array.
+# Every profile loads Library-Tests, so every row moved by one.
+#
 # profile               run  passed
-st2026                  588  588
-pharo-announcements     653  653
-pharo-time              1212 1212
-pharo-weak              3249 3249
-pharo-collections       2327 2327
+st2026                  589  589
+pharo-announcements     654  654
+pharo-time              1213 1213
+pharo-weak              3250 3250
+pharo-collections       2328 2328

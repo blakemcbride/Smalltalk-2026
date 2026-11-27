@@ -718,3 +718,21 @@ St80CollectionTest >> testFindStringClampsItsStart [
 	self assert: (#(1 2 3) indexOfSubCollection: #(2) startingAt: 0) equals: 2.
 	self assert: (#(1 2 3) indexOfSubCollection: #(2) startingAt: 9) equals: 0
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testSumOfABlockAddsEveryElement [
+	"sum: collected into the receiver's own kind and summed that, so a Set
+	 kept one of each equal block value -- `aSet sum: [:e | 1]' was 1 --
+	 and a String or ByteArray refused the values outright (Bugs10
+	 KERNA-3).  The sum is over every element, whatever the receiver can
+	 hold, and the empty collection still signals."
+	self assert: (#(1 2 3) asSet sum: [:e | 1]) equals: 3.
+	self assert: ((Set withAll: #(1 -1 2 -2)) sum: [:e | e abs]) equals: 6.
+	self assert: (#(1 2 3 4) asSet sum: [:e | e \\ 2]) equals: 2.
+	self assert: ((IdentitySet new add: 1; add: 2; add: 3; yourself) sum: [:e | 7]) equals: 21.
+	self assert: ('abc' sum: [:c | c asInteger]) equals: 294.
+	self assert: (#[1 2 3] sum: [:b | b * 1000]) equals: 6000.
+	self assert: (#(1 2 3) asBag sum: [:e | 1]) equals: 3.
+	self assert: (#(1 2 3) sum: [:e | e * e]) equals: 14.
+	self should: [#() sum: [:e | 1]] raise: Error
+]
