@@ -7623,6 +7623,77 @@ bugs10_kernb11(void)
 }
 
 /*
+ *  Bugs10 KERNB-12.  The C compiler looked a global up in Smalltalk and
+ *  then in Undeclared with no lock, and a class definition moves a name
+ *  from Undeclared into Smalltalk -- add, then remove -- under the globals
+ *  lock: read between the two, the name was in neither, and a compile
+ *  that had just declared it failed again on it and gave up with
+ *  `undeclared variable', the method not installed.  The compile holds
+ *  the globals lock now.  Two hundred rounds of a compile racing the
+ *  definition of the class it names, with the name new and with it
+ *  interned first; the answer is (compiles refused, methods that did not
+ *  answer the class defined again after removeFromSystem).  Before: (3 3 )
+ *  to (6 6 ).
+ */
+static void
+bugs10_kernb12(void)
+{
+    static char out[65536];
+    const char *setup = fixture("bugs10-kernb12-setup.st");
+    const char *race = fixture("bugs10-kernb12-race.st");
+    char        batch[2048];
+    int         status;
+
+    if (write_file(setup,
+            "Object subclass: #Kb12Probe instanceVariableNames: '' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Kb12Probe'.\n"
+            "^Kb12Probe printString\n") != 0
+     || write_file(race,
+            "| refused wrong r next |\n"
+            "refused := 0. wrong := 0. r := 12345.\n"
+            "next := [r := (r * 1103515245 + 12345) \\\\ 2147483648. r // 65536].\n"
+            "#(1 2) do: [:mode | 1 to: 200 do: [:i | | go done name sym sel k cls |\n"
+            "  go := Semaphore new. done := Semaphore new.\n"
+            "  name := 'Kb12C', mode printString, '_', i printString.\n"
+            "  sel := ('kb12g', mode printString, '_', i printString) asSymbol.\n"
+            "  mode = 2 ifTrue: [name asSymbol].\n"
+            "  k := next value \\\\ 300.\n"
+            "  [go wait. [Kb12Probe compile: sel, ' ^', name classified: 'x']\n"
+            "    on: Error do: [:e | refused := refused + 1. e return: nil]. done signal] fork.\n"
+            "  [go wait. 1 to: k do: [:j | j * j].\n"
+            "    Object subclass: name asSymbol instanceVariableNames: '' classVariableNames: ''\n"
+            "      poolDictionaries: '' category: 'Kb12Probe'.\n"
+            "    done signal] fork.\n"
+            "  go signal; signal. done wait; wait.\n"
+            "  sym := name asSymbol.\n"
+            "  (Smalltalk at: sym) removeFromSystem.\n"
+            "  cls := Object subclass: sym instanceVariableNames: '' classVariableNames: ''\n"
+            "    poolDictionaries: '' category: 'Kb12Probe'.\n"
+            "  ([Kb12Probe new perform: sel] on: Error do: [:e | e return: #noMethod]) == cls\n"
+            "    ifFalse: [wrong := wrong + 1]]].\n"
+            "^Array with: refused with: wrong\n") != 0)
+        return;
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             setup, race);
+    status = serve(batch, 8, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 KERNB-12: could not run the server\n");
+    } else {
+        expect(out, "contentsOfEntireFile ==> 'Kb12Probe'",
+               "Bugs10 KERNB-12 the probe class is defined");
+        expect(out, "contentsOfEntireFile ==> (0 0 )",
+               "Bugs10 KERNB-12 a compile racing the definition of the class "
+               "it names is never refused, and its method sees the class");
+    }
+    unlink(setup);
+    unlink(race);
+}
+
+/*
  *  Bugs10 OM-3.  A runaway whose handler keeps what it built leaves the
  *  table resting within the slack of its ceiling, where the reserve is
  *  never re-armed, and each lift was made from the top of the last one --
@@ -9393,6 +9464,7 @@ main(void)
     bugs10_net12();
     bugs10_kernb4();
     bugs10_kernb11();
+    bugs10_kernb12();
     bugs10_om3();
     bugs10_om5();
     bugs10_om6();

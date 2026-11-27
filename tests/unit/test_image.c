@@ -4436,8 +4436,11 @@ test_browsing(void)
      *  Undeclared and Encoder>>declareUndeclared: asking Smalltalk first,
      *  lockedRemoveKey: dropping a stale entry, and the comments that say
      *  why.
+     *
+     *  3600804 -> 3602486 with Bugs10 KERNB-12: both compiles holding the
+     *  globals lock across the C compiler, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3600804);
+    check_integer("(SourceFiles at: 1) contents size", 3602486);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

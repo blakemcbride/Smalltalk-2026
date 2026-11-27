@@ -93,22 +93,28 @@ Compiler class >> compileBlueBookSource: code for: aBehavior [
 	 dialect, the Array of eight primCompile: describes, with the Symbol lock
 	 held.  An undeclared name is refused rather than declared: this is a
 	 question about a method that exists, and declaring would change the
-	 image to answer it."
+	 image to answer it.  The globals lock is held across the compile, as
+	 compileSource:for:noPattern:declaringUndeclared: holds it (Bugs10
+	 KERNB-12), so a name moving from Undeclared to Smalltalk is found in
+	 one of them."
 
 	| source |
 	source := self sourceTextOf: code.
-	^LibraryLocks holdingSymbols: [
-		self
-			primCompile: source
-			class: aBehavior
-			instVarNames: (aBehavior isNil
-				ifTrue: [Array new: 0]
-				ifFalse: [aBehavior allInstVarNames asArray])
-			classAssociation: (aBehavior isNil
-				ifTrue: [nil]
-				ifFalse: [self associationFor: aBehavior])
-			noPattern: false
-			blueBook: true]
+	^LibraryLocks holdingSymbols: [ | names binding |
+		names := aBehavior isNil
+			ifTrue: [Array new: 0]
+			ifFalse: [aBehavior allInstVarNames asArray].
+		binding := aBehavior isNil
+			ifTrue: [nil]
+			ifFalse: [self associationFor: aBehavior].
+		LibraryLocks holdingGlobals: [
+			self
+				primCompile: source
+				class: aBehavior
+				instVarNames: names
+				classAssociation: binding
+				noPattern: false
+				blueBook: true]]
 ]
 
 { #category : '*Compiler-Fixes' }
@@ -142,23 +148,47 @@ Compiler class >> compileSource: code for: aBehavior noPattern: aBoolean declari
 
 	 The retry loop is bounded by the number of distinct names, and a name
 	 already declared ends it -- otherwise a variable that cannot be
-	 declared for some other reason would spin."
+	 declared for some other reason would spin.
+
+	 THE GLOBALS LOCK IS HELD ACROSS THE COMPILE, inside the Symbol lock
+	 -- Symbols then Globals, the order the system keeps (Bugs10
+	 KERNB-12).  The C compiler looks a global up in Smalltalk and then
+	 in Undeclared, and every writer that moves a name from one to the
+	 other -- a class definition's declare:from:, at:put: adopting a
+	 forward reference, removeKey: -- adds it to one and then takes it
+	 out of the other, under this lock.  Read without it, a look at
+	 Smalltalk just before the add and at Undeclared just after the
+	 removal found the name in neither, though it was in one of them
+	 throughout: the retry after a declaration failed on the very name
+	 it had declared, as another worker's class definition moved that
+	 binding into Smalltalk, and the loop took it for a name that cannot
+	 be declared -- 6 of 400 compiles on eight workers raised `undeclared
+	 variable' and installed nothing, and a requestor's compile refused a
+	 name that was there.  The arguments are made first, inside the
+	 Symbol lock alone: associationFor: reads Smalltalk, which a reader
+	 may do in a process holding the globals lock but not the other way
+	 about.  Nothing inside runs Smalltalk code but the primitive, and a
+	 compile is the length of time a Smalltalk at: on another worker
+	 waits."
 
 	| source answer name sym declared fresh |
 	source := self sourceTextOf: code.
 	declared := Set new.
 	[true] whileTrue: [
-		answer := LibraryLocks holdingSymbols: [
-			self
-				primCompile: source
-				class: aBehavior
-				instVarNames: (aBehavior isNil
-					ifTrue: [Array new: 0]
-					ifFalse: [aBehavior allInstVarNames asArray])
-				classAssociation: (aBehavior isNil
-					ifTrue: [nil]
-					ifFalse: [self associationFor: aBehavior])
-				noPattern: aBoolean].
+		answer := LibraryLocks holdingSymbols: [ | names binding |
+			names := aBehavior isNil
+				ifTrue: [Array new: 0]
+				ifFalse: [aBehavior allInstVarNames asArray].
+			binding := aBehavior isNil
+				ifTrue: [nil]
+				ifFalse: [self associationFor: aBehavior].
+			LibraryLocks holdingGlobals: [
+				self
+					primCompile: source
+					class: aBehavior
+					instVarNames: names
+					classAssociation: binding
+					noPattern: aBoolean]].
 		(answer at: 1) notNil ifTrue: [^answer].
 		name := answer at: 6.
 		(mayDeclare not or: [name isNil or: [declared includes: name]])

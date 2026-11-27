@@ -249,6 +249,15 @@ imgc_lookup_global(const char *name, void *user)
      *  write it, because writing a Smalltalk Dictionary from C is the
      *  duplication this file exists to remove -- the caller declares the
      *  name and compiles again, and the second compile finds it here.
+     *
+     *  The two looks are one only because the caller holds the globals
+     *  lock across the compile, as every writer of the two dictionaries
+     *  does (Compiler class>>compileSource:for:noPattern:
+     *  declaringUndeclared:).  A name moving from Undeclared to Smalltalk
+     *  is added to Smalltalk first and taken out of Undeclared second, and
+     *  read between the two looks it was in neither: a compile failed on
+     *  a name another worker's class definition was moving at that moment
+     *  (Bugs10 KERNB-12).
      */
     found = BOOT_image_association(
                 BOOT_global_value_named("Undeclared"), name);
