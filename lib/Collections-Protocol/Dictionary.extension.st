@@ -20,7 +20,22 @@ Dictionary >> keysAndValuesDo: aBlock [
 
 { #category : '*Collections-Protocol' }
 Dictionary >> keysSortedSafely [
-	^self keys asSortedCollection asArray
+	"My keys in an Array, sorted by a rule that can compare any two.
+
+	 This was `self keys asSortedCollection asArray', which raises for any
+	 two keys <= cannot compare -- a Symbol and an Integer, a String and an
+	 Integer, nil and anything -- so a mixed Dictionary, an ordinary thing,
+	 refused the one message whose name says it will not (Bugs10
+	 KERNA-18).  The rule is Pharo's, the one profiles/pharo-collections
+	 runs and its test trait calls: Strings (Symbols among them) with
+	 Strings and Numbers with Numbers by <=, two keys of one class by
+	 their printString, and anything else by its class's name."
+	^(self keys asSortedCollection: [:x :y |
+		((x isString and: [y isString]) or: [x isNumber and: [y isNumber]])
+			ifTrue: [x <= y]
+			ifFalse: [x class == y class
+				ifTrue: [x printString <= y printString]
+				ifFalse: [x class name <= y class name]]]) asArray
 ]
 
 { #category : '*Collections-Protocol' }

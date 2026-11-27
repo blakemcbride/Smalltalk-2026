@@ -1460,8 +1460,12 @@
  *
  *  3909 -> 3910 with Bugs10 KERNA-17: St80CollectionTest>>
  *  testReverseOfASortedCollectionReversesTies.
+ *
+ *  3910 -> 3913 with Bugs10 KERNA-18: Interval>>first, the element do:
+ *  begins with, and St80CollectionTest>>testAnIntervalsFirstIsAnElement
+ *  and testKeysSortedSafelySortsKeysOfAnyKind.
  */
-#define LIB_METHODS             3910
+#define LIB_METHODS             3913
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -3826,8 +3830,12 @@ test_sunit(void)
      *
      *  613 -> 614 with Bugs10 KERNA-17: St80CollectionTest>>
      *  testReverseOfASortedCollectionReversesTies.
+     *
+     *  614 -> 616 with Bugs10 KERNA-18's two in St80CollectionTest: an
+     *  Interval's first is an element, and keysSortedSafely sorts keys of
+     *  any kind.
      */
-    check_integer("TestCase allTests tests size", 614);
+    check_integer("TestCase allTests tests size", 616);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -4683,8 +4691,13 @@ test_browsing(void)
      *
      *  3665925 -> 3667819 with Bugs10 KERNA-17: SortedCollection>>reverse
      *  swapping its block's arguments, its comment, and the test.
+     *
+     *  3667819 -> 3672434 with Bugs10 KERNA-18: Interval>>first and the
+     *  fast arm of Interval>>= comparing firsts, keysSortedSafely's sort
+     *  block, Date class>>newDay:month:year: resolving a month name as
+     *  readFrom: does, their comments, and the two tests.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3667819);
+    check_integer("(SourceFiles at: 1) contents size", 3672434);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -26882,6 +26895,27 @@ test_bugs10_lib(void)
                  "on: Error do: [:e | e messageText]",
                  "62");
     evaluate("Object removeSelector: #zzNear. ^nil");
+
+    /*
+     *  KERNA-18.  Date newDay:month:year: resolved a month name with
+     *  1983's indexOfMonth:, `monthName , '*' match:' each month in turn:
+     *  #J was January, #Ju June, #M March, '' and '*' January and '*ber'
+     *  September, and a month index of 13 raised SubscriptOutOfBounds.  It
+     *  resolves the name as readFrom: does, three letters at least and no
+     *  pattern, and refuses the rest in one sentence.  Checked here and
+     *  not in St80NumberTest because every profile loads Library-Tests and
+     *  under the Pharo profiles Pharo's Date replaces this one.
+     */
+    check_integer("(#(#J #Ju #M '*' '' '*ber' 13 0 #Foo) select: [:m | "
+                  "[Date newDay: 1 month: m year: 2020. false] on: Error do: [:e | true]]) size",
+                  9);
+    check_string("[Date newDay: 1 month: #Ju year: 2020] on: Error do: [:e | e messageText]",
+                 "Ju is not a month");
+    check_string("((#(#Jan #june 'sep' #January 12) collect: [:m | "
+                 "(Date newDay: 1 month: m year: 2020) monthIndex]) printString)",
+                 "(1 6 9 1 12 )");
+    check_string("(Date newDay: 29 month: #February year: 2020) printString",
+                 "29 February 2020");
 
     test_dialect = saved;
 }

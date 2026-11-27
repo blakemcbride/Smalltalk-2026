@@ -181,12 +181,27 @@ Date class >> newDay: day month: monthName year: year [
 	 day that is no day, and a day of 1.5 was taken as between 1 and 31
 	 (Bugs08 KERNA-13).  Decided: refused rather than truncated, because
 	 a fraction here is a mistake in the caller and truncating it would
-	 pick a day silently."
+	 pick a day silently.
+
+	 A month name is resolved by monthIndexOf:in:, as readFrom: resolves
+	 one: three letters at least, without regard to case, and no pattern.
+	 This was 1983's indexOfMonth:, `monthName , '*' match:' each month in
+	 turn, so any prefix named the first month it fitted and the name was
+	 taken as a pattern: #J was January, #Ju June, #M March, '' and '*'
+	 January and '*ber' September, each a valid Date of a month the caller
+	 had not named, where `Date readFromString: '1 J 2020'' was refused
+	 (Bugs10 KERNA-18).  A name that names no month, and an index outside
+	 1..12, which raised SubscriptOutOfBounds: 13 from
+	 daysInMonthNumber:year:, are refused in one sentence."
 	| monthIndex dayOfYear |
 	year isInteger ifFalse: [^self notAYear: year].
 	monthIndex := monthName isInteger
 		ifTrue: [monthName]
-		ifFalse: [self indexOfMonth: monthName].
+		ifFalse: [monthName isString ifTrue: [
+			self monthIndexOf: monthName in: #('January' 'February' 'March' 'April'
+				'May' 'June' 'July' 'August' 'September' 'October' 'November' 'December')]].
+	(monthIndex isInteger and: [monthIndex between: 1 and: 12])
+		ifFalse: [^self error: monthName printString, ' is not a month'].
 	(day isInteger and: [day between: 1 and: (self daysInMonthNumber: monthIndex year: year)])
 		ifFalse: [^self error: 'illegal day in month'].
 	dayOfYear := day.

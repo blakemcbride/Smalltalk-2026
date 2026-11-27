@@ -36,12 +36,20 @@ Interval >> = anObject [
 	 computed in Floats round where Integer ones do not, so past 2^53 they
 	 part.  Every other pair of the same size is compared element by
 	 element, as an Array would be, which stops at the first that differs:
-	 the first or the second, for two whose arithmetic is exact."
+	 the first or the second, for two whose arithmetic is exact.
+
+	 The fast arm compares first with first, not my start with the other's
+	 first: first is the element do: begins with (Bugs10 KERNA-18), which
+	 for a Float step is start made a Float, and two Intervals whose first
+	 elements and steps agree in value and kind compute every element the
+	 same way from them."
+	| first |
 	(anObject isKindOf: Interval) ifFalse: [^super = anObject].
 	self size = anObject size ifFalse: [^false].
-	(start = anObject first
+	first := self first.
+	(first = anObject first
 	 and: [step = anObject increment
-	 and: [start class == anObject first class
+	 and: [first class == anObject first class
 	 and: [step class == anObject increment class]]])
 		ifTrue: [^true].
 	^super = anObject
@@ -338,4 +346,24 @@ Interval >> indexOf: anElement ifAbsent: exceptionBlock [
 					^k].
 				(before value: e) ifTrue: [^exceptionBlock value]]].
 	^exceptionBlock value
+]
+
+{ #category : '*Collections-Protocol' }
+Interval >> first [
+	"My first element: the one at: 1 answers, and the first do: delivers.
+
+	 1983's is `^start', which is my first element only when the walk
+	 delivers start itself.  Since Bugs6 KERNA-2 do:, at:, collect: and
+	 last compute every element in Floats when the step is one -- start
+	 made a Float -- so for a start a Float does not hold exactly, a
+	 Fraction or an Integer past 2^53, first was not one of my elements:
+	 `((1/3) to: 2 by: 0.5) first' was 1/3 where asArray first is
+	 0.3333333333333333, so `i first = (i at: 1)', `i includes: i first'
+	 were false and `i indexOf: i first' was 0 (Bugs10 KERNA-18).  The
+	 element is floatAt: 1, as do: computes it; with no Float about, it is
+	 start, as it was.  Empty, there is no element, and start is kept, as
+	 last keeps 1983's expression for the same case."
+	(start isFloat or: [step isFloat]) ifFalse: [^start].
+	self size = 0 ifTrue: [^start].
+	^self floatAt: 1
 ]

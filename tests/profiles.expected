@@ -531,9 +531,13 @@
 # twice gives it back.  Every profile loads Library-Tests, so every row moved
 # by one.
 #
+# St80CollectionTest adds two with Bugs10 KERNA-18: an Interval's first is
+# the element do: begins with, and keysSortedSafely sorts keys of any kind.
+# Every profile loads Library-Tests, so every row moved by two.
+#
 # profile               run  passed
-st2026                  614  614
-pharo-announcements     679  679
-pharo-time              1239 1239
-pharo-weak              3275 3275
-pharo-collections       2353 2353
+st2026                  616  616
+pharo-announcements     681  681
+pharo-time              1241 1241
+pharo-weak              3277 3277
+pharo-collections       2355 2355

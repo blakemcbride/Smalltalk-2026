@@ -935,3 +935,44 @@ St80CollectionTest >> testReverseOfASortedCollectionReversesTies [
 	r add: 4.
 	self assert: r asArray equals: #(4 3 2 1)
 ]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testAnIntervalsFirstIsAnElement [
+	"Interval>>first answered start, which with a Float step is not the
+	 element do: begins with when start is a Fraction or an Integer past
+	 2^53, so `i includes: i first' was false (Bugs10 KERNA-18)."
+	| i |
+	i := (1/3) to: 2 by: 0.5.
+	self assert: i first equals: i asArray first.
+	self assert: i first = (i at: 1).
+	self assert: (i includes: i first).
+	self assert: (i indexOf: i first) equals: 1.
+	i := (SmallInteger maxVal - 3) to: SmallInteger maxVal + 10 by: 2.0.
+	self assert: i first equals: i asArray first.
+	self assert: (i includes: i first).
+	self assert: (1 to: 5) first equals: 1.
+	self assert: (3 to: 1 by: -1) first equals: 3.
+	self assert: (1 to: 0) first equals: 1.
+	self assert: ((1/3) to: 2 by: 0.5) = ((1/3) to: 2 by: 0.5).
+	self assert: (1 to: 2 by: 0.5) = (1.0 to: 2.0 by: 0.5)
+]
+
+{ #category : 'bugs10' }
+St80CollectionTest >> testKeysSortedSafelySortsKeysOfAnyKind [
+	"keysSortedSafely was `self keys asSortedCollection asArray', which
+	 raises for keys <= cannot compare: a Symbol and an Integer, nil and
+	 anything (Bugs10 KERNA-18).  Pharo's rule sorts them."
+	| d |
+	d := Dictionary new.
+	d at: 1 put: 1; at: #b put: 2; at: 'c' put: 3.
+	self assert: d keysSortedSafely equals: #(1 #b 'c').
+	d := Dictionary new.
+	d at: nil put: 1; at: 2 put: 2.
+	self assert: d keysSortedSafely equals: #(2 nil).
+	d := Dictionary new.
+	d at: 3 put: 1; at: 1 put: 2; at: 2.5 put: 3.
+	self assert: d keysSortedSafely equals: #(1 2.5 3).
+	d := Dictionary new.
+	d at: #b put: 1; at: 'a' put: 2; at: #c put: 3.
+	self assert: d keysSortedSafely equals: #('a' #b #c)
+]
