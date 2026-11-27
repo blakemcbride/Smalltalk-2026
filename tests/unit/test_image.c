@@ -26378,6 +26378,39 @@ test_bugs10_medium(void)
                  "(10 1 inside false true false 'return from a method that has"
                  " already returned' () )");
 
+    /*
+     *  COMP-7.  An inlined block's temporary that shadows an outer name
+     *  came back into scope at the next declaration after the block -- a
+     *  closure's argument or temporary, another inlined block's temporary
+     *  -- and from there the outer name compiled as the dead inner one:
+     *  read, written, an instance variable's, a loop's closures', and,
+     *  when a closure captured it, a vector made only down the arm that
+     *  ran, so the other arm was refused mid-run.  Before: 1, 0, (1 1),
+     *  (1 2), the refusal, 1 and 1.
+     */
+    check_string("| tz | tz := 0. true ifTrue: [| tz | tz := 1]."
+                 " ^([:a | tz] value: 9) printString", "0");
+    check_string("| tz | tz := 0. true ifTrue: [| tz | tz := 1]."
+                 " true ifTrue: [| q | tz := 5]. ^tz printString", "5");
+    check_string("| tz | tz := 0. true ifTrue: [| tz | tz := 1]."
+                 " ^{[:a | tz] value: 9. tz} printString", "(0 0 )");
+    check_string("| r | r := OrderedCollection new."
+                 " #(1 2) do: [:e | | tz | tz := e * 10."
+                 "  e > 0 ifTrue: [| tz | tz := e]. r add: [:k | tz]]."
+                 " ^(r collect: [:b | b value: 0]) asArray printString",
+                 "(10 20 )");
+    check_string("| tz | tz := false ifTrue: [| tz | tz := 1. 2] ifFalse: [3]."
+                 " ^([| t8 | t8 := 20. tz] value) printString", "3");
+    check_string("| tz | tz := true ifTrue: [| tz | tz := 1. 2] ifFalse: [3]."
+                 " ^([| t8 | t8 := 20. tz] value) printString", "2");
+    check_string("| cls r | cls := Object subclass: #Bugs10C7"
+                 "  instanceVariableNames: 'iv1' classVariableNames: ''"
+                 "  poolDictionaries: '' category: 'Bugs10'."
+                 " cls compile: 's4 iv1 := 7. true ifTrue: [| iv1 | iv1 := 1]."
+                 "  ^[:a | iv1] value: 0' classified: 'probe' notifying: nil."
+                 " r := cls new s4. Smalltalk removeClassNamed: #Bugs10C7."
+                 " ^r printString", "7");
+
     test_dialect = saved;
 }
 

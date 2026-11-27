@@ -185,6 +185,11 @@ typedef struct {
      *  it.  Numbered as the parser meets them, in both passes.
      */
     unsigned    group;
+    /*
+     *  Out of scope for good: the inlined block that declared it has
+     *  closed (Bugs10 COMP-7).  See compile_inline_block.
+     */
+    int         hidden;
     /*  Decided between the passes.  */
     int         remote;         /*  lives in a vector of its scope  */
     unsigned    vector;         /*  which one, if remote: an index into vectors[]  */
@@ -1050,7 +1055,8 @@ find_decl(const st_compiler *c, const char *name)
      *  same names in the same order at the same points.
      */
     for (i = c->decl_visible; i-- > 0; ) {
-        if (strcmp(c->decls[i].name, name) == 0
+        if (!c->decls[i].hidden
+         && strcmp(c->decls[i].name, name) == 0
          && scope_within(c, c->current_scope, c->decls[i].scope))
             return (long) i;
     }
@@ -1070,8 +1076,15 @@ declare(st_compiler *c, const char *name, int is_argument, unsigned group)
     var_decl   *d;
 
     if (c->pass != 0) {
+        /*
+         *  Back in scope, if an abandoned attempt walked past the close of
+         *  its inlined block and hid it: a rewind only ever goes back to a
+         *  point before the declaration, and the parse comes forward over
+         *  it again here (Bugs10 COMP-7).  Pass zero's memset below does
+         *  the same.
+         */
         if (c->decl_seen < c->decl_count)
-            ++c->decl_seen;
+            c->decls[c->decl_seen++].hidden = 0;
         c->decl_visible = c->decl_seen;
         return;
     }
@@ -3647,6 +3660,7 @@ compile_inline_block(st_compiler *c)
 {
     unsigned    outer_names   = c->name_count;
     unsigned    outer_visible = c->decl_visible;
+    unsigned    first_decl    = c->decl_seen;
 
     advance(c);                         /*  past [  */
     if (at(c, ST_TOK_BAR)) {
@@ -3699,6 +3713,35 @@ compile_inline_block(st_compiler *c)
             c->max_names = c->name_count;
         for (k = outer_names; k < c->name_count; ++k)
             c->name_hidden[k] = 1;
+    }
+    /*
+     *  And the declarations it made are hidden for good (Bugs10 COMP-7).
+     *  Putting decl_visible back hid them only until the next declaration
+     *  -- a closure's argument, a closure's temporary, another inlined
+     *  block's temporary -- which sets decl_visible to the end of the
+     *  whole array again, in either pass, and so uncovered them: from
+     *  there to the end of the method a temporary of this block that
+     *  shadowed an outer name won find_decl's backward search over it.
+     *  `| tz | tz := 0. true ifTrue: [| tz | tz := 1]. ^[:a | tz] value:
+     *  9' answered 1, a later `tz := 5' wrote the dead slot, an instance
+     *  variable shadowed this way was lost the same way, and when a
+     *  closure captured the name the INNER temporary became the shared
+     *  one, its vector made inside this block, so down the arm that did
+     *  not run the method was refused mid-run, `an index past the
+     *  shared-temporary vector'.  Both passes agreed on the wrong
+     *  declaration, so nothing complained.
+     *
+     *  Every declaration from where this block began: its temporaries,
+     *  and those of the real blocks inside it, which scope_within already
+     *  rules out here.  Both passes hide the same ones at the same point,
+     *  and declare() uncovers a declaration a rewound parse comes to
+     *  again.  The Blue Book dialect does the same with name_hidden.
+     */
+    {
+        unsigned    k;
+
+        for (k = first_decl; k < c->decl_seen; ++k)
+            c->decls[k].hidden = 1;
     }
     c->decl_visible = outer_visible;
 }
