@@ -28270,6 +28270,50 @@ test_bugs10_medium(void)
                  "^{(after - before) abs < 1000. after - before > 90000} printString",
                  "(true false )");
 
+    /*
+     *  FILES-3, other options.  Bugs10 FILES-3 refused a word after -run's
+     *  count and a -screenshot with a trace; every other command dropped
+     *  the same words as silently and exited 0: `-census img extra',
+     *  `-screenshot s.pbm -census img', `-inspect img oop extra',
+     *  `-screenshot s.pbm -inspect img oop', `-disasm img Class sel
+     *  extra', `-inject ... -classes img' and `-screenshot s.pbm -serve
+     *  img'.  Each is refused with status 2; the last two runs, a census
+     *  and a disassembly asked for properly, are the controls.  Before:
+     *  `files3o: 0 0 0 0 0 0 0+ran 0 0'.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char command[4096];
+
+            snprintf(command, sizeof command,
+                "D=%s/files3o; rm -rf \"$D\"; mkdir -p \"$D\"; I=%s/base.im;"
+                " R=\"" ST_TEST_TIMEOUT " 60 $ST2026\";"
+                " $R -census \"$I\" extra >\"$D/a.txt\" 2>&1; a=$?;"
+                " $R -screenshot \"$D/s.pbm\" -census \"$I\" >\"$D/b.txt\" 2>&1; b=$?;"
+                " $R -inspect \"$I\" 10 extra >\"$D/c.txt\" 2>&1; c=$?;"
+                " $R -screenshot \"$D/s.pbm\" -inspect \"$I\" 10 >\"$D/d.txt\" 2>&1; d=$?;"
+                " $R -disasm \"$I\" Object yourself extra >\"$D/e.txt\" 2>&1; e=$?;"
+                " $R -inject 'w 1' -classes \"$I\" >\"$D/f.txt\" 2>&1; f=$?;"
+                " $R -screenshot \"$D/s.pbm\" -serve \"$I\" >\"$D/g.txt\" 2>&1; g=$?;"
+                " grep -q 'serving' \"$D/g.txt\" && g=$g+ran;"
+                " $R -census \"$I\" >\"$D/h.txt\" 2>&1; h=$?;"
+                " $R -disasm \"$I\" Object yourself >\"$D/i.txt\" 2>&1; i=$?;"
+                " echo \"files3o: $a $b $c $d $e $f $g $h $i\"",
+                dir, dir);
+            ++st_test_checks;
+            if (!bugs5_sys_output_has(dir, command, "files3o: 2 2 2 2 2 2 2 0 0")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL FILES-3, other options (Bugs10): a desktop option"
+                       " before, or a word after, a command that takes neither"
+                       " should be refused (output in %s/out.txt and"
+                       " %s/files3o)\n", dir, dir);
+            }
+        }
+    }
+
     test_dialect = saved;
 }
 

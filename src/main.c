@@ -139,10 +139,13 @@ usage(const char *argv0)
     printf("                        gave it; a desktop image serves nothing\n");
     printf("  -screenshot <f.pbm>   with -run (before it) or -bootstrap, write\n");
     printf("                        the display; the run fails if it cannot\n");
-    printf("  -inject <script>      post input: m X Y, d CODE, u CODE,\n");
-    printf("                        k CODE, W NOTCHES (wheel),\n");
+    printf("  -inject <script>      with -run (before it), post input: m X Y,\n");
+    printf("                        d CODE, u CODE, k CODE, W NOTCHES (wheel),\n");
     printf("                        w SLICES (wait), x (expose)\n");
-    printf("  -wiggle               move the pointer continuously, no clicks\n");
+    printf("  -wiggle               with -run (before it), move the pointer\n");
+    printf("                        continuously, no clicks; the commands\n");
+    printf("                        below refuse these three before them\n");
+    printf("                        and any word after what they take\n");
     printf("  -census <image>       load an image and summarize it\n");
     printf("  -classes <image>      list every class, in class.oops format\n");
     printf("  -methods <image>      list every method, in method.oops format\n");
@@ -4420,6 +4423,55 @@ count_argument(const char *text, uint64_t *out)
 }
 
 /*
+ *  The options that set up a desktop run -- -screenshot, -inject, -wiggle
+ *  -- given before a command that runs no desktop, refused with status 2;
+ *  0 when none was.
+ *
+ *  Each is read left to right and kept for the run that comes after it,
+ *  and only -run (and -bootstrap, for -screenshot) ever looks at them:
+ *  `-screenshot s.pbm -census img', `-screenshot s.pbm -serve img',
+ *  `-inject ... -inspect img oop' and the rest ran, wrote no screenshot,
+ *  posted no input and exited 0.  Bugs10 FILES-3 refused the screenshot
+ *  for -trace2 and -trace3, which draw nothing either; this is that rule
+ *  for every other command, and for the other two options (Bugs10 FILES-3,
+ *  other options).  -serve runs no window: a desktop image under it
+ *  executes its display loop headless, and nothing reads or shows it.
+ */
+static int
+refuse_desktop_setup(const char *argv0, const char *option)
+{
+    if (shot_path)
+        return usage_error(argv0, "-screenshot goes with -run or -bootstrap;"
+                                  " %s writes none", option);
+    if (inject_script)
+        return usage_error(argv0, "-inject goes with -run;"
+                                  " %s reads no input", option);
+    if (wiggle)
+        return usage_error(argv0, "-wiggle goes with -run; %s moves no"
+                                  " pointer", option);
+    return 0;
+}
+
+/*
+ *  A word after the last argument a command takes, refused with status 2;
+ *  0 when there is none.  `-census img extra', `-inspect img oop extra'
+ *  and `-disasm img Class sel extra' ran and never read it, as `-run img
+ *  n extra' did before Bugs10 FILES-3 refused that: a word typed and
+ *  silently dropped is usually an option put after the command it was
+ *  meant for (Bugs10 FILES-3, other options).
+ */
+static int
+refuse_after(int argc, char **argv, int i, int nargs, const char *what)
+{
+    if (i + nargs + 1 < argc)
+        return usage_error(argv[0], "%s takes %s and nothing after %s, not"
+                                    " `%s'; an option goes before %s",
+                           argv[i], what, nargs == 1 ? "it" : "them",
+                           argv[i + nargs + 1], argv[i]);
+    return 0;
+}
+
+/*
  *  Can an image be written where -o points, before an image is built?
  *
  *  Asked here because everything downstream assumes it can (Bugs4
@@ -4496,22 +4548,37 @@ main(int argc, char **argv)
             print_version();
             return 0;
         }
-        if (!strcmp(argv[i], "-syntax"))
-            return i + 1 < argc ? do_syntax(argc - i - 1, argv + i + 1)
-                 : missing_argument(argv[0], "-syntax", "at least one .st file");
-        if (!strcmp(argv[i], "-primitives"))
-            return i + 1 < argc ? do_primitives(argc - i - 1, argv + i + 1)
-                 : missing_argument(argv[0], "-primitives",
-                                    "at least one .st file");
-        if (!strcmp(argv[i], "-census"))
-            return i + 1 < argc ? do_census(argv[i + 1])
-                 : missing_argument(argv[0], "-census", "an image");
-        if (!strcmp(argv[i], "-classes"))
-            return i + 1 < argc ? do_classes(argv[i + 1])
-                 : missing_argument(argv[0], "-classes", "an image");
-        if (!strcmp(argv[i], "-methods"))
-            return i + 1 < argc ? do_methods(argv[i + 1])
-                 : missing_argument(argv[0], "-methods", "an image");
+        /*
+         *  Each command below runs no desktop, and takes exactly what it
+         *  names: a desktop option before it, or a word after it, is
+         *  refused rather than dropped (Bugs10 FILES-3, other options).
+         */
+        if (!strcmp(argv[i], "-syntax") || !strcmp(argv[i], "-primitives")) {
+            int refused;
+
+            if (i + 1 >= argc)
+                return missing_argument(argv[0], argv[i], "at least one .st file");
+            if ((refused = refuse_desktop_setup(argv[0], argv[i])) != 0)
+                return refused;
+            return !strcmp(argv[i], "-syntax")
+                 ? do_syntax(argc - i - 1, argv + i + 1)
+                 : do_primitives(argc - i - 1, argv + i + 1);
+        }
+        if (!strcmp(argv[i], "-census") || !strcmp(argv[i], "-classes")
+         || !strcmp(argv[i], "-methods")) {
+            int refused;
+
+            if (i + 1 >= argc)
+                return missing_argument(argv[0], argv[i], "an image");
+            if ((refused = refuse_desktop_setup(argv[0], argv[i])) != 0
+             || (refused = refuse_after(argc, argv, i, 1, "an image")) != 0)
+                return refused;
+            if (!strcmp(argv[i], "-census"))
+                return do_census(argv[i + 1]);
+            if (!strcmp(argv[i], "-classes"))
+                return do_classes(argv[i + 1]);
+            return do_methods(argv[i + 1]);
+        }
         if (!strcmp(argv[i], "-bootstrap")) {
             path_list   sources;
 #ifdef ST_OM_BB
@@ -4822,12 +4889,16 @@ main(int argc, char **argv)
                                    argv[i], argv[i + 3], argv[i]);
             /*
              *  A trace never draws a screenshot, so one asked for with it
-             *  would be dropped as silently (Bugs10 FILES-3).
+             *  would be dropped as silently (Bugs10 FILES-3); nor does it
+             *  read input, so -inject and -wiggle are refused with it too
+             *  (Bugs10 FILES-3, other options).
              */
-            if (shot_path && strcmp(argv[i], "-run") != 0)
-                return usage_error(argv[0],
-                                   "-screenshot goes with -run or -bootstrap;"
-                                   " %s writes none", argv[i]);
+            if (strcmp(argv[i], "-run") != 0) {
+                int refused = refuse_desktop_setup(argv[0], argv[i]);
+
+                if (refused != 0)
+                    return refused;
+            }
             if (!strcmp(argv[i], "-run"))
                 return do_run(argv[i + 1], limit);
             return do_trace(argv[i + 1],
@@ -4843,6 +4914,16 @@ main(int argc, char **argv)
 
             if (i + 1 >= argc)
                 return missing_argument(argv[0], "-serve", "an image");
+            /*
+             *  The words after the image are the image's, so only what
+             *  came before is asked about (Bugs10 FILES-3, other options).
+             */
+            {
+                int refused = refuse_desktop_setup(argv[0], "-serve");
+
+                if (refused != 0)
+                    return refused;
+            }
             image = argv[i + 1];
             j = i + 2;
             if (j < argc && !strcmp(argv[j], "-workers")) {
@@ -4873,15 +4954,27 @@ main(int argc, char **argv)
             return do_serve(image, workers, argc - j, argv + j);
         }
         if (!strcmp(argv[i], "-inspect")) {
+            int refused;
+
             if (i + 2 >= argc)
                 return missing_argument(argv[0], "-inspect",
                                         "an image and an oop in hex");
+            if ((refused = refuse_desktop_setup(argv[0], "-inspect")) != 0
+             || (refused = refuse_after(argc, argv, i, 2,
+                                        "an image and an oop")) != 0)
+                return refused;
             return do_inspect(argv[i + 1], argv[i + 2]);
         }
         if (!strcmp(argv[i], "-disasm")) {
+            int refused;
+
             if (i + 3 >= argc)
                 return missing_argument(argv[0], "-disasm",
                                         "an image, a class and a selector");
+            if ((refused = refuse_desktop_setup(argv[0], "-disasm")) != 0
+             || (refused = refuse_after(argc, argv, i, 3,
+                                        "an image, a class and a selector")) != 0)
+                return refused;
             return do_disasm(argv[i + 1], argv[i + 2], argv[i + 3]);
         }
         return usage_error(argv[0], "I do not know the option `%s'", argv[i]);

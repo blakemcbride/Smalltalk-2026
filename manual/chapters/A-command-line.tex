@@ -72,8 +72,8 @@
   beside it, in \ct{f.cov} (a name without \ct{.pbm} gets \ct{.cov} added).
   It comes before \ctp{-run}, which takes nothing after its image and count.
   A screenshot that cannot be written fails the run with exit status 1\\
-\ctp{-inject <script>} & post input events\\
-\ctp{-wiggle} & move the pointer continuously, no clicks\\
+\ctp{-inject <script>} & with \ctp{-run}, before it, post input events\\
+\ctp{-wiggle} & with \ctp{-run}, before it, move the pointer continuously, no clicks\\
 \midrule
 \ctp{-syntax <f.st...>} & compile every method and report failures\\
 \ctp{-primitives <f.st...>} & every primitive that source asks the VM for\\
@@ -105,7 +105,13 @@ have, or one whose argument is missing. After \ct{-bootstrap} that includes a
 word beginning with a minus that is not one of its options---a source file
 whose name begins with one is written \ct{./-like-this}---and a second
 \ct{-o}, \ct{-eval} or \ct{-startup}, since a run builds one image with one
-startup and evaluates one expression. The message names the option and goes
+startup and evaluates one expression. \ct{-serve}, \ct{-syntax},
+\ct{-primitives}, \ct{-census}, \ct{-classes}, \ct{-methods}, \ct{-inspect},
+\ct{-disasm} and the traces refuse \ct{-screenshot}, \ct{-inject} and
+\ct{-wiggle} before them, since they take no picture and read no input; and
+\ct{-run}, the traces, \ct{-census},
+\ct{-classes}, \ct{-methods}, \ct{-inspect} and \ct{-disasm} refuse a word
+after the arguments they take. The message names the option and goes
 to standard error, where a script redirecting output will still see it.
 
 \section{Input scripts}
