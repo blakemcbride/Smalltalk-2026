@@ -129,11 +129,20 @@ Monitor >> waitForChange [
 	 at once -- silently, and nowhere near the line that did it.  An
 	 unbalanced release cannot be undone once it has been spent, so the
 	 precondition is checked before anything is released rather than
-	 diagnosed afterwards."
+	 diagnosed afterwards.
+
+	 A terminator running the owner's cleanup is let into critical: and
+	 may signal (isHeldByActiveProcess), but is refused here, with a
+	 sentence that says why (Bugs10 KERNB-1): what it would give up is
+	 its victim's lock, which the victim's own critical: lets go of as
+	 the unwind leaves it, and a terminator that released it and took it
+	 back would hold the lock of a process that is gone."
 	| me mine savedDepth back abandoned |
 	self isHeldByActiveProcess ifFalse: [
 		^Error new signal: 'waitForChange must be sent from inside critical:'].
 	me := Processor activeProcess.
+	owner == me ifFalse: [
+		^Error new signal: 'waitForChange cannot be sent from the cleanup of a process being terminated: the monitor is that process''s, and only it can give the monitor up'].
 	mine := Semaphore new.
 	"Curtailed in here -- terminated, or unwound by a timeout -- this
 	 process holds nothing once the mutex is released, and Mutex>>critical:
@@ -218,6 +227,8 @@ Monitor >> waitForChangeWithin: milliseconds [
 	self isHeldByActiveProcess ifFalse: [
 		^Error new signal: 'waitForChangeWithin: must be sent from inside critical:'].
 	me := Processor activeProcess.
+	owner == me ifFalse: [
+		^Error new signal: 'waitForChangeWithin: cannot be sent from the cleanup of a process being terminated: the monitor is that process''s, and only it can give the monitor up'].
 	mine := Semaphore new.
 	timer := Delay forMilliseconds: milliseconds.
 	timer delaySemaphore: mine.
@@ -388,10 +399,27 @@ Monitor >> hasWaiters [
 Monitor >> isHeldByActiveProcess [
 	"Whether the process asking holds me -- what a method that must be
 	 sent from inside critical: can assert.  Exact for the asker, since
-	 only the holder can find itself in owner."
+	 only the holder can find itself in owner.
+
+	 And a process running the unwind blocks of the process that holds
+	 me counts as holding me, as critical: counts it (Bugs09 KERNB-4):
+	 it is that process, for as long as it runs that process's cleanup,
+	 and the holder is stopped while it does, so nobody else can be
+	 inside.  critical: let a terminator into a monitor its victim held,
+	 and signal, signalAll, waitForChange and waitForChangeWithin: asked
+	 this, which said no: the cleanup that exists to tell the waiters --
+	 `m critical: [done := true.  m signalAll]' in an ensure: -- raised
+	 `signalAll must be sent from inside critical:' when the victim was
+	 terminated, the error was reported and swallowed by the unwind, and
+	 every waiter slept on with its condition true (Bugs10 KERNB-1).
+	 The same cleanup run by the victim itself, unwound by an exception
+	 of its own, woke them.  The stack walk is made only when the asker
+	 is not the owner, which a correct caller always is but here."
 	| me |
 	me := Processor activeProcess.
-	^me notNil and: [owner == me]
+	me isNil ifTrue: [^false].
+	owner == me ifTrue: [^true].
+	^owner notNil and: [self isUnwinding: owner]
 ]
 
 { #category : 'printing' }

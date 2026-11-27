@@ -4320,8 +4320,13 @@ test_browsing(void)
      *  3564867 -> 3567150 with Bugs10 KERNA-15: IdentitySet>>
      *  findElementOrNil: hashing a CollectionElement by what it encloses,
      *  its comment, and St80CollectionTest's test.
+     *
+     *  3567150 -> 3568970 with Bugs10 KERNB-1: Monitor>>
+     *  isHeldByActiveProcess counting a terminator running the owner's
+     *  cleanup, waitForChange and waitForChangeWithin: refusing it with a
+     *  sentence, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3567150);
+    check_integer("(SourceFiles at: 1) contents size", 3568970);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25828,6 +25833,53 @@ test_bugs9_low(void)
 }
 
 /*
+ *  The eleventh audit's library findings (.blake/Bugs10.md) whose checks
+ *  are image checks rather than SUnit tests, one block each, in closures.
+ */
+static void
+test_bugs10_lib(void)
+{
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  KERNB-1.  A terminator running its victim's cleanup is let into the
+     *  victim's Monitor by critical: (Bugs09 KERNB-4), but signal,
+     *  signalAll, waitForChange and waitForChangeWithin: asked
+     *  isHeldByActiveProcess, which said no: the cleanup `m critical:
+     *  [done := true. m signalAll]' raised `signalAll must be sent from
+     *  inside critical:' on the terminator, and the waiter slept on with
+     *  its condition true.  The terminator counts as holding the monitor
+     *  now; it may signal, and is refused waitForChange with a sentence
+     *  that says why.  Before: (true false free false free ).
+     */
+    check_string("| m gate v done w woke got r | r := OrderedCollection new. "
+                 "m := Monitor new. gate := Semaphore new. done := false. woke := false. "
+                 "w := [m critical: [m waitUntil: [done]. woke := true]] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "v := [m critical: [[gate wait] ensure: ["
+                 "  m critical: [done := true. m signalAll]]]] fork. "
+                 "(Delay forMilliseconds: 50) wait. v terminate. "
+                 "(Delay forMilliseconds: 100) wait. "
+                 "r add: done; add: woke. "
+                 "got := nil. [m critical: [got := #free]] fork. "
+                 "(Delay forMilliseconds: 50) wait. r add: got. "
+                 "m := Monitor new. got := nil. "
+                 "v := [m critical: [[gate wait] ensure: ["
+                 "  got := [m waitForChange. #waited] on: Error do: [:e | e messageText]]]] fork. "
+                 "(Delay forMilliseconds: 50) wait. v terminate. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "r add: (got isString and: [got includesSubstring: 'being terminated']). "
+                 "got := nil. [m critical: [got := #free]] fork. "
+                 "(Delay forMilliseconds: 50) wait. r add: got. "
+                 "^r asArray printString",
+                 "(true true free true free )");
+
+    test_dialect = saved;
+}
+
+/*
  *  The eleventh audit's high findings (.blake/Bugs10.md), one block each,
  *  in closures as the tenth audit's are.
  */
@@ -26465,6 +26517,7 @@ main(void)
     test_bugs9_lowmed();
     test_bugs9_low();
     test_bugs10_critical();
+    test_bugs10_lib();
     test_bugs10_high();
     test_bugs10_medium();
     bugs9_cleanup();

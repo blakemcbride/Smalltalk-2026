@@ -128,7 +128,11 @@ waiters is the monitor's lock's to guard, so \ct{m critical: [q add: x]}
 followed by \ct{m signal} is written \ct{m critical: [q add: x. m signal]}.
 \ct{isHeldByActiveProcess} answers whether the process asking holds it,
 which is what a method that must be sent from inside \ct{critical:} can
-assert.
+assert. A process running the unwind blocks of a process it terminates
+counts as that process: its cleanup may enter the monitor the victim holds
+and send \ct{signal} or \ct{signalAll} there, which is how a cleanup wakes
+the waiters; it may not wait, since what it would give up is the victim's
+lock.
 
 \section{\texttt{SharedQueue}}
 

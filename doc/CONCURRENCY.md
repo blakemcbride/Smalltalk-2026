@@ -743,7 +743,13 @@ Monitor the victim holds is let in as the victim would be (Bugs09
 KERNB-4): `Monitor>>critical:` takes an owner whose stack the active
 process is unwinding for the active process. Taken for a second process,
 the cleanup waited for the victim's own lock, `terminate` never returned,
-and the monitor stayed locked.
+and the monitor stayed locked. `isHeldByActiveProcess` answers the same
+way (Bugs10 KERNB-1), so such a cleanup may `signal` and `signalAll`: it
+was let in and then told it was outside, and the cleanup that exists to
+wake the waiters -- `m critical: [done := true. m signalAll]` -- raised on
+the terminator, and every waiter slept on with its condition true.
+`waitForChange` and `waitForChangeWithin:` are refused it, with a sentence
+saying why: what it would give up is the victim's lock.
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process
