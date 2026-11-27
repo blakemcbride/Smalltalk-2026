@@ -3472,14 +3472,23 @@ vm_send_has_room(uint32_t pushes, const char *why)
  *  send_does_not_understand gives every such send, as mustBeBoolean does
  *  (Bugs08 INTERP-6).  The st2026 library implements it, and raises.
  */
+/*
+ *  The value is counted across the pushes, as in send_about_to_return
+ *  below and for the same fault (Bugs10 OM-9): the return bytecode popped
+ *  it, so the slot ctx is pushed into is the one that held it, and that
+ *  store released the only count a freshly made value had.  cannotReturn:
+ *  was handed its own activation as the value.
+ */
 static void
 send_cannot_return(st_oop ctx, st_oop result)
 {
     if (!vm_send_has_room(2, "a cannotReturn: with no room in its frame "
                              "for the context and the value"))
         return;
+    OM_increase_ref(result);
     ST_push(ctx);
     ST_push(result);
+    OM_decrease_ref(result);
     ST_send_selector(ST_SELECTOR_CANNOT_RETURN, 1);
 }
 
@@ -3764,9 +3773,25 @@ send_about_to_return(st_oop ctx, st_oop result, st_oop unwind)
                              "its frame for the context, the value and the "
                              "unwind context"))
         return;
+    /*
+     *  The value is counted across the pushes (Bugs10 OM-9).  The return
+     *  bytecode popped it, which leaves its reference in the slot just
+     *  above the stack pointer -- for a value the return expression made
+     *  (`^ws contents', `^Array with: 42 with: 43') the only reference
+     *  there is -- and the first push below is a counted store into that
+     *  very slot.  With no workers (-eval, -bootstrap, the desktop) a count
+     *  that reaches zero frees on the spot, the second push put the freed
+     *  oop back, the send's own context took its table entry, and the `^'
+     *  out of every ensure:, ifCurtailed: and critical: answered the
+     *  aboutToReturn:through: activation instead of its value, with no
+     *  error.  do_return counts the same value across the same kind of
+     *  switch, and for the same reason.
+     */
+    OM_increase_ref(result);
     ST_push(ctx);
     ST_push(result);
     ST_push(unwind);
+    OM_decrease_ref(result);
     ST_send_selector(selector, 2);
 }
 

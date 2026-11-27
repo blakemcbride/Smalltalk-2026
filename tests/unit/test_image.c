@@ -25696,6 +25696,54 @@ test_bugs9_low(void)
 }
 
 /*
+ *  The eleventh audit's high findings (.blake/Bugs10.md), one block each,
+ *  in closures as the tenth audit's are.
+ */
+static void
+test_bugs10_high(void)
+{
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+
+    /*
+     *  OM-9.  A `^' out of an ensure:, ifCurtailed: or critical: block
+     *  popped its value and then pushed the context into the slot it came
+     *  from, which released it: a value the return expression made had no
+     *  other count and, with no workers -- this harness, -eval, the
+     *  desktop -- was freed at once, so the method answered the
+     *  aboutToReturn:through: activation instead.  And cannotReturn: was
+     *  handed its own activation as the value.  The value is counted
+     *  across the pushes now.  Before: (MethodContext MethodContext 'zzz'
+     *  MethodContext MethodContext MethodContext ), the third kept only by
+     *  a stale reference its cascade left above the stack pointer.
+     */
+    check_string("| m r cm blk | "
+                 "Object compile: 'zzB10Ens ^[^Array with: 42 with: 43] ensure: [nil]' classified: #probe. "
+                 "Object compile: 'zzB10Cur ^[^Array with: 44 with: 45] ifCurtailed: [nil]' classified: #probe. "
+                 "Object compile: 'zzB10Str ^[^(String new: 3) atAllPut: $z; yourself] ensure: [nil]' classified: #probe. "
+                 "Object compile: 'zzB10Crit: m ^m critical: [^OrderedCollection new add: 46; yourself]' classified: #probe. "
+                 "Object compile: 'zzB10Ws | ws | ws := WriteStream on: String new. "
+                 "  [ws nextPutAll: ''abc''. ^ws contents] ensure: [nil]' classified: #probe. "
+                 "Object compile: 'zzB10Nlr ^[^Array with: 48 with: 49]' classified: #probe. "
+                 "m := Mutex new. "
+                 "r := OrderedCollection new. "
+                 "r add: Object new zzB10Ens; add: Object new zzB10Cur; add: Object new zzB10Str; "
+                 "  add: (Object new zzB10Crit: m); add: Object new zzB10Ws. "
+                 "cm := ContextPart compiledMethodAt: #cannotReturn:. "
+                 "blk := Object new zzB10Nlr. "
+                 "r add: ([blk value] on: Error do: [:e | | c | c := thisContext. "
+                 "  [c notNil and: [c method ~~ cm]] whileTrue: [c := c sender]. "
+                 "  c isNil ifTrue: [#none] ifFalse: [c tempAt: 1]]). "
+                 "#(#zzB10Ens #zzB10Cur #zzB10Str #zzB10Crit: #zzB10Ws #zzB10Nlr) "
+                 "  do: [:s | Object removeSelector: s]. "
+                 "^(r collect: [:x | x class name]) asArray printString",
+                 "(Array Array String OrderedCollection String Array )");
+
+    test_dialect = saved;
+}
+
+/*
  *  The eleventh audit's critical finding (.blake/Bugs10.md).
  */
 static void
@@ -25956,6 +26004,7 @@ main(void)
     test_bugs9_lowmed();
     test_bugs9_low();
     test_bugs10_critical();
+    test_bugs10_high();
     bugs9_cleanup();
     test_bugs7f_net();
     test_bugs7f_gui();
