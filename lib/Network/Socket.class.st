@@ -214,8 +214,9 @@ Socket class >> connectTo: hostString port: portInteger timeout: millisecondsOrN
 	deadline := millisecondsOrNil isNil
 		ifTrue: [nil]
 		ifFalse: [Time millisecondClockValue + millisecondsOrNil].
-	0 to: count - 1 do: [:i | | socket made |
+	0 to: count - 1 do: [:i | | socket made answer |
 		socket := self new.
+		answer := nil.
 		"A CONNECT CUT SHORT CLOSES ITS SOCKET (Bugs08 NET-2).  The socket
 		 being connected belongs to this activation and to nobody else
 		 until it is answered, so a process terminated here -- a
@@ -229,9 +230,23 @@ Socket class >> connectTo: hostString port: portInteger timeout: millisecondsOrN
 		 ifCurtailed: covers every way out that is not the ordinary one,
 		 and the ordinary one answers the socket from OUTSIDE the protected
 		 block, because a ^ through ifCurtailed: is itself a way out and
-		 would close the socket it was answering."
-		made := [[socket setHandle: (self check:
-				(self primCommand: 11 with: hostString with: portInteger with: i)).
+		 would close the socket it was answering.
+
+		 And the handle the connect makes is closed if the hand-over is
+		 cut short (Bugs10 SIDE-14).  It is a number in `answer' until
+		 setHandle: has stored it, and check: and setHandle: are sends the
+		 VM raises OutOfMemory and RecursionDepthExceeded at: raised there,
+		 the socket had no handle to close and the VM's socket stayed
+		 open, known to nothing -- at one depth of 91 around a ceiling of
+		 2000 -- and at the next depth setHandle:, which stored the handle
+		 before it made the Semaphores, left one with a handle and no
+		 Semaphores, whose close raised MessageNotUnderstood at nil in this
+		 unwind block.  `answer' is stored as the primitive returns, with
+		 no send between, and closeHandedOver: closes the number when the
+		 socket never held it (answer is reset at every address, as
+		 to:do:'s block temporaries are one variable for every turn)."
+		made := [[answer := self primCommand: 11 with: hostString with: portInteger with: i.
+			 socket setHandle: (self check: answer).
 			 [socket connectResult] whileFalse: [
 				deadline isNil
 					ifTrue: [socket waitWritable]
@@ -242,7 +257,7 @@ Socket class >> connectTo: hostString port: portInteger timeout: millisecondsOrN
 							^(TimedOut new) signal: 'no connection to ', hostString, ':',
 								portInteger printString, ' in ', millisecondsOrNil printString, ' ms'].
 						socket waitWritableTimeout: left]].
-			 true] ifCurtailed: [socket close]]
+			 true] ifCurtailed: [socket closeHandedOver: answer]]
 				on: NetError
 				do: [:e | socket close. last := e. false].
 		made ifTrue: [^socket]].
@@ -253,7 +268,10 @@ Socket class >> connectTo: hostString port: portInteger timeout: millisecondsOrN
 
 { #category : 'instance creation' }
 Socket class >> onHandle: anInteger [
-	"A socket the VM already made -- what accept answers."
+	"A socket the VM already made.  accept and listenOn: no longer come
+	 this way: a handle is nobody's while it is being passed here, and
+	 they hand theirs over inside an ifCurtailed: that closes it if the
+	 hand-over is cut short (Bugs10 SIDE-14, closeHandedOver:)."
 	^self new setHandle: anInteger
 ]
 
@@ -328,13 +346,57 @@ Socket >> setHandle: anInteger [
 	"Take ownership of a handle the VM made, and give it the two Semaphores
 	 the network thread will signal.  The VM counts them from here until
 	 close, so a Socket the image drops still has its semaphores while a
-	 wake for them is on its way."
+	 wake for them is on its way.
 
+	 The Semaphores are made before the handle is taken, and the three
+	 stores follow with no send between (Bugs10 SIDE-14).  The handle was
+	 stored first and each Semaphore made after it, and the VM raises
+	 OutOfMemory and RecursionDepthExceeded at either `Semaphore new': a
+	 Socket holding a handle and no Semaphores, which connectTo:'s
+	 ifCurtailed: then closed, and close's `readSemaphore signal' raised
+	 MessageNotUnderstood at nil inside the unwind -- at one depth of 91
+	 around a ceiling of 2000.  Made first, a Socket that has a handle has
+	 both, and an error here leaves it with neither and the handle with
+	 whoever passed it, whose unwind block closes it (closeHandedOver:).
+	 Stored together, they also say whether I ever held a handle, which
+	 that block asks."
+	| r w |
+	r := Semaphore new.
+	w := Semaphore new.
 	handle := anInteger.
-	readSemaphore := Semaphore new.
-	writeSemaphore := Semaphore new.
+	readSemaphore := r.
+	writeSemaphore := w.
 	self class check:
 		(self class primCommand: 9 with: handle with: readSemaphore with: writeSemaphore)
+]
+
+{ #category : 'private' }
+Socket >> closeHandedOver: anAnswer [
+	"Close me -- the unwind block of a connect, an accept or a listen
+	 whose hand-over of anAnswer, the handle the VM made, to me was cut
+	 short.  If I never held it, close it by its number: it is open in the
+	 VM and nothing else knows it (Bugs10 SIDE-14).
+
+	 The answer is a number in a temporary between the primitive and
+	 setHandle:'s store, and the sends between -- check:, setHandle: and
+	 the Semaphores it makes -- are activations and allocations, where
+	 the VM raises OutOfMemory and RecursionDepthExceeded; raised there,
+	 the socket stayed open in the VM and known to nothing in the image, a
+	 descriptor and one of the VM's socket slots for good (connectTo: at
+	 the bottom of a recursion leaked one at one depth of 91 around a
+	 ceiling of 2000, and an accept at two, with no unwind block at all).
+	 Each caller stores the primitive's answer as the primitive returns,
+	 with no send between, inside the region its ifCurtailed: protects,
+	 so this always has it.  `Never held' is no handle and no Semaphores,
+	 which setHandle: stores after the handle and close leaves: a socket
+	 that held the handle and has been closed since, as the deadline's
+	 close and the NetError handler's close one, is closed again here,
+	 which does nothing, and its number, which the VM may have given to
+	 another socket since, is not; and one stopped between setHandle:'s
+	 stores holds the handle and is closed by it."
+	(handle isNil and: [readSemaphore isNil and: [anAnswer isInteger]])
+		ifTrue: [self class primCommand: 7 with: anAnswer with: nil with: nil]
+		ifFalse: [self close]
 ]
 
 { #category : 'accessing' }
@@ -753,15 +815,20 @@ Socket >> shutdownWrite [
 { #category : 'closing' }
 Socket >> close [
 	"Close, and wake anybody waiting on this socket so that they find it
-	 closed rather than sleeping for ever.  Closing twice is fine."
+	 closed rather than sleeping for ever.  Closing twice is fine.
+
+	 A Semaphore not yet made has nobody waiting on it (Bugs10 SIDE-14):
+	 setHandle: makes both before it stores the handle, but a process
+	 stopped between its stores holds a handle and only some of them, and
+	 its unwind block closes it here."
 
 	| old |
 	handle isNil ifTrue: [^self].
 	old := handle.
 	handle := nil.
 	self class primCommand: 7 with: old with: nil with: nil.
-	readSemaphore signal.
-	writeSemaphore signal
+	readSemaphore == nil ifFalse: [readSemaphore signal].
+	writeSemaphore == nil ifFalse: [writeSemaphore signal]
 ]
 
 { #category : 'snapshots' }

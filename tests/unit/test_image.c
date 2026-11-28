@@ -1554,8 +1554,13 @@
  *  3958 -> 3960 with Bugs10 SIDE-16: Error>>carriesOnWhenUnhandled and
  *  OutOfMemory's, which says no, so that a forked process that does not
  *  handle an OutOfMemory ends at it rather than going on with nil.
+ *
+ *  3960 -> 3961 with Bugs10 SIDE-14: Socket>>closeHandedOver:, the
+ *  unwind block of a connect, an accept or a listen whose hand-over of
+ *  the handle was cut short, which closes the handle by its number when
+ *  the Socket never held it.
  */
-#define LIB_METHODS             3960
+#define LIB_METHODS             3961
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4991,8 +4996,15 @@ test_browsing(void)
      *  signalAll taking each waiter off the list as it wakes it,
      *  forkParallel:reportingErrors:'s handler settling with
      *  breakIfUnsettled:, and the comments that say why.
+     *
+     *  3764795 -> 3769955 with Bugs10 SIDE-14: Socket>>closeHandedOver:
+     *  (new), setHandle: making its Semaphores before it takes the handle,
+     *  close passing over a Semaphore not yet made, connectTo:,
+     *  ServerSocket class>>listenOn:address:backlog:, accept and
+     *  acceptTimeout: storing the handle inside an ifCurtailed: that
+     *  sends it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3764795);
+    check_integer("(SourceFiles at: 1) contents size", 3769955);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28452,6 +28464,71 @@ test_bugs10_medium(void)
                      "  q nextPut: #late."
                      "  Processor yield. (Delay forMilliseconds: 2) wait."
                      "  got ifFalse: [bad add: d negated. w terminate]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+        ST_interp_set_max_call_depth(depth);
+    }
+
+    /*
+     *  Bugs10 SIDE-14: Socket>>setHandle: stored the handle and then made
+     *  the two Semaphores, so an error the VM raised at either left a
+     *  Socket with a handle and no Semaphores, and connectTo:'s unwind
+     *  block closed it: close's `readSemaphore signal' raised
+     *  MessageNotUnderstood at nil inside the unwind.  And the handle a
+     *  connect, an accept or a listen makes was a number in a temporary
+     *  between the primitive and setHandle:'s store, two activations and
+     *  more away, and an error there left the socket open in the VM and
+     *  known to nothing.  A connect, an accept of a waiting connection and
+     *  a listen at the bottom of a recursion, for every depth from well
+     *  inside a ceiling of two thousand to past it; the socket made, if
+     *  one was, is closed, and the VM must hold as many sockets as before.
+     *  Before, under -serve with ST_MAX_CALL_DEPTH=2000:
+     *  `((connect->1967->dnu connect->1968->1 accept->1972->1
+     *  accept->1973->1 ) true true )'.  The Semaphores are made first, and
+     *  each hand-over's unwind block, Socket>>closeHandedOver:, closes a
+     *  handle the Socket does not yet hold.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| rec bad deep ok ls n0 run |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " ls := ServerSocket listenOn: 0 address: '127.0.0.1'"
+                     "  backlog: 128."
+                     " run := [:name :before :op :after |"
+                     "  1920 to: 2010 do: [:d | | r made |"
+                     "   before value."
+                     "   n0 := Socket openCount. made := nil."
+                     "   r := [[rec value: d value: [made := op value]. #ok]"
+                     "     on: RecursionDepthExceeded do: [:e | e return: #deep]]"
+                     "    on: MessageNotUnderstood do: [:e | e return: #dnu]."
+                     "   r == #deep ifTrue: [deep := deep + 1]"
+                     "    ifFalse: [ok := ok + 1]."
+                     "   r == #dnu ifTrue: [bad add: name -> d -> #dnu]."
+                     "   made isNil ifFalse: [made close]."
+                     "   after value."
+                     "   Socket openCount = n0 ifFalse: ["
+                     "    bad add: name -> d -> (Socket openCount - n0)]]]."
+                     " run value: #connect value: []"
+                     "  value: [Socket connectTo: '127.0.0.1' port: ls localPort]"
+                     "  value: [(Delay forMilliseconds: 1) wait."
+                     "   [(ls acceptTimeout: 0) ifNotNil: [:s | s close]]"
+                     "    on: Error do: [:e | nil]]."
+                     " run value: #accept"
+                     "  value: [| c | c := Socket connectTo: '127.0.0.1'"
+                     "   port: ls localPort. (Delay forMilliseconds: 1) wait."
+                     "   c close]"
+                     "  value: [ls accept]"
+                     "  value: [[(ls acceptTimeout: 0) ifNotNil: [:s | s close]]"
+                     "   on: Error do: [:e | nil]]."
+                     " run value: #listen value: []"
+                     "  value: [ServerSocket listenOn: 0 address: '127.0.0.1'"
+                     "   backlog: 4]"
+                     "  value: []."
+                     " ls close."
                      " ^{bad asArray. deep > 0. ok > 0} printString",
                      "(() true true )");
         ST_interp_set_max_call_depth(depth);

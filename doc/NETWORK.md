@@ -119,6 +119,19 @@ spare again. A client of a server that has run out is told so rather than left
 in the listen backlog. POSIX only; a Windows socket is not a C runtime
 descriptor.
 
+**A handle the VM makes is closed if its hand-over is cut short** (Bugs10
+SIDE-14). A connect, an accept and a listen answer a handle that is a number
+in a temporary until `Socket>>setHandle:` has stored it, and the sends
+between are where the VM raises `OutOfMemory` and `RecursionDepthExceeded`:
+raised there, the socket stayed open in the VM and known to nothing in the
+image, a descriptor and a slot of the table for good. Each runs its
+primitive inside an `ifCurtailed:` whose unwind block,
+`Socket>>closeHandedOver:`, closes the handle by its number when the
+`Socket` never held it, and the `Socket` otherwise. And `setHandle:` makes
+the socket's two `Semaphore`s before it takes the handle, so that a `Socket`
+with a handle has them: it stored the handle first, and the close of one cut
+short between the two found `nil` where it signals its waiters.
+
 `SCHED_asynchronous_signal` now answers whether it queued the signal. Its
 queue was 64 entries and dropped on overflow, which for a keystroke is a lost
 keystroke and for a socket is a request that never wakes; it is 1024 now, and
