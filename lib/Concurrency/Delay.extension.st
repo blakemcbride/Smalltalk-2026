@@ -31,9 +31,9 @@ timing process's retry, made before each pass and replaced by whatever
 the pass arms (runTimingLoopOn:).
 
 The lock is taken with critical: in the timing process, in wait and in
-retire, so an error inside any of them -- setResumption refusing a Delay
-that is already waiting, say -- cannot leave AccessProtect held and every
-later wait behind it.  critical:, and not 1983's `AccessProtect wait ...
+retire, so an error inside any of them -- one the VM tells a section that
+runs past the room it is given, say -- cannot leave AccessProtect held and
+every later wait behind it.  critical:, and not 1983's `AccessProtect wait ...
 ensure: [AccessProtect signal]', which this file kept until Bugs6 SCHED-2:
 a process signalled off AccessProtect sits on its ready list with the
 lock and no unwind frame yet, and a terminate there ran no ensure: block,
@@ -54,7 +54,10 @@ every Delay in the image with it (Bugs08 SCHED-5).  And the VM puts off
 its own two errors, OutOfMemory and RecursionDepthExceeded, while a
 process is inside holdingAccessProtect:, which is marked for it, so that
 neither reaches a handler with the lock held, where a handler that waited
-on a Delay would wait for good (Bugs10 SIDE-11).  And what is given to delay: is checked there, when the Delay
+on a Delay would wait for good (Bugs10 SIDE-11); and no section raises an
+error of its own, a refusal being decided inside and raised after the
+lock is given back (Bugs10 SIDE-11, the refusal raised outside the
+section).  And what is given to delay: is checked there, when the Delay
 is made, rather than discovered at armTimer with the lock held and the
 class variables half changed: a Float, a negative, or a duration wider
 than the timer counts is rounded, floored at zero, or refused with an
@@ -240,10 +243,20 @@ Delay class >> holdingAccessProtect: aBlock [
 	 room the VM gives it, which is bounded: one that ran away inside it
 	 would be told after all.  The whole frame, not only the critical:,
 	 so that the raise and the lowering of the priority are covered too,
-	 and no frame between the two can be told.  An error the section
-	 raises itself is not the VM's and is not put off: setResumption's
-	 `This Delay is already waiting' reaches its handler with the lock
-	 held, and a handler that waits on a Delay there waits for good."
+	 and no frame between the two can be told.
+
+	 And no section raises an error of its own (Bugs10 SIDE-11, the
+	 refusal raised outside the section).  An error a section raised
+	 itself was not the VM's and was not put off: a second wait on a Delay
+	 already waiting was refused inside, by 1983's setResumption, and a
+	 handler that waited on a Delay at that refusal stopped the image with
+	 every process blocked.  A refusal is decided inside, where the queue
+	 cannot change under the decision, and raised after this has given the
+	 lock back and put the priority back (scheduleMarking:); what a section
+	 is handed is checked before it gets there (delaySemaphore:); and the
+	 rest -- the arithmetic of armTimer, whose target is always in the
+	 range signal:atTime: takes, the queue's sort and search on resumption
+	 times that are integers by then -- has nothing to raise."
 	| active old timing |
 	<primitive: 196>
 	active := Processor activeProcess.
@@ -292,12 +305,36 @@ Delay class >> holdingAccessProtectForSnapshot: aBlock thenGiveBack: clocksBlock
 	 own errors here too (Bugs10 SIDE-11; see holdingAccessProtect:): a
 	 handler that waited on a Delay while the snapshot held the lock would
 	 wait for good.  The room given is the same bounded room, so a
-	 snapshot that runs out of it is told as before."
-	| held |
+	 snapshot that runs out of it is told as before.
+
+	 And an Error aBlock or clocksBlock raises is raised after the lock is
+	 given back, not inside the hold (Bugs10 SIDE-11, the refusal raised
+	 outside the section).  aBlock is the snapshot itself, which can fail
+	 for its own reasons -- primitive 97 refused, the changes copy not put
+	 in place, an OutOfMemory past the room above -- and raised inside, the
+	 error reached its handler with AccessProtect held, where a handler
+	 that waited on a Delay waited for good; raised in clocksBlock, inside
+	 the unwind block, it also abandoned postSnapshot: before its own
+	 ensure: was entered, and the lock was never given back at all.  So
+	 each is caught where it is raised, the hold is finished and the lock
+	 given back, and the first error caught is signalled again from here.
+	 A handler outside that returns, retries or passes does what it did
+	 before; one that resumes a resumable error resumes here, with what
+	 this answers, and not inside the snapshot, which would mean running
+	 its handler holding the lock.  Errors only: a Warning or Notification
+	 is for resuming where it was raised, and the hold raises none."
+	| held failure answer |
 	<primitive: 196>
 	held := Array new: 1.
-	^[self preSnapshot: held. aBlock value]
-		ensure: [(held at: 1) == true ifTrue: [self postSnapshot: clocksBlock value]]
+	answer := [self preSnapshot: held.
+		 [aBlock value] on: Error do: [:e | failure := e. e return: nil]]
+		ensure: [(held at: 1) == true ifTrue: [ | clocks |
+			clocks := [clocksBlock value] on: Error do: [:e |
+				failure == nil ifTrue: [failure := e].
+				e return: nil].
+			self postSnapshot: clocks]].
+	failure == nil ifFalse: [^failure signal].
+	^answer
 ]
 
 { #category : '*Concurrency' }
@@ -547,11 +584,11 @@ Delay >> wait [
 	 Semaphore nobody was waiting on, so that the next wait on the same
 	 Delay returned at once.  Inside, the unwind block retires what this
 	 wait got as far as queueing, and nothing if it never began: the cell
-	 is marked as soon as setResumption has claimed the Delay for this
-	 wait (scheduleMarking:), and retire takes out of the queue only what
+	 is marked as soon as the Delay is claimed for this wait
+	 (scheduleMarking:), and retire takes out of the queue only what
 	 is in it.  Marked, and not read off delayInProgress, because a second
 	 process waiting on a Delay already waiting is refused by
-	 setResumption with delayInProgress set by the first, and its unwind
+	 scheduleMarking: with delayInProgress set by the first, and its unwind
 	 block would have retired the first one's wait, which then slept for
 	 good."
 	| queued |
@@ -577,16 +614,35 @@ Delay >> schedule [
 { #category : '*Concurrency' }
 Delay >> scheduleMarking: aCell [
 	"schedule, marking aCell, an Array of one or nil, as soon as this
-	 schedule has claimed me -- once setResumption has set delayInProgress
-	 for it, and before anything is queued -- so that an unwind block can
-	 tell a schedule cut short after that from one refused before it, a
-	 Delay already waiting, whose delayInProgress is somebody else's
-	 (Bugs10 SIDE-5, wait).  Nothing between the claim and the mark can
-	 be refused: the return from setResumption allocates nothing, == and
-	 ifFalse: are compiled inline, and at:put: is a primitive that does
-	 not activate."
-	self class holdingAccessProtect: [
-	 self setResumption.
+	 schedule has claimed me -- once it has set delayInProgress, and
+	 before anything is queued -- so that an unwind block can tell a
+	 schedule cut short after that from one refused before it, a Delay
+	 already waiting, whose delayInProgress is somebody else's (Bugs10
+	 SIDE-5, wait).  Nothing between the claim and the mark can be
+	 refused: the return from claim allocates nothing, the store into the
+	 block's temporary is a bytecode, == and the conditionals are compiled
+	 inline, and at:put: is a primitive that does not activate.
+
+	 Refused outside the section, not inside it (Bugs10 SIDE-11, the
+	 refusal raised outside the section).  The section began with 1983's
+	 `self setResumption', which raises `This Delay is already waiting'
+	 for a Delay another wait has queued and `uninitialized Delay' for one
+	 with neither a duration nor a time -- or, for one made with new,
+	 NonBooleanReceiver, its delayInProgress being nil -- and raised
+	 there, the error reached its handler with AccessProtect held and at
+	 the timing priority: a handler that waited on a Delay, `[d wait] on:
+	 Error do: [:e | (Delay forMilliseconds: 1) wait]' for a d already
+	 waiting, waited for good on the lock its own process held, and the
+	 image stopped with every process blocked.  The decision is still
+	 setResumption's, made inside by claim, where no other wait can claim
+	 me between the test and the claim; claim answers a refusal as a
+	 sentence, nil for none, the section answers it, and the error is
+	 raised here once holdingAccessProtect: has given the lock back and
+	 put the priority back."
+	| refusal |
+	refusal := self class holdingAccessProtect: [ | why |
+	 why := self claim.
+	 why == nil ifTrue: [
 	 aCell == nil ifFalse: [aCell at: 1 put: true].
 	 ActiveDelay == self ifTrue: [
 		"Still the head although no longer waiting: resumed by a pass
@@ -612,7 +668,31 @@ Delay >> scheduleMarking: aCell [
 			 same one -- so the cost is a primitive call per wait and
 			 the queue can no longer be left with nothing counting it."
 			SuspendedDelays add: self.
-			ActiveDelay armTimer]]
+			ActiveDelay armTimer]].
+	 why].
+	refusal == nil ifFalse: [self error: refusal]
+]
+
+{ #category : '*Concurrency' }
+Delay >> claim [
+	"Claim me for a wait -- set my resumption time and delayInProgress, as
+	 1983's setResumption does -- and answer nil; or, if I cannot be
+	 claimed, change nothing and answer why, as a sentence.  With
+	 AccessProtect held, from scheduleMarking:, which raises the refusal
+	 once the lock is given back (Bugs10 SIDE-11, the refusal raised
+	 outside the section).  setResumption's two refusals, in its words: a
+	 Delay another wait has claimed, and one with neither a duration nor a
+	 time.  `== true', so that a Delay made with new, whose
+	 delayInProgress is nil, is refused as uninitialized, which is what it
+	 is, where setResumption's `delayInProgress ifTrue:' raised
+	 NonBooleanReceiver.  setResumption is left as 1983 wrote it, raising,
+	 for whoever sends it directly."
+	delayInProgress == true ifTrue: [^'This Delay is already waiting'].
+	delayDuration == nil
+		ifTrue: [resumptionTime == nil ifTrue: [^'uninitialized Delay']]
+		ifFalse: [resumptionTime := Time millisecondClockValue + delayDuration].
+	delayInProgress := true.
+	^nil
 ]
 
 { #category : '*Concurrency' }
@@ -625,7 +705,16 @@ Delay >> delaySemaphore: aSemaphore [
 	 it waits once and nothing has to interrupt it -- which is what makes
 	 an item taken in the moment the time runs out an item taken, not one
 	 lost.  Before schedule, never after; and disable, which terminates
-	 whoever waits on my semaphore, is not for a Delay made this way."
+	 whoever waits on my semaphore, is not for a Delay made this way.
+
+	 Refused here if it is not a Semaphore (Bugs10 SIDE-11, the refusal
+	 raised outside the section): the Semaphore is signalled by resume,
+	 inside the timing process's section, and anything else raised there,
+	 a MessageNotUnderstood that reached the pass's handler with
+	 AccessProtect held and cut the pass short."
+	(aSemaphore isKindOf: Semaphore) ifFalse: [
+		^self error: 'a Delay signals a Semaphore when its time comes, not '
+			, aSemaphore printString].
 	delaySemaphore := aSemaphore
 ]
 
@@ -828,9 +917,15 @@ Delay >> retire [
 	 and a signal the timer had already sent before the cancel finds
 	 ActiveDelay nil, or a head not yet due that it re-arms for, and is a
 	 wasted trip round the loop.  The lock is held at the timing
-	 priority (holdingAccessProtect:)."
+	 priority (holdingAccessProtect:).
+
+	 `== true', so that retiring a Delay made with new, whose
+	 delayInProgress is nil -- `Delay new disable' -- is nothing, as for
+	 any Delay not waiting, rather than a NonBooleanReceiver raised
+	 inside the section, which reached its handler with AccessProtect
+	 held (Bugs10 SIDE-11, the refusal raised outside the section)."
 	self class holdingAccessProtect: [
-		delayInProgress ifTrue: [
+		delayInProgress == true ifTrue: [
 			delayInProgress := false.
 			ActiveDelay == self
 				ifTrue: [

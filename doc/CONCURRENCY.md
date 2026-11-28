@@ -796,9 +796,14 @@ primitive 196 for the VM to find (Bugs10 SIDE-11, the owner's decision):
 told there, a process reached its handler with `AccessProtect` held, and a
 handler that waited on a Delay -- a retry's pause, a timeout -- waited for
 good on a lock its own process held, and every Delay in the image with it.
-An error the section raises itself is not put off: a second wait on a Delay
-already waiting is refused there, holding the lock, and a handler that
-waits on a Delay at that refusal waits for good.
+And no section raises an error of its own (Bugs10 SIDE-11, the refusal
+raised outside the section): a second wait on a Delay already waiting, or
+a wait on a Delay with neither a duration nor a time, is decided inside
+and refused once the lock is given back, where it was raised inside and a
+handler that waited on a Delay at the refusal waited for good; a Semaphore
+for a Delay to signal is checked when it is handed over, not when the
+timing process signals it; and an `Error` the snapshot raises inside its
+hold is raised again once the hold is given back.
 The send that starts the block on `ensure:`'s normal path, `thisContext
 runUnwindBlock`, is the block's too (Bugs10 SIDE-6): raised in its place,
 an error left the frame armed and the block to run only when the error
@@ -883,7 +888,7 @@ off to run its handler, starting a timeout's watchdog or a profiler's
 timer, leasing a pooled database connection, claiming a REST back end's
 class names, moving the changes file's lock, and defining Tonel's scratch
 class. `wait`'s unwind block retires only a wait it queued, which
-`Delay>>scheduleMarking:` marks once `setResumption` has claimed the Delay:
+`Delay>>scheduleMarking:` marks once `Delay>>claim` has claimed the Delay:
 a second process waiting on a Delay already waiting is refused there with
 the first one's `delayInProgress`, and reading that alone would retire the
 first wait. A change made in steps is made in the order that leaves it

@@ -1713,9 +1713,10 @@ reserve_still_spent(st_oop process, st_oop context)
  *  is a failing primitive tried at every send, and these are sent once
  *  for a wait, once more for a wait cut short, and once for a tick of the
  *  timing process, which takes the lock through holdingAccessProtect:
- *  for this.  An error the section raises itself -- setResumption's
- *  `already waiting' -- is not the VM's and still reaches the handler
- *  with the lock held.
+ *  for this.  The sections raise no error of their own: a refusal is
+ *  decided inside and raised once the lock is given back (Delay>>
+ *  scheduleMarking:), so nothing but what is put off here could reach a
+ *  handler with the lock held.
  *
  *  Bounded, as every walk down a chain is (Bugs08 INTERP-2).
  */

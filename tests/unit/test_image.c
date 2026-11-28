@@ -1534,8 +1534,13 @@
  *  3951 -> 3953 with Bugs10 SIDE-7: Exception>>ask:about:, the guard of
  *  an on:do: asked in a frame that names it, and Exception>>isLeftOff:,
  *  which puts back a frame left out of service that nothing names.
+ *
+ *  3953 -> 3954 with Bugs10 SIDE-11, the refusal raised outside the
+ *  section: Delay>>claim, setResumption's decision answered as a sentence
+ *  inside AccessProtect's section and raised by scheduleMarking: once the
+ *  lock is given back.
  */
-#define LIB_METHODS             3953
+#define LIB_METHODS             3954
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4922,8 +4927,15 @@ test_browsing(void)
      *  marked 196, the timing process's pass taken through the first, the
      *  comments that say why, and Mutex>>release's comment naming
      *  put_off_frame for unwind_block_frame.
+     *
+     *  3730247 -> 3735262 with Bugs10 SIDE-11, the refusal raised outside
+     *  the section: Delay>>claim and scheduleMarking: deciding a refusal
+     *  inside the section and raising it after, delaySemaphore: checking
+     *  its Semaphore, retire's `== true', the snapshot's hold raising what
+     *  it caught once the lock is given back, and the comments that say
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3730247);
+    check_integer("(SourceFiles at: 1) contents size", 3735262);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -17940,16 +17952,17 @@ test_bugs8l_2a(void)
      *  its priority no Delay in the image fired until that work ended.
      *  wait and retire hold the lock at the timing priority now, and give
      *  the priority back after.  A Delay subclass notes the priority it
-     *  is queued at (setResumption, three waits) and taken out of the
-     *  queue at (leaveQueue, a waiter behind the head terminated).
-     *  Before: (4 4 4 4 4 4 ).
+     *  is queued at (claim, three waits -- setResumption until Bugs10
+     *  SIDE-11 decided the claim in a method that answers its refusal) and
+     *  taken out of the queue at (leaveQueue, a waiter behind the head
+     *  terminated).  Before: (4 4 4 4 4 4 ).
      */
     check_string("| cls log q r | log := OrderedCollection new. "
                  "cls := Delay subclass: #Bugs8lDelay instanceVariableNames: 'log' "
                  "  classVariableNames: '' poolDictionaries: '' category: 'Bugs8l'. "
                  "cls compile: 'log: aLog log := aLog' classified: 'probe' notifying: nil. "
-                 "cls compile: 'setResumption log add: Processor activeProcess priority. "
-                 "  ^super setResumption' classified: 'probe' notifying: nil. "
+                 "cls compile: 'claim log add: Processor activeProcess priority. "
+                 "  ^super claim' classified: 'probe' notifying: nil. "
                  "cls compile: 'leaveQueue log add: Processor activeProcess priority. "
                  "  ^super leaveQueue' classified: 'probe' notifying: nil. "
                  "(cls forMilliseconds: 1) log: log; wait. "
@@ -28006,9 +28019,9 @@ test_bugs10_medium(void)
     /*
      *  Bugs10 SIDE-5: Delay>>wait queues the Delay inside the block its
      *  ensure: protects, and the unwind block retires only what this wait
-     *  queued, which scheduleMarking: marks once setResumption has claimed
-     *  the Delay.  A second process waiting on a Delay already waiting is
-     *  refused by setResumption with delayInProgress the first one's: an
+     *  queued, which scheduleMarking: marks once claim has claimed the
+     *  Delay.  A second process waiting on a Delay already waiting is
+     *  refused by claim with delayInProgress the first one's: an
      *  unwind block that read delayInProgress alone would retire the first
      *  wait, which would then sleep for good.  The refusal is an error, the
      *  first wait ends at its time, and the Delay waits again afterwards.
@@ -28080,6 +28093,23 @@ test_bugs10_medium(void)
                  " (Delay forMilliseconds: 1) wait; yourself."
                  " Delay holdingAccessProtect: [#inside]} printString",
                  "(196 196 a Delay inside )");
+
+    /*
+     *  Bugs10 SIDE-11, the refusal raised outside the section: what a
+     *  section of AccessProtect is handed is checked before it gets there,
+     *  and a Delay that was never waiting is retired as nothing.  A
+     *  delaySemaphore: that was not a Semaphore was taken, and the timing
+     *  process's resume raised MessageNotUnderstood at it inside its
+     *  section; `Delay new retire' raised NonBooleanReceiver inside
+     *  retire's.  Before: `(taken NonBooleanReceiver )'.  test_serve_faults'
+     *  bugs10_side11_refusal has the refusals that stopped the image.
+     */
+    check_string("{[(Delay forMilliseconds: 1) delaySemaphore: 3. #taken]"
+                 "   on: Error do: [:e | e messageText]."
+                 " [Delay new retire. #retired]"
+                 "   on: Error do: [:e | e class name]} printString",
+                 "('a Delay signals a Semaphore when its time comes, not 3' "
+                 "retired )");
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

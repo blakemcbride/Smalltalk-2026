@@ -10080,6 +10080,53 @@ bugs10_side11(void)
 }
 
 /*
+ *  Bugs10 SIDE-11, the refusal raised outside the section: an error a
+ *  section of Delay's AccessProtect raised itself was not the VM's and
+ *  was not put off, and reached its handler with the lock held, where a
+ *  handler that waited on a Delay waited for good.  A second wait on a
+ *  Delay already waiting (1983's setResumption refusing it), a wait on a
+ *  Delay made with new (NonBooleanReceiver, its delayInProgress nil), an
+ *  Error inside the snapshot's hold, and one in the block that hands the
+ *  hold its clocks, which also left the lock held for good; each handler
+ *  pauses a millisecond on a Delay, as a retry would.  Before: the first
+ *  stopped the image with `every process is blocked'.  The refusals are
+ *  decided inside and raised once the lock is given back, and the hold
+ *  raises what it caught once it has given the lock back.  The first
+ *  handler also says it runs at the waiter's own priority, no longer the
+ *  timing priority the section is held at.
+ */
+static void
+bugs10_side11_refusal(void)
+{
+    bugs7_probe("bugs10-side11-refusal.st",
+        "| d p0 r u s c |\n"
+        "p0 := Processor activeProcess priority.\n"
+        "d := Delay forMilliseconds: 300.\n"
+        "[d wait] fork.\n"
+        "(Delay forMilliseconds: 5) wait.\n"
+        "r := [d wait. #again] on: Error do: [:e |\n"
+        "  (Delay forMilliseconds: 1) wait.\n"
+        "  {e messageText = 'This Delay is already waiting'.\n"
+        "   Processor activeProcess priority = p0}].\n"
+        "u := [Delay new wait. #woke] on: Error do: [:e |\n"
+        "  (Delay forMilliseconds: 1) wait.\n"
+        "  e messageText = 'uninitialized Delay'].\n"
+        "s := [Delay holdingAccessProtectForSnapshot: [nil error: 'written']\n"
+        "    thenGiveBack: [nil]]\n"
+        "  on: Error do: [:e | (Delay forMilliseconds: 1) wait.\n"
+        "    e messageText = 'written'].\n"
+        "c := [Delay holdingAccessProtectForSnapshot: [#done]\n"
+        "    thenGiveBack: [nil error: 'clocks']]\n"
+        "  on: Error do: [:e | (Delay forMilliseconds: 1) wait.\n"
+        "    e messageText = 'clocks'].\n"
+        "(Delay forMilliseconds: 400) wait.\n"
+        "^{r. u. s. c. (Delay forMilliseconds: 1) wait; yourself} printString\n",
+        2, "==> '((true true ) true true true a Delay )'",
+        "Bugs10 SIDE-11 a refusal inside Delay's AccessProtect section is "
+        "raised once the lock is given back");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11063,6 +11110,7 @@ main(void)
     bugs10_side5();
     bugs10_side10();
     bugs10_side11();
+    bugs10_side11_refusal();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

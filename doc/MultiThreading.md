@@ -604,9 +604,10 @@ its ceiling, reached its `OutOfMemory` handler holding the lock at 9 to 16
 trials of 40. The mark is a failed primitive per section, once for a wait
 and once for a tick of the timing process, which takes the lock through
 `holdingAccessProtect:` for it; 50,000 zero-millisecond Delay waits take the
-same time either way. An error the section raises itself -- `setResumption`'s
-`This Delay is already waiting` -- is not the VM's, and still reaches its
-handler with the lock held.
+same time either way. No section raises an error of its own, either: a
+refusal -- `This Delay is already waiting` -- is decided inside and raised
+once the lock is given back, and an `Error` the snapshot raises inside its
+hold is raised again after it (`doc/CONCURRENCY.md`).
 
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000
