@@ -811,7 +811,12 @@ the lock; a handler outside unwinds through `critical:`, which lets go. An
 exception the handler resumes comes back as a wakeup with nothing changed,
 which `waitUntil:` tests and waits again. Raised without the monitor, a
 handler inside the section ran the rest of it beside the next process to
-enter. The wait is the whole of it, the take-back included (Bugs10
+enter. The giving up is guarded too (Bugs10 SIDE-3): the waiter lets the
+monitor go inside the region its handler guards, so an error the VM raises
+at any send there -- `OutOfMemory`, `RecursionDepthExceeded` -- is raised
+with the monitor taken back. Given up before the guard was entered, such an
+error at the closures or the `on:do:` between reached a handler inside the
+section with nothing held. The wait is the whole of it, the take-back included (Bugs10
 KERNB-3): a waiter a `signalAll` has woken waits for the lock for as long
 as the signaller stays inside, and an exception that lands then is
 raised once the waiter has the monitor back. Only the wait for the wakeup

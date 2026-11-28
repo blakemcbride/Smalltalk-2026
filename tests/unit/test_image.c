@@ -4879,8 +4879,12 @@ test_browsing(void)
      *
      *  3710319 -> 3711460 with Bugs10 SIDE-6: Mutex>>release signalling
      *  only once its store is made, and the comment that says why.
+     *
+     *  3711460 -> 3713156 with Bugs10 SIDE-3: Monitor>>waitForChange and
+     *  waitForChangeWithin: giving the monitor up inside the region their
+     *  on: Exception do: guards, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3711460);
+    check_integer("(SourceFiles at: 1) contents size", 3713156);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27912,6 +27916,49 @@ test_bugs10_medium(void)
                      "   ifFalse: [ok := ok + 1]."
                      "  m isHeld = (((m instVarAt: 1) instVarAt: 3) = 1)"
                      "   ifTrue: [bad add: d]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+
+        /*
+         *  Bugs10 SIDE-3: Monitor>>waitForChange gave the monitor up --
+         *  `depth := 0.  owner := nil.  mutex release' -- before it entered
+         *  the on: Exception do: that takes it back, and between the
+         *  release and that frame are two closures and the send of on:do:.
+         *  An error the VM raised at any of them went to the caller's
+         *  handler with the monitor not held, Bugs09 KERNB-1's fault for
+         *  the VM's own errors.  A waitForChange at the bottom of a
+         *  recursion inside critical:, a process beside it signalling the
+         *  monitor until told to stop, and each trial asks inside the
+         *  section, after the handler has run, whether the monitor is this
+         *  process's at depth 1 with its mutex this process's too, and once
+         *  the section is left that the monitor is free.  Before, under
+         *  -serve with ST_MAX_CALL_DEPTH=2000: `((1973 1974 ) true true )';
+         *  under 300, at 273 and 274.
+         */
+        check_string("| rec r bad deep ok m held free stop |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " free := [:mon | (mon instVarAt: 3) isNil"
+                     "  and: [(mon instVarAt: 4) = 0"
+                     "  and: [(mon instVarAt: 1) isHeld not"
+                     "  and: [(((mon instVarAt: 1) instVarAt: 1) instVarAt: 3)"
+                     "   = 1 and: [(mon instVarAt: 2) isEmpty]]]]]."
+                     " 1920 to: 2010 do: [:d |"
+                     "  m := Monitor new. held := nil. stop := false."
+                     "  [[stop] whileFalse: [m critical: [m signalAll]."
+                     "   Processor yield]] fork."
+                     "  m critical: ["
+                     "   r := [rec value: d value: [m waitForChange]. #ok]"
+                     "    on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "   held := m isHeldByActiveProcess"
+                     "    and: [(m instVarAt: 1) owner == Processor activeProcess"
+                     "    and: [(m instVarAt: 4) = 1]]]."
+                     "  r == #deep ifTrue: [deep := deep + 1]"
+                     "   ifFalse: [ok := ok + 1]."
+                     "  stop := true. (Delay forMilliseconds: 2) wait."
+                     "  (held and: [free value: m]) ifFalse: [bad add: d]]."
                      " ^{bad asArray. deep > 0. ok > 0} printString",
                      "(() true true )");
         ST_interp_set_max_call_depth(depth);

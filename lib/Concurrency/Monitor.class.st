@@ -242,14 +242,39 @@ Monitor >> waitForChange [
 	 finish before it raises anything signalled meanwhile, as it lets an
 	 unwind block finish: the exception is raised where takeBack:
 	 returns, here, with the monitor held, and goes to the caller's
-	 handler from there."
+	 handler from there.
+
+	 And the monitor is given up inside the guarded region, not before
+	 it is entered (Bugs10 SIDE-3).  `depth := 0.  owner := nil.  mutex
+	 release' came first, and between the release and the guard's
+	 on:do: frame are the guarded block's closure, the handler's, and
+	 the send of on:do: -- an allocation, another, and an activation, at
+	 any of which the VM raises OutOfMemory or RecursionDepthExceeded in
+	 place of the send, and so does the release itself.  Raised there,
+	 the error went to the caller's handler with the monitor given up:
+	 a handler inside the section ran the rest of it holding nothing,
+	 Bugs09 KERNB-1's fault for the VM's own errors -- at two depths of
+	 seventy-one under a ceiling of 300, waitForChange at the bottom of
+	 a recursion inside critical:.  Inside, the handler takes back what
+	 was given up, whichever store or send the error landed on: before
+	 the release the mutex is still this process's and is not taken
+	 again (`mutex owner == me'), owner and depth are put back, and the
+	 waiter's Semaphore comes off the list as for a wait cut short.  A
+	 release cut short in its ensure:'s `self value' leaves the mutex
+	 held and does not signal it (Bugs10 SIDE-6, Mutex>>release), and
+	 the VM does not refuse that ensure:'s send of runUnwindBlock, so
+	 the one state the handler could not take back from -- owner nil,
+	 the signal still to come when the error unwinds, and the handler's
+	 acquire waiting for it for good -- does not arise.  savedDepth is
+	 read before the guard, so a handler that runs before the first
+	 store finds the depth to put back."
 	back := abandoned := woken := false.
 	[waiters addLast: mine.
 	 savedDepth := depth.
-	 depth := 0.
-	 owner := nil.
-	 mutex release.
-	 [me stopIfDeferred.
+	 [depth := 0.
+	  owner := nil.
+	  mutex release.
+	  me stopIfDeferred.
 	  mine wait.
 	  woken := true.
 	  mutex acquire.
@@ -313,14 +338,15 @@ Monitor >> waitForChangeWithin: milliseconds [
 	 lands in it keeps the claim: the wake, by a signal or the timer, was
 	 this waiter's, and resumed, this answers which it was.  And the
 	 handler's take-back is not cut short by a second exception, as in
-	 waitForChange (Bugs10 KERNB-2)."
+	 waitForChange (Bugs10 KERNB-2).  And the monitor is given up inside
+	 the guarded region, as in waitForChange (Bugs10 SIDE-3)."
 	back := abandoned := woken := false.
 	[waiters addLast: mine.
 	 savedDepth := depth.
-	 depth := 0.
-	 owner := nil.
-	 mutex release.
-	 [me stopIfDeferred.
+	 [depth := 0.
+	  owner := nil.
+	  mutex release.
+	  me stopIfDeferred.
 	  timer schedule.
 	  mine wait.
 	  woken := true.
