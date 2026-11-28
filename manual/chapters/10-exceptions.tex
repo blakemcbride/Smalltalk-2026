@@ -245,7 +245,10 @@ Raising it costs objects at the moment there are none, so the object memory
 keeps an emergency reserve and releases it once, to each process that runs
 out, for the signal---which means a process that catches this and then
 allocates on regardless does eventually stop, while another process that needs
-room meanwhile is told in its turn, after one collection. Entering a handler
+room meanwhile is told in its turn, after one collection. Near the ceiling what
+counts is what each process keeps: one that goes on keeping what it makes, a
+little at a time between other work, is told within a few collections, and one
+whose own objects die as it goes is not told. Entering a handler
 takes room too, so a process that may run beside a runaway sets its handler up
 before the table fills. A handler that returns gives the reserve back, and so
 does a collection that finds the table no longer full, so a server whose

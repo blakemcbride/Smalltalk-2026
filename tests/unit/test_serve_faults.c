@@ -9483,6 +9483,138 @@ bugs10_tests2(void)
 }
 
 /*
+ *  Bugs10 OM-1: the second runaway that works for what it keeps.  Bugs09
+ *  OM-2 told a process holding no lift within the slack once what it had
+ *  kept reached the room left, which bugs9_om2's runaway, keeping every
+ *  Array it makes, does after 5 collections; a runaway that prints, or
+ *  copies, or makes a Symbol before each add: keeps a fraction of an
+ *  object per collection beside the holder, and was told after 21, 46 to
+ *  52, and 321 to 350 whole-table collections -- 355 and 20 s in the
+ *  audit, for the third.  A process is told within the slack too once
+ *  objects it made in two different rounds since it first needed room
+ *  there have each outlived three collections (KEPT_AGE in om_mt.c): 5
+ *  or 6, 5, and 8 or 9 here.  bugs9_om2's probe with B's body changed,
+ *  collections counted between the two reports and held to the same 15.
+ *
+ *  And then what the rule must not do: a process within the slack of a
+ *  handler's data that stays, churning the third body for three seconds
+ *  and keeping none of it, is never told -- the bystander the owner's
+ *  decision on Bugs10 OM-2 spares.  It passes before and after; it is
+ *  here so that a later rule that tells by what is made, not by what is
+ *  kept, fails.
+ */
+static int
+bugs10_om1_run(const char *name, const char *body, char *out, size_t len)
+{
+    char        text[2048];
+    int         collections = 0;
+    const char *a;
+    const char *b;
+    const char *p;
+
+    snprintf(text, sizeof text,
+        "| hold aDone bDone resA resB runB |\n"
+        "hold := Semaphore new. aDone := Semaphore new.\n"
+        "bDone := Semaphore new.\n"
+        "runB := [ | b n | n := 0. resB := [b := OrderedCollection new.\n"
+        "      [%s] repeat]\n"
+        "    on: OutOfMemory do: [:e |\n"
+        "      nil reportOnStandardError: 'OM-1 MARK B'. b := nil.\n"
+        "      hold signal. e return: #B]. bDone signal].\n"
+        "[ | a | resA := [a := OrderedCollection new.\n"
+        "      [a add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e |\n"
+        "      nil reportOnStandardError: 'OM-1 MARK A'. runB fork.\n"
+        "      hold wait. a := nil. e return: #A]. aDone signal] fork.\n"
+        "aDone wait. bDone wait.\n"
+        "^{resA. resB. [(1 to: 2000) collect: [:i | Array new: 1]. #fine]\n"
+        "    on: OutOfMemory do: [:e | e return: #told]}\n", body);
+    ++st_test_checks;
+    if (bugs8_om1_run(name, text, 2, out, len) < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 OM-1: could not run the server for %s\n", name);
+        return -1;
+    }
+    a = strstr(out, "OM-1 MARK A");
+    b = a ? strstr(a, "OM-1 MARK B") : NULL;
+    ++st_test_checks;
+    if (!a || !b) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 OM-1: the two reports are missing for %s\n",
+               name);
+        return -1;
+    }
+    for (p = a; (p = strstr(p, "  gc #")) != NULL && p < b; p += 6)
+        ++collections;
+    return collections;
+}
+
+static void
+bugs10_om1(void)
+{
+    static char out[65536];
+    static const struct {
+        const char *name;
+        const char *body;
+    } shapes[] = {
+        { "bugs10-om1-print.st", "n := n + 1. b add: n printString" },
+        { "bugs10-om1-symbol.st",
+          "n := n + 1. b add: (n printString , n printString reversed) "
+          "asSymbol printString size printString" },
+        { "bugs10-om1-churn.st",
+          "n := n + 1. b add: ((1 to: 40) asOrderedCollection collect: "
+          "[:i | i * n]) asArray size printString" },
+    };
+    size_t      i;
+    int         status;
+
+    for (i = 0; i < sizeof shapes / sizeof shapes[0]; ++i) {
+        int     collections = bugs10_om1_run(shapes[i].name, shapes[i].body,
+                                             out, sizeof out);
+
+        if (collections < 0)
+            continue;           /*  reported  */
+        printf("  OM-1: the second runaway (%s) was told after %d "
+               "collections\n", shapes[i].name, collections);
+        expect(out, "==> (A B fine )",
+               "Bugs10 OM-1 both runaways told, and a process needing room "
+               "after both handlers is not");
+        ++st_test_checks;
+        if (collections > 15) {
+            ++st_test_failures;
+            printf("  FAIL Bugs10 OM-1: the second runaway (%s) was told "
+                   "after %d collections, want 15 or fewer\n",
+                   shapes[i].name, collections);
+        }
+    }
+
+    status = bugs8_om1_run("bugs10-om1-bystander.st",
+        "| keep res t0 n told |\n"
+        "keep := OrderedCollection new.\n"
+        "res := [[keep add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: #A].\n"
+        "Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "t0 := Time millisecondClockValue. n := 0. told := 0.\n"
+        "[Time millisecondClockValue - t0 < 3000] whileTrue: [\n"
+        "    [n := n + 1. ((1 to: 40) asOrderedCollection collect: "
+        "[:i | i * n]) asArray size printString]\n"
+        "        on: OutOfMemory do: [:e | told := told + 1. e return: 0]].\n"
+        "^{res. told. n > 0. keep size > 0}\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 OM-1: could not run the server for the "
+               "bystander\n");
+        return;
+    }
+    expect(out, "==> (A 0 true true )",
+           "Bugs10 OM-1 a process churning beside another's data, keeping "
+           "nothing, is not told");
+    expect(out, "3 + 4 ==> 7", "Bugs10 OM-1 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10459,6 +10591,7 @@ main(void)
     bugs10_interp4();
     bugs10_tests1();
     bugs10_tests2();
+    bugs10_om1();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

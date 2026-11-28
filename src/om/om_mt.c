@@ -1359,19 +1359,112 @@ reserve_held_here(void)
  *  had stored into a shared structure.  A record whose hash is not the
  *  process's is that dead one's, and is let go wherever it is found.
  */
+
+/*
+ *  And what a process keeps is judged over the collections it goes
+ *  through, not at one of them (Bugs10 OM-1).  `verified' against the
+ *  room left is the right test for a runaway that keeps most of what it
+ *  makes -- `b add: (Array new: 1)', told after 5 collections -- and the
+ *  wrong one for a runaway that does any work for each object it keeps.
+ *  Sorting, printing or copying before the add: makes hundreds of entries
+ *  that die for each one kept; beside a holder the table is full of the
+ *  holder's data, a collection frees only what the last round churned --
+ *  about 150 entries at ST_MAX_OBJECTS=1048576, whatever the ceiling --
+ *  and of those the runaway keeps a fraction of one: a String every four
+ *  collections for `((1 to: 40) asOrderedCollection collect: [...])
+ *  asArray size printString'.  `verified' climbed by that fraction a
+ *  collection, under a working set of its own that rose and fell by a
+ *  dozen, the room fell by the same fraction, and the two met when the
+ *  runaway had eaten half of what had been free: 355 whole-table
+ *  collections and 20 s in the audit, 321 to 350 here, 351 at a 4M
+ *  ceiling; 21, and 46 to 52, for two lighter bodies (`n printString',
+ *  and a Symbol made and printed).  At the default ceiling each of those
+ *  collections stops every worker for seconds.
+ *
+ *  A count cannot tell that runaway from a bystander in a handful of
+ *  collections: what it has kept by then is two or three objects, under a
+ *  working set that comes and goes by more.  When the objects were made
+ *  can.  What a bystander makes dies, in the collection after or the one
+ *  after that, and what a runaway keeps stays, and goes on arriving.  So
+ *  each entry is written down with the collection it was made after
+ *  (`born'), and each walk counts, of the objects the process has made
+ *  since its first refusal within the slack (`first_ask') that are alive
+ *  and are not contexts, those that have lived through KEPT_AGE
+ *  collections -- and counts them by the rounds they were made in, the
+ *  stretch between two collections, not one by one (`rounds').  Within
+ *  the slack, a process holding no lift is told once objects it made in
+ *  KEPT_ROUNDS different rounds since it first needed room there have each
+ *  outlived KEPT_AGE collections, if it is the one going round the loop
+ *  -- it asked for at least one in KEPT_SHARE of the collections since
+ *  that first refusal (`asks') -- (reserve_full_here).  The test above is
+ *  kept beside it: a runaway that keeps everything meets it first.
+ *
+ *  Why each part.  KEPT_AGE: what a process makes is alive when the walk
+ *  that finds it busy comes, and the transient bystanders Bugs09 OM-2 was
+ *  made to spare -- the process that needs room while a holder's runaway
+ *  outlives its handler by a collection, Bugs07 X-7's main process -- are
+ *  within the slack for one collection or two; three, from a first
+ *  refusal, is the least that passes them by.  Rounds, not a count: a
+ *  burst of objects made together -- a fork's Process and closure, a
+ *  Delay and its Semaphore -- is one round however many it holds, and a
+ *  runaway's String, and the next one a few collections later, are two.
+ *  A burst can straddle a collection, though, when the free chain runs
+ *  dry every hundred and fifty entries: Bugs10 OM-3's probe, a process
+ *  forking requests one at a time beside its own handled runaway's data,
+ *  made a request's closure in one round and its Process in the next,
+ *  held both while the request ran twelve collections, and was told at
+ *  its next fork, outside any handler -- ERR OutOfMemory in four runs of
+ *  five.  It asked for two of those collections; its request asked for
+ *  the rest.  The share: a runaway asks for nearly every collection there
+ *  is, since it is what empties the free chain, and a process that waits
+ *  while others work asks for few, whatever it holds for them.
+ *  Since its first refusal within the slack: what a process made before
+ *  the table was full for it is not what is filling it, and OM-2's
+ *  process -- told, and going on within the slack -- holds two objects
+ *  made between its tell and that refusal for the whole of its ten
+ *  seconds.  Not contexts: a process's frames are its stack, not what it
+ *  keeps -- a request forked within the slack holds its own for as long
+ *  as it runs, made at different rounds as it calls deeper -- and
+ *  RecursionDepthExceeded and the ceiling are what bound a stack.  What a
+ *  context's closures keep is not a context, and counts.
+ *
+ *  So the churning body is told after 8 or 9 collections (9 at a 4M
+ *  ceiling), the two lighter ones after 5 or 6, the shape the test used
+ *  after 5 as before, and a process that keeps nothing -- OM-2's loop,
+ *  the churning body with nothing kept -- is never told: nothing it makes
+ *  outlives three collections.  What
+ *  it costs is a process that holds objects of its own, made in different
+ *  rounds, across three collections within the slack and would have let
+ *  them go after: a loop collecting forty Strings while it makes 4,000
+ *  entries of work, beside a handler's data that stays, used to crawl
+ *  through each pass in about fifty collections and is told at each pass
+ *  now.  Nothing tells the two apart that soon -- that loop keeps more,
+ *  and sooner, than the runaway does -- and the runaway's hundreds of
+ *  collections were the fault.
+ */
+#define KEPT_AGE        3u
+#define KEPT_ROUNDS     2u
+#define KEPT_SHARE      2u
+
 typedef struct {
     st_oop      process;
     uint32_t    phash;          /*  its identity hash, as written down  */
     uint32_t   *idx;
     uint32_t   *hash;
+    uint32_t   *born;           /*  the collection each was made after  */
     uint32_t    n;              /*  written down  */
-    uint32_t    cap;            /*  room for, in idx and hash  */
+    uint32_t    cap;            /*  room for, in idx, hash and born  */
     uint32_t    verified;       /*  of them, reached by the last walk  */
+    uint32_t    first_ask;      /*  its first refusal within the slack  */
+    uint32_t    last_ask;       /*  its latest  */
+    uint32_t    asks;           /*  the collections it was refused after  */
+    uint32_t    rounds;         /*  see above (Bugs10 OM-1)  */
 } kept_record;
 
 static uint32_t         kept_limit;
 static kept_record      kept_records[KEPT_RECORDS];
 static uint32_t         ceiling_slack(uint32_t ceiling);
+static st_atomic_uint   collections_run;    /*  with the collector, below  */
 
 static void
 kept_clear(void)
@@ -1381,6 +1474,7 @@ kept_clear(void)
     for (i = 0; i < KEPT_RECORDS; ++i) {
         free(kept_records[i].idx);
         free(kept_records[i].hash);
+        free(kept_records[i].born);
     }
     memset(kept_records, 0, sizeof kept_records);
 }
@@ -1412,6 +1506,7 @@ kept_drop(kept_record *r)
 {
     free(r->idx);
     free(r->hash);
+    free(r->born);
     memset(r, 0, sizeof *r);
 }
 
@@ -1461,6 +1556,7 @@ note_kept(st_oop p)
             uint32_t    cap = r->cap ? r->cap * 2u : 256u;
             uint32_t   *idx;
             uint32_t   *hash;
+            uint32_t   *born;
 
             if (cap > kept_limit)
                 cap = kept_limit;
@@ -1470,12 +1566,21 @@ note_kept(st_oop p)
             hash = (uint32_t *) realloc(r->hash, cap * sizeof *hash);
             if (hash)
                 r->hash = hash;
-            if (idx && hash)
+            born = (uint32_t *) realloc(r->born, cap * sizeof *born);
+            if (born)
+                r->born = born;
+            if (idx && hash && born)
                 r->cap = cap;
         }
         if (r->n < r->cap) {
             r->idx[r->n]  = (uint32_t) (p >> 1);
             r->hash[r->n] = OM_head(p)->hash;
+            /*
+             *  No collection can come between the allocation and this:
+             *  the thread is a running worker, and a collection waits for
+             *  it to park (Bugs10 OM-1).
+             */
+            r->born[r->n] = (uint32_t) ST_load_relaxed(&collections_run);
             ++r->n;
         }
     }
@@ -1500,26 +1605,64 @@ kept_forget_locked(st_oop process)
     ST_mutex_lock(&kept_lock);
     r = kept_record_of(process, 0);
     if (r) {
-        r->n        = 0;
-        r->verified = 0;
+        r->n         = 0;
+        r->verified  = 0;
+        r->first_ask = 0;
+        r->last_ask  = 0;
+        r->asks      = 0;
+        r->rounds    = 0;
     }
     ST_mutex_unlock(&kept_lock);
 }
 
-/*  What the running process has kept, as of the last walk.  */
+/*
+ *  What the running process has kept, as of the last walk, and in how
+ *  many rounds what it has kept since its first refusal within the slack
+ *  was made -- or none, if it has asked for fewer than one in KEPT_SHARE
+ *  of the collections since (Bugs10 OM-1).  Asked only within the slack,
+ *  so the first time it is asked is that first refusal, and its number is
+ *  written down -- with a record made for it if it has none, so that what
+ *  it makes from here on is counted from here.  The collection that
+ *  refused it has just run, and what is made after it is born at its
+ *  number; a second refusal after the same collection is not counted
+ *  twice.
+ */
 static uint32_t
-kept_here(void)
+kept_here(uint32_t *rounds)
 {
     st_oop          process = reserve_current ? reserve_current() : ST_NIL;
     kept_record    *r;
     uint32_t        kept = 0;
 
+    *rounds = 0;
     ST_mutex_lock(&kept_lock);
-    r = kept_record_of(process, 0);
-    if (r)
+    if (ST_load_relaxed(&kept_on)
+     && (r = kept_record_of(process, 1)) != NULL) {
+        uint32_t    now = (uint32_t) ST_load_relaxed(&collections_run);
+
         kept = r->verified;
+        if (r->first_ask == 0) {
+            r->first_ask = now;
+            r->asks      = 0;
+        }
+        if (r->asks == 0 || r->last_ask != now) {
+            r->last_ask = now;
+            ++r->asks;
+        }
+        if ((uint64_t) r->asks * KEPT_SHARE
+                >= (uint64_t) (now - r->first_ask) + 1u)
+            *rounds = r->rounds;
+    }
     ST_mutex_unlock(&kept_lock);
     return kept;
+}
+
+/*  Whether `h' is a frame (Bugs10 OM-1: a stack is not what is kept).  */
+static int
+kept_is_context(const om_header *h)
+{
+    return h->class_oop == ST_CLASS_METHOD_CONTEXT
+        || h->class_oop == ST_CLASS_BLOCK_CONTEXT;
 }
 
 /*
@@ -1533,6 +1676,7 @@ kept_prune(void)
     uint32_t    i;
     uint32_t    j;
     uint32_t    k;
+    uint32_t    now = (uint32_t) ST_load_relaxed(&collections_run);
 
     if (!ST_load_relaxed(&kept_on))
         return;
@@ -1549,20 +1693,39 @@ kept_prune(void)
             kept_drop(r);
             continue;
         }
-        for (j = k = 0; j < r->n; ++j) {
-            om_header  *h;
+        /*
+         *  The rounds: entries are written down in the order they are
+         *  made, so `born' only rises along the record, and a round is a
+         *  run of equal births (Bugs10 OM-1, see KEPT_AGE).
+         */
+        {
+            uint32_t    rounds = 0;
+            uint32_t    last   = 0;
 
-            if (!was_marked((st_oop) r->idx[j] << 1))
-                continue;
-            h = OM_table_get(r->idx[j]);
-            if (!h || h->hash != r->hash[j])
-                continue;
-            r->idx[k]  = r->idx[j];
-            r->hash[k] = r->hash[j];
-            ++k;
+            for (j = k = 0; j < r->n; ++j) {
+                om_header  *h;
+
+                if (!was_marked((st_oop) r->idx[j] << 1))
+                    continue;
+                h = OM_table_get(r->idx[j]);
+                if (!h || h->hash != r->hash[j])
+                    continue;
+                r->idx[k]  = r->idx[j];
+                r->hash[k] = r->hash[j];
+                r->born[k] = r->born[j];
+                if (r->first_ask != 0 && r->born[k] >= r->first_ask
+                 && now - r->born[k] >= KEPT_AGE
+                 && (rounds == 0 || r->born[k] != last)
+                 && !kept_is_context(h)) {
+                    ++rounds;
+                    last = r->born[k];
+                }
+                ++k;
+            }
+            r->n        = k;
+            r->verified = k;
+            r->rounds   = rounds;
         }
-        r->n        = k;
-        r->verified = k;
     }
     ST_mutex_unlock(&kept_lock);
 }
@@ -1866,7 +2029,13 @@ ceiling_slack(uint32_t ceiling)
  *  entries happen to be (Bugs08 OM-1); or it is within ceiling_slack of
  *  it and this process has itself kept, since the reserve was raised, at
  *  least as much as is left, and at least KEPT_FLOOR entries (Bugs09
- *  OM-2).  Under the table lock, after a collection.
+ *  OM-2), or has kept, since it was first refused there, objects made in
+ *  KEPT_ROUNDS different rounds that have each outlived KEPT_AGE
+ *  collections, and asked for at least one in KEPT_SHARE of the
+ *  collections since (Bugs10 OM-1: the runaway that works for what it
+ *  keeps keeps too little at a time for the first test to meet it, and
+ *  met it after hundreds of collections; see KEPT_AGE).  Under the table
+ *  lock, after a collection.
  *
  *  The slack alone was tried first, as ceiling_full_here takes it before
  *  any lift: a second process running away while the first sat in its
@@ -1883,13 +2052,16 @@ ceiling_slack(uint32_t ceiling)
  *  allocations die -- what a timing pass or a reply to the holder keeps
  *  is a few dozen entries, under the floor.  A bystander that does keep
  *  that much is filling the table beside the holder, and is told, as it
- *  would be at the ceiling.
+ *  would be at the ceiling.  And what a runaway keeps outlives the
+ *  collections that a bystander's allocations die in, which is the
+ *  second test.
  */
 static int
 reserve_full_here(void)
 {
     uint32_t    room;
     uint32_t    kept;
+    uint32_t    rounds;
 
     if (!reserve_raised || reserve_held_here())
         return 0;
@@ -1898,8 +2070,8 @@ reserve_full_here(void)
     room = reserve_ceiling - live_objects;
     if (room > ceiling_slack(reserve_ceiling))
         return 0;
-    kept = kept_here();
-    return kept >= KEPT_FLOOR && kept >= room;
+    kept = kept_here(&rounds);
+    return (kept >= KEPT_FLOOR && kept >= room) || rounds >= KEPT_ROUNDS;
 }
 
 /*

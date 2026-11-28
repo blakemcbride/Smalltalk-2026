@@ -507,6 +507,44 @@ bottom of the block `newProcess` made -- ends that process when its report
 returns rather than letting the block return off the bottom of its stack, which
 stopped the worker and with it the pool.
 
+Near the ceiling is a slack of a 1,024th of it, never under 1,024 entries. The
+first process whose collection leaves less free than that is told at once,
+rather than after the twenty collections that each gave back what its own churn
+had used (Bugs08 OM-16). Once a lift is held, a process holding none is told
+within the slack only for what it has kept itself: the bystanders that need a
+handful of entries while a holder's handler finishes -- the Delay timing
+process, the process waiting to let the holder go -- were told as well when the
+slack alone was the test, so each object made while the reserve is raised is
+written down against its process, each collection strikes out what its walk did
+not reach, and a process that has kept at least as much as is left, and at least
+64 entries, is told (Bugs09 OM-2). That count meets a runaway that keeps most of
+what it makes after five collections, and one that works for each object it
+keeps -- prints it, copies it, sorts it first -- after hundreds: beside the
+holder a collection gives back only the hundred or so entries the last round
+churned, the runaway keeps a fraction of one of them, and the count climbs by
+that fraction under a working set that rises and falls by a dozen: 321 to 350
+whole-table collections for `(... collect: ...) asArray size printString` at
+`ST_MAX_OBJECTS=1048576`, 351 at four times that; each stops every worker. So
+what a process keeps is judged by when it was made as well (Bugs10 OM-1): each
+entry is written down with the collection it was made after, and a process
+holding no lift within the slack is told once objects it has made since it was
+first refused there -- not contexts, which are its stack -- in two different
+rounds between collections have each lived through three collections, if it
+asked for at least half the collections since. A runaway empties the free chain
+itself and asks for nearly all of them; a process that forks requests one at a
+time and waits for each holds a request's closure and Process -- made either
+side of a collection, when one comes every hundred and fifty entries -- while
+asking for almost none, and without the share Bugs10 OM-3's probe was told so
+outside any handler in four runs of five. Those bodies are told after 5 to 9
+collections. A bystander's objects die within a
+collection or two, and it is not told; a burst made at once is one round. The
+price is a process that holds objects of its own, made in different rounds,
+across three collections while another's data holds the table there and would
+have let them go after -- a loop collecting forty Strings over a few thousand
+entries of work: it is told at each pass, where it crawled through each in
+about fifty collections. Nothing tells the two apart that soon; that loop keeps
+more, and sooner, than the runaway does.
+
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000
 frames down and caught at the top takes 82 ms, and a million frames down 853 ms.
