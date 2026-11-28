@@ -339,18 +339,38 @@ Monitor >> waitForChangeWithin: milliseconds [
 	 this waiter's, and resumed, this answers which it was.  And the
 	 handler's take-back is not cut short by a second exception, as in
 	 waitForChange (Bugs10 KERNB-2).  And the monitor is given up inside
-	 the guarded region, as in waitForChange (Bugs10 SIDE-3)."
+	 the guarded region, as in waitForChange (Bugs10 SIDE-3).
+
+	 The timer is scheduled before the monitor is given up, outside the
+	 guard, and retired after it, never inside (Bugs10 SIDE-4).  Both
+	 take Delay's AccessProtect, a Semaphore, which nobody takes twice,
+	 and an exception is handled before anything unwinds: an error the
+	 VM raised inside the section -- RecursionDepthExceeded at a send in
+	 schedule's armTimer, 1962 of 1920 to 2010 under a ceiling of 2000 --
+	 reached the guard's handler with AccessProtect still this process's,
+	 and the handler's `timer retire' waited on it for good, with every
+	 Delay in the image behind it: every process blocked.  And the
+	 handler takes the mutex, which a process inside the monitor may hold
+	 while it waits for AccessProtect in a Delay of its own, so a handler
+	 run holding AccessProtect would deadlock with that process as well;
+	 nothing in the guarded region takes it now.  Scheduled first, an
+	 error in schedule is raised holding the monitor and goes to the
+	 caller's handler, as an error in any send inside critical: does, and
+	 the ifCurtailed: retires what was scheduled once the section has
+	 unwound and AccessProtect is given back.  The timer may fire before
+	 the wait, which finds the signal and returns as from a timeout; and
+	 it may fire while a waiter a signal woke queues for the mutex, a
+	 wakeup on a Semaphore nobody waits on again."
 	back := abandoned := woken := false.
-	[waiters addLast: mine.
+	[timer schedule.
+	 waiters addLast: mine.
 	 savedDepth := depth.
 	 [depth := 0.
 	  owner := nil.
 	  mutex release.
 	  me stopIfDeferred.
-	  timer schedule.
 	  mine wait.
 	  woken := true.
-	  timer retire.
 	  mutex acquire.
 	  owner := me.
 	  depth := savedDepth.
@@ -359,7 +379,6 @@ Monitor >> waitForChangeWithin: milliseconds [
 		do: [:e |
 			back ifFalse: [
 				self takeBack: [
-					timer retire.
 					woken ifFalse: [
 						self abandonWait: mine of: me.
 						abandoned := true].

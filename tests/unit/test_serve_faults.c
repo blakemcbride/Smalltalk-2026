@@ -9744,6 +9744,88 @@ bugs10_side6(void)
 }
 
 /*
+ *  Bugs10 SIDE-4: Monitor>>waitForChangeWithin: scheduled its timer, and
+ *  retired it in the handler's take-back, inside the on: Exception do:
+ *  that guards the wait.  schedule and retire hold Delay's AccessProtect,
+ *  a Semaphore, and a handler runs before anything unwinds, so an error
+ *  the VM raised inside schedule's section -- RecursionDepthExceeded at a
+ *  send in armTimer -- reached the guard's handler with AccessProtect
+ *  still this process's, and `timer retire' there waited on it for good,
+ *  every Delay in the image with it.  waitForChangeWithin: at the bottom
+ *  of a recursion inside critical: at 91 depths around a ceiling of 2000,
+ *  each trial asking inside the section that the monitor is this
+ *  process's at depth 1 and afterwards that it is free.  Here, not in
+ *  test_image, because what it did was stop the image: before, `every
+ *  process is blocked' at depth 1962 (on 1.2 as on the SIDE-3 build).
+ *  The told and untold counts say the depths straddle the ceiling.
+ */
+static void
+bugs10_side4(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs10-side4.st");
+    char        batch[1024];
+    char        command[2048];
+    int         status;
+
+    if (write_file(probe,
+        "| rec m held free bad deep ok r |\n"
+        "rec := nil.\n"
+        "rec := [:i :blk | i = 0 ifTrue: [blk value]\n"
+        "  ifFalse: [rec value: i - 1 value: blk]].\n"
+        "free := [:mon | (mon instVarAt: 3) isNil and: [(mon instVarAt: 4) = 0\n"
+        "  and: [(mon instVarAt: 1) isHeld not\n"
+        "  and: [(((mon instVarAt: 1) instVarAt: 1) instVarAt: 3) = 1\n"
+        "  and: [(mon instVarAt: 2) isEmpty]]]]].\n"
+        "bad := OrderedCollection new. deep := 0. ok := 0.\n"
+        "1920 to: 2010 do: [:d |\n"
+        "  m := Monitor new. held := nil.\n"
+        "  m critical: [\n"
+        "    r := [rec value: d value: [m waitForChangeWithin: 1]. #ok]\n"
+        "      on: RecursionDepthExceeded do: [:e | e return: #deep].\n"
+        "    held := m isHeldByActiveProcess\n"
+        "      and: [(m instVarAt: 1) owner == Processor activeProcess\n"
+        "      and: [(m instVarAt: 4) = 1]]].\n"
+        "  r == #deep ifTrue: [deep := deep + 1] ifFalse: [ok := ok + 1].\n"
+        "  (held and: [free value: m]) ifFalse: [bad add: d]].\n"
+        "(Delay forMilliseconds: 5) wait.\n"
+        "^{bad asArray. deep > 0. ok > 0} printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-4: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n3 + 4\n", probe);
+    if (write_file(BATCH, batch) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-4: could not write the batch\n");
+        unlink(probe);
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_MAX_CALL_DEPTH=2000 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-4: could not run the server\n");
+    } else {
+        expect(out, "==> '(() true true )'",
+               "Bugs10 SIDE-4 an error inside the timer's schedule does not "
+               "reach the waiter's handler holding AccessProtect");
+        expect_absent(out, "every process is blocked",
+                      "Bugs10 SIDE-4 the image did not stop");
+        expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-4 the pool carried on");
+    }
+    unlink(probe);
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10723,6 +10805,7 @@ main(void)
     bugs10_om1();
     bugs10_symbols_lock();
     bugs10_side6();
+    bugs10_side4();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

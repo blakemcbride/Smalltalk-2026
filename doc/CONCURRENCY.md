@@ -816,7 +816,13 @@ monitor go inside the region its handler guards, so an error the VM raises
 at any send there -- `OutOfMemory`, `RecursionDepthExceeded` -- is raised
 with the monitor taken back. Given up before the guard was entered, such an
 error at the closures or the `on:do:` between reached a handler inside the
-section with nothing held. The wait is the whole of it, the take-back included (Bugs10
+section with nothing held. And nothing in that region takes Delay's
+`AccessProtect` (Bugs10 SIDE-4): `waitForChangeWithin:` schedules its timer
+before it lets the monitor go and retires it after it has the monitor back.
+A handler runs before anything unwinds, and an error raised inside
+`schedule`'s section reached the waiter's handler with `AccessProtect`
+still held, whose `timer retire` waited on it for good, every Delay in the
+image behind it. The wait is the whole of it, the take-back included (Bugs10
 KERNB-3): a waiter a `signalAll` has woken waits for the lock for as long
 as the signaller stays inside, and an exception that lands then is
 raised once the waiter has the monitor back. Only the wait for the wakeup

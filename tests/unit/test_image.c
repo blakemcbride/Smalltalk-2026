@@ -4883,8 +4883,12 @@ test_browsing(void)
      *  3711460 -> 3713156 with Bugs10 SIDE-3: Monitor>>waitForChange and
      *  waitForChangeWithin: giving the monitor up inside the region their
      *  on: Exception do: guards, and the comments that say why.
+     *
+     *  3713156 -> 3714475 with Bugs10 SIDE-4: waitForChangeWithin:
+     *  scheduling its timer before the guard and retiring it only after,
+     *  and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3713156);
+    check_integer("(SourceFiles at: 1) contents size", 3714475);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
