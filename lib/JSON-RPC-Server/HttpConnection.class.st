@@ -44,14 +44,27 @@ HttpConnection >> served [
 ]
 
 { #category : 'running' }
-HttpConnection >> run [
-	"Serve requests until the client stops sending them or something fails.
+HttpConnection >> serveRequests [
+	"Serve requests until the client stops sending them or something
+	 fails.  What this connection's process runs, inside an ensure: of
+	 closeOut that HttpServer>>serve: makes before the process exists.
 
 	 The close-out is an ensure:, so that a connection whose process is
 	 ended some other way still gives back its place in the server's two
 	 counts: one left behind in the requests in flight would hold a
-	 stopping server for its whole grace (Bugs07 NET-5)."
-	[[[[self serveOne] whileTrue: []]
+	 stopping server for its whole grace (Bugs07 NET-5).  And it is made
+	 by the server, not here (Bugs10 SIDE-8): this was `run', `[...]
+	 ensure: [...]' in the body of `[connection run] fork', and the
+	 process made its block's activation, run's, the two closures of
+	 run's ensure: and the ensure: frame itself before it was inside it.
+	 An OutOfMemory told at any of them -- the first five allocations a
+	 connection's process makes -- was raised with no ensure: in sight,
+	 reported, and the process ended with its place in the server's count
+	 of connections never given back and its socket never closed.
+	 maxConnections such ends and every connection after them was
+	 answered 503.  See BlockClosure>>newProcessEnsuring:, and serve:,
+	 which had a window of its own."
+	[[[self serveOne] whileTrue: []]
 		on: TimedOut
 		do: [:e | nil]]			"the keep-alive wait ran out: the ordinary end of a connection"
 		on: Error
@@ -59,11 +72,17 @@ HttpConnection >> run [
 			"A peer that went away is the other ordinary end; anything else
 			 is worth a line."
 			e class == NetError
-				ifFalse: [server log: 'connection: ', e class name, ': ', e messageText]]]
-		ensure: [
-			[stream close] on: Error do: [:e | nil].
-			self beIdle.
-			server connectionClosed: self]
+				ifFalse: [server log: 'connection: ', e class name, ': ', e messageText]]
+]
+
+{ #category : 'running' }
+HttpConnection >> closeOut [
+	"This connection's last act, however its process ends: close the
+	 stream and give back its places in the server's counts.  The unwind
+	 block of the ensure: its process is born inside (see serveRequests)."
+	[stream close] on: Error do: [:e | nil].
+	self beIdle.
+	server connectionClosed: self
 ]
 
 { #category : 'private' }

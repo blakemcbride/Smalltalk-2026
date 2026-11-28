@@ -10127,6 +10127,136 @@ bugs10_side11_refusal(void)
 }
 
 /*
+ *  Bugs10 SIDE-8, the pool: RestConnectionPool>>acquire drew a connection
+ *  from its queue and only then sent closedMark, critical: and lent add:,
+ *  with nothing to put it back, so an OutOfMemory told at any of them took
+ *  the connection out of the pool for good -- in no queue, in no lent set,
+ *  and not in the caller's hands.  SIDE-5's sweep: the table filled to
+ *  within 600 entries of where a first run was told, and each of forty
+ *  trials keeps one entry more than the last and then acquires from a
+ *  pool of two stand-in connections and gives each back, in an unwind
+ *  block so that the probe's own giving back is not cut short, keeping an
+ *  Array a turn.  After each, the two must be in the queue or lent.
+ *  Before: 8 of the 40 trials lost one, `(40 (0 2 7 18 33 35 36 37 ) )'.
+ */
+static void
+bugs10_side8_pool(void)
+{
+    static char out[1048576];   /*  the collector's log of forty trials  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side8-pool.st",
+        "| keep extra pads n0 bad told pool q |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. pads := Array new: 100.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 39 do: [:pad |\n"
+        "  pads at: pad + 1 put: (Array new: 1).\n"
+        "  pool := RestConnectionPool on: 'none' size: 2.\n"
+        "  q := pool instVarAt: 2. q nextPut: 'c1' copy; nextPut: 'c2' copy.\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [ | i c | i := 0.\n"
+        "    [c := pool acquire.\n"
+        "     [] ensure: [(pool instVarAt: 6) remove: c. q nextPut: c].\n"
+        "     extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1. e return: nil].\n"
+        "  extra := nil.\n"
+        "  pool available + pool lentCount ~= 2 ifTrue: [bad add: pad]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{told. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-8 pool: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (40 () )",
+           "Bugs10 SIDE-8 an acquire told OutOfMemory leaves the pool's "
+           "connections in it");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-8 pool: the pool carried on");
+}
+
+/*
+ *  Bugs10 SIDE-8, the server's count: HttpServer>>serve: counted a
+ *  connection and then made its HttpConnection, made it known and forked
+ *  its process, and that process made five objects before its ensure:
+ *  existed -- with nothing at any of them to give the place back.  Each
+ *  of twenty trials makes forty accepted sockets, fills the table until
+ *  it is told, lets go of sixty entries and one more per trial, and serves
+ *  the sockets one after another on a server that is not running, keeping
+ *  an Array a turn: each connection's process closes its socket at once
+ *  and gives its place back.  After each, the count must be 0 and live
+ *  empty.  Before: 16 of the 20 trials left the count at 1, and the run
+ *  took 28 s where it takes 10 (forty trials took more than the minute
+ *  the server is given, with the collector's log on and the machine
+ *  busy).  The OutOfMemory reports and the `http: connection:' lines
+ *  are the tellings landing in the connections' processes, which now
+ *  end once their close-out has run.
+ */
+static void
+bugs10_side8_serve(void)
+{
+    static char out[1048576];   /*  twenty trials' reports  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side8-serve.st",
+        "| keep extra more n0 bad told ls srv clients servers |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0.\n"
+        "ls := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 128.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 3000 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 19 do: [:pad | | j |\n"
+        "  srv := HttpServer new.\n"
+        "  clients := Array new: 40. servers := Array new: 40.\n"
+        "  1 to: 40 do: [:k |\n"
+        "    clients at: k put: (Socket connectTo: '127.0.0.1' port: ls "
+        "localPort).\n"
+        "    servers at: k put: ls accept].\n"
+        "  extra := Array new: 4000. more := Array new: 4000. j := 0.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [[extra at: (j := j + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "  j - 60 - pad to: j do: [:k | extra at: k put: nil].\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [ | i | i := 0.\n"
+        "    [i < 40] whileTrue: [srv serve: (servers at: i + 1).\n"
+        "     more at: (i := i + 1) put: (Array new: 1)]]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1. e return: nil].\n"
+        "  extra := more := nil.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  (Delay forMilliseconds: 100) wait.\n"
+        "  clients do: [:c | [c close] on: Error do: [:e | nil]].\n"
+        "  servers do: [:c | [c close] on: Error do: [:e | nil]].\n"
+        "  (Delay forMilliseconds: 100) wait.\n"
+        "  ((srv instVarAt: 14) ~= 0 or: [(srv instVarAt: 19) notEmpty])\n"
+        "    ifTrue: [bad add: pad]].\n"
+        "ls close.\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{told > 15. bad asArray}\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-8 serve: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (true () )",
+           "Bugs10 SIDE-8 a connection told OutOfMemory gives its place in "
+           "the server's count back");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-8 serve: the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11111,6 +11241,8 @@ main(void)
     bugs10_side10();
     bugs10_side11();
     bugs10_side11_refusal();
+    bugs10_side8_pool();
+    bugs10_side8_serve();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

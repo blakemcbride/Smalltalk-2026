@@ -135,10 +135,19 @@ Error >> unhandledErrorDefaultAction [
 { #category : 'private' }
 Error >> isOnForkedProcess [
 	"Whether the stack this runs on is a forked process's: one whose
-	 bottom frame is the context newProcess (or newProcessWith:) wraps
-	 the block in, the one that ends the process when the block is done.
-	 A doIt, a doctest, the startup expression and a test harness's bare
-	 context all bottom out elsewhere."
+	 bottom frame is the context newProcess (or newProcessWith:, or
+	 newProcessEnsuring:) wraps the block in, the one that ends the
+	 process when the block is done.  A doIt, a doctest, the startup
+	 expression and a test harness's bare context all bottom out
+	 elsewhere.
+
+	 newProcessEnsuring: is a wrapper like the other two (Bugs10 SIDE-8):
+	 not counted one, its processes -- HttpServer's connections -- were
+	 taken for top-level evaluators, and one that raised and was not
+	 handled ran its unwind blocks, the connection's close-out among
+	 them, and then carried on from the failed send without them, Bugs6
+	 SCHED-8's fault: `nil on:do:' and `nil is not a Boolean' from
+	 connections whose places had already been given back."
 	| ctx bottom wrappers |
 	ctx := thisContext.
 	[ctx isNil] whileFalse: [bottom := ctx. ctx := ctx sender].
@@ -149,7 +158,7 @@ Error >> isOnForkedProcess [
 	 doesNotUnderstand of its own would come straight back here."
 	wrappers := OrderedCollection new.
 	(Array with: BlockClosure with: BlockContext) do: [:class |
-		#(#newProcess #newProcessWith:) do: [:each |
+		#(#newProcess #newProcessWith: #newProcessEnsuring:) do: [:each |
 			(class includesSelector: each)
 				ifTrue: [wrappers add: (class compiledMethodAt: each)]]].
 	^bottom notNil and: [bottom method notNil and: [wrappers includes: bottom method]]

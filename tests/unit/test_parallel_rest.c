@@ -413,7 +413,7 @@ request_release_loop(void *unused)
  *  sent it waits in recv() for ever.  The fast build loses that race almost
  *  never; under ThreadSanitizer, fifty times slower, it lost it and sat
  *  for fifty minutes.  Every client's last request says Connection: close,
- *  and HttpConnection>>run reports a connection closed only after its
+ *  and HttpConnection>>closeOut reports a connection closed only after its
  *  socket is, so a connection count of zero after the full request count
  *  means every reply has been written.
  */

@@ -257,7 +257,11 @@ when a request hands it back is closed and replaced; when the replacement
 cannot be opened, the pool keeps a place for it that the next `acquire`
 fills, so the pool never shrinks; and an `acquire` that has waited
 `waitSeconds` (thirty) is refused with a `RestLogError` rather than left
-waiting for ever. `stop` closes the listener and every kept-alive connection
+waiting for ever. What an `acquire` draws from the queue goes back to it on
+every way out but the one that hands it to the request, an `OutOfMemory`
+raised at any send between the two included (Bugs10 SIDE-8): drawn and then lost there, a connection was in no queue
+and no request, and at the pool's size of them every request waited its
+thirty seconds and was refused. `stop` closes the listener and every kept-alive connection
 waiting for its next request or still reading one (a request that begins
 after the stop is not read, and one not yet read whole is not handled; one
 in flight is answered with `Connection: close`), waits up to ten
@@ -380,7 +384,9 @@ start, would not leave room for the rest; and a connection the process has no
 descriptor for is answered 503 too, by a descriptor kept spare for it
 (`requestSeconds`, `writeSeconds` and `maxConnections` in `server.json`
 change the three; a `maxConnections` past the descriptor limit is logged at
-start). A multipart boundary is 1 to 70 characters
+start). A connection's place in that count is given back however its
+process ends, and however the accept that counted it ends before that
+process runs (Bugs10 SIDE-8). A multipart boundary is 1 to 70 characters
 (RFC 2046) and a body has at most 10,000 parts, each refused with 400 past
 its limit, and the search for the boundary is linear in the body — it was
 body × boundary, scanned before authentication, until Bugs6 NET-1. Kiss's

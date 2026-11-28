@@ -143,20 +143,88 @@ RestConnectionPool >> acquire [
 	 filled here, so a database that was unreachable when a connection
 	 broke is tried again by the next request, not never.  A closed pool
 	 refuses, and a connection taken as it closed is closed rather than
-	 handed out: see the class comment."
-	| taken connection handedOut |
-	taken := queue nextWithin: (waitSeconds * 1000) rounded ifNone: [
-		^RestLogError new signal: 'every database connection was busy for ',
-			waitSeconds printString, ' seconds'].
-	taken == self closedMark ifTrue: [
-		"Back for whoever waits next, who is refused the same way."
-		queue nextPut: taken.
-		^self refuseClosed].
-	connection := taken == self ifTrue: [self reopen] ifFalse: [taken].
-	handedOut := lock critical: [closed ifFalse: [lent add: connection]. closed not].
-	handedOut ifTrue: [^connection].
-	self close: connection.
-	^self refuseClosed
+	 handed out: see the class comment.
+
+	 What is drawn from the queue goes back on every way out but the one
+	 that hands it out (Bugs10 SIDE-8).  Between the draw and the lend
+	 were a send of closedMark, the reopen of a place, the closure and
+	 send of lock critical: and lent add:, which grows the set, and an
+	 OutOfMemory the VM told at any of them took the connection out of
+	 the pool for good: in no queue, in no lent set, and not in the
+	 caller's hands, so its ensure: (RestServer>>withConnectionDo:) had
+	 nothing to give back.  (A RecursionDepthExceeded does not reach the
+	 window: the wait in the queue goes deeper than anything after it,
+	 and a sweep of depths around the ceiling lost nothing.)  Under a
+	 sweep that fills the table and then acquires and gives back in a
+	 loop, 8 of 40 trials lost one of the pool's two connections, and at
+	 poolSize such losses every request waited waitSeconds and was
+	 refused.  So the draw is made inside an ifCurtailed:, held says what
+	 the pool is owed, and the unwind block gives it back (giveBack:)
+	 unless the lend has cleared it.  A refusal gives back what it drew
+	 before the error goes out -- a place or the closed mark, as before,
+	 so that an asker waiting behind this one is woken now and not once
+	 the error has been handled -- and does it inside an unwind block of
+	 its own, which the VM does not tell OutOfMemory or refuse at the
+	 depth ceiling (Bugs10 SIDE-1), clearing held there first: an error
+	 that lands before that block exists leaves held for the
+	 ifCurtailed:, and one inside giveBack: itself loses the place rather
+	 than putting it in the queue twice, where two askers would be lent
+	 the one connection.  An ifCurtailed: and not an ensure:, because the
+	 lend is the path every request takes and an ensure:'s normal path
+	 runs its block through runUnwindBlock: 20,000 acquires and releases
+	 over SQLite took 7% longer through one.  After the lend, held is nil
+	 and nothing but stores and a return stand between the connection and
+	 the caller: refusal is asked with ==, not isNil, which would be a
+	 send."
+	| held reason refusal connection |
+	[held := queue nextWithin: (waitSeconds * 1000) rounded ifNone: [nil].
+	 held == nil
+		ifTrue: [
+			refusal := 'every database connection was busy for ',
+				waitSeconds printString, ' seconds']
+		ifFalse: [
+			held == self closedMark
+				ifTrue: [
+					"Back for whoever waits next, who is refused the same
+					 way: giveBack: puts it in the queue."
+					refusal := self closedMessage]
+				ifFalse: [
+					held == self ifTrue: [
+						"A place: a connection to be opened for it.  When it
+						 cannot be, the place goes back, so the pool is not
+						 smaller for a database that is still down."
+						held := [DbConnection open: connectionString]
+							on: Error
+							do: [:e | reason := e messageText. e return: self].
+						held == self ifTrue: [
+							refusal := 'cannot open a database connection: ',
+								(reason ifNil: [''])]].
+					refusal == nil ifTrue: [
+						(lock critical: [closed ifFalse: [lent add: held]. closed == false])
+							ifTrue: [connection := held. held := nil]
+							ifFalse: [refusal := self closedMessage]]]].
+	 refusal == nil ifFalse: [held == nil ifFalse: [
+		[] ensure: [ | owed | owed := held. held := nil. self giveBack: owed]]]]
+		ifCurtailed: [held == nil ifFalse: [self giveBack: held]].
+	refusal == nil ifFalse: [^RestLogError new signal: refusal].
+	^connection
+]
+
+{ #category : 'private' }
+RestConnectionPool >> giveBack: aConnectionOrMark [
+	"What acquire drew from the queue and is not handing out, back where
+	 it belongs: the closed mark into the queue for the next asker; a
+	 place, or a connection, into it unless the pool is closed, and out
+	 of lent if the lend was made; and a connection the closed pool does
+	 not take, closed -- as release: and putBack: decide it.  Sent from
+	 acquire's unwind block (Bugs10 SIDE-8)."
+	| kept |
+	aConnectionOrMark == self closedMark ifTrue: [^queue nextPut: aConnectionOrMark].
+	kept := lock critical: [
+		lent remove: aConnectionOrMark ifAbsent: [nil].
+		closed ifFalse: [queue nextPut: aConnectionOrMark].
+		closed == false].
+	(kept or: [aConnectionOrMark == self]) ifFalse: [self close: aConnectionOrMark]
 ]
 
 { #category : 'using' }
@@ -199,18 +267,6 @@ RestConnectionPool >> replace: aConnection [
 ]
 
 { #category : 'private' }
-RestConnectionPool >> reopen [
-	"A connection for a place drawn from the queue.  When it cannot be
-	 opened the place goes back before the error goes out, so the pool is
-	 not smaller for a database that is still down."
-	^[DbConnection open: connectionString]
-		on: Error
-		do: [:e |
-			self putBack: self.
-			RestLogError new signal: 'cannot open a database connection: ', e messageText]
-]
-
-{ #category : 'private' }
 RestConnectionPool >> putBack: aConnectionOrPlace [
 	"Into the queue for the next acquire, unless the pool is closed.
 	 Answer whether it went in."
@@ -230,6 +286,7 @@ RestConnectionPool >> closedMark [
 ]
 
 { #category : 'private' }
-RestConnectionPool >> refuseClosed [
-	^RestLogError new signal: 'the server has stopped: its database connections are closed'
+RestConnectionPool >> closedMessage [
+	"What an acquire from a closed pool is refused with."
+	^'the server has stopped: its database connections are closed'
 ]

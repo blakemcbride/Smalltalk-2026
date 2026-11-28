@@ -932,17 +932,40 @@ SystemDictionary >> condenseChanges [
 	 The note that `an interruption anywhere leaves either the old changes
 	 file or the new one' was true of the files and not of the methods.
 	 moveChangesInto:thenDo: now puts every pointer it moved back, and
-	 the `.condensing' file is let go without being written and removed."
+	 the `.condensing' file is let go without being written and removed.
 
-	| old temp name stamps id abandon |
+	 And the switch to the new file is the last act of the region whose
+	 undo puts the pointers back (Bugs10 SIDE-8).  moveChangesInto:
+	 returned with every method renumbered into the new file, and then
+	 `temp readOnly.  old close.  SourceFiles at: 2 put: temp' ran outside
+	 it: an error in either send -- a close the system refuses raises
+	 (Bugs08 FILES-9), a flush of the old file's last page onto a full
+	 disk raises, and an OutOfMemory or RecursionDepthExceeded the VM
+	 raised at either does too -- left every method pointing into the new
+	 file while the image read the old one, FILES-3's fault after the
+	 copy had finished: with the old file's close refused, 400 of 400
+	 methods read other text.  So the finishing block closes the new
+	 file, opens it for reading and switches SourceFiles, a store that
+	 raises nothing, last; until that store anything that raises puts
+	 every pointer back.  The old file is closed after it, and a close
+	 that fails then is ignored: everything the old file held, a page it
+	 had not yet written included, was read through its stream into the
+	 new one, which is now the changes file.  And the rename's
+	 bookkeeping -- the File told its new name, the stamp that says which
+	 condense wrote the file -- is made in an unwind block once the rename
+	 has been done, where the VM raises none of its own errors: cut off
+	 between the two, the file on the disk was the new one while the
+	 stamp named the old, and a start of an image saved then put `.old'
+	 back in its place under methods renumbered into the new one."
+
+	| old temp name stamps id abandon renamed |
 	"Under the source-file lock throughout: a compile writing to the old
 	 file while this copies it would be lost with it (Bugs5 FILES-2)."
 	LibraryLocks holdingSources: [
 		old := SourceFiles at: 2.
 		(old isKindOf: FileStream) ifFalse: [
 			temp := ReadWriteStream on: (String new: 4096).
-			self moveChangesInto: temp thenDo: [] ifCurtailed: [].
-			SourceFiles at: 2 put: temp.
+			self moveChangesInto: temp thenDo: [SourceFiles at: 2 put: temp] ifCurtailed: [].
 			^self].
 		name := old file fileName.
 		stamps := self changesFileStamps.
@@ -956,16 +979,22 @@ SystemDictionary >> condenseChanges [
 				on: Error do: [:e | e return: nil]].
 		[temp nextChunkPut: '''----CONDENSED ' , id , '----'''; cr; cr.
 		 temp timeStamp] ifCurtailed: abandon.
-		self moveChangesInto: temp thenDo: [temp close] ifCurtailed: abandon.
-		temp readOnly.
-		old close.
-		SourceFiles at: 2 put: temp.
-		(Disk doPrimitive: 7 arg1: name arg2: temp file) == true
-			ifFalse: [^self error: 'cannot put ' , temp file fileName ,
-				' in the place of ' , name , ', '
-				, (temp file errorString: temp file lastError)].
-		temp file fileName: name.
-		stamps at: 1 put: id]
+		self
+			moveChangesInto: temp
+			thenDo: [
+				temp close.
+				temp readOnly.
+				SourceFiles at: 2 put: temp]
+			ifCurtailed: abandon.
+		[old close] on: Error do: [:e | e return: nil].
+		renamed := false.
+		[renamed := (Disk doPrimitive: 7 arg1: name arg2: temp file) == true]
+			ensure: [renamed ifTrue: [
+				temp file fileName: name.
+				stamps at: 1 put: id]].
+		renamed ifFalse: [^self error: 'cannot put ' , temp file fileName ,
+			' in the place of ' , name , ', '
+			, (temp file errorString: temp file lastError)]]
 ]
 
 { #category : '*System' }

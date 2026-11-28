@@ -465,33 +465,62 @@ HttpServer >> serve: aSocket [
 	 Over maxConnections, or over the process's descriptors, it is
 	 answered 503 and closed here, before a process is forked for it: the
 	 reply is a few dozen bytes into a socket nothing has been written to,
-	 so it does not wait, and the write timeout is there in case it would."
-	| admitted connection stopped |
-	"A connection the VM could accept only in its spare descriptor's room
-	 is answered the same way: the process has no descriptor left for the
-	 work, and the close gives the spare back (Bugs07 NET-3)."
-	admitted := aSocket isOverDescriptorLimit not and: [
+	 so it does not wait, and the write timeout is there in case it would.
+
+	 The place counted is given back on every way out (Bugs10 SIDE-8).
+	 It was counted first and the connection's process forked last, with
+	 nothing between to give it back: an OutOfMemory or RecursionDepth-
+	 Exceeded the VM raised in making the HttpConnection, at the
+	 critical: that makes it known, or at the fork left the place taken
+	 and the socket open for good -- under a ceiling of 2000, serve: at
+	 the bottom of a recursion left the count raised at depths 1973 to
+	 1975 -- and the connection's own process had the same window before
+	 its ensure: (see HttpConnection>>serveRequests).  So the count is
+	 raised inside the block whose ifCurtailed: gives it back, and the
+	 process is made with its ensure: already there, by newProcessEnsuring:,
+	 here; from the moment it is resumed, closeOut is its business and
+	 not this method's.  Until then the unwind block gives back what was
+	 taken -- through closeOut once there is a connection, which also
+	 takes it out of live -- and closes the socket.  admitted is true
+	 only once the count is raised: the stores between the raise and the
+	 assignment are a block's return and critical:'s, which raise nothing."
+	| admitted connection stopped handedOver |
+	admitted := handedOver := false.
+	["A connection the VM could accept only in its spare descriptor's
+	  room is answered the same way: the process has no descriptor left
+	  for the work, and the close gives the spare back (Bugs07 NET-3)."
+	 admitted := aSocket isOverDescriptorLimit not and: [
 		connectionsLock critical: [
 			connections < maxConnections
 				ifTrue: [connections := connections + 1. true]
 				ifFalse: [false]]].
-	admitted ifFalse: [
-		[[aSocket
-			send: 'HTTP/1.1 503 Service Unavailable', self crlf,
-				'Content-Length: 0', self crlf,
-				'Connection: close', self crlf, self crlf
-			timeout: 1000] ensure: [aSocket close]]
-			on: Error do: [:e | nil].
-		^self].
-	"Known to the server before its process starts, so that stop can
-	 close it while it waits for its first request (Bugs07 NET-13).  One
-	 accepted as stop ran, too late for stop to see, is closed here, so
-	 that it does not wait out a keep-alive for a request it will not
-	 read; its process still runs, to give its place back."
-	connection := HttpConnection on: aSocket server: self.
-	stopped := connectionsLock critical: [live add: connection. running not].
-	stopped ifTrue: [connection closeSocket].
-	[connection run] fork
+	 admitted
+		ifFalse: [
+			[[aSocket
+				send: 'HTTP/1.1 503 Service Unavailable', self crlf,
+					'Content-Length: 0', self crlf,
+					'Connection: close', self crlf, self crlf
+				timeout: 1000] ensure: [aSocket close]]
+				on: Error do: [:e | nil]]
+		ifTrue: [
+			"Known to the server before its process starts, so that stop
+			 can close it while it waits for its first request (Bugs07
+			 NET-13).  One accepted as stop ran, too late for stop to see,
+			 is closed here, so that it does not wait out a keep-alive for
+			 a request it will not read; its process still runs, to give
+			 its place back."
+			connection := HttpConnection on: aSocket server: self.
+			stopped := connectionsLock critical: [live add: connection. running not].
+			stopped ifTrue: [connection closeSocket].
+			([connection serveRequests] newProcessEnsuring: [connection closeOut]) resume.
+			handedOver := true]]
+		ifCurtailed: [
+			handedOver ifFalse: [
+				admitted ifTrue: [
+					connection isNil
+						ifTrue: [connectionsLock critical: [connections := connections - 1]]
+						ifFalse: [connection closeOut]].
+				[aSocket close] on: Error do: [:e | nil]]]
 ]
 
 { #category : 'private' }

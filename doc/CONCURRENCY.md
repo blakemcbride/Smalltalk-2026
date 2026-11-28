@@ -897,6 +897,26 @@ a shorter Delay the head, published it before it queued the head it
 displaced, and an `OutOfMemory` at that add left the displaced Delay
 neither the head nor queued, its waiter asleep for good. It arms, queues
 the old head and publishes, in that order, now.
+Bookkeeping that had no unwind block at all is given one (Bugs10 SIDE-8):
+`RestConnectionPool>>acquire` draws a connection inside an `ifCurtailed:`
+that puts it back unless it was lent, where an error at the sends between
+the draw and the lend lost it from the pool for good; `condenseChanges`
+switches `SourceFiles` to the new file as the last act of the region whose
+undo puts the method pointers back, where a refused close of the old file
+left every method pointing into a file the image was not reading; and
+`HttpServer>>serve:` counts a connection inside an `ifCurtailed:` that gives
+the place back until the connection's process is running.
+A process whose cleanup is bookkeeping somebody else waits on starts life
+inside its `ensure:` (Bugs10 SIDE-8):
+`BlockClosure>>newProcessEnsuring:` builds the `ensure:` frame in the
+process that forks, under the context `newProcess` would have run. Forked
+as `[[work] ensure: [cleanup]] fork`, the new process makes its block's
+activation, two closures and the frame before it is inside it, an
+`OutOfMemory` told at any of them is raised with no `ensure:` in sight, and
+the process ends with the cleanup never run; a process terminated before
+it first runs ends the same way. `Error>>isOnForkedProcess` counts the
+wrapper as a fork's, so such a process that raises and is not handled ends
+once its unwind blocks have run, as a forked one does.
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process

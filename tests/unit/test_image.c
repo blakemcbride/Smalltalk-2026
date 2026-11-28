@@ -1539,8 +1539,15 @@
  *  section: Delay>>claim, setResumption's decision answered as a sentence
  *  inside AccessProtect's section and raised by scheduleMarking: once the
  *  lock is given back.
+ *
+ *  3954 -> 3956 with Bugs10 SIDE-8: BlockClosure>>newProcessEnsuring:,
+ *  which makes a process's ensure: frame before the process exists;
+ *  HttpConnection>>run split into serveRequests and closeOut, the work
+ *  and the cleanup newProcessEnsuring: is given; and RestConnectionPool's
+ *  reopen replaced by giveBack:, the unwind block's half of acquire
+ *  (refuseClosed renamed closedMessage, the same count).
  */
-#define LIB_METHODS             3954
+#define LIB_METHODS             3956
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4934,8 +4941,17 @@ test_browsing(void)
      *  its Semaphore, retire's `== true', the snapshot's hold raising what
      *  it caught once the lock is given back, and the comments that say
      *  why.
+     *
+     *  3735262 -> 3745972 with Bugs10 SIDE-8: RestConnectionPool>>acquire
+     *  drawing inside an ifCurtailed: that gives back (giveBack:, new),
+     *  SystemDictionary>>condenseChanges switching SourceFiles inside the
+     *  region its undo protects, HttpServer>>serve: counting inside an
+     *  ifCurtailed:, BlockClosure>>newProcessEnsuring: (new) and
+     *  HttpConnection>>serveRequests and closeOut, the ensure: made
+     *  before the connection's process exists, Error>>isOnForkedProcess
+     *  counting the new wrapper, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3735262);
+    check_integer("(SourceFiles at: 1) contents size", 3745972);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -25440,6 +25456,66 @@ test_bugs9_medium(void)
     }
 
     /*
+     *  Bugs10 SIDE-8: FILES-3's fault after the copy.  condenseChanges
+     *  switched SourceFiles to the new file only after `temp readOnly.
+     *  old close', outside the region whose undo puts the pointers back,
+     *  so an error in either left every method renumbered into the new
+     *  file while the image read the old one.  The old file's close is
+     *  made to refuse -- SourceFiles at: 2 is replaced by a copy of the
+     *  stream whose class answers close with an error, as a close the
+     *  system refuses does (Bugs08 FILES-9) -- and 400 methods are read
+     *  before and after.  Before: `condense ERR the close was refused',
+     *  `readable before 400 after 0' and the .condensing file left.  The
+     *  old file's close is made once the new one is the changes file,
+     *  and a failure there loses nothing: what the old file held was
+     *  read through its stream into the new one.
+     */
+    if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+        static char command[4096];
+
+        snprintf(command, sizeof command,
+            "(D=%s/s8; mkdir $D && cp %s/base.im $D/ck.im && : >$D/ck.im.changes"
+            " || exit 1;"
+            " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve $D/ck.im -workers 2"
+            " \"Object subclass: #CkS8 instanceVariableNames: '' classVariableNames:"
+            " '' poolDictionaries: '' category: 'Ck'. 1 to: 400 do: [:i | (Smalltalk"
+            " at: #CkS8) compile: 'm', i printString, ' \\\"version one of method ',"
+            " i printString, ' padding padding padding padding padding\\\" ^', i"
+            " printString classified: 'x']. FileStream subclass: #CkS8Stream"
+            " instanceVariableNames: '' classVariableNames: '' poolDictionaries: ''"
+            " category: 'Ck'. (Smalltalk at: #CkS8Stream) compile: 'close ^self"
+            " error: ''the close was refused''' classified: 'x'. (Smalltalk"
+            " snapshotAs: '$D/ck' thenQuit: true) ifFalse: [Compiler evaluate:"
+            " Smalltalk arguments first]\" >/dev/null 2>&1;"
+            " " ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve $D/ck.im -workers 2"
+            " \"| c count before after r old fake | c := Smalltalk at: #CkS8."
+            " count := [ | ok | ok := 0. 1 to: 400 do: [:i | (([(c"
+            " compiledMethodAt: ('m', i printString) asSymbol) getSource asString]"
+            " on: Error do: [:e | 'ERR']) includesSubstring: 'version one of"
+            " method ', i printString, ' ') ifTrue: [ok := ok + 1]]. ok]. before :="
+            " count value. old := SourceFiles at: 2. fake := (Smalltalk at:"
+            " #CkS8Stream) basicNew. 1 to: FileStream instSize do: [:i | fake"
+            " instVarAt: i put: (old instVarAt: i)]. SourceFiles at: 2 put: fake."
+            " r := [Smalltalk condenseChanges. 'condense ok'] on: Error do: [:e |"
+            " 'condense ERR ', e messageText]. after := count value. r displayNl."
+            " ('readable before ', before printString, ' after ', after"
+            " printString) displayNl. ('condensing left: ', ((Disk includesKey:"
+            " '$D/ck.im.changes.condensing') ifTrue: ['yes'] ifFalse: ['no']))"
+            " displayNl\")",
+            dir, dir);
+        ++st_test_checks;
+        if (!(bugs5_sys_output_has(dir, command, "condense ok")
+              && bugs8n_output_has(dir, "readable before 400 after 400")
+              && bugs8n_output_has(dir, "condensing left: no"))) {
+            ++st_test_failures;
+            bugs9_keep = 1;
+            printf("  FAIL Bugs10 SIDE-8: a condense whose old file will not"
+                   " close should leave every method reading what it read"
+                   " (output in %s/out.txt)\n", dir);
+        }
+    }
+
+    /*
      *  KERNB-1.  An exception signalled into a process waiting in
      *  waitForChange or waitForChangeWithin: and handled inside the
      *  monitor's critical: ran its handler, and the rest of the section,
@@ -28011,6 +28087,46 @@ test_bugs10_medium(void)
                      "   ifFalse: [ok := ok + 1]."
                      "  stop := true. (Delay forMilliseconds: 2) wait."
                      "  (held and: [free value: m]) ifFalse: [bad add: d]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+
+        /*
+         *  Bugs10 SIDE-8: HttpServer>>serve: counted the connection first
+         *  and forked its process last, with nothing between to give the
+         *  place back: an error the VM raised in making the
+         *  HttpConnection, at the critical: that puts it in live, or at
+         *  the fork, left the count raised and the socket open for good,
+         *  and maxConnections of those answered every later connection
+         *  503.  serve: of a fresh accepted socket at the bottom of a
+         *  recursion, on a server that is not running -- so the
+         *  connection's process closes it at once and gives its place
+         *  back -- and each trial asks, once that process has had time
+         *  to run, that the count is 0 and live empty.  Before, under a
+         *  ceiling of 2000: `((1973 1974 1975 ) true true )'.  The window
+         *  in the connection's own process, before its ensure:, is
+         *  reached by an OutOfMemory only: bugs10_side8_serve in
+         *  test_serve_faults.
+         */
+        check_string("| rec r bad deep ok ls srv cs ss |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " ls := ServerSocket listenOn: 0 address: '127.0.0.1'"
+                     "  backlog: 16."
+                     " 1920 to: 2010 do: [:d |"
+                     "  srv := HttpServer new."
+                     "  cs := Socket connectTo: '127.0.0.1' port: ls localPort."
+                     "  ss := ls accept."
+                     "  r := [rec value: d value: [srv serve: ss]. #ok]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  r == #deep ifTrue: [deep := deep + 1]"
+                     "   ifFalse: [ok := ok + 1]."
+                     "  (Delay forMilliseconds: 5) wait."
+                     "  ((srv instVarAt: 14) ~= 0 or: [(srv instVarAt: 19) notEmpty])"
+                     "   ifTrue: [bad add: d]."
+                     "  cs close. [ss close] on: Error do: [:e | nil]]."
+                     " ls close."
                      " ^{bad asArray. deep > 0. ok > 0} printString",
                      "(() true true )");
         ST_interp_set_max_call_depth(depth);

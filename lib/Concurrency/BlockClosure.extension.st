@@ -36,6 +36,57 @@ BlockClosure >> newProcessWith: anArray [
 ]
 
 { #category : '*Concurrency' }
+BlockClosure >> newProcessEnsuring: aBlock [
+	"Answer a new Process that will run this closure inside `ensure:
+	 aBlock', whose ensure: frame is made HERE, by the process sending
+	 this, so that the new process starts life inside it.  It is not
+	 scheduled; send it resume.
+
+	 `[[work] ensure: [cleanup]] fork' is not the same, and the
+	 difference is a window in which the cleanup is lost for good (Bugs10
+	 SIDE-8).  The forked process makes its block's
+	 activation, the closures that block builds and then the ensure:
+	 frame itself, all before it is inside the ensure:.  An OutOfMemory
+	 the VM tells at any of them is raised with no ensure: in sight, and a
+	 RecursionDepthExceeded cannot be, a fresh stack being one frame deep,
+	 so it is the allocation that matters.  Nothing then runs the
+	 cleanup: Error>>defaultAction reports it and, nothing having been
+	 torn down, lets the process carry on from the failed send with nil,
+	 to `nil ensure:' or to newProcess's terminateActive -- and the
+	 process ends having done neither its work nor its cleanup.  A process
+	 terminated before it first runs ends the same way, since a terminate
+	 runs only the unwind blocks of frames that exist.  What a cleanup
+	 like that is for is bookkeeping somebody else counts on:
+	 HttpServer's count of its connections, which then admitted one
+	 fewer for the life of the server.
+
+	 Made here, the frame is there before the process has run a single
+	 bytecode: an error at the first allocation it makes is raised inside
+	 the ensure:, which runs aBlock on the way out, and a terminate finds
+	 the frame and runs aBlock too.  An error in making it is raised
+	 here, in the process asking, before there is a process at all.
+
+	 The frame is an ordinary activation of BlockClosure>>ensure:, built
+	 as ContextPart>>activateMethod:withArgs:receiver:class: builds one
+	 for the debugger, and its sender is the context newProcess would
+	 have run -- `[Processor terminateActive]', with nil for its sender
+	 -- so that when ensure: returns its answer the process ends exactly
+	 as a forked one does, and the interpreter's test for the bottom of a
+	 forked process (bottom_is_a_process_block in src/interp/interp.c)
+	 still sees a closure activation there.  The answer ensure: returns
+	 is pushed on that context's stack, one slot above what its block
+	 itself uses, which every frame has room for."
+	| bottom frame |
+	bottom := [Processor terminateActive] asContext.
+	frame := MethodContext
+		sender: bottom
+		receiver: self
+		method: (BlockClosure compiledMethodAt: #ensure:)
+		arguments: (Array with: aBlock).
+	^Process forContext: frame priority: Processor activePriority
+]
+
+{ #category : '*Concurrency' }
 BlockClosure >> fork [
 	"Create and schedule a Process running this closure."
 	^self newProcess resume
