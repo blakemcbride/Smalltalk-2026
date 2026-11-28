@@ -4876,8 +4876,11 @@ test_browsing(void)
      *  3708475 -> 3710319 with Bugs10 SIDE-2: Monitor>>critical: writing
      *  owner and depth inside the block its ensure: protects, `raised' for
      *  a re-entry, and the comment that says why.
+     *
+     *  3710319 -> 3711460 with Bugs10 SIDE-6: Mutex>>release signalling
+     *  only once its store is made, and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3710319);
+    check_integer("(SourceFiles at: 1) contents size", 3711460);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27877,6 +27880,38 @@ test_bugs10_medium(void)
                      "  m critical: [[rec value: d value: [m critical: [d]]]"
                      "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
                      "   (m instVarAt: 4) ~= 1 ifTrue: [bad add: d negated]]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+
+        /*
+         *  Bugs10 SIDE-6: Mutex>>release is `[owner := nil] ensure:
+         *  [semaphore signal]', and ensure: sends `self value' before it
+         *  runs the block.  Refused there, the block that clears owner
+         *  never ran and the armed frame signalled on the way out: a Mutex
+         *  that names its holder with its semaphore free, which lets the
+         *  next process in beside the holder.  `m acquire.  m release' at
+         *  the bottom of a recursion, the release sent outside any unwind
+         *  block as Monitor>>waitForChange sends it, and each Mutex asked
+         *  afterwards whether it says what its semaphore says -- held with
+         *  no signal, or free with one.  Not whether it is free: an
+         *  acquire or release refused outright leaves it held, which is
+         *  what a program that pairs them without an ensure: has asked
+         *  for.  Before, under -serve with ST_MAX_CALL_DEPTH=2000:
+         *  `((1985 ) true true )'.
+         */
+        check_string("| rec r bad deep ok m |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " 1920 to: 2010 do: [:d |"
+                     "  m := Mutex new."
+                     "  r := [rec value: d value: [m acquire. m release]. #ok]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  r == #deep ifTrue: [deep := deep + 1]"
+                     "   ifFalse: [ok := ok + 1]."
+                     "  m isHeld = (((m instVarAt: 1) instVarAt: 3) = 1)"
+                     "   ifTrue: [bad add: d]]."
                      " ^{bad asArray. deep > 0. ok > 0} printString",
                      "(() true true )");
         ST_interp_set_max_call_depth(depth);

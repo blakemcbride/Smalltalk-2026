@@ -790,6 +790,14 @@ ceiling without being told, and runs on past the depth ceiling within half
 the allowance; it is told at the first refusal or activation over the
 ceiling after the block (`doc/MultiThreading.md`). A block that runs away
 inside that room is told after all, and is left unfinished as before.
+The send that starts the block on `ensure:`'s normal path, `thisContext
+runUnwindBlock`, is the block's too (Bugs10 SIDE-6): raised in its place,
+an error left the frame armed and the block to run only when the error
+unwound past it, after the handler, which found `Mutex>>release` with no
+owner and no signal and, taking the same Mutex, waited for good. And
+`release` signals only once its store is made: refused at `ensure:`'s
+`self value`, the block that clears the owner never ran, and the unwind
+signalled a Mutex that still named its holder.
 A terminated process has a nil `suspendedContext`, primitive 87 refuses to
 resume one, and the switch drops one that a racing signal delivers anyway
 rather than stopping the image on it.

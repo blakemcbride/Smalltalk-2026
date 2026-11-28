@@ -586,7 +586,11 @@ runs away inside it is told after all, and one that holds a lift of its own
 already is judged as a holder. The frame is found by its receiver -- every
 unwind block runs in `ContextPart>>runUnwindBlock`, sent to the `ensure:` or
 `ifCurtailed:` frame whose block it is -- and only when an allocation is about
-to be refused, so `critical:` pays nothing for it.
+to be refused, so `critical:` pays nothing for it. The send of
+`runUnwindBlock` itself counts too, when the `ensure:` frame makes it to itself
+on its normal path (Bugs10 SIDE-6): told there, the frame stayed armed and its
+block ran only when the error unwound past it, after the handler, which found
+`Mutex>>release` with no owner and no signal.
 
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000

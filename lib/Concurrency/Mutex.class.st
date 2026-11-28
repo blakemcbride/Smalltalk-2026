@@ -173,8 +173,26 @@ Mutex >> release [
 	 library sends; this shape covers a release sent from anywhere, by
 	 making the signal an unwind action of the store: stopped before the
 	 store, owner still says who holds it; stopped after, the ensure:
-	 frame is on the stack and whoever unwinds the process signals."
-	[owner := nil] ensure: [semaphore signal]
+	 frame is on the stack and whoever unwinds the process signals.
+
+	 And the signal asks whether the store was made (Bugs10 SIDE-6).
+	 ensure: makes two sends of its own, `self value' and `thisContext
+	 runUnwindBlock', and the VM raises OutOfMemory or RecursionDepth
+	 Exceeded in place of a send: refused at `self value', the block that
+	 clears owner never ran, the frame was armed all the same, and the
+	 unwind signalled -- a Mutex whose owner still named its holder with
+	 its semaphore free, at one depth in seventy-one of a sweep under a
+	 ceiling of 300 (`m acquire.  m release' at the bottom of a
+	 recursion), so that the next process in ran beside the holder and
+	 the holder's next critical: raised `already held'.  Signalled only
+	 once owner is nil, a release cut short before its store leaves the
+	 Mutex as it was, held and saying so.  The other send, which left
+	 owner nil with the signal still to come until the error's unwind,
+	 the VM no longer refuses (unwind_block_frame in src/interp/
+	 interp.c).  owner is written only by the holder, and by a waiter
+	 once this signal has let it in, so what the unwind block reads is
+	 this release's own store or nothing."
+	[owner := nil] ensure: [owner == nil ifTrue: [semaphore signal]]
 ]
 
 { #category : 'printing' }

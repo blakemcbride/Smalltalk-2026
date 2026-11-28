@@ -1669,6 +1669,28 @@ reserve_still_spent(st_oop process, st_oop context)
  *  sends long, and an error put off while one runs is raised at the next
  *  refusal instead.
  *
+ *  And one frame before that: an ensure: frame sending runUnwindBlock to
+ *  itself, which is ensure:'s normal path once its block has returned --
+ *  `result := self value.  thisContext runUnwindBlock.  ^result' -- and
+ *  which no frame above it yet says (Bugs10 SIDE-6).  An error raised in
+ *  place of that send leaves the frame armed, so the block does run, but
+ *  only when the error unwinds past it, and a handler runs before that:
+ *  Mutex>>release, `[owner := nil] ensure: [semaphore signal]', sent
+ *  outside any unwind block -- Monitor>>waitForChange's, or a program's
+ *  own acquire and release -- was told OutOfMemory there in 12 of 46
+ *  trials of a sweep near the table's ceiling, with owner nil and the
+ *  semaphore not yet signalled, and a handler that took the same Mutex
+ *  waited for a signal only its own unwind would send: for good, and
+ *  nothing said why, since an owner of nil is a free Mutex to the
+ *  re-entry check.  The send is told apart by what it is sent to: the
+ *  running frame is marked 198 and the top of its stack is the frame
+ *  itself, pushed by `thisContext', which is the receiver of a unary
+ *  send in flight; the other send ensure: makes, `self value', has the
+ *  block on top.  The depth ceiling cannot reach it -- `self value' is
+ *  made at the same depth and would have been refused first -- but an
+ *  allocation can, and the frame answered is the ensure: frame, which
+ *  returns as soon as the block has run.
+ *
  *  Bounded, as every walk down a chain is (Bugs08 INTERP-2).
  */
 static st_oop
@@ -1677,6 +1699,11 @@ unwind_block_frame(void)
     st_oop      ctx  = st_vm.active_context;
     uint32_t    hops = ST_sender_walk_limit();
 
+    if (ST_context_primitive(ctx) == 198
+     && st_vm.stack_pointer >= ST_CTX_TEMP_FRAME_START
+     && st_vm.stack_pointer < OM_fetch_word_length(ctx)
+     && OM_fetch_pointer(st_vm.stack_pointer, ctx) == ctx)
+        return ctx;
     while (OM_is_present(ctx) && hops-- > 0) {
         if (OM_fetch_class(ctx) == ST_CLASS_METHOD_CONTEXT
          && OM_fetch_word_length(ctx) > ST_CTX_RECEIVER

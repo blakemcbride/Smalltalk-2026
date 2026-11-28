@@ -9675,6 +9675,75 @@ bugs10_symbols_lock(void)
 }
 
 /*
+ *  Bugs10 SIDE-6: ensure:'s own send of runUnwindBlock.  Mutex>>release
+ *  is `[owner := nil] ensure: [semaphore signal]', and once its block has
+ *  run, ensure: sends `thisContext runUnwindBlock'; an OutOfMemory told
+ *  in place of that send left the frame armed, so the signal came when
+ *  the error unwound past it -- after the handler, which saw a Mutex with
+ *  no owner and no signal, and one that took the same Mutex there waited
+ *  for good.  Each trial fills the table to within 3,000 entries of where
+ *  a first run was told, plus one more entry per trial, and then loops
+ *  `m acquire.  m release' keeping an Array a turn, so that the telling
+ *  lands on each of the loop's allocations in turn; the handler asks
+ *  whether the Mutex is in that state, and the trial whether it says
+ *  what its semaphore says once the error has unwound.  Before: 2 to 4 of
+ *  the 24 trials told in that send, `(4 0 true )'.  The ensure: frame's
+ *  send to itself is not refused now (unwind_block_frame in
+ *  src/interp/interp.c).  The last element says the tellings landed in
+ *  the Mutex's own methods at all.
+ */
+static void
+bugs10_side6(void)
+{
+    static char out[1048576];   /*  the collector's log of 24 fills  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side6.st",
+        "| m keep n0 traps bads inMutex |\n"
+        "keep := Array new: 1100000. n0 := 0. traps := 0. bads := 0. "
+        "inMutex := 0.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "0 to: 23 do: [:pad |\n"
+        "  m := Mutex new. keep := Array new: 1100000.\n"
+        "  Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "  [ | i | i := 0.\n"
+        "    1 to: n0 - 3000 + pad do: [:j | keep at: (i := i + 1) put: "
+        "(Array new: 1)].\n"
+        "    [m acquire. m release. keep at: (i := i + 1) put: "
+        "(Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | | c |\n"
+        "        (m owner isNil and: [((m instVarAt: 1) instVarAt: 3) = 0])\n"
+        "          ifTrue: [traps := traps + 1].\n"
+        "        c := thisContext.\n"
+        "        [c notNil and: [(c printString endsWith: '>>outOfMemory') "
+        "not]]\n"
+        "          whileTrue: [c := c sender].\n"
+        "        [c notNil and: [c sender notNil]] whileTrue: [\n"
+        "          (c printString includesSubstring: 'Mutex')\n"
+        "            ifTrue: [inMutex := inMutex + 1. c := nil]\n"
+        "            ifFalse: [c := c sender]].\n"
+        "        e return: nil].\n"
+        "  keep := nil.\n"
+        "  (m isHeld = (((m instVarAt: 1) instVarAt: 3) = 1))\n"
+        "    ifTrue: [bads := bads + 1]].\n"
+        "Smalltalk garbageCollect.\n"
+        "^{traps. bads. inMutex > 10}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-6: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (0 0 true )",
+           "Bugs10 SIDE-6 no handler sees a Mutex>>release cut off at "
+           "ensure:'s send of runUnwindBlock");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-6 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10653,6 +10722,7 @@ main(void)
     bugs10_tests2();
     bugs10_om1();
     bugs10_symbols_lock();
+    bugs10_side6();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
