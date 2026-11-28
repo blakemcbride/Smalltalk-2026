@@ -9885,6 +9885,69 @@ bugs10_side5(void)
 }
 
 /*
+ *  Bugs10 SIDE-10: Delay>>scheduleMarking: made a shorter Delay the head
+ *  and only then put the head it displaced onto SuspendedDelays, so an
+ *  OutOfMemory told at that add -- at its sends, or where the collection
+ *  grows -- left the displaced Delay neither the head nor queued, and its
+ *  waiter slept for good.  A process waits on a 60-second Delay, the
+ *  table is filled to within 600 entries of where a first run was told,
+ *  and each of forty trials keeps one entry more than the last and then
+ *  waits on fresh zero-millisecond Delays in a loop that keeps an Array a
+ *  turn, each displacing the long one; after each trial the long Delay
+ *  must still be the head or queued.  Before: lost at 6 to 8 trials of
+ *  forty, `(40 (1 2 3 4 5 6 11 32 ) )', the OutOfMemory told at the add,
+ *  inside it, or at the send before it.  activate queues the old head
+ *  first and publishes the new one last.
+ */
+static void
+bugs10_side10(void)
+{
+    static char out[1048576];   /*  the collector's log of forty trials  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side10.st",
+        "| keep extra pads n0 bad pool told bd b queued |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. pads := Array new: 100. pool := Delay classPool.\n"
+        "queued := [:x | (pool at: #ActiveDelay) == x\n"
+        "  or: [(pool at: #SuspendedDelays) includes: x]].\n"
+        "bd := Delay forMilliseconds: 60000. b := [bd wait] fork.\n"
+        "(Delay forMilliseconds: 5) wait.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 39 do: [:pad | | dl |\n"
+        "  pads at: pad + 1 put: (Array new: 1).\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [ | i | i := 0.\n"
+        "    [dl := Delay forMilliseconds: 0. dl wait.\n"
+        "     extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1. e return: nil].\n"
+        "  extra := nil.\n"
+        "  (queued value: bd) ifFalse: [\n"
+        "    bad add: pad. b terminate.\n"
+        "    bd := Delay forMilliseconds: 60000. b := [bd wait] fork.\n"
+        "    (Delay forMilliseconds: 5) wait]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "b terminate.\n"
+        "^{told. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-10: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (40 () )",
+           "Bugs10 SIDE-10 a Delay displaced from the head by a schedule "
+           "told OutOfMemory stays queued");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-10 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10866,6 +10929,7 @@ main(void)
     bugs10_side6();
     bugs10_side4();
     bugs10_side5();
+    bugs10_side10();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

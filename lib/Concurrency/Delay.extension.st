@@ -553,10 +553,7 @@ Delay >> scheduleMarking: aCell [
 			ifTrue: [nil]
 			ifFalse: [SuspendedDelays removeFirst]].
 	 (ActiveDelay isNil or: [resumptionTime < ActiveDelay resumptionTime])
-		ifTrue: [ | displaced |
-			displaced := ActiveDelay.
-			self activate.
-			displaced isNil ifFalse: [SuspendedDelays add: displaced]]
+		ifTrue: [self activate]
 		ifFalse: [
 			"Filed behind the head, and the head re-armed anyway.  1983
 			 armed the timer only when a delay BECAME the head, which
@@ -590,10 +587,33 @@ Delay >> delaySemaphore: aSemaphore [
 
 { #category : '*Concurrency' }
 Delay >> activate [
-	"Become the delay the timer is armed for.  With AccessProtect held.
-	 Armed first and published second, so that a delay the VM would not
-	 time is never the delay everything else queues behind."
+	"Become the delay the timer is armed for, in front of the one that
+	 was, which goes onto SuspendedDelays.  With AccessProtect held.
+	 Armed first and published last, so that a delay the VM would not
+	 time is never the delay everything else queues behind.
+
+	 And the old head queued before I am published, so that it is never
+	 in neither place (Bugs10 SIDE-10).  scheduleMarking: published me and
+	 queued the old head after -- `displaced := ActiveDelay.  self
+	 activate.  displaced isNil ifFalse: [SuspendedDelays add:
+	 displaced]' -- and an OutOfMemory or RecursionDepthExceeded raised at
+	 the add, at its sends or where the collection grows, left the
+	 displaced head neither ActiveDelay nor queued: the wait cut short
+	 retired me, which took me off the head and armed for whatever was
+	 queued, and nothing would ever fire the one displaced, whose waiter
+	 slept for good.  A 60-second Delay waited on by one process, displaced
+	 over and over by zero-millisecond Delays waited on in a loop that
+	 kept an object a turn, the table filled to within 600 entries of its
+	 ceiling, was lost at 6 to 8 fills of 40, the OutOfMemory told at the
+	 add, inside it, or at the send before it.  Now each step leaves the
+	 queue whole if the next is refused.  Refused at the arm, nothing has
+	 changed.  Refused at the add, the timer is armed for me while the old
+	 head is still the head and queued nowhere else: it fires early, the
+	 timing process finds nothing due and arms for the head again, and the
+	 wait cut short retires me, which is in neither place, as nothing.
+	 Past the add the rest is a store."
 	self armTimer.
+	ActiveDelay isNil ifFalse: [SuspendedDelays add: ActiveDelay].
 	ActiveDelay := self
 ]
 

@@ -4912,8 +4912,12 @@ test_browsing(void)
      *  isLeftOff:, the guard asked in a frame that says its on:do: is out
      *  of service and a frame left so put back, and the comments that say
      *  why.
+     *
+     *  3726213 -> 3727581 with Bugs10 SIDE-10: Delay>>activate queues the
+     *  head it displaces before it publishes the new one, and its comment
+     *  says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3726213);
+    check_integer("(SourceFiles at: 1) contents size", 3727581);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

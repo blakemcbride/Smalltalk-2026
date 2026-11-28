@@ -877,7 +877,12 @@ class. `wait`'s unwind block retires only a wait it queued, which
 `Delay>>scheduleMarking:` marks once `setResumption` has claimed the Delay:
 a second process waiting on a Delay already waiting is refused there with
 the first one's `delayInProgress`, and reading that alone would retire the
-first wait.
+first wait. A change made in steps is made in the order that leaves it
+whole between any two of them (Bugs10 SIDE-10): `Delay>>activate`, making
+a shorter Delay the head, published it before it queued the head it
+displaced, and an `OutOfMemory` at that add left the displaced Delay
+neither the head nor queued, its waiter asleep for good. It arms, queues
+the old head and publishes, in that order, now.
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process
