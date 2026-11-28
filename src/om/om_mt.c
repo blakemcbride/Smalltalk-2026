@@ -1878,6 +1878,34 @@ reserve_prune(void)
  *  answers to reserve_full_here, which tells a process near the ceiling
  *  only for what it has kept, until a collection finds the room.
  *
+ *  What that leaves, said plainly (Bugs10 OM-2, closed by the owner's
+ *  decision).  When what the runaway built is not transient -- its
+ *  handler returns an error and the cache or session table it was filling
+ *  stays -- no collection finds the room, and the reserve stays raised
+ *  with no holder for as long as that data lives.  A process that keeps
+ *  nothing itself and needs room then is a bystander: it is NOT told.  It
+ *  holds no lift, so past the ceiling it collects first
+ *  (table_alloc_locked); what is alive is still within the slack, and it
+ *  has kept nothing, so reserve_full_here does not tell it; it takes
+ *  what the collection gave back -- the garbage its own last allocations
+ *  made, a couple of hundred entries whatever the ceiling -- and when its
+ *  free chain runs dry it collects the whole table again.  In the audit's
+ *  probe that is 233 whole-table collections in ten seconds and 1,865
+ *  passes of a loop that makes 1,345,293 with room, never told; at the
+ *  default ceiling each collection walks 64M entries.  Nothing in the
+ *  object memory ends that state.  What ends it is the data being freed:
+ *  the first collection after it goes finds the room and re-arms here.
+ *  Re-arming after a second holderless collection would end it sooner --
+ *  ceiling_full_here would tell every process within the slack at its
+ *  first collection, and the bystander would know -- and was not done:
+ *  the transient case this rule exists for is a bystander too, the
+ *  process that needs room once both handlers have returned while the
+ *  first runaway's array outlives its handler by a collection or two
+ *  (bugs9_om2), and telling it is the ERR OutOfMemory that Bugs07 X-7's
+ *  main process answered.  The owner chose sparing bystanders over
+ *  telling them; a process that does keep what it makes there is told
+ *  by reserve_full_here's two tests (Bugs09 OM-2, Bugs10 OM-1).
+ *
  *  "Fits under" is a count of what is ALIVE.  The limit -- a high-water
  *  mark trimmed only of trailing free entries -- is not the question: one
  *  live object near the top holds it up however little is alive, and
@@ -2055,6 +2083,12 @@ ceiling_slack(uint32_t ceiling)
  *  would be at the ceiling.  And what a runaway keeps outlives the
  *  collections that a bystander's allocations die in, which is the
  *  second test.
+ *
+ *  A process that keeps nothing is never told here, however long the
+ *  table stays within the slack: left there by somebody else's data that
+ *  stays alive, it collects the whole table each time its free chain runs
+ *  dry, until that data is freed (Bugs10 OM-2, closed by the owner's
+ *  decision; see OM_rearm_table_reserve).
  */
 static int
 reserve_full_here(void)

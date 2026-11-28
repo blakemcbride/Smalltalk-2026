@@ -248,7 +248,11 @@ allocates on regardless does eventually stop, while another process that needs
 room meanwhile is told in its turn, after one collection. Near the ceiling what
 counts is what each process keeps: one that goes on keeping what it makes, a
 little at a time between other work, is told within a few collections, and one
-whose own objects die as it goes is not told. Entering a handler
+whose own objects die as it goes is not told. When a handler keeps what its
+runaway built---a cache, a session table---the table stays near its ceiling,
+and a process that keeps nothing itself and needs room then is never told: it
+runs slowly, collecting the whole object table each time its free entries run
+out, until that data is let go. Entering a handler
 takes room too, so a process that may run beside a runaway sets its handler up
 before the table fills. A handler that returns gives the reserve back, and so
 does a collection that finds the table no longer full, so a server whose

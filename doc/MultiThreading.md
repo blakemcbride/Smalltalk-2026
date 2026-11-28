@@ -545,6 +545,29 @@ entries of work: it is told at each pass, where it crawled through each in
 about fifty collections. Nothing tells the two apart that soon; that loop keeps
 more, and sooner, than the runaway does.
 
+A process that keeps nothing itself is not told, however long the table stays
+within the slack (Bugs10 OM-2, closed by the owner's decision). When what a
+runaway built outlives its handler for good -- the handler returns an error and
+the cache or session table it was filling stays -- no collection finds the
+slack's worth of room that re-arms the reserve, and the reserve stays raised
+with no holder for as long as that data lives. A bystander that needs room then
+holds no lift, so past the ceiling it collects first; it has kept nothing, so it
+is not told; it takes back the couple of hundred entries its own last
+allocations left as garbage, and when its free chain runs dry it collects the
+whole table again. In the audit's probe that is 233 whole-table collections in
+ten seconds and 1,865 passes of a loop that makes 1,345,293 with room, and the
+process is never told; at the default ceiling each of those collections walks
+64M entries. Nothing in the object memory ends that state: what ends it is the
+data being freed, and the first collection after that finds the room and re-arms
+the reserve. Re-arming after a second collection with no holder would end it
+sooner -- every process within the slack would then be told at its first
+collection -- and was not done, because the case the rule exists for is a
+bystander too: the process that needs room once both handlers have returned,
+while the first runaway's array outlives its handler by a collection or two
+(`bugs9_om2`), which used to answer ERR OutOfMemory (Bugs07 X-7's main process).
+The owner chose sparing bystanders over telling them. A process that does keep
+what it makes there is told by the two tests above.
+
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000
 frames down and caught at the top takes 82 ms, and a million frames down 853 ms.
