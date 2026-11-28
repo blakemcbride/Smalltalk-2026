@@ -89,19 +89,50 @@ Monitor >> critical: aBlock [
 	 the next unwind block out would have released: terminate never
 	 returned, the cleanup never ran, and the monitor stayed locked.  So
 	 an owner whose stack the active process is unwinding counts as the
-	 active process; see isUnwinding:."
-	| me |
+	 active process; see isUnwinding:.
+
+	 And owner and depth are written inside the block the ensure:
+	 protects, never before it is entered (Bugs10 SIDE-2).  They were
+	 written first -- `owner := me.  depth := 1.  aBlock ensure: [...]',
+	 and `depth := depth + 1.  ^aBlock ensure: [...]' for re-entry -- and
+	 between the stores and the ensure: frame are two sends' worth of
+	 room for an error: the unwind block's closure, an allocation, and the
+	 send of ensure:, an activation.  The VM raises OutOfMemory and
+	 RecursionDepthExceeded in place of either, and the error unwound
+	 through Mutex>>critical:, which let the mutex go, and past nothing
+	 that cleared owner: a recursion that reached the depth ceiling at a
+	 critical: left the monitor with its owner set to a process that was
+	 no longer inside -- at one depth of the seventy-one from 230 to 300
+	 under a ceiling of 300, and at one of ninety-one around a ceiling of
+	 2000.  That process's next critical: took the re-entry branch and
+	 ran its block without the mutex, beside whoever else took it; its
+	 signal and waitForChange were let through from outside the monitor.
+	 Now the ensure: is entered first and asks, as Mutex>>critical: asks
+	 `owner == me', whether this entry made the stores: owner == me for
+	 the first entry, as before, and `raised' for a re-entry, set once
+	 the depth is raised -- an error at the send of ensure: has made no
+	 store and leaves nothing to take back.  A stop that lands between the
+	 raise and `raised := true', two stores with no send between, leaves
+	 the depth one high until the outermost critical: puts it to 0, and
+	 depth decides nothing but what waitForChange gives up and puts back.
+	 The entry test, and so Bugs09 KERNB-4's terminator and Bugs10
+	 KERNB-8's, are as they were."
+	| me raised |
 	me := Processor activeProcess.
 	(me notNil and: [owner == me or: [owner notNil and: [self isUnwinding: owner]]]) ifTrue: [
-		depth := depth + 1.
-		^aBlock ensure: [depth := depth - 1]].
+		raised := false.
+		^[depth := depth + 1.
+		  raised := true.
+		  aBlock value]
+			ensure: [raised ifTrue: [depth := depth - 1]]].
 	^mutex critical: [
-		owner := me.
-		depth := 1.
-		aBlock ensure: [
-			owner == me ifTrue: [
-				depth := 0.
-				owner := nil]]]
+		[owner := me.
+		 depth := 1.
+		 aBlock value]
+			ensure: [
+				owner == me ifTrue: [
+					depth := 0.
+					owner := nil]]]
 ]
 
 { #category : 'waiting' }

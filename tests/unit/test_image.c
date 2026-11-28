@@ -4872,8 +4872,12 @@ test_browsing(void)
      *  AnyFailure, errorWhenUnhandled in Exception, Error and TestFailure,
      *  and the guards of Process>>runUnwindBlockOf:, forkParallel:
      *  reportingErrors: and the Finalizer's two loops with their comments.
+     *
+     *  3708475 -> 3710319 with Bugs10 SIDE-2: Monitor>>critical: writing
+     *  owner and depth inside the block its ensure: protects, `raised' for
+     *  a re-entry, and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3708475);
+    check_integer("(SourceFiles at: 1) contents size", 3710319);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27828,6 +27832,51 @@ test_bugs10_medium(void)
                      "  [rec value: d value: [s critical: [d]]]"
                      "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
                      "  (s instVarAt: 3) ~= 1 ifTrue: [bad add: d negated]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+
+        /*
+         *  Bugs10 SIDE-2, found by the same sweep: Monitor>>critical:
+         *  wrote owner and depth before its ensure: was entered, and an
+         *  error raised at the closure or at the send of ensure: unwound
+         *  through Mutex>>critical: -- the mutex let go -- and past
+         *  nothing that cleared owner.  The monitor was left owned by a
+         *  process no longer inside, whose next critical: took the
+         *  re-entry branch and ran without the mutex.  Each trial asks
+         *  after a first entry at the bottom of the recursion that owner
+         *  is nil, depth 0 and the mutex free, and after a re-entry inside
+         *  an outer critical: that the depth is the outer one's, 1.  The
+         *  re-entry's gap is not reached by the depth ceiling -- `Processor
+         *  activeProcess', sent first at the same depth, is refused
+         *  before the depth is raised -- only by an OutOfMemory at its
+         *  closure or its ensure:, and is here so that a later shape that
+         *  raises the depth before a send fails.  Before, on fa80f69,
+         *  this doIt under -serve with ST_MAX_CALL_DEPTH=2000 left the
+         *  first entry's owner set at one of its 91 depths, 1981:
+         *  `((1981 ) true true )'; on 1.2, before an unwind block was let
+         *  finish (the side find above), the first entry left the monitor
+         *  or its mutex taken at six, and abandoned unwind blocks left the
+         *  re-entry's depth raised at four,
+         *  `((-1972 -1973 1974 -1974 1975 -1975 1976 1977 1978 1981 ) true
+         *  true )'.
+         */
+        check_string("| rec r bad deep ok m |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " 1920 to: 2010 do: [:d |"
+                     "  m := Monitor new."
+                     "  r := [rec value: d value: [m critical: [d]]. #ok]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  r == #deep ifTrue: [deep := deep + 1]"
+                     "   ifFalse: [ok := ok + 1]."
+                     "  ((m instVarAt: 3) notNil or: [(m instVarAt: 4) ~= 0"
+                     "   or: [(m instVarAt: 1) isHeld]]) ifTrue: [bad add: d]."
+                     "  m := Monitor new."
+                     "  m critical: [[rec value: d value: [m critical: [d]]]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "   (m instVarAt: 4) ~= 1 ifTrue: [bad add: d negated]]]."
                      " ^{bad asArray. deep > 0. ok > 0} printString",
                      "(() true true )");
         ST_interp_set_max_call_depth(depth);

@@ -834,6 +834,17 @@ predicate `Process>>isBeingUnwoundByActiveProcess` that the Monitor asks
 too. Taken for a second process, a cleanup that took its victim's Mutex
 waited for good on a lock only the next unwind block out would have
 released, where the same cleanup run by the victim got the error.
+And a lock records who holds it inside the block its `ensure:` protects,
+never before that block is entered (Bugs10 SIDE-2): `Mutex>>critical:`
+waits and writes its owner there, and `Monitor>>critical:` writes its owner
+and depth there, its unwind block asking whether this entry made the
+stores. Between a store and the `ensure:` frame there is room for an error
+-- the unwind block's closure is an allocation and the send of `ensure:` an
+activation, and the VM raises `OutOfMemory` and `RecursionDepthExceeded` in
+place of either -- and the Monitor wrote its owner first: a recursion that
+reached the depth ceiling there unwound through the Mutex, which let go,
+and left the monitor owned by a process no longer inside, whose next
+`critical:` took the re-entry branch and ran beside whoever took the mutex.
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process
