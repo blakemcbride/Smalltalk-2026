@@ -568,6 +568,26 @@ while the first runaway's array outlives its handler by a collection or two
 The owner chose sparing bystanders over telling them. A process that does keep
 what it makes there is told by the two tests above.
 
+A process running an unwind block is not told at all, wherever the rules above
+would tell it: it is given a lift without being told, held while the frame
+running the block is on its stack -- looked for at each refusal, not left to
+the next collection -- and once the block is done it is refused, collects and
+is judged as before, its kept record untouched by the lift (the Symbols lock
+left held by an OutOfMemory, found beside Bugs10 OM-2; `cleanup_lift_locked`
+in `src/om/om_mt.c`). An unwind block is disarmed before it runs, and an
+`OutOfMemory` replaces the send it is told at, so told there the block is never
+finished: a loop interning Symbols beside a handler's data that stays was told
+in `hasReturnedFromCurtailedReceiver`, `runUnwindBlock`'s first send after the
+disarm of `Mutex>>release`'s frame, the Symbols lock was left with no owner and
+its Semaphore unsignalled, and the next `asSymbol` waited for good -- `every
+process is blocked`. Every lock in the library gives itself back in such a
+block, and every file an `ensure:` closes. The room is one lift: a block that
+runs away inside it is told after all, and one that holds a lift of its own
+already is judged as a holder. The frame is found by its receiver -- every
+unwind block runs in `ContextPart>>runUnwindBlock`, sent to the `ensure:` or
+`ifCurtailed:` frame whose block it is -- and only when an allocation is about
+to be refused, so `critical:` pays nothing for it.
+
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000
 frames down and caught at the top takes 82 ms, and a million frames down 853 ms.
@@ -579,6 +599,13 @@ recursion never reaches the table's end: past `ST_MAX_CALL_DEPTH` frames
 can still raise and handle the error itself; a value that is not a whole
 number is named on standard error and the default kept) the interpreter
 signals `RecursionDepthExceeded` instead, in about a tenth of a second.
+Inside an unwind block it is put off as `OutOfMemory` is, for the same reason:
+the block runs on untold for up to half the allowance past the ceiling (a
+quarter of the ceiling, never under 10,000 frames), and the error is raised at
+the first activation over the ceiling after the block is done. Raised in the
+block, a recursion that reached the ceiling inside a `Mutex>>critical:` left
+the Mutex held by its own process, or with no owner and its Semaphore
+unsignalled, at eight of the depths around a ceiling of 300.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).

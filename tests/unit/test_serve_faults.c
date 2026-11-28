@@ -9615,6 +9615,66 @@ bugs10_om1(void)
 }
 
 /*
+ *  The Symbols lock left held by an OutOfMemory, found beside Bugs10
+ *  OM-2.  A handler's data stays and holds the table at its ceiling --
+ *  the bystander's state of bugs10_om1, the owner's decision on OM-2 --
+ *  and a loop beside it interns a Symbol a turn and retries on
+ *  OutOfMemory.
+ *  Every asSymbol takes the Symbols lock, LibraryLocks class>>
+ *  holdingSymbols:, a Mutex, and gives it back in two unwind blocks:
+ *  critical:'s `owner == me ifTrue: [self release]' and release's
+ *  `[owner := nil] ensure: [semaphore signal]'.  An unwind block is
+ *  disarmed before it runs, and an OutOfMemory replaces the send it is
+ *  told at: told in hasReturnedFromCurtailedReceiver, runUnwindBlock's
+ *  first send after the disarm of release's frame, the lock was left
+ *  with no owner and its Semaphore unsignalled, and the next asSymbol
+ *  waited for ever -- `every process is blocked', three runs in three of
+ *  this probe on 1.2; told there for critical:'s own frame, the lock
+ *  stayed held by the loop and its next asSymbol raised `Mutex is
+ *  already held by this process', which the same loop handling each
+ *  turn's OutOfMemory on its own got three in three.  An unwind block is
+ *  given room now, and not told (cleanup_lift_locked in src/om/om_mt.c):
+ *  the loop runs its four seconds, told at refusals outside the
+ *  give-back, and the Symbols lock interns a fresh Symbol after,
+ *  `(A true true true )' three in three.
+ */
+static void
+bugs10_symbols_lock(void)
+{
+    static char out[65536];
+    int         status;
+
+    status = bugs8_om1_run("bugs10-symbols-lock.st",
+        "| keep res t0 n kept |\n"
+        "keep := OrderedCollection new.\n"
+        "res := [[keep add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: #A].\n"
+        "Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "t0 := Time millisecondClockValue. n := 0.\n"
+        "[[Time millisecondClockValue - t0 < 4000] whileTrue: [n := n + 1.\n"
+        "    (n printString , n printString reversed) asSymbol printString "
+        "size printString]]\n"
+        "        on: OutOfMemory do: [:e | e retry].\n"
+        "kept := keep size > 0. keep := nil. Smalltalk garbageCollect.\n"
+        "^{res. n > 0. kept. #fresh asString asSymbol == #fresh}\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 the Symbols lock: could not run the server\n");
+        return;
+    }
+    expect_absent(out, "every process is blocked",
+                  "Bugs10 the Symbols lock is not left held by an "
+                  "OutOfMemory");
+    expect(out, "==> (A true true true )",
+           "Bugs10 the Symbols lock: the loop interning Symbols beside a "
+           "handler's data answers");
+    expect(out, "3 + 4 ==> 7", "Bugs10 the Symbols lock: the pool carried "
+                               "on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10592,6 +10652,7 @@ main(void)
     bugs10_tests1();
     bugs10_tests2();
     bugs10_om1();
+    bugs10_symbols_lock();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

@@ -27789,6 +27789,51 @@ test_bugs10_medium(void)
     }
 
     /*
+     *  The Symbols lock left held by an OutOfMemory, found beside Bugs10
+     *  OM-2, by its other door: RecursionDepthExceeded.  An unwind block
+     *  is disarmed before it runs (ContextPart>>runUnwindBlock), and the
+     *  VM's own errors replace the send they are raised at, so one raised
+     *  between the disarm and the block's last bytecode abandons the block
+     *  for good -- and Mutex>>critical: and Semaphore>>critical: give their
+     *  locks back in such blocks.  A critical: at the bottom of a
+     *  recursion, for every depth from well inside the ceiling to past
+     *  it: the telling lands on every frame of the give-back in turn.
+     *  Now an unwind block runs on past the ceiling, within half the
+     *  allowance, and the telling comes at the first activation after it
+     *  (depth_stops_activation); every lock is free afterwards.  Before,
+     *  this doIt under -serve with ST_MAX_CALL_DEPTH=2000 left the Mutex
+     *  taken at 8 of its 91 depths, 1975 to 1982, and the Semaphore at 5,
+     *  1978 to 1982: `((1975 1976 1977 1978 -1978 ... -1982 ) true true )'.
+     *  Under a ceiling of 300 the Mutex was held by its owner at five
+     *  depths and at three had no owner and its Semaphore unsignalled, the
+     *  state the Symbols lock was found in.  The told and untold counts
+     *  say the depths straddle the ceiling.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| rec r bad deep ok m s |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " 1920 to: 2010 do: [:d |"
+                     "  m := Mutex new. s := Semaphore forMutualExclusion."
+                     "  r := [rec value: d value: [m critical: [d]]. #ok]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  r == #deep ifTrue: [deep := deep + 1]"
+                     "   ifFalse: [ok := ok + 1]."
+                     "  (m isHeld or: [((m instVarAt: 1) instVarAt: 3) ~= 1])"
+                     "   ifTrue: [bad add: d]."
+                     "  [rec value: d value: [s critical: [d]]]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  (s instVarAt: 3) ~= 1 ifTrue: [bad add: d negated]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+        ST_interp_set_max_call_depth(depth);
+    }
+
+    /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under
      *  the timing process, a grow, and a shrink with nothing above are all
      *  refused and the levels stay 8, the same number is answered as done,

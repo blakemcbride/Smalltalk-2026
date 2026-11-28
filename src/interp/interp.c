@@ -1640,6 +1640,63 @@ reserve_still_spent(st_oop process, st_oop context)
 }
 #endif
 
+/*
+ *  The innermost frame of the running stack that is running an unwind
+ *  block, or nil: the one question the VM asks before it raises one of
+ *  its own errors in place of a send -- OutOfMemory at an allocation
+ *  (cleanup_lift_locked in src/om/om_mt.c) and RecursionDepthExceeded at
+ *  an activation (depth_stops_activation) -- because an unwind block is
+ *  disarmed before it runs and an error raised inside it abandons it for
+ *  good.  Found beside Bugs10 OM-2: a loop interning Symbols, told
+ *  OutOfMemory in runUnwindBlock's first send after the disarm of
+ *  Mutex>>release's frame, left the Symbols lock with no owner and its
+ *  semaphore unsignalled, and the next asSymbol waited for ever (the
+ *  Symbols lock left held by an OutOfMemory).
+ *
+ *  Every unwind block runs inside ContextPart>>runUnwindBlock --
+ *  ensure:'s own normal path, Exception>>unwindTo:, return:, resume:,
+ *  aboutToReturn:through: and a terminate's unwind all send it -- and it
+ *  is sent to the frame whose block it runs, an ensure: or ifCurtailed:
+ *  frame, marked 198.  So a method activation whose RECEIVER is a frame
+ *  marked 198 is runUnwindBlock, or hasReturnedFromCurtailedReceiver
+ *  that it sends to the same frame, and everything above it is the block
+ *  being run; Process>>unwindBlockInProgressFrom: asks the same question
+ *  of a stopped process by the method's identity.  The receiver and not
+ *  a mark of runUnwindBlock's own, because a mark is a failing primitive
+ *  tried at every send of it, twice in every Mutex>>critical:, and this
+ *  costs nothing until an error is about to be raised.  What else is ever
+ *  sent to such a frame -- tempAt:, a debugger printing it -- is a few
+ *  sends long, and an error put off while one runs is raised at the next
+ *  refusal instead.
+ *
+ *  Bounded, as every walk down a chain is (Bugs08 INTERP-2).
+ */
+static st_oop
+unwind_block_frame(void)
+{
+    st_oop      ctx  = st_vm.active_context;
+    uint32_t    hops = ST_sender_walk_limit();
+
+    while (OM_is_present(ctx) && hops-- > 0) {
+        if (OM_fetch_class(ctx) == ST_CLASS_METHOD_CONTEXT
+         && OM_fetch_word_length(ctx) > ST_CTX_RECEIVER
+         && ST_context_primitive(OM_fetch_pointer(ST_CTX_RECEIVER, ctx))
+                == 198)
+            return ctx;
+        ctx = ST_sender_of(ctx);
+    }
+    return ST_NIL;
+}
+
+#ifdef ST_OM_MT
+/*  Whether `context' is on the running stack: a silent lift's question.  */
+static int
+on_running_stack(st_oop context)
+{
+    return context_on_chain(st_vm.active_context, context);
+}
+#endif
+
 void
 ST_interp_install_roots(om_root_provider extra)
 {
@@ -1647,6 +1704,7 @@ ST_interp_install_roots(om_root_provider extra)
     OM_set_root_provider(provide_roots);
 #ifdef ST_OM_MT
     OM_set_reserve_hooks(reserve_still_spent, SCHED_active_process);
+    OM_set_cleanup_hooks(unwind_block_frame, on_running_stack);
 #endif
     OM_set_root_forwarder(ST_interp_forward_roots, ST_interp_forward_forbidden);
     OM_set_swap_guard(ST_interp_swap_forbidden);
@@ -1725,6 +1783,7 @@ typedef struct {
     uint32_t        hash;
     unsigned        epoch;
     int             depth;
+    int             told;
 } depth_memo;
 
 static depth_memo   depth_memos[DEPTH_MEMOS];
@@ -1794,6 +1853,7 @@ ST_remember_depth(st_oop process)
     m->hash    = OM_head(st_vm.active_context)->hash;
     m->epoch   = (unsigned) ST_load_relaxed(&chain_epoch);
     m->depth   = st_vm.call_depth;
+    m->told    = st_vm.depth_signalled;     /*  see ST_switch_to_context  */
     give_depth_memo(m);
 #else
     (void) process;
@@ -1840,6 +1900,7 @@ ST_switch_to_context(st_oop ctx)
     depth_memo *m;
     int         depth = -1;
     int         limit;
+    int         m_told = 0;
     unsigned    epoch = 0;
 
     if (!OM_is_object(st_vm.active_process) || !OM_is_object(ctx)) {
@@ -1850,8 +1911,9 @@ ST_switch_to_context(st_oop ctx)
     if (m->process == st_vm.active_process) {
         if (m->context == ctx && m->hash == OM_head(ctx)->hash
          && m->epoch == (unsigned) ST_load_relaxed(&chain_epoch)) {
-            depth = m->depth;
-            epoch = m->epoch;
+            depth  = m->depth;
+            epoch  = m->epoch;
+            m_told = m->told;
         }
         m->process = ST_NIL;        /*  used: it describes a park now over  */
     }
@@ -1863,8 +1925,21 @@ ST_switch_to_context(st_oop ctx)
     set_active_context(ctx);
     st_vm.call_depth      = depth;
     st_vm.depth_epoch     = epoch;
+    /*
+     *  And the flag as it was at the park, which the memo keeps with the
+     *  depth: the depth alone cannot say it once an untold stack can be
+     *  deeper than limit + 1, which it is inside an unwind block
+     *  (depth_stops_activation; the side find of Bugs10 OM-2).  Read from
+     *  the depth, such a stack switched out in the block -- the Mutex it
+     *  gives back wakes a waiter of higher priority -- came back as told
+     *  and went on untold to the end of the allowance once the block was
+     *  done, where it was ended with nothing raised: Bugs10 INTERP-3's
+     *  fault, one frame further up.  A switch that walks has no memo and
+     *  reads the depth, as it always has.
+     */
     limit                 = max_call_depth();
-    st_vm.depth_signalled = depth_told_on_arrival(limit);
+    st_vm.depth_signalled = m_told && limit > 0
+                         && (long long) depth > (long long) limit;
 #else
     ST_set_active_context(ctx);
 #endif
@@ -2563,6 +2638,22 @@ static void abandon_active_process(const char *why);
  *  depth at which a stack can be either, and a process switched in
  *  there takes the flag as untold (depth_told_on_arrival, Bugs10
  *  INTERP-3).
+ *
+ *  Except inside an unwind block, which is not told: it goes on untold
+ *  up to half the allowance, and is told past that, with the other half
+ *  left for the telling (the side find of Bugs10 OM-2; see
+ *  unwind_block_frame).  An unwind block is disarmed before it runs, so
+ *  an error raised in it is never followed by the block: a recursion
+ *  that reached the ceiling inside a Mutex>>critical: -- a parser
+ *  interning a Symbol at every level of a nested document is one --
+ *  was told in the critical:'s unwind block, and under a ceiling of 300
+ *  the handler's return left the Mutex held by its own process at five
+ *  depths and with no owner and its semaphore unsignalled at three: the
+ *  next critical: raised `already held', or waited for ever.  So an
+ *  untold stack is deeper than limit + 1 only inside one, and the flag
+ *  a switch takes from the depth memo, which keeps it (ST_remember_depth),
+ *  says so; the depth alone, on a switch that walks, reads it as told.
+ *  The walk to the frame is made only over the ceiling, untold.
  */
 static int
 depth_stops_activation(uint32_t argc)
@@ -2571,8 +2662,13 @@ depth_stops_activation(uint32_t argc)
 
     if (limit <= 0 || st_vm.call_depth <= limit)
         return 0;
-    if (!st_vm.depth_signalled)
+    if (!st_vm.depth_signalled) {
+        if ((long long) st_vm.call_depth
+                <= (long long) limit + depth_allowance(limit) / 2
+         && OM_is_present(unwind_block_frame()))
+            return 0;
         return send_depth_exceeded(argc);
+    }
     if ((long long) st_vm.call_depth <= (long long) limit
                                         + depth_allowance(limit))
         return 0;

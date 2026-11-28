@@ -272,7 +272,12 @@ says otherwise (\S\ref{sec:runaway}): a runaway recursion costs the request
 it is in, not the process. It is an \ct{Error} and not an \ct{OutOfMemory},
 and not resumable, because the right response is the opposite one---more
 room may well let a program that ran out succeed, and a program that went
-too deep does the same thing again. \ct{CorruptMethod} is raised in place of
+too deep does the same thing again. Neither \ct{OutOfMemory} nor
+\ct{RecursionDepthExceeded} is raised inside an \ct{ensure:} or
+\ct{ifCurtailed:} block: a block that runs short of room, or passes the
+limit, is given what it needs to finish, within a bound, and the error is
+raised after it if it is still due, so the lock or the file such a block
+gives back is given back. \ct{CorruptMethod} is raised in place of
 running a method the interpreter cannot execute---a literal past its frame,
 an instruction pointer past its end---and is not resumable either: the
 activation is already gone.

@@ -775,6 +775,21 @@ is for somebody -- a Mutex the cleanup needs, or the terminator itself,
 which may signal it once `terminate` returns (Bugs5 OM-5) -- and the
 process finishes the block, and ends, when the wait does. One waiting for
 a signal that never comes waits for good.
+The VM's own two errors are put off in an unwind block as well (the
+Symbols lock left held by an OutOfMemory, found beside Bugs10 OM-2).
+`OutOfMemory` and `RecursionDepthExceeded` replace the send they are
+raised at, so raised between the disarm and the block's last bytecode they
+leave the block unfinished, and the handler's return unwinds past a frame
+that is already disarmed: told in `runUnwindBlock` as it ran
+`Mutex>>release`'s block, a loop interning Symbols left the Symbols lock
+with no owner and its Semaphore unsignalled, and the next `asSymbol`
+waited for good. A process running an unwind block -- a frame whose
+receiver is an `ensure:` or `ifCurtailed:` frame, which is
+`runUnwindBlock` and what it sends -- is given room past the table's
+ceiling without being told, and runs on past the depth ceiling within half
+the allowance; it is told at the first refusal or activation over the
+ceiling after the block (`doc/MultiThreading.md`). A block that runs away
+inside that room is told after all, and is left unfinished as before.
 A terminated process has a nil `suspendedContext`, primitive 87 refuses to
 resume one, and the switch drops one that a racing signal delivers anyway
 rather than stopping the image on it.

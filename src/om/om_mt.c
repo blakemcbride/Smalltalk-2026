@@ -1261,9 +1261,15 @@ reserve_tables(void)
     return 0;
 }
 
+/*
+ *  `silent' is a lift given without telling (see cleanup_lift_locked): the
+ *  process was running an unwind block, `context' is the frame running it,
+ *  and nobody has told it anything, so its rope is not spent.
+ */
 typedef struct {
     st_oop      process;
     st_oop      context;
+    int         silent;
 } reserve_holder;
 
 static uint32_t         reserve_lifts;      /*  holders on the list  */
@@ -1273,6 +1279,8 @@ static reserve_holder   reserve_holders[OM_RESERVE_LIFTS];
 static om_reserve_judge reserve_judge;
 static int              was_marked(st_oop p);   /*  with the collector  */
 static st_oop         (*reserve_current)(void);
+static st_oop         (*cleanup_frame)(void);
+static int            (*cleanup_running)(st_oop context);
 static void             kept_clear(void);
 static st_atomic_int    kept_on;
 
@@ -1281,6 +1289,13 @@ OM_set_reserve_hooks(om_reserve_judge judge, st_oop (*current)(void))
 {
     reserve_judge   = judge;
     reserve_current = current;
+}
+
+void
+OM_set_cleanup_hooks(st_oop (*frame)(void), int (*running)(st_oop context))
+{
+    cleanup_frame   = frame;
+    cleanup_running = running;
 }
 
 static void
@@ -1293,7 +1308,20 @@ reserve_reset(void)
     kept_clear();               /*  single-threaded: start and shutdown  */
 }
 
-/*  Whether the running process holds a lift.  Under the table lock.  */
+/*
+ *  Whether the running process holds a lift.  Under the table lock.
+ *
+ *  A silent one only while its unwind block is still running: the frame
+ *  is looked for on the running stack, here and not only by the next
+ *  collection as a told holder's is.  The process is not inside a handler
+ *  that will let go of what it allocates; past the block it is back in
+ *  the program that was out of room, and as a holder it would take fresh
+ *  entries above the ceiling until that collection, where whatever it
+ *  kept holds the limit up and the next lift is made from there (Bugs10
+ *  OM-3's end, a lift at a time).  So once the block is done it is any
+ *  other process past the ceiling: it collects first, and is judged and
+ *  told as the program it is (cleanup_lift_locked).
+ */
 static int
 reserve_held_here(void)
 {
@@ -1302,7 +1330,8 @@ reserve_held_here(void)
 
     for (i = 0; i < reserve_lifts; ++i)
         if (reserve_holders[i].process == process)
-            return 1;
+            return !reserve_holders[i].silent || !cleanup_running
+                || cleanup_running(reserve_holders[i].context);
     return 0;
 }
 
@@ -1730,22 +1759,44 @@ kept_prune(void)
     ST_mutex_unlock(&kept_lock);
 }
 
-int
-OM_release_table_reserve(st_oop process, st_oop context)
+/*
+ *  The lift itself, under the table lock: OM_release_table_reserve's for
+ *  a process about to be told, cleanup_lift_locked's, `silent', for one
+ *  running an unwind block, which is not told.
+ *
+ *  A process already on the list is refused -- its rope is spent --
+ *  unless what it holds is a silent lift: it was never told, so its entry
+ *  is lifted again, with a reserve above whatever it used, in the frame
+ *  it is told in now, or the frame of the unwind block it runs now.  Told
+ *  while its silent lift holds is an unwind block that ran away inside
+ *  it, the one way an OutOfMemory still arrives inside one; the rest is a
+ *  process whose block was done before the collection that would have
+ *  dropped the entry.  The frame the entry named is handed back in
+ *  `*drop' for the caller to let go of once the lock is released: with no
+ *  workers a count that reaches zero frees on the spot, and freeing takes
+ *  this lock.
+ */
+static int
+reserve_lift_locked(st_oop process, st_oop context, int silent,
+                    st_oop *drop)
 {
-    uint32_t    i;
-    uint32_t    base;
-    uint32_t    limit;
-    uint64_t    from;
-    uint64_t    cap;
-    int         lifted = 0;
+    uint32_t        i;
+    uint32_t        base;
+    uint32_t        limit;
+    uint64_t        from;
+    uint64_t        cap;
+    reserve_holder *again = NULL;
 
-    ST_mutex_lock(&table_lock);
+    *drop = ST_NIL;
     for (i = 0; i < reserve_lifts; ++i)
-        if (reserve_holders[i].process == process)
-            goto done;           /*  its rope is spent  */
-    if (reserve_lifts >= OM_RESERVE_LIFTS)
-        goto done;
+        if (reserve_holders[i].process == process) {
+            if (!reserve_holders[i].silent)
+                return 0;       /*  its rope is spent  */
+            again = &reserve_holders[i];
+            break;
+        }
+    if (!again && reserve_lifts >= OM_RESERVE_LIFTS)
+        return 0;
     if (!reserve_raised)
         reserve_ceiling = st_om_table_max;
     /*
@@ -1782,23 +1833,111 @@ OM_release_table_reserve(st_oop process, st_oop context)
     if (limit > from)
         from = limit;
     if (from + OM_TABLE_RESERVE > cap)
-        goto done;
+        return 0;
     base = (uint32_t) from;
     st_om_table_max = base + OM_TABLE_RESERVE;
+    /*
+     *  A silent lift leaves the process's kept record as it was: it was
+     *  not told, so what it kept is still what it will be told for once
+     *  the unwind block is done (Bugs09 OM-2's test, Bugs10 OM-1's).
+     */
     if (!reserve_raised)
         kept_start_locked();
-    else
+    else if (!silent)
         kept_forget_locked(process);
     reserve_raised  = 1;
+    if (again) {
+        *drop           = again->context;
+        again->context  = context;
+        again->silent   = silent;
+        OM_increase_ref(context);
+        return 1;
+    }
     reserve_holders[reserve_lifts].process = process;
     reserve_holders[reserve_lifts].context = context;
+    reserve_holders[reserve_lifts].silent  = silent;
     ++reserve_lifts;
     OM_increase_ref(process);
     OM_increase_ref(context);
-    lifted = 1;
-done:
+    return 1;
+}
+
+int
+OM_release_table_reserve(st_oop process, st_oop context)
+{
+    st_oop  drop;
+    int     lifted;
+
+    ST_mutex_lock(&table_lock);
+    lifted = reserve_lift_locked(process, context, 0, &drop);
     ST_mutex_unlock(&table_lock);
+    if (OM_is_object(drop))
+        OM_decrease_ref(drop);
     return lifted;
+}
+
+/*
+ *  A lift for the running process, given without telling it, because it
+ *  is running an unwind block -- the side find of Bugs10 OM-2 (the
+ *  Symbols lock left held by an OutOfMemory).  Under the table lock, in
+ *  place of a refusal; answers whether it lifted, and the allocation is
+ *  then made from the lift as a told holder's is.
+ *
+ *  An unwind block is disarmed before it runs -- runUnwindBlock nils its
+ *  frame's slot with a compare-and-swap, so that the block runs once
+ *  however many paths pass through the frame (Bugs3 B18, Bugs6 KERNB-13)
+ *  -- and everything between that and the block's last bytecode is
+ *  sends, each of which allocates a context.  An OutOfMemory replaces the
+ *  send it is told at: told there, the block was never run, or was left
+ *  half run, and the handler's return unwound past a frame that was
+ *  already disarmed.  Mutex>>critical: gives its lock back in an unwind
+ *  block, `owner == me ifTrue: [self release]', and release gives the
+ *  semaphore back in another, `[owner := nil] ensure: [semaphore signal]':
+ *  a loop that interned Symbols and handled OutOfMemory, left within the
+ *  slack of the ceiling by a handler that kept its runaway's data (Bugs10
+ *  OM-2's state), was told inside hasReturnedFromCurtailedReceiver --
+ *  runUnwindBlock's first send after the disarm -- for release's frame,
+ *  with owner already nil and the semaphore not signalled, and the next
+ *  asSymbol waited on the Symbols lock for ever: `every process is
+ *  blocked'.  Told there for critical:'s own frame, release never ran,
+ *  and the next intern: raised `Mutex is already held by this process'.
+ *  Every lock in the library is given back this way -- Mutex, Monitor,
+ *  Semaphore>>critical:, LibraryLocks' nine -- and so is every file an
+ *  ensure: closes.
+ *
+ *  So an unwind block is not told; it is given room, as a told process
+ *  is, from a reserve held for as long as the frame running it is on the
+ *  stack -- looked for at each refusal, not left to the next collection
+ *  (reserve_held_here) -- and once the block is done the process is
+ *  refused as before and told at the refusal that tells it, its kept
+ *  record untouched by the lift.  The room is one reserve: an unwind
+ *  block that runs away inside it is told after all
+ *  (reserve_lift_locked).  Not a process that holds a lift of its own
+ *  already: it has room, and one refused past its rope is past it
+ *  whatever it is running.  Process>>terminate and signalException: let
+ *  a process finish an unwind block it is running for the same reason
+ *  (Process>>unwindBlockInProgressFrom:); this is the one error the VM
+ *  raises at an allocation, and the depth ceiling does the same for the
+ *  other (depth_stops_activation in src/interp/interp.c).
+ *
+ *  `*drop' is reserve_lift_locked's, for the caller to let go of once
+ *  the table lock is released.
+ */
+static int
+cleanup_lift_locked(st_oop *drop)
+{
+    st_oop  process;
+    st_oop  frame;
+
+    if (!cleanup_frame || !reserve_current || reserve_held_here())
+        return 0;
+    process = reserve_current();
+    if (!OM_is_present(process))
+        return 0;
+    frame = cleanup_frame();
+    if (!OM_is_present(frame))
+        return 0;
+    return reserve_lift_locked(process, frame, 1, drop);
 }
 
 /*
@@ -2231,6 +2370,8 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
 {
     uint32_t    index;
     om_header  *head;
+    int         lifted = 0;     /*  a silent lift taken here (see below)  */
+    st_oop      drop   = ST_NIL;
 
     /*  The test oracle above: nothing is held yet, so collecting is safe.  */
     if (gc_at_class && class_pointer == gc_at_class)
@@ -2411,14 +2552,22 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
          *  a forked process's last send of terminateActive, ends that
          *  process and nothing else (interp.c, do_return).
          */
+        /*
+         *  Except a process running an unwind block, which is given a
+         *  lift and not told, here and wherever below it would be refused:
+         *  told there, the block is abandoned after it was disarmed, and a
+         *  lock it was giving back is held for ever (cleanup_lift_locked,
+         *  the side find of Bugs10 OM-2).
+         */
         if (reserve_full_here() || ceiling_full_here()) {
-            ST_mutex_unlock(&table_lock);
-            free(head);
-            table_refused = 1;
-            return ST_OOP_INVALID;
+            if (!cleanup_lift_locked(&drop))
+                goto refused;
+            lifted = 1;
         }
         index = table_alloc_locked();
-        if (index == 0) {
+        while (index == 0) {
+            int     grown;
+
             /*
              *  A collection did not help, so the table itself is full rather
              *  than merely due for one.  Grow it.
@@ -2433,27 +2582,26 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
              *  held across the wait.
              */
             ST_mutex_unlock(&table_lock);
-            if (!OM_grow_table_to(st_om_table_size + 1u)) {
-                free(head);
-                table_refused = 1;
-                return ST_OOP_INVALID;
-            }
+            grown = OM_grow_table_to(st_om_table_size + 1u);
             ST_mutex_lock(&table_lock);
-            /*
-             *  The threshold is what a fresh collection would now compute:
-             *  what is alive is about the old size, which is half the new
-             *  one, so twice it is the new size.  Without this the
-             *  allocator would refuse on the threshold it was already
-             *  refusing on and the growth would buy nothing.
-             */
-            if (gc_threshold < st_om_table_size)
-                gc_threshold = st_om_table_size;
-            index = table_alloc_locked();
+            if (grown) {
+                /*
+                 *  The threshold is what a fresh collection would now
+                 *  compute: what is alive is about the old size, which is
+                 *  half the new one, so twice it is the new size.  Without
+                 *  this the allocator would refuse on the threshold it was
+                 *  already refusing on and the growth would buy nothing.
+                 */
+                if (gc_threshold < st_om_table_size)
+                    gc_threshold = st_om_table_size;
+                index = table_alloc_locked();
+            }
             if (index == 0) {
-                ST_mutex_unlock(&table_lock);
-                free(head);
-                table_refused = 1;
-                return ST_OOP_INVALID;
+                /*  Once: lifted, it is a holder, and the lift is its room.  */
+                if (lifted || !cleanup_lift_locked(&drop))
+                    goto refused;
+                lifted = 1;
+                index = table_alloc_locked();
             }
         }
     }
@@ -2466,9 +2614,19 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
     ++live_objects;
     ST_mutex_unlock(&table_lock);
     ST_fetch_add_relaxed(&bytes_grown, (int64_t) bytes);
+    if (OM_is_object(drop))
+        OM_decrease_ref(drop);
 
     OM_increase_ref(class_pointer);
     return (st_oop) index << 1;
+
+refused:
+    ST_mutex_unlock(&table_lock);
+    free(head);
+    table_refused = 1;
+    if (OM_is_object(drop))
+        OM_decrease_ref(drop);
+    return ST_OOP_INVALID;
 }
 
 /*

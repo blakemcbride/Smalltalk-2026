@@ -302,12 +302,23 @@ uint32_t    OM_table_reservation(void);
  *  and re-arms the ceiling once none is left and what is alive fits under
  *  it.  The judge answers whether `context' is still on `process''s stack;
  *  `current' answers the running process.  See om_mt.c (Bugs07 OM-2).
+ *
+ *
+ *  The cleanup hooks: `frame' answers the frame of the running stack that
+ *  is running an unwind block, or nil, and `running' whether a frame is
+ *  still on the running stack.  A process running an unwind block is not
+ *  refused but given a lift without being told, held while that frame is
+ *  on its stack, so that an OutOfMemory cannot abandon a block that was
+ *  disarmed before it ran (cleanup_lift_locked in om_mt.c; Bugs10, the
+ *  Symbols lock).
  */
 typedef int (*om_reserve_judge)(st_oop process, st_oop context);
 
 int     OM_release_table_reserve(st_oop process, st_oop context);
 void    OM_rearm_table_reserve(void);
 void    OM_set_reserve_hooks(om_reserve_judge judge, st_oop (*current)(void));
+void    OM_set_cleanup_hooks(st_oop (*frame)(void),
+                             int (*running)(st_oop context));
 extern st_atomic_uint   st_om_table_limit;  /*  first index past the used range */
 
 static inline om_header *
