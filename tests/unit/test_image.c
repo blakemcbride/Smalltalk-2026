@@ -1530,8 +1530,12 @@
  *  3950 -> 3951 with Bugs10 SIDE-5: Delay>>scheduleMarking:, schedule
  *  marking a cell once it has claimed the Delay, so that wait's unwind
  *  block retires only a wait it queued.
+ *
+ *  3951 -> 3953 with Bugs10 SIDE-7: Exception>>ask:about:, the guard of
+ *  an on:do: asked in a frame that names it, and Exception>>isLeftOff:,
+ *  which puts back a frame left out of service that nothing names.
  */
-#define LIB_METHODS             3951
+#define LIB_METHODS             3953
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4903,8 +4907,13 @@ test_browsing(void)
      *  redefine:reshapedFrom:comment:methods:, and the comments that say
      *  why.  (The same commit's lib/Chronology-Compat and pharo/
      *  Announcements-Core are not in this profile.)
+     *
+     *  3722411 -> 3726213 with Bugs10 SIDE-7: Exception>>ask:about: and
+     *  isLeftOff:, the guard asked in a frame that says its on:do: is out
+     *  of service and a frame left so put back, and the comments that say
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3722411);
+    check_integer("(SourceFiles at: 1) contents size", 3726213);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28005,6 +28014,45 @@ test_bugs10_medium(void)
                  " r add: ([d wait. #again] on: Error do: [:e | e messageText])."
                  " ^r asArray printString",
                  "('This Delay is already waiting' woke again )");
+
+    /*
+     *  Bugs10 SIDE-7: Exception>>findHandlerFrom: took an on:do: out of
+     *  service while it asked the guard, and put it back in the next
+     *  statement, which an error inside #handles: that a handler between
+     *  the signal and that on:do: returned from never reached.  An
+     *  exception class whose errorWhenUnhandled raises, signalled inside
+     *  `on: Error do:' inside `on: AnyFailure do:': AnyFailure asks
+     *  errorWhenUnhandled, the inner handler takes the Error and returns,
+     *  and an Error signalled after that inside the outer protected block
+     *  is the outer handler's -- or, the frame left out of service, went
+     *  past it to the one outside.  Before: `escaped'.  The first check
+     *  is the same signal with nothing left behind to begin with: the
+     *  outer handler takes the later Error either way.  The guard is asked
+     *  in a frame of its own now (ask:about:), and a frame found out of
+     *  service that nothing on the stack names is put back (isLeftOff:).
+     */
+    check_string("| r |"
+                 " r := [[[ZeroDivide new signal. #resumed]"
+                 "   on: Error do: [:e | e return: #inner]."
+                 "  Error signal: 'later'. #fellThrough]"
+                 "   on: AnyFailure do: [:e | e return: #caught]]"
+                 "  on: Error do: [:e | e return: #escaped]."
+                 " ^r printString",
+                 "caught");
+    check_string("| c r |"
+                 " c := Exception subclass: #Bugs10S7 instanceVariableNames: ''"
+                 "  classVariableNames: '' poolDictionaries: ''"
+                 "  category: 'Bugs10'."
+                 " c compile: 'errorWhenUnhandled"
+                 "  ^self error: ''a guard asked me and I raised'''."
+                 " r := [[[c new signal. #resumed]"
+                 "   on: Error do: [:e | e return: #inner]."
+                 "  Error signal: 'later'. #fellThrough]"
+                 "   on: AnyFailure do: [:e | e return: #caught]]"
+                 "  on: Error do: [:e | e return: #escaped]."
+                 " Smalltalk removeClassNamed: #Bugs10S7."
+                 " ^r printString",
+                 "caught");
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

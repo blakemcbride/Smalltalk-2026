@@ -150,6 +150,79 @@ Exception >> resignalFrom: aContext [
 ]
 
 { #category : 'private' }
+Exception >> ask: aGuard about: aFrame [
+	"Whether aGuard, the guard of the on:do: aFrame, handles me, asked
+	 with aFrame out of service, so that a fault inside #handles: does not
+	 come back to aFrame (Bugs3 B4; see findHandlerFrom:).
+
+	 A frame of its own, so that a frame out of service while its guard
+	 is asked has something on the stack that says so (Bugs10 SIDE-7).
+	 findHandlerFrom: did this inline -- `ctx handlerIsActive: false.
+	 willing := guard handles: self.  ctx handlerIsActive: true' -- and
+	 nothing put the frame back when the asking was cut short: an error
+	 inside #handles:, a guard's own or one the VM raised there, that a
+	 handler between the signal and aFrame took and returned from
+	 unwound past the third statement, and aFrame stayed out of service
+	 for the rest of its protected block, so the next exception it was
+	 there for went past it to the next handler out.  An exception class
+	 whose errorWhenUnhandled raised, signalled inside `on: Error do:'
+	 inside `on: AnyFailure do:', did it every time: AnyFailure asks
+	 errorWhenUnhandled, the Error went to the inner handler, which
+	 returned, and an Error signalled afterwards inside the AnyFailure
+	 handler's block went past it to the handler outside.
+	 An unwind block would put it back and would cost every handler asked
+	 a closure and two activations more.  Instead aFrame is out of service
+	 only while a frame of this method or of runHandler names it, in its
+	 second temporary, and isLeftOff:, which a search asks of a frame it
+	 finds out of service, puts back one that nothing names.  The flag is
+	 written with tempAt:put:, a primitive, where handlerIsActive: was an
+	 activation each way, so a handler asked costs an activation less
+	 than before, not more; and this method is not marked as on:do: is,
+	 which would cost a failed primitive a handler asked, because a walk
+	 that has to find it -- isLeftOff:'s -- is on the rare path and walks
+	 every frame."
+	| willing |
+	aFrame tempAt: 3 put: false.
+	willing := aGuard handles: self.
+	aFrame tempAt: 3 put: true.
+	^willing
+]
+
+{ #category : 'private' }
+Exception >> isLeftOff: aFrame [
+	"Whether aFrame, an on:do: out of service, was left so by an asking
+	 or a handler that was cut short -- and if so, put it back in service
+	 (Bugs10 SIDE-7; see ask:about:).  An on:do: is out of service while
+	 its handler runs, which runHandler's frame says, and while its guard
+	 is asked, which ask:about:'s frame says, each naming it in its
+	 second temporary; both stand above it on this stack, so a walk from
+	 here to aFrame, a frame at a time, finds whichever is there.
+	 Finding neither, nothing under way took it out of service, and it
+	 goes back in.  Only a flag that was switched off: a third temporary
+	 still nil is an on:do: whose first bytecode has not run, never in
+	 service yet, and a frame of runHandler, which findHandlerFrom: does
+	 not ask about.  And not when the walk runs off the bottom without
+	 meeting aFrame, a frame of some other stack, about which this stack
+	 says nothing.
+	 Asked only of frames found out of service, which a search meets from
+	 inside an asking, from below a running handler, or where one was
+	 left -- never on the way to a handler in service, so delivery to one
+	 pays nothing for it."
+	| runHandler ask h |
+	(aFrame tempAt: 3) == false ifFalse: [^false].
+	runHandler := Exception compiledMethodAt: #runHandler.
+	ask := Exception compiledMethodAt: #ask:about:.
+	h := thisContext sender.
+	[h == aFrame] whileFalse: [
+		h isNil ifTrue: [^false].
+		((h method == runHandler or: [h method == ask])
+			and: [(h tempAt: 2) == aFrame]) ifTrue: [^false].
+		h := h sender].
+	aFrame tempAt: 3 put: true.
+	^true
+]
+
+{ #category : 'private' }
 Exception >> findHandlerFrom: aContext [
 	"The innermost frame marked by on:do: that is willing to take me.
 
@@ -157,7 +230,7 @@ Exception >> findHandlerFrom: aContext [
 	 which handler HANDLES this exception stays a Smalltalk question,
 	 because it is one -- it sends #handles: -- and so does whether the
 	 handler is currently running and therefore disabled."
-	| ctx guard willing |
+	| ctx guard |
 	ctx := aContext findNextHandlerContext.
 	[ctx isNil] whileFalse: [
 		"A nil guard cannot handle anything, and asking it whether it does
@@ -206,12 +279,14 @@ Exception >> findHandlerFrom: aContext [
 				ctx := ctx tempAt: 2.
 				ctx isNil ifTrue: [^nil]]
 			ifFalse: [
+				"Asked in a frame of its own, which says the frame is out of
+				 service while it is asked; and a frame found out of service
+				 that nothing says is so is put back (Bugs10 SIDE-7; see
+				 ask:about: and isLeftOff:)."
 				guard := ctx tempAt: 1.
-				(guard notNil and: [ctx handlerIsActive]) ifTrue: [
-					ctx handlerIsActive: false.
-					willing := guard handles: self.
-					ctx handlerIsActive: true.
-					willing ifTrue: [^ctx]]].
+				(guard notNil
+					and: [(ctx handlerIsActive or: [self isLeftOff: ctx])
+					and: [self ask: guard about: ctx]]) ifTrue: [^ctx]].
 		ctx := ctx findNextHandlerContext].
 	^nil
 ]
