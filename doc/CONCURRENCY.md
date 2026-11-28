@@ -907,14 +907,18 @@ left every method pointing into a file the image was not reading; and
 `HttpServer>>serve:` counts a connection inside an `ifCurtailed:` that gives
 the place back until the connection's process is running.
 A process whose cleanup is bookkeeping somebody else waits on starts life
-inside its `ensure:` (Bugs10 SIDE-8):
+inside its `ensure:` (Bugs10 SIDE-8 and SIDE-9):
 `BlockClosure>>newProcessEnsuring:` builds the `ensure:` frame in the
 process that forks, under the context `newProcess` would have run. Forked
 as `[[work] ensure: [cleanup]] fork`, the new process makes its block's
 activation, two closures and the frame before it is inside it, an
 `OutOfMemory` told at any of them is raised with no `ensure:` in sight, and
 the process ends with the cleanup never run; a process terminated before
-it first runs ends the same way. `Error>>isOnForkedProcess` counts the
+it first runs ends the same way. `HttpServer`'s connections are made so.
+`forkParallel:`'s tasks are made by `newProcessIfCurtailed:`, the same with an
+`ifCurtailed:` frame, since a task that finishes has settled its promise one
+way or the other: a task ended before it was inside its `ensure:` left the
+promise unsettled and its asker waiting for good. `Error>>isOnForkedProcess` counts the
 wrapper as a fork's, so such a process that raises and is not handled ends
 once its unwind blocks have run, as a forked one does.
 

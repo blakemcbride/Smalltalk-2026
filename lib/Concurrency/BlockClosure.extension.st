@@ -44,7 +44,7 @@ BlockClosure >> newProcessEnsuring: aBlock [
 
 	 `[[work] ensure: [cleanup]] fork' is not the same, and the
 	 difference is a window in which the cleanup is lost for good (Bugs10
-	 SIDE-8).  The forked process makes its block's
+	 SIDE-8 and SIDE-9).  The forked process makes its block's
 	 activation, the closures that block builds and then the ensure:
 	 frame itself, all before it is inside the ensure:.  An OutOfMemory
 	 the VM tells at any of them is raised with no ensure: in sight, and a
@@ -58,30 +58,59 @@ BlockClosure >> newProcessEnsuring: aBlock [
 	 runs only the unwind blocks of frames that exist.  What a cleanup
 	 like that is for is bookkeeping somebody else counts on:
 	 HttpServer's count of its connections, which then admitted one
-	 fewer for the life of the server.
+	 fewer for the life of the server, and forkParallel:'s Promise, which
+	 its asker then waited on for ever.
 
 	 Made here, the frame is there before the process has run a single
 	 bytecode: an error at the first allocation it makes is raised inside
 	 the ensure:, which runs aBlock on the way out, and a terminate finds
 	 the frame and runs aBlock too.  An error in making it is raised
-	 here, in the process asking, before there is a process at all.
+	 here, in the process asking, before there is a process at all."
+	^self newProcessInside: #ensure: with: aBlock
+]
 
-	 The frame is an ordinary activation of BlockClosure>>ensure:, built
-	 as ContextPart>>activateMethod:withArgs:receiver:class: builds one
-	 for the debugger, and its sender is the context newProcess would
-	 have run -- `[Processor terminateActive]', with nil for its sender
-	 -- so that when ensure: returns its answer the process ends exactly
-	 as a forked one does, and the interpreter's test for the bottom of a
+{ #category : '*Concurrency' }
+BlockClosure >> newProcessIfCurtailed: aBlock [
+	"As newProcessEnsuring:, but inside `ifCurtailed: aBlock': aBlock
+	 runs if the process ends any way but by finishing this closure --
+	 an error that unwinds it, a ^ out of it, a terminate, before its
+	 first bytecode included -- and not when it finishes.
+
+	 For a process whose finishing already does what aBlock would
+	 (Bugs10 SIDE-9): forkParallel:'s task, whose normal end settles its
+	 Promise, so that the unwind block that settles one left unsettled
+	 has nothing to do on that path.  An ensure: runs it there anyway,
+	 through runUnwindBlock, and with a frame made by hand as well
+	 20,000 forkParallel: took 8% longer than with the ensure: the task
+	 made for itself; an ifCurtailed: runs nothing there, and the same
+	 20,000 take 8% less."
+	^self newProcessInside: #ifCurtailed: with: aBlock
+]
+
+{ #category : '*Concurrency' }
+BlockClosure >> newProcessInside: aSelector with: aBlock [
+	"The Process newProcessEnsuring: and newProcessIfCurtailed: answer,
+	 its first frame an activation of ensure: or ifCurtailed: (aSelector)
+	 with this closure for its receiver and aBlock for its argument, made
+	 here, by the process sending this.
+
+	 The frame is an ordinary activation of the method, built as
+	 ContextPart>>activateMethod:withArgs:receiver:class: builds one for
+	 the debugger, and its sender is the context newProcess would have
+	 run -- `[Processor terminateActive]', with nil for its sender -- so
+	 that when the frame returns its answer the process ends exactly as a
+	 forked one does, and the interpreter's test for the bottom of a
 	 forked process (bottom_is_a_process_block in src/interp/interp.c)
-	 still sees a closure activation there.  The answer ensure: returns
-	 is pushed on that context's stack, one slot above what its block
-	 itself uses, which every frame has room for."
+	 still sees a closure activation there.  The answer is pushed on that
+	 context's stack, one slot above what its block itself uses, which
+	 every frame has room for.  Error>>isOnForkedProcess knows that
+	 context by this method, as it knows newProcess's."
 	| bottom frame |
 	bottom := [Processor terminateActive] asContext.
 	frame := MethodContext
 		sender: bottom
 		receiver: self
-		method: (BlockClosure compiledMethodAt: #ensure:)
+		method: (BlockClosure compiledMethodAt: aSelector)
 		arguments: (Array with: aBlock).
 	^Process forContext: frame priority: Processor activePriority
 ]

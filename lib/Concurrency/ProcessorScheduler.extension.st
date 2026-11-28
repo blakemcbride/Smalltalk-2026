@@ -87,15 +87,15 @@ ProcessorScheduler >> forkParallel: aBlock [
 	 Where it RUNS is the scheduler's business.  This says the work may
 	 proceed independently, not which native thread takes it.
 
-	 The ensure: is not belt and braces.  `on: Error do:' settles the promise
-	 for a task that RAISES; a task that is TERMINATED raises nothing, and
-	 Bugs4 PROC-3 is what that cost: the promise stayed pending for ever, and
-	 Promise>>value -- and parallelCollect:, which asks every promise -- waited
-	 on a process that no longer existed, with no timeout and no diagnostic.
-	 terminate runs the unwind blocks of the process it ends, so an ensure:
-	 here is reached on that path as well as on a non-local return out of the
-	 block, and breakIfUnsettled: says nothing when the two lines above have
-	 already had their say.
+	 The unwind block is not belt and braces.  `on: Error do:' settles the
+	 promise for a task that RAISES; a task that is TERMINATED raises
+	 nothing, and Bugs4 PROC-3 is what that cost: the promise stayed pending
+	 for ever, and Promise>>value -- and parallelCollect:, which asks every
+	 promise -- waited on a process that no longer existed, with no timeout
+	 and no diagnostic.  terminate runs the unwind blocks of the process it
+	 ends, so an unwind block here is reached on that path as well as on a
+	 non-local return out of the block, and breakIfUnsettled: says nothing
+	 when the two lines above have already had their say.
 
 	 An error the block does not handle is also REPORTED, where it is
 	 raised, as fork's is (Bugs07 X-29).  It was only kept in the promise,
@@ -120,8 +120,8 @@ ProcessorScheduler >> forkParallel: aBlock reportingErrors: aBoolean [
 	 there is no handler further out on a process this has just made, so
 	 it reaches Error>>defaultAction as it would have with no handler here
 	 at all.  The line goes to the standard error, the notifier opens
-	 where there is a screen for it, and the unwinding runs every ensure:
-	 down to this one's.  That is something torn down, so by fork's rule
+	 where there is a screen for it, and the unwinding runs every unwind
+	 block down to this one's.  That is something torn down, so by fork's rule
 	 the process then ENDS rather than carrying on from the failed send --
 	 as it must here, because the promise already holds the failure, and a
 	 block that went on would only have a second answer that a settled
@@ -142,16 +142,38 @@ ProcessorScheduler >> forkParallel: aBlock reportingErrors: aBoolean [
 	 parallelCollect: was counted an ERROR about a promise where the
 	 assertion was a failure.  AnyFailure takes it, the promise holds it,
 	 and value raises it in the asker, where the test's runner takes it
-	 as the failure it is."
+	 as the failure it is.
+
+	 The unwind frame is made here, by the process asking, and the
+	 task's process starts life inside it (Bugs10 SIDE-9).  Written
+	 `[[...] ensure: [...]] fork', the task's process made its block's
+	 activation, the two closures and the ensure: frame before it was
+	 inside the ensure:, and an OutOfMemory told at any of them was
+	 raised with no ensure: and no on:do: in sight: reported, and, with
+	 nothing torn down, the process carried on from the failed send with
+	 nil and ended having settled nothing, and the asker's value waited
+	 for good -- one trial in forty of a sweep that fills the table and
+	 then forks tasks until it is told, Bugs4 PROC-3's fault by another
+	 road.  A task terminated before it first ran ended the same way,
+	 since a terminate runs the unwind blocks of frames that exist.
+	 newProcessIfCurtailed: builds the frame before the process exists,
+	 so an error at the task's first allocation is raised inside it, a
+	 terminate finds it, and an error in building it is raised here, to
+	 the asker, before there is a task at all.  An ifCurtailed: where
+	 this was an ensure:, because the task's every normal end settles
+	 the promise -- the block's value fulfils it, and a handler that
+	 finishes has broken it -- and breakIfUnsettled: had nothing to do
+	 there: run anyway, through runUnwindBlock, it was what the frame
+	 built by hand is paid for with."
 	| promise |
 	promise := Promise new.
-	[[[promise fulfill: aBlock value]
+	([[promise fulfill: aBlock value]
 		on: AnyFailure
 		do: [:e |
 			promise signalError: e.
 			aBoolean ifTrue: [e pass]]]
-			ensure: [promise breakIfUnsettled: (Error new messageText:
-				'the process computing this Promise ended without settling it')]] fork.
+			newProcessIfCurtailed: [promise breakIfUnsettled: (Error new messageText:
+				'the process computing this Promise ended without settling it')]) resume.
 	^promise
 ]
 

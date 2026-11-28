@@ -10192,7 +10192,10 @@ bugs10_side8_pool(void)
  *  the sockets one after another on a server that is not running, keeping
  *  an Array a turn: each connection's process closes its socket at once
  *  and gives its place back.  After each, the count must be 0 and live
- *  empty.  Before: 16 of the 20 trials left the count at 1, and the run
+ *  empty.  The fill is held in 20,000 slots: the room a trial finds is
+ *  the 3,000 entries left and what the last trial's connections leave
+ *  to collect, which outgrew 4,000 once.
+ *  Before: 16 of the 20 trials left the count at 1, and the run
  *  took 28 s where it takes 10 (forty trials took more than the minute
  *  the server is given, with the collector's log on and the machine
  *  busy).  The OutOfMemory reports and the `http: connection:' lines
@@ -10222,7 +10225,7 @@ bugs10_side8_serve(void)
         "    clients at: k put: (Socket connectTo: '127.0.0.1' port: ls "
         "localPort).\n"
         "    servers at: k put: ls accept].\n"
-        "  extra := Array new: 4000. more := Array new: 4000. j := 0.\n"
+        "  extra := Array new: 20000. more := Array new: 4000. j := 0.\n"
         "  Smalltalk garbageCollect.\n"
         "  [[extra at: (j := j + 1) put: (Array new: 1)] repeat]\n"
         "    on: OutOfMemory do: [:e | e return: nil].\n"

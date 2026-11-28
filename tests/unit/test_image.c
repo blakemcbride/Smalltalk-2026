@@ -1546,8 +1546,12 @@
  *  and the cleanup newProcessEnsuring: is given; and RestConnectionPool's
  *  reopen replaced by giveBack:, the unwind block's half of acquire
  *  (refuseClosed renamed closedMessage, the same count).
+ *
+ *  3956 -> 3958 with Bugs10 SIDE-9: BlockClosure>>newProcessIfCurtailed:,
+ *  the frame forkParallel:'s task is born inside, and
+ *  newProcessInside:with:, which builds it and newProcessEnsuring:'s.
  */
-#define LIB_METHODS             3956
+#define LIB_METHODS             3958
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4950,8 +4954,15 @@ test_browsing(void)
      *  HttpConnection>>serveRequests and closeOut, the ensure: made
      *  before the connection's process exists, Error>>isOnForkedProcess
      *  counting the new wrapper, and the comments that say why.
+     *
+     *  3745972 -> 3748861 with Bugs10 SIDE-9: ProcessorScheduler>>
+     *  forkParallel:reportingErrors: making its task's ifCurtailed: frame
+     *  before the task exists, BlockClosure>>newProcessIfCurtailed: and
+     *  newProcessInside:with: (new, the latter newProcessEnsuring:'s body
+     *  moved), Error>>isOnForkedProcess knowing the wrapper by its new
+     *  method, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3745972);
+    check_integer("(SourceFiles at: 1) contents size", 3748861);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -10273,6 +10284,29 @@ test_bugs4_proc(void)
     check_string("| p | p := Promise new. p fulfill: 3. "
                  "p breakIfUnsettled: (Error new messageText: 'gone'). "
                  "^p value printString", "3");
+    /*
+     *  Bugs10 SIDE-9: the ensure: that reaches the terminate path was the
+     *  task's own first act, `[[...] ensure: [...]] fork', so a task
+     *  ended before it was inside it settled nothing: an OutOfMemory
+     *  told at its first allocations (one trial in forty of a sweep in
+     *  a full table) or a terminate before it first ran, which runs the
+     *  unwind blocks only of frames that exist.  The task's process is
+     *  made inside its unwind frame now, an ifCurtailed: since a task
+     *  that finishes has settled its promise (BlockClosure>>
+     *  newProcessIfCurtailed:).
+     *  Here it is found among the processes that did not exist before
+     *  the forkParallel: and terminated before it has run -- it is at
+     *  the asker's priority, so it runs only once the asker waits -- and
+     *  its promise must be broken.  Before: `(1 false false false )'.
+     */
+    check_string("| before p procs ran | ran := false. "
+                 "before := IdentitySet withAll: Process allInstances. "
+                 "p := Processor forkParallel: [ran := true. 42] reportingErrors: false. "
+                 "procs := Process allInstances reject: [:x | (before includes: x) "
+                 "or: [x suspendedContext isNil or: [x == Processor activeProcess]]]. "
+                 "procs do: [:x | x terminate]. "
+                 "^{procs size. ran. p isSettled. p isBroken} printString",
+                 "(1 false true true )");
 
     /*
      *  PROC-4: waitForChange from outside critical: released a Mutex the
