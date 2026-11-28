@@ -922,6 +922,22 @@ sort into an Array before they change the collection, where an error, or
 a block refusing the elements, left it unsorted or ordered by the other
 block; and `reSort` puts the sorted elements back in one primitive, where
 a send a turn could leave half of them back.
+A change that waiters are told of is made after they are woken, never
+before (Bugs10 SIDE-13): `Promise>>fulfill:`, `signalError:` and
+`breakIfUnsettled:` set `settled` and then sent `signalAll`, and
+`SharedQueue>>nextPut:` added its item and then sent it, so an error the VM
+raised in the wake left the promise settled, or the item queued, with its
+waiters asleep and nothing coming to wake them -- and a settled promise
+refused the settling `forkParallel:`'s handler made next, with `Promise is
+already settled`. They wake first and change after, with only stores
+between, or an add that changes nothing when it fails; a woken waiter takes
+the monitor back once the section ends and finds the change made.
+`Monitor>>signalAll` takes each waiter off the list as it wakes it, where
+it took them all off at once and woke them a block activation at a time,
+so an error in it leaves every waiter not yet woken on the list, where the
+next signal finds it; and `forkParallel:`'s handler settles with
+`breakIfUnsettled:`, so an error raised once the task's promise is settled
+is reported as itself.
 Bookkeeping that had no unwind block at all is given one (Bugs10 SIDE-8):
 `RestConnectionPool>>acquire` draws a connection inside an `ifCurtailed:`
 that puts it back unless it was lent, where an error at the sends between

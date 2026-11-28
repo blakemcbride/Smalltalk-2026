@@ -10572,6 +10572,80 @@ bugs10_side17(void)
 }
 
 /*
+ *  Bugs10 SIDE-13: Promise>>fulfill: set `settled' and then sent
+ *  signalAll, SharedQueue>>nextPut: added its item and then sent it, and
+ *  Monitor>>signalAll took every waiter off the list at once and then
+ *  woke them a block activation at a time.  An OutOfMemory told in the
+ *  wake left the promise settled, or the item queued, with the waiter
+ *  asleep -- and taken off the list, nothing could wake it again, not
+ *  even the settling or the item that came after.  Each trial makes a
+ *  fresh promise or queue in a loop that keeps an Array a turn, with a
+ *  process waiting on it and the main process settling it or putting an
+ *  item, the table filled to within 300 entries of where a first run was
+ *  told and one entry more kept for each trial; after the trial the
+ *  promise or queue being worked on is settled late or given a late item,
+ *  as forkParallel:'s unwind block and a producer's next item would, and
+ *  its waiter must have woken.  Before: asleep for good after 2 of 20
+ *  fulfill:s and 4 of 20 nextPut:s, `(40 (fulfill->5 fulfill->18
+ *  nextPut->12 nextPut->14 nextPut->16 nextPut->18 ) )'.  The waiters are
+ *  woken first now and the change made after, and signalAll takes each
+ *  waiter off the list as it wakes it.
+ */
+static void
+bugs10_side13(void)
+{
+    static char out[1048576];   /*  the collector's log of forty trials  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side13.st",
+        "| keep extra pads n0 bad told cases c w got |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. pads := Array new: 200.\n"
+        "cases := {\n"
+        " {#fulfill. [Promise new]. [:x | x value]. [:x :i | x fulfill: i].\n"
+        "  [:x | x breakIfUnsettled: (Error new messageText: 'late')]}.\n"
+        " {#nextPut. [SharedQueue new]. [:x | x next]. [:x :i | x nextPut: i].\n"
+        "  [:x | x nextPut: #late]}}.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 300 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "cases doWithIndex: [:case :ci |\n"
+        " 0 to: 19 do: [:pad |\n"
+        "  pads at: (ci - 1 * 20) + pad + 1 put: (Array new: 1).\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [ | i | i := 0.\n"
+        "    [c := (case at: 2) value. got := nil.\n"
+        "     w := [got := false. [(case at: 3) value: c] on: Error do: [:e | nil].\n"
+        "       got := true] fork.\n"
+        "     Processor yield.\n"
+        "     (case at: 4) value: c value: i.\n"
+        "     Processor yield.\n"
+        "     extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1. e return: nil].\n"
+        "  extra := nil.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  (case at: 5) value: c.\n"
+        "  (Delay forMilliseconds: 20) wait.\n"
+        "  got == false ifTrue: [bad add: (case at: 1) -> pad. w terminate]]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{told. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-13: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (40 () )",
+           "Bugs10 SIDE-13 a fulfill: or nextPut: told OutOfMemory leaves "
+           "its waiter to be woken");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-13 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11561,6 +11635,7 @@ main(void)
     bugs10_side12();
     bugs10_side16();
     bugs10_side17();
+    bugs10_side13();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

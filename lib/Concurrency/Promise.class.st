@@ -45,24 +45,39 @@ Promise >> initialize [
 
 { #category : 'settling' }
 Promise >> fulfill: anObject [
-	"Settle with a value and wake everyone waiting."
+	"Settle with a value and wake everyone waiting.
+
+	 The waiters are woken first and the promise settled after, with
+	 only stores between (Bugs10 SIDE-13).  It was settled first: `value
+	 := anObject.  settled := true.  monitor signalAll', and signalAll's
+	 sends are where the VM raises OutOfMemory and RecursionDepthExceeded,
+	 so an error raised there left the promise settled and its waiters
+	 asleep, and settled, nothing would wake them again: the settling
+	 that forkParallel:'s handler made next was refused with `Promise is
+	 already settled', and the asker's value waited for good.  Woken
+	 first, a waiter takes the monitor back only once this critical: has
+	 let it go, and finds the promise settled by then; an error in the
+	 wake leaves the promise unsettled and every waiter not yet woken on
+	 the monitor's list (Monitor>>signalAll), so the settling that
+	 follows -- the handler's, or the last-resort one -- wakes them."
 	monitor critical: [
 		settled ifTrue: [^Error new signal: 'Promise is already settled'].
+		monitor signalAll.
 		value := anObject.
-		settled := true.
-		monitor signalAll].
+		settled := true].
 	^anObject
 ]
 
 { #category : 'settling' }
 Promise >> signalError: anException [
 	"Settle with a failure.  Everyone waiting, and everyone who asks
-	 later, gets it raised in their own process."
+	 later, gets it raised in their own process.  Woken first and settled
+	 after, as in fulfill: (Bugs10 SIDE-13)."
 	monitor critical: [
 		settled ifTrue: [^Error new signal: 'Promise is already settled'].
+		monitor signalAll.
 		error := anException.
-		settled := true.
-		monitor signalAll].
+		settled := true].
 	^anException
 ]
 
@@ -82,14 +97,16 @@ Promise >> breakIfUnsettled: anException [
 	 its body with `on: Error do:' alone, so a task that was TERMINATED --
 	 which raises nothing -- left its promise pending for ever, and
 	 Promise>>value, and every parallelCollect: that asked for it, waited on a
-	 producer that no longer existed."
+	 producer that no longer existed.
+
+	 Woken first and settled after, as in fulfill: (Bugs10 SIDE-13)."
 	^monitor critical: [
 		settled
 			ifTrue: [false]
 			ifFalse: [
+				monitor signalAll.
 				error := anException.
 				settled := true.
-				monitor signalAll.
 				true]]
 ]
 

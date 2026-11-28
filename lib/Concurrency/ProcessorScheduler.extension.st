@@ -164,13 +164,25 @@ ProcessorScheduler >> forkParallel: aBlock reportingErrors: aBoolean [
 	 the promise -- the block's value fulfils it, and a handler that
 	 finishes has broken it -- and breakIfUnsettled: had nothing to do
 	 there: run anyway, through runUnwindBlock, it was what the frame
-	 built by hand is paid for with."
+	 built by hand is paid for with.
+
+	 The handler settles only what nothing has settled (Bugs10 SIDE-13).
+	 It sent signalError:, which refuses a settled promise, and the
+	 promise can be settled when the handler runs: an error the VM puts
+	 off in the unwind blocks that let the monitor go once fulfill: has
+	 settled it is raised at the first activation after them, still
+	 inside this on:do:, and so was one raised in fulfill:'s wake while
+	 it settled before it woke.  The handler then raised `Promise is
+	 already settled', which was reported in place of the error that
+	 came, and the error itself was not.  A promise fulfilled before the
+	 error keeps its value, which its askers have or will have; the
+	 error is reported as any other."
 	| promise |
 	promise := Promise new.
 	([[promise fulfill: aBlock value]
 		on: AnyFailure
 		do: [:e |
-			promise signalError: e.
+			promise breakIfUnsettled: e.
 			aBoolean ifTrue: [e pass]]]
 			newProcessIfCurtailed: [promise breakIfUnsettled: (Error new messageText:
 				'the process computing this Promise ended without settling it')]) resume.

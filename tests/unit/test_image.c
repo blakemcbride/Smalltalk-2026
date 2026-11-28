@@ -4984,8 +4984,15 @@ test_browsing(void)
      *  3758678 -> 3760790 with Bugs10 SIDE-17: Monitor>>critical: letting
      *  a process that holds the mutex in as the process inside the
      *  monitor, and the comment that says why.
+     *
+     *  3760790 -> 3764795 with Bugs10 SIDE-13: Promise>>fulfill:,
+     *  signalError: and breakIfUnsettled: waking their waiters before they
+     *  settle, SharedQueue>>nextPut: waking before it adds, Monitor>>
+     *  signalAll taking each waiter off the list as it wakes it,
+     *  forkParallel:reportingErrors:'s handler settling with
+     *  breakIfUnsettled:, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3760790);
+    check_integer("(SourceFiles at: 1) contents size", 3764795);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28398,6 +28405,57 @@ test_bugs10_medium(void)
                  " [t add: 0] on: Error do: [:e | e return: nil]."
                  " ^{r. s asArray. t asArray. t sortBlock == b} printString",
                  "(refused (1 2 3 ) (0 1 2 3 ) true )");
+
+    /*
+     *  Bugs10 SIDE-13: Promise>>fulfill: set `settled' and then sent
+     *  signalAll, whose sends are where the VM raises its own errors, so
+     *  one raised there left the promise settled and its waiter asleep,
+     *  and the settling forkParallel: makes next was refused.  A process
+     *  waiting on a fresh promise, the fulfill: at the bottom of a
+     *  recursion for every depth from well inside a ceiling of two
+     *  thousand to past it, then a late breakIfUnsettled:, as the task's
+     *  unwind block makes, and the waiter must have woken; the same for
+     *  a SharedQueue's consumer, a nextPut: and a late item.  Before,
+     *  under -serve with ST_MAX_CALL_DEPTH=2000: `((1968 1969 1970 1971 )
+     *  true true )', the waiter asleep for good at four depths.  The
+     *  waiters are woken first and the promise settled, or the item
+     *  added, after.  test_serve_faults' bugs10_side13 sweeps the table's
+     *  ceiling across both and across Monitor>>signalAll, which the depth
+     *  ceiling does not reach.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| rec r bad deep ok p q w got |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " 1920 to: 2010 do: [:d |"
+                     "  p := Promise new. got := false."
+                     "  w := [[p value] on: Error do: [:e | nil]. got := true]"
+                     "   fork."
+                     "  Processor yield."
+                     "  r := [rec value: d value: [p fulfill: d]. #ok]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  r == #deep ifTrue: [deep := deep + 1]"
+                     "   ifFalse: [ok := ok + 1]."
+                     "  p breakIfUnsettled: (Error new messageText: 'late')."
+                     "  Processor yield. (Delay forMilliseconds: 2) wait."
+                     "  got ifFalse: [bad add: d. w terminate]."
+                     "  q := SharedQueue new. got := false."
+                     "  w := [[q next] on: Error do: [:e | nil]. got := true]"
+                     "   fork."
+                     "  Processor yield."
+                     "  [rec value: d value: [q nextPut: d]]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  q nextPut: #late."
+                     "  Processor yield. (Delay forMilliseconds: 2) wait."
+                     "  got ifFalse: [bad add: d negated. w terminate]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+        ST_interp_set_max_call_depth(depth);
+    }
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

@@ -537,13 +537,35 @@ Monitor >> signalAll [
 	 Every waiter rather than one, because a Monitor cannot know whose
 	 condition a given change satisfies; waking one risks waking the wrong
 	 one and stalling with work available.  The others re-test and go back
-	 to sleep, which is cheap and cannot deadlock."
-	| woken |
+	 to sleep, which is cheap and cannot deadlock.
+
+	 Each waiter comes off the list as it is woken, and none before
+	 (Bugs10 SIDE-13).  This was `woken := waiters.  waiters :=
+	 OrderedCollection new.  woken do: [:each | each signal]', which took
+	 every waiter off the list at once and then woke them a block
+	 activation at a time, after an allocation and a closure; the VM
+	 raises OutOfMemory or RecursionDepthExceeded in place of any of
+	 those, and raised there the error left every waiter not yet woken
+	 on no list and asleep on a Semaphore only the list could reach: no
+	 later signal or signalAll found it, and it slept for good -- a
+	 Promise's asker or a SharedQueue's consumer, with the promise
+	 settled late or a later item put, in 3 of 40 trials of a sweep that
+	 fills the table to within 300 entries of its ceiling and tells a
+	 fulfill: or a nextPut: OutOfMemory, once those two woke before they
+	 changed anything.  Now a waiter is on the list until removeFirst's last
+	 store, and the Semaphore's signal, a primitive, follows it with
+	 nothing between that allocates or activates; an error raised at the
+	 test or the removal leaves the waiters still to wake on the list,
+	 where the next signal finds them.  Those already woken re-test, as
+	 every woken waiter does.  A caller that changes what its waiters
+	 wait for wakes them first and changes it after, as Promise and
+	 SharedQueue do, so that an error here leaves nothing changed for a
+	 waiter to have missed.  No list is made,
+	 so a signalAll with nobody waiting -- every fulfill: whose asker had
+	 not yet asked -- allocates nothing."
 	self isHeldByActiveProcess ifFalse: [
 		^Error new signal: 'signalAll must be sent from inside critical:'].
-	woken := waiters.
-	waiters := OrderedCollection new.
-	woken do: [:each | each signal]
+	[waiters isEmpty] whileFalse: [waiters removeFirst signal]
 ]
 
 { #category : 'waiting' }

@@ -42,10 +42,22 @@ SharedQueue >> initialize [
 
 { #category : 'accessing' }
 SharedQueue >> nextPut: anObject [
-	"Add anObject and wake anything waiting.  Never blocks."
+	"Add anObject and wake anything waiting.  Never blocks.
+
+	 The waiters are woken first and the item added after (Bugs10
+	 SIDE-13), as Promise>>fulfill: settles after it wakes.  Added first,
+	 an OutOfMemory or RecursionDepthExceeded the VM raised in signalAll
+	 left the item in the queue and its consumers asleep, with nothing to
+	 wake them until another item came, if one ever did.  Woken first, a
+	 consumer takes the monitor back only once this critical: has let it
+	 go and finds the item there; an error in the wake leaves the item
+	 not added and the consumers not yet woken still waiting, and one in
+	 the add -- the collection growing -- leaves it not added and the
+	 woken ones re-testing, finding nothing, and waiting again: either
+	 way the producer is told and nothing has changed."
 	monitor critical: [
-		items addLast: anObject.
-		monitor signalAll].
+		monitor signalAll.
+		items addLast: anObject].
 	^anObject
 ]
 
