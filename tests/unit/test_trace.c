@@ -300,7 +300,7 @@ test_the_image_leaves_room_for_closures(void)
             primitive = ST_method_primitive_index(p);
             if (primitive > highest_primitive)
                 highest_primitive = primitive;
-            if (primitive == 198 || primitive == 199)
+            if (primitive == 196 || primitive == 198 || primitive == 199)
                 ++marker_primitives;
         }
     }
@@ -310,7 +310,10 @@ test_the_image_leaves_room_for_closures(void)
     /*  Field 4 is free for closureOrNil.  */
     CHECK(contexts > 0);
     CHECK_EQ_INT((int) used_field_4, 0);
-    /*  198 and 199 are free to mean "unwind" and "handler".  */
+    /*
+     *  198 and 199 are free to mean "unwind" and "handler", and 196 the
+     *  timer queue's section (Bugs10 SIDE-11).
+     */
     CHECK(methods > 1000);
     CHECK_EQ_INT((int) marker_primitives, 0);
 

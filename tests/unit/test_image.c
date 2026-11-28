@@ -4916,8 +4916,14 @@ test_browsing(void)
      *  3726213 -> 3727581 with Bugs10 SIDE-10: Delay>>activate queues the
      *  head it displaces before it publishes the new one, and its comment
      *  says why.
+     *
+     *  3727581 -> 3730247 with Bugs10 SIDE-11: Delay class>>holding-
+     *  AccessProtect: and holdingAccessProtectForSnapshot:thenGiveBack:
+     *  marked 196, the timing process's pass taken through the first, the
+     *  comments that say why, and Mutex>>release's comment naming
+     *  put_off_frame for unwind_block_frame.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3727581);
+    check_integer("(SourceFiles at: 1) contents size", 3730247);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28057,6 +28063,23 @@ test_bugs10_medium(void)
                  " Smalltalk removeClassNamed: #Bugs10S7."
                  " ^r printString",
                  "caught");
+
+    /*
+     *  Bugs10 SIDE-11: the VM puts off OutOfMemory and RecursionDepthExceeded
+     *  inside Delay's AccessProtect section, which it knows by a frame of a
+     *  method marked 196 (put_off_frame in src/interp/interp.c).  Both
+     *  methods that hold the lock are marked, and the mark fails, as a mark
+     *  must, so each still runs its body: a Delay waited on answers, and so
+     *  does a section entered directly.  test_serve_faults' bugs10_side11
+     *  sweeps the depth ceiling and the table's ceiling across the section.
+     */
+    check_string("{(Delay class compiledMethodAt: #holdingAccessProtect:)"
+                 "  primitive."
+                 " (Delay class compiledMethodAt:"
+                 "  #holdingAccessProtectForSnapshot:thenGiveBack:) primitive."
+                 " (Delay forMilliseconds: 1) wait; yourself."
+                 " Delay holdingAccessProtect: [#inside]} printString",
+                 "(196 196 a Delay inside )");
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

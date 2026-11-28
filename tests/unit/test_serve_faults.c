@@ -9688,7 +9688,7 @@ bugs10_symbols_lock(void)
  *  whether the Mutex is in that state, and the trial whether it says
  *  what its semaphore says once the error has unwound.  Before: 2 to 4 of
  *  the 24 trials told in that send, `(4 0 true )'.  The ensure: frame's
- *  send to itself is not refused now (unwind_block_frame in
+ *  send to itself is not refused now (put_off_frame in
  *  src/interp/interp.c).  The last element says the tellings landed in
  *  the Mutex's own methods at all.
  */
@@ -9945,6 +9945,138 @@ bugs10_side10(void)
            "Bugs10 SIDE-10 a Delay displaced from the head by a schedule "
            "told OutOfMemory stays queued");
     expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-10 the pool carried on");
+}
+
+/*
+ *  Bugs10 SIDE-11, the owner's decision of 2026-11-28: the VM puts off
+ *  its own two errors inside Delay's AccessProtect section, as it does in
+ *  an unwind block.  Raised there, an OutOfMemory or RecursionDepthExceeded
+ *  reached its handler with the timer queue's lock held, and a handler
+ *  that waited on a Delay waited for good on the lock its own process
+ *  held, every Delay in the image behind it.  `holding' asks, from the
+ *  handler, whether a Semaphore>>critical: of AccessProtect on this stack
+ *  has the lock (its `got' cell, in the frame's temporary vector); a
+ *  handler that does not hold it waits a millisecond on a Delay, as a
+ *  retry would.  The depth sweep runs a Delay wait at the bottom of a
+ *  recursion at 91 depths around a ceiling of 2000: before, told inside
+ *  the section at four depths, `((1972 1973 1974 1975 ) true true )', and
+ *  with the handler waiting on a Delay at every depth the image stopped
+ *  with `every process is blocked'.  The table sweep fills the table to
+ *  within 600 entries of where a first run was told and waits on fresh
+ *  zero-millisecond Delays in a loop that keeps an Array a turn: before,
+ *  told inside the section at 9 to 16 trials of 40.  Frames of
+ *  holdingAccessProtect: and holdingAccessProtectForSnapshot:thenGiveBack:
+ *  are marked 196, and put_off_frame in src/interp/interp.c answers them.
+ */
+static void
+bugs10_side11(void)
+{
+    static char out[1048576];   /*  the collector's log of forty trials  */
+    const char *probe = fixture("bugs10-side11.st");
+    char        batch[1024];
+    char        command[2048];
+    int         status;
+
+    if (write_file(probe,
+        "| rec r bad deep ok ap crit holding |\n"
+        "rec := nil. bad := OrderedCollection new. deep := 0. ok := 0.\n"
+        "ap := Delay classPool at: #AccessProtect.\n"
+        "crit := Semaphore compiledMethodAt: #critical:.\n"
+        "holding := [ | c g | c := thisContext. g := nil.\n"
+        "  [c notNil and: [g isNil]] whileTrue: [\n"
+        "    (c method == crit and: [c receiver == ap\n"
+        "      and: [(c tempAt: 2) class == Array]]) ifTrue: [\n"
+        "        g := c tempAt: 2.\n"
+        "        (g at: 1) class == Array ifTrue: [g := g at: 1]].\n"
+        "    c := c sender].\n"
+        "  g notNil and: [(g at: 1) == true]].\n"
+        "rec := [:i :blk | i = 0 ifTrue: [blk value]\n"
+        "  ifFalse: [rec value: i - 1 value: blk]].\n"
+        "1920 to: 2010 do: [:d |\n"
+        "  r := [rec value: d value: [(Delay forMilliseconds: 1) wait]. #ok]\n"
+        "    on: RecursionDepthExceeded do: [:e |\n"
+        "      holding value ifTrue: [bad add: d]\n"
+        "        ifFalse: [(Delay forMilliseconds: 1) wait].\n"
+        "      e return: #deep].\n"
+        "  r == #deep ifTrue: [deep := deep + 1] ifFalse: [ok := ok + 1]].\n"
+        "^{bad asArray. deep > 0. ok > 0} printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-11: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n3 + 4\n", probe);
+    if (write_file(BATCH, batch) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-11: could not write the batch\n");
+        unlink(probe);
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_MAX_CALL_DEPTH=2000 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-11: could not run the server\n");
+    } else {
+        expect(out, "==> '(() true true )'",
+               "Bugs10 SIDE-11 RecursionDepthExceeded is not raised inside "
+               "Delay's AccessProtect section");
+        expect_absent(out, "every process is blocked",
+                      "Bugs10 SIDE-11 the image did not stop");
+        expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-11 the pool carried on");
+    }
+    unlink(probe);
+
+    status = bugs8_om1_run("bugs10-side11-om.st",
+        "| keep extra pads n0 bad told ap crit holding |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. pads := Array new: 100.\n"
+        "ap := Delay classPool at: #AccessProtect.\n"
+        "crit := Semaphore compiledMethodAt: #critical:.\n"
+        "holding := [ | c g | c := thisContext. g := nil.\n"
+        "  [c notNil and: [g isNil]] whileTrue: [\n"
+        "    (c method == crit and: [c receiver == ap\n"
+        "      and: [(c tempAt: 2) class == Array]]) ifTrue: [\n"
+        "        g := c tempAt: 2.\n"
+        "        (g at: 1) class == Array ifTrue: [g := g at: 1]].\n"
+        "    c := c sender].\n"
+        "  g notNil and: [(g at: 1) == true]].\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 39 do: [:pad |\n"
+        "  pads at: pad + 1 put: (Array new: 1).\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [ | i | i := 0.\n"
+        "    [(Delay forMilliseconds: 0) wait.\n"
+        "     extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1.\n"
+        "        holding value ifTrue: [bad add: pad]. e return: nil].\n"
+        "  extra := nil].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{told. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-11: could not run the table sweep\n");
+        return;
+    }
+    expect(out, "==> (40 () )",
+           "Bugs10 SIDE-11 OutOfMemory is not raised inside Delay's "
+           "AccessProtect section");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-11 the pool carried on after "
+           "the table sweep");
 }
 
 /*
@@ -10930,6 +11062,7 @@ main(void)
     bugs10_side4();
     bugs10_side5();
     bugs10_side10();
+    bugs10_side11();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

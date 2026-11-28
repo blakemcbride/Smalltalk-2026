@@ -50,7 +50,11 @@ holding it at its own priority could be preempted there by the very tick
 that wakes the timing process, and went to the back of its ready list,
 where with every worker busy at its priority nothing ran it again until
 that work ended -- the timing process blocked on the lock meanwhile, and
-every Delay in the image with it (Bugs08 SCHED-5).  And what is given to delay: is checked there, when the Delay
+every Delay in the image with it (Bugs08 SCHED-5).  And the VM puts off
+its own two errors, OutOfMemory and RecursionDepthExceeded, while a
+process is inside holdingAccessProtect:, which is marked for it, so that
+neither reaches a handler with the lock held, where a handler that waited
+on a Delay would wait for good (Bugs10 SIDE-11).  And what is given to delay: is checked there, when the Delay
 is made, rather than discovered at armTimer with the lock held and the
 class variables half changed: a Float, a negative, or a duration wider
 than the timer counts is rounded, floored at zero, or refused with an
@@ -153,10 +157,16 @@ Delay class >> runTimingLoopOn: semaphore [
 	 always was (Bugs6 SCHED-7).  A refusal outside the pass -- the
 	 on:do: itself -- goes to the unhandled-error report, which on this
 	 process unwinds nothing and answers, and the retry comes round the
-	 same."
+	 same.
+
+	 The lock is taken through holdingAccessProtect:, which leaves this
+	 process's priority as it is, so that the pass runs in the frame the
+	 VM puts its own errors off in (Bugs10 SIDE-11): a pass is finished,
+	 not cut short, and an OutOfMemory due is raised after it, outside the
+	 lock, into the handler below."
 	| retry pass failed |
 	retry := 10.
-	pass := [AccessProtect critical: [self resumeWhatIsDue]. retry := 10].
+	pass := [self holdingAccessProtect: [self resumeWhatIsDue]. retry := 10].
 	failed := [:e |
 		(e isKindOf: OutOfMemory) ifFalse: [e reportAsText].
 		e return: nil].
@@ -207,8 +217,35 @@ Delay class >> holdingAccessProtect: aBlock [
 	 entries of its ceiling, did so at one fill of forty.  Inside, the
 	 unwind block lowers it if it is the timing priority, which it is not
 	 if the raise never happened, as it is not if somebody changed it
-	 meanwhile."
+	 meanwhile.
+
+	 Marked 196, a primitive that always fails, so that the VM can tell a
+	 process inside the section from the frame (Bugs10 SIDE-11, the
+	 owner's decision): it puts off its own two errors, OutOfMemory and
+	 RecursionDepthExceeded, while a frame of this method is on the
+	 stack, as it puts them off in an unwind block, and raises them at the
+	 first refusal or activation over the ceiling after it has returned
+	 (put_off_frame in src/interp/interp.c).  Raised inside, an error
+	 reached its handler with AccessProtect held, and a handler that
+	 waited on a Delay waited on the lock its own process held, a
+	 Semaphore nobody takes twice -- for good, and every Delay in the
+	 image behind it: a recursion that waited on a Delay at its bottom
+	 under `on: RecursionDepthExceeded do:', the handler pausing a
+	 millisecond, stopped with every process blocked, told in
+	 SmallInteger>>digitLength inside armTimer inside activate, at four
+	 depths of 91 around a ceiling of 2000; and a Delay wait in a loop
+	 that kept an object a turn, the table filled to within 600 entries of
+	 its ceiling, reached its OutOfMemory handler holding the lock at 16
+	 trials of 40.  The section is a few sends long and finishes on the
+	 room the VM gives it, which is bounded: one that ran away inside it
+	 would be told after all.  The whole frame, not only the critical:,
+	 so that the raise and the lowering of the priority are covered too,
+	 and no frame between the two can be told.  An error the section
+	 raises itself is not the VM's and is not put off: setResumption's
+	 `This Delay is already waiting' reaches its handler with the lock
+	 held, and a handler that waits on a Delay there waits for good."
 	| active old timing |
+	<primitive: 196>
 	active := Processor activeProcess.
 	old := active priority.
 	timing := Processor timingPriority.
@@ -249,8 +286,15 @@ Delay class >> holdingAccessProtectForSnapshot: aBlock thenGiveBack: clocksBlock
 	 Process>>noteMutexOwnerIn:waiting: marks the cell (Bugs07 SCHED-6).
 	 Not raised to the timing priority as holdingAccessProtect: raises its
 	 caller: the hold spans a collection and a write of the whole image,
-	 and the saver is not to outrank everything for that long."
+	 and the saver is not to outrank everything for that long.
+
+	 Marked 196 as holdingAccessProtect: is, so that the VM puts off its
+	 own errors here too (Bugs10 SIDE-11; see holdingAccessProtect:): a
+	 handler that waited on a Delay while the snapshot held the lock would
+	 wait for good.  The room given is the same bounded room, so a
+	 snapshot that runs out of it is told as before."
 	| held |
+	<primitive: 196>
 	held := Array new: 1.
 	^[self preSnapshot: held. aBlock value]
 		ensure: [(held at: 1) == true ifTrue: [self postSnapshot: clocksBlock value]]
@@ -611,7 +655,11 @@ Delay >> activate [
 	 head is still the head and queued nowhere else: it fires early, the
 	 timing process finds nothing due and arms for the head again, and the
 	 wait cut short retires me, which is in neither place, as nothing.
-	 Past the add the rest is a store."
+	 Past the add the rest is a store.  (The add is whole only because the
+	 VM puts its own errors off inside this section, Bugs10 SIDE-11: an
+	 OrderedCollection that makes room moves its slots and only then
+	 makes the Array it clears the vacated ones with, so a refusal there
+	 would leave the queue's slots moved and its indices not.)"
 	self armTimer.
 	ActiveDelay isNil ifFalse: [SuspendedDelays add: ActiveDelay].
 	ActiveDelay := self

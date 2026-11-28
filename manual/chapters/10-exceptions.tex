@@ -277,7 +277,9 @@ too deep does the same thing again. Neither \ct{OutOfMemory} nor
 \ct{ifCurtailed:} block: a block that runs short of room, or passes the
 limit, is given what it needs to finish, within a bound, and the error is
 raised after it if it is still due, so the lock or the file such a block
-gives back is given back. \ct{CorruptMethod} is raised in place of
+gives back is given back. Nor is either raised while a \ct{Delay} is being
+put into or taken out of the timer's queue, so a handler for either that
+waits on a \ct{Delay} does not find the queue's lock held by its own process. \ct{CorruptMethod} is raised in place of
 running a method the interpreter cannot execute---a literal past its frame,
 an instruction pointer past its end---and is not resumable either: the
 activation is already gone.

@@ -305,12 +305,13 @@ uint32_t    OM_table_reservation(void);
  *
  *
  *  The cleanup hooks: `frame' answers the frame of the running stack that
- *  is running an unwind block, or nil, and `running' whether a frame is
- *  still on the running stack.  A process running an unwind block is not
- *  refused but given a lift without being told, held while that frame is
- *  on its stack, so that an OutOfMemory cannot abandon a block that was
- *  disarmed before it ran (cleanup_lift_locked in om_mt.c; Bugs10, the
- *  Symbols lock).
+ *  is running an unwind block or a section of Delay's timer queue, or
+ *  nil, and `running' whether a frame is still on the running stack.  A
+ *  process running either is not refused but given a lift without being
+ *  told, held while that frame is on its stack, so that an OutOfMemory
+ *  cannot abandon a block that was disarmed before it ran (cleanup_lift_
+ *  locked in om_mt.c; Bugs10, the Symbols lock), nor reach a handler with
+ *  the timer queue's lock held (Bugs10 SIDE-11).
  */
 typedef int (*om_reserve_judge)(st_oop process, st_oop context);
 

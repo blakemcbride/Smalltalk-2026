@@ -67,6 +67,12 @@ test_the_four_answers(void)
      */
     CHECK_EQ_INT(ST_primitive_status_of(198, NULL), ST_PRIM_TAG);
     CHECK_EQ_INT(ST_primitive_status_of(199, NULL), ST_PRIM_TAG);
+    /*
+     *  And 196, Delay's timer-queue section, which put_off_frame in
+     *  src/interp/interp.c reads to put off the VM's own errors there
+     *  (Bugs10 SIDE-11): answered, the section would no longer say so.
+     */
+    CHECK_EQ_INT(ST_primitive_status_of(196, NULL), ST_PRIM_TAG);
 
     /*  Absent, and honest about it: no name to offer.  */
     name = (const char *) "not cleared";
@@ -309,7 +315,7 @@ test_the_1983_library(void)
  *  the one prim.c's table lists, so a number the switch dispatches and the
  *  table leaves out is a primitive nobody holds to its count.  The status
  *  table is the list this file can walk: every number it says the VM
- *  answers must have a count, and the two marks must have none.
+ *  answers must have a count, and the three marks must have none.
  */
 static void
 test_bugs7e_vm(void)
@@ -329,6 +335,7 @@ test_bugs7e_vm(void)
     }
     CHECK_EQ_INT(ST_primitive_arity(198), ST_PRIM_ARITY_UNKNOWN);
     CHECK_EQ_INT(ST_primitive_arity(199), ST_PRIM_ARITY_UNKNOWN);
+    CHECK_EQ_INT(ST_primitive_arity(196), ST_PRIM_ARITY_UNKNOWN);
     CHECK_EQ_INT(ST_primitive_arity(21), ST_PRIM_ARITY_UNKNOWN);
     CHECK_EQ_INT(ST_primitive_arity(300), ST_PRIM_ARITY_UNKNOWN);
 
@@ -372,7 +379,7 @@ test_bugs7e_vm(void)
  *  table is what `st2026 -primitives' reads: twelve dispatched numbers had
  *  no row, and the report called the snapshot, the file and directory
  *  commands, the scheduler's own primitives and Crypto `not implemented
- *  here -- this is the work'.  The two marks have no count and no answer,
+ *  here -- this is the work'.  The three marks have no count and no answer,
  *  so the walk passes them by.
  */
 static void

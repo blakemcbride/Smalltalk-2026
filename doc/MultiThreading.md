@@ -592,6 +592,22 @@ on its normal path (Bugs10 SIDE-6): told there, the frame stayed armed and its
 block ran only when the error unwound past it, after the handler, which found
 `Mutex>>release` with no owner and no signal.
 
+Nor is a process inside Delay's timer-queue section (Bugs10 SIDE-11, the
+owner's decision): a frame of `Delay class>>holdingAccessProtect:` or
+`holdingAccessProtectForSnapshot:thenGiveBack:`, both marked with primitive
+196, which always fails, is found by the same walk, and the lift is held and
+let go as for an unwind block. Told inside, a process reached its handler
+holding `AccessProtect`, and a handler that waited on a Delay waited for good
+on the lock it held, every Delay in the image behind it: a Delay wait in a
+loop that kept an object a turn, the table filled to within 600 entries of
+its ceiling, reached its `OutOfMemory` handler holding the lock at 9 to 16
+trials of 40. The mark is a failed primitive per section, once for a wait
+and once for a tick of the timing process, which takes the lock through
+`holdingAccessProtect:` for it; 50,000 zero-millisecond Delay waits take the
+same time either way. An error the section raises itself -- `setResumption`'s
+`This Delay is already waiting` -- is not the VM's, and still reaches its
+handler with the lock held.
+
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000
 frames down and caught at the top takes 82 ms, and a million frames down 853 ms.
@@ -609,7 +625,11 @@ quarter of the ceiling, never under 10,000 frames), and the error is raised at
 the first activation over the ceiling after the block is done. Raised in the
 block, a recursion that reached the ceiling inside a `Mutex>>critical:` left
 the Mutex held by its own process, or with no owner and its Semaphore
-unsignalled, at eight of the depths around a ceiling of 300.
+unsignalled, at eight of the depths around a ceiling of 300. Inside Delay's
+timer-queue section too (Bugs10 SIDE-11): a recursion that waited on a Delay
+at its bottom, its handler pausing a millisecond on another, was told inside
+`armTimer` at four depths of 91 around a ceiling of 2000, and the image
+stopped with every process blocked.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).

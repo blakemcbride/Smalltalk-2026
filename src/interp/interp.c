@@ -1642,12 +1642,12 @@ reserve_still_spent(st_oop process, st_oop context)
 
 /*
  *  The innermost frame of the running stack that is running an unwind
- *  block, or nil: the one question the VM asks before it raises one of
- *  its own errors in place of a send -- OutOfMemory at an allocation
- *  (cleanup_lift_locked in src/om/om_mt.c) and RecursionDepthExceeded at
- *  an activation (depth_stops_activation) -- because an unwind block is
- *  disarmed before it runs and an error raised inside it abandons it for
- *  good.  Found beside Bugs10 OM-2: a loop interning Symbols, told
+ *  block or a section of the timer queue, or nil: the one question the
+ *  VM asks before it raises one of its own errors in place of a send --
+ *  OutOfMemory at an allocation (cleanup_lift_locked in src/om/om_mt.c)
+ *  and RecursionDepthExceeded at an activation (depth_stops_activation)
+ *  -- because an unwind block is disarmed before it runs and an error
+ *  raised inside it abandons it for good.  Found beside Bugs10 OM-2: a loop interning Symbols, told
  *  OutOfMemory in runUnwindBlock's first send after the disarm of
  *  Mutex>>release's frame, left the Symbols lock with no owner and its
  *  semaphore unsignalled, and the next asSymbol waited for ever (the
@@ -1691,10 +1691,36 @@ reserve_still_spent(st_oop process, st_oop context)
  *  allocation can, and the frame answered is the ensure: frame, which
  *  returns as soon as the block has run.
  *
+ *  And a frame marked 196: Delay class>>holdingAccessProtect: or
+ *  holdingAccessProtectForSnapshot:thenGiveBack:, inside which the
+ *  process holds the timer queue's lock, AccessProtect, or is on its way
+ *  to it or from it (Bugs10 SIDE-11, the owner's decision of 2026-11-28).
+ *  An error raised there reached a handler with the lock held, and a
+ *  handler that waited on a Delay -- a retry's pause, a timeout -- waited
+ *  for the lock it held, a Semaphore nobody takes twice: for good, and
+ *  every Delay in the image behind it.  A recursion that waited on a
+ *  Delay at its bottom under `on: RecursionDepthExceeded do:', the
+ *  handler pausing a millisecond, stopped with `every process is
+ *  blocked', told at the depth ceiling in SmallInteger>>digitLength
+ *  inside armTimer inside activate inside the section, at four depths of
+ *  91 around a ceiling of 2000; and told OutOfMemory, a Delay wait in a
+ *  loop that kept an object a turn, the table filled to within 600
+ *  entries of its ceiling, reached its handler holding the lock at 9 to
+ *  16 trials of 40.  Put off, the section is finished on the reserve or
+ *  within half the allowance, and the error is raised at the first
+ *  refusal or activation over the ceiling after the frame has returned,
+ *  with the lock given back.  A mark, unlike runUnwindBlock's receiver,
+ *  is a failing primitive tried at every send, and these are sent once
+ *  for a wait, once more for a wait cut short, and once for a tick of the
+ *  timing process, which takes the lock through holdingAccessProtect:
+ *  for this.  An error the section raises itself -- setResumption's
+ *  `already waiting' -- is not the VM's and still reaches the handler
+ *  with the lock held.
+ *
  *  Bounded, as every walk down a chain is (Bugs08 INTERP-2).
  */
 static st_oop
-unwind_block_frame(void)
+put_off_frame(void)
 {
     st_oop      ctx  = st_vm.active_context;
     uint32_t    hops = ST_sender_walk_limit();
@@ -1706,9 +1732,10 @@ unwind_block_frame(void)
         return ctx;
     while (OM_is_present(ctx) && hops-- > 0) {
         if (OM_fetch_class(ctx) == ST_CLASS_METHOD_CONTEXT
-         && OM_fetch_word_length(ctx) > ST_CTX_RECEIVER
-         && ST_context_primitive(OM_fetch_pointer(ST_CTX_RECEIVER, ctx))
-                == 198)
+         && ((OM_fetch_word_length(ctx) > ST_CTX_RECEIVER
+              && ST_context_primitive(OM_fetch_pointer(ST_CTX_RECEIVER, ctx))
+                    == 198)
+             || ST_context_primitive(ctx) == 196))
             return ctx;
         ctx = ST_sender_of(ctx);
     }
@@ -1731,7 +1758,7 @@ ST_interp_install_roots(om_root_provider extra)
     OM_set_root_provider(provide_roots);
 #ifdef ST_OM_MT
     OM_set_reserve_hooks(reserve_still_spent, SCHED_active_process);
-    OM_set_cleanup_hooks(unwind_block_frame, on_running_stack);
+    OM_set_cleanup_hooks(put_off_frame, on_running_stack);
 #endif
     OM_set_root_forwarder(ST_interp_forward_roots, ST_interp_forward_forbidden);
     OM_set_swap_guard(ST_interp_swap_forbidden);
@@ -2669,7 +2696,7 @@ static void abandon_active_process(const char *why);
  *  Except inside an unwind block, which is not told: it goes on untold
  *  up to half the allowance, and is told past that, with the other half
  *  left for the telling (the side find of Bugs10 OM-2; see
- *  unwind_block_frame).  An unwind block is disarmed before it runs, so
+ *  put_off_frame).  An unwind block is disarmed before it runs, so
  *  an error raised in it is never followed by the block: a recursion
  *  that reached the ceiling inside a Mutex>>critical: -- a parser
  *  interning a Symbol at every level of a nested document is one --
@@ -2680,7 +2707,10 @@ static void abandon_active_process(const char *why);
  *  untold stack is deeper than limit + 1 only inside one, and the flag
  *  a switch takes from the depth memo, which keeps it (ST_remember_depth),
  *  says so; the depth alone, on a switch that walks, reads it as told.
- *  The walk to the frame is made only over the ceiling, untold.
+ *  The walk to the frame is made only over the ceiling, untold.  And
+ *  inside a section of the timer queue, for the same reason and in the
+ *  same way: told there, a handler that waited on a Delay waited for the
+ *  lock its own process held (Bugs10 SIDE-11; see put_off_frame).
  */
 static int
 depth_stops_activation(uint32_t argc)
@@ -2692,7 +2722,7 @@ depth_stops_activation(uint32_t argc)
     if (!st_vm.depth_signalled) {
         if ((long long) st_vm.call_depth
                 <= (long long) limit + depth_allowance(limit) / 2
-         && OM_is_present(unwind_block_frame()))
+         && OM_is_present(put_off_frame()))
             return 0;
         return send_depth_exceeded(argc);
     }

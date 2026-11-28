@@ -790,6 +790,15 @@ ceiling without being told, and runs on past the depth ceiling within half
 the allowance; it is told at the first refusal or activation over the
 ceiling after the block (`doc/MultiThreading.md`). A block that runs away
 inside that room is told after all, and is left unfinished as before.
+So is a process inside Delay's timer-queue section, a frame of
+`Delay class>>holdingAccessProtect:` or of the snapshot's hold, marked with
+primitive 196 for the VM to find (Bugs10 SIDE-11, the owner's decision):
+told there, a process reached its handler with `AccessProtect` held, and a
+handler that waited on a Delay -- a retry's pause, a timeout -- waited for
+good on a lock its own process held, and every Delay in the image with it.
+An error the section raises itself is not put off: a second wait on a Delay
+already waiting is refused there, holding the lock, and a handler that
+waits on a Delay at that refusal waits for good.
 The send that starts the block on `ensure:`'s normal path, `thisContext
 runUnwindBlock`, is the block's too (Bugs10 SIDE-6): raised in its place,
 an error left the frame armed and the block to run only when the error

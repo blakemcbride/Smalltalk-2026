@@ -188,7 +188,7 @@ Mutex >> release [
 	 once owner is nil, a release cut short before its store leaves the
 	 Mutex as it was, held and saying so.  The other send, which left
 	 owner nil with the signal still to come until the error's unwind,
-	 the VM no longer refuses (unwind_block_frame in src/interp/
+	 the VM no longer refuses (put_off_frame in src/interp/
 	 interp.c).  owner is written only by the holder, and by a waiter
 	 once this signal has let it in, so what the unwind block reads is
 	 this release's own store or nothing."
