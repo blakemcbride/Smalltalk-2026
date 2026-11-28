@@ -62,13 +62,20 @@ MessageTally class >> spyOn: aBlock [
 	 Closed however the block ends: the spy's MessageSpy is kept until
 	 close (Bugs08 KERNB-16), and a block unwound by an error or a
 	 terminate would otherwise leave it, with the block and the tallies,
-	 in MessageSpy's table for the life of the image."
+	 in MessageSpy's table for the life of the image.  And registered
+	 inside the block whose unwind closes it, not before it, with the
+	 report inside too (Bugs10 SIDE-5): spyEvery:on: puts the spy in
+	 that table, and an OutOfMemory or RecursionDepthExceeded the VM
+	 raised at the closure or at the send of ifCurtailed: after it, or a
+	 report that raised before its close, kept it there just the same.
+	 Closing a spy that was never registered finds nothing to forget."
 	| spy value stream |
 	spy := self new.
-	spy spyEvery: spy defaultInterval on: aBlock.
-	value := [spy continueSpying] ifCurtailed: [spy close].
-	stream := WriteStream on: (String new: 5000).
-	spy reportOn: stream; close.
+	[spy spyEvery: spy defaultInterval on: aBlock.
+	 value := spy continueSpying.
+	 stream := WriteStream on: (String new: 5000).
+	 spy reportOn: stream]
+		ensure: [spy close].
 	Transcript show: stream contents; cr.
 	^value
 ]

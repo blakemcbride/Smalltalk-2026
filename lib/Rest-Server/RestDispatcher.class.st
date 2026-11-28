@@ -487,20 +487,24 @@ RestDispatcher >> checkLogin: user request: request [
 RestDispatcher >> withConnection: request do: aBlock [
 	"aBlock with a pooled connection in request db, committed after it
 	 answers and rolled back if it raises; the connection goes back to the
-	 pool either way."
+	 pool either way.
+	 Leased inside the block the ensure: protects, as in RestServer>>
+	 withConnectionDo: (Bugs10 SIDE-5): leased first, an error the VM
+	 raised at the closures or at the send of ensure: kept the connection
+	 out of the pool for good."
 	| db result committed |
 	server hasDatabase ifFalse: [^aBlock value].
-	db := server acquireConnection.
-	request db: db.
 	committed := false.
-	^[result := aBlock value.
+	^[db := server acquireConnection.
+	  request db: db.
+	  result := aBlock value.
 	  db commit.
 	  committed := true.
 	  result]
-		ensure: [
+		ensure: [db notNil ifTrue: [
 			committed ifFalse: [[db rollback] on: Error do: [:e | nil]].
 			request db: nil.
-			server releaseConnection: db]
+			server releaseConnection: db]]
 ]
 
 { #category : 'private - serving' }

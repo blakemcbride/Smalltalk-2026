@@ -864,6 +864,20 @@ place of either -- and the Monitor wrote its owner first: a recursion that
 reached the depth ceiling there unwound through the Mutex, which let go,
 and left the monitor owned by a process no longer inside, whose next
 `critical:` took the re-entry branch and ran beside whoever took the mutex.
+So does anything else an unwind block undoes (Bugs10 SIDE-5): the change is
+made inside the protected block and the unwind block asks whether it was.
+`Delay class>>holdingAccessProtect:` raised its caller to the timing
+priority first, and an `OutOfMemory` at the closures left the process
+there for good; `Delay>>wait` queued the Delay first, which stayed queued
+with nothing to retire it; and the same was true of switching an `on:do:`
+off to run its handler, starting a timeout's watchdog or a profiler's
+timer, leasing a pooled database connection, claiming a REST back end's
+class names, moving the changes file's lock, and defining Tonel's scratch
+class. `wait`'s unwind block retires only a wait it queued, which
+`Delay>>scheduleMarking:` marks once `setResumption` has claimed the Delay:
+a second process waiting on a Delay already waiting is refused there with
+the first one's `delayInProgress`, and reading that alone would retire the
+first wait.
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process

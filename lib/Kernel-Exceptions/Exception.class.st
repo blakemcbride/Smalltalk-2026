@@ -218,9 +218,23 @@ Exception >> findHandlerFrom: aContext [
 
 { #category : 'private' }
 Exception >> runHandler: aBlock of: aFrame [
-	"aBlock, the handler of the on:do: aFrame, run with me; aFrame back in
-	 service if it is cut short (Bugs10 KERNB-9; see runHandler)."
-	^[aBlock numArgs = 0
+	"aBlock, the handler of the on:do: aFrame, run with me and aFrame out
+	 of service; aFrame back in service if it is cut short (Bugs10
+	 KERNB-9; see runHandler).
+	 Taken out of service inside the block the ifCurtailed: protects, not
+	 before it (Bugs10 SIDE-5).  runHandler did it before sending this,
+	 and between that and the ifCurtailed: frame are this activation, two
+	 closures and the send of ifCurtailed: -- at which the VM raises
+	 OutOfMemory or RecursionDepthExceeded in place of the send -- so an
+	 error there that unwound to a frame inside the on:do:'s protected
+	 block, the way KERNB-9's `^' out of an ensure: block does, left it
+	 out of service for the rest of that block.  Still in service while
+	 this starts, it is not found by a search from here: one that meets
+	 runHandler goes from it straight to the frame outside its on:do:.
+	 Put back where the taking out never happened, it is what it was
+	 found as: a handler runs only for an on:do: that is listening."
+	^[aFrame handlerIsActive: false.
+	  aBlock numArgs = 0
 		ifTrue: [aBlock value]
 		ifFalse: [aBlock value: self]]
 			ifCurtailed: [aFrame handlerIsActive: true]
@@ -264,7 +278,6 @@ Exception >> runHandler [
 	<primitive: 199>
 	frame := handlerContext.
 	block := frame tempAt: 2.
-	frame handlerIsActive: false.
 	result := self runHandler: block of: frame.
 	frame handlerIsActive: true.
 	handlerContext := frame.

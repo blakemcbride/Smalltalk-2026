@@ -193,14 +193,27 @@ Delay class >> holdingAccessProtect: aBlock [
 	 meanwhile.  An exception put off to the end of the section by
 	 signalException: (a DeferredStop) is raised inside this, so its
 	 handler runs at the timing priority until it returns or resumes;
-	 that is the price of never holding the lock below it."
+	 that is the price of never holding the lock below it.
+
+	 Raised inside the block the ensure: protects, not before it (Bugs10
+	 SIDE-5).  `active priority: timing' came first, and between it and
+	 the ensure: frame are the protected block's closure, the unwind
+	 block's and the send of ensure: -- allocations and an activation, at
+	 which the VM raises OutOfMemory or RecursionDepthExceeded in place
+	 of the send.  Raised there, nothing was in place to lower the
+	 priority again, and the process ran on at the timing priority for
+	 good, outranking everything at its own -- a Delay wait in a loop that
+	 kept an object a turn, the table filled to within a few thousand
+	 entries of its ceiling, did so at one fill of forty.  Inside, the
+	 unwind block lowers it if it is the timing priority, which it is not
+	 if the raise never happened, as it is not if somebody changed it
+	 meanwhile."
 	| active old timing |
 	active := Processor activeProcess.
 	old := active priority.
 	timing := Processor timingPriority.
 	old >= timing ifTrue: [^AccessProtect critical: aBlock].
-	active priority: timing.
-	^[AccessProtect critical: aBlock] ensure: [
+	^[active priority: timing. AccessProtect critical: aBlock] ensure: [
 		active priority = timing ifTrue: [active priority: old]]
 ]
 
@@ -472,7 +485,6 @@ Delay >> wait [
 	 Queueing and waiting are two methods: schedule is the first half,
 	 on its own for a waiter that waits on a Semaphore of its own (see
 	 delaySemaphore:)."
-	self schedule.
 	"Retired on the way out however the wait ends.  Terminate runs unwind
 	 blocks, so a process killed while waiting takes its Delay out of the
 	 queue with it instead of leaving it there until its own time comes
@@ -480,8 +492,28 @@ Delay >> wait [
 	 delaySemaphore -- which is what valueWithin:onTimeout: does to retire
 	 a watchdog -- takes it out too.  delayInProgress is already false on
 	 the ordinary path, where the timing process cleared it before
-	 signalling, so the ordinary wait pays one field read and no lock."
-	[delaySemaphore wait] ensure: [delayInProgress ifTrue: [self retire]]
+	 signalling, so the ordinary wait pays one field read and no lock.
+
+	 Queued inside the block the ensure: protects, not before it (Bugs10
+	 SIDE-5).  `self schedule' came first, and an OutOfMemory or
+	 RecursionDepthExceeded raised at the closure or the send of ensure:
+	 after it left the Delay queued with nothing to retire it: it kept a
+	 place in the queue and a timer armed until its time came, refused
+	 every wait on it meanwhile as already waiting, and fired then on a
+	 Semaphore nobody was waiting on, so that the next wait on the same
+	 Delay returned at once.  Inside, the unwind block retires what this
+	 wait got as far as queueing, and nothing if it never began: the cell
+	 is marked as soon as setResumption has claimed the Delay for this
+	 wait (scheduleMarking:), and retire takes out of the queue only what
+	 is in it.  Marked, and not read off delayInProgress, because a second
+	 process waiting on a Delay already waiting is refused by
+	 setResumption with delayInProgress set by the first, and its unwind
+	 block would have retired the first one's wait, which then slept for
+	 good."
+	| queued |
+	queued := Array new: 1.
+	[self scheduleMarking: queued. delaySemaphore wait]
+		ensure: [((queued at: 1) == true and: [delayInProgress]) ifTrue: [self retire]]
 ]
 
 { #category : '*Concurrency' }
@@ -495,8 +527,23 @@ Delay >> schedule [
 	 nothing if my time has come already.  The class variables are
 	 changed as wait's comment says.  The lock is held at the timing
 	 priority (holdingAccessProtect:)."
+	self scheduleMarking: nil
+]
+
+{ #category : '*Concurrency' }
+Delay >> scheduleMarking: aCell [
+	"schedule, marking aCell, an Array of one or nil, as soon as this
+	 schedule has claimed me -- once setResumption has set delayInProgress
+	 for it, and before anything is queued -- so that an unwind block can
+	 tell a schedule cut short after that from one refused before it, a
+	 Delay already waiting, whose delayInProgress is somebody else's
+	 (Bugs10 SIDE-5, wait).  Nothing between the claim and the mark can
+	 be refused: the return from setResumption allocates nothing, == and
+	 ifFalse: are compiled inline, and at:put: is a primitive that does
+	 not activate."
 	self class holdingAccessProtect: [
 	 self setResumption.
+	 aCell == nil ifFalse: [aCell at: 1 put: true].
 	 ActiveDelay == self ifTrue: [
 		"Still the head although no longer waiting: resumed by a pass
 		 of the timing process that was cut short before it replaced

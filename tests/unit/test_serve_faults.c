@@ -9826,6 +9826,65 @@ bugs10_side4(void)
 }
 
 /*
+ *  Bugs10 SIDE-5: Delay class>>holdingAccessProtect: raised the caller to
+ *  the timing priority before its ensure: was entered, and Delay>>wait
+ *  queued the Delay before its own; an OutOfMemory told at the closures
+ *  or at the send of ensure: between left the process at the timing
+ *  priority for good, or the Delay queued with nothing to retire it.
+ *  The table is filled to within 600 entries of where a first run was
+ *  told, and each of forty trials keeps one entry more than the last and
+ *  then waits on a fresh zero-millisecond Delay in a loop that keeps an
+ *  Array a turn, so that the telling lands on each of the wait's
+ *  allocations in turn; after each, the process's priority must be what
+ *  it was and the trial's Delay out of the queue.  Before: 2 to 7 of the
+ *  forty trials left the priority raised, `(40 (5 6 7 8 21 23 39 ) )'.
+ */
+static void
+bugs10_side5(void)
+{
+    static char out[1048576];   /*  the collector's log of forty trials  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side5.st",
+        "| keep extra pads n0 bad p0 pool told |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. pads := Array new: 100.\n"
+        "p0 := Processor activeProcess priority. pool := Delay classPool.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 39 do: [:pad | | dl |\n"
+        "  pads at: pad + 1 put: (Array new: 1).\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [ | i | i := 0.\n"
+        "    [dl := Delay forMilliseconds: 0. dl wait.\n"
+        "     extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1. e return: nil].\n"
+        "  extra := nil.\n"
+        "  Processor activeProcess priority ~= p0 ifTrue: [\n"
+        "    bad add: pad. Processor activeProcess priority: p0].\n"
+        "  ((pool at: #ActiveDelay) == dl\n"
+        "    or: [(pool at: #SuspendedDelays) includes: dl])\n"
+        "      ifTrue: [bad add: pad negated]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{told. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-5: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (40 () )",
+           "Bugs10 SIDE-5 a Delay wait told OutOfMemory leaves its priority "
+           "and the queue as they were");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-5 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -10806,6 +10865,7 @@ main(void)
     bugs10_symbols_lock();
     bugs10_side6();
     bugs10_side4();
+    bugs10_side5();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

@@ -427,18 +427,24 @@ RestServer >> releaseConnection: aConnection [
 RestServer >> withConnectionDo: aBlock [
 	"aBlock with a pooled connection, committed after it answers and rolled
 	 back if it raises, and back in the pool either way; with nil when there
-	 is no database.  What init2: runs inside."
+	 is no database.  What init2: runs inside.
+	 Leased inside the block the ensure: protects, not before it (Bugs10
+	 SIDE-5): leased first, an OutOfMemory or RecursionDepthExceeded the
+	 VM raised at the closures or at the send of ensure: kept the
+	 connection out of the pool for good, and once poolSize of them had
+	 gone so, every request was refused after waiting waitSeconds for
+	 one.  The unwind block gives back only a connection it was given."
 	| db result committed |
 	connectionString isNil ifTrue: [^aBlock value: nil].
-	db := self acquireConnection.
 	committed := false.
-	^[result := aBlock value: db.
+	^[db := self acquireConnection.
+	  result := aBlock value: db.
 	  db commit.
 	  committed := true.
 	  result]
-		ensure: [
+		ensure: [db notNil ifTrue: [
 			committed ifFalse: [[db rollback] on: Error do: [:e | nil]].
-			self releaseConnection: db]
+			self releaseConnection: db]]
 ]
 
 { #category : 'database' }
@@ -473,12 +479,18 @@ RestServer >> start [
 	 are mine: while I run, another server's back end in this image cannot
 	 read a file of its own over a class of mine, Login and Init included
 	 (Bugs10 NET-6; see RestServiceLoader>>load:from:for:).  A start that
-	 does not finish gives them up again."
+	 does not finish gives them up again -- claimed inside the block whose
+	 ifCurtailed: gives them up, not before it (Bugs10 SIDE-5): claimed
+	 first, an OutOfMemory or RecursionDepthExceeded the VM raised at the
+	 closures or at the send of ifCurtailed: left them claimed by a server
+	 that was not running, whose stop answers at once, and no other back
+	 end could read a class of that name again.  stopServing gives up
+	 nothing that was not claimed."
 	| initClass |
 	self isRunning ifTrue: [^self].
 	self userCache; loader.
-	loader serve.
-	[initClass := self initClass.
+	[loader serve.
+	 initClass := self initClass.
 	(initClass notNil and: [initClass respondsTo: #init:])
 		ifTrue: [initClass init: self].
 	[connectionString notNil ifTrue: [

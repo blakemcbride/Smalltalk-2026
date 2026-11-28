@@ -1211,7 +1211,16 @@ SystemDictionary >> copyChangesTo: newFileName [
 	 the new name is the changes file already.  The copy is page by page,
 	 under the sources lock, through a stream of its own, and the file is
 	 cut at the end of what was copied, where 1983 wrote over a longer
-	 file and left its tail."
+	 file and left its tail.
+
+	 The lock is moved inside the block whose ifCurtailed: moves it back,
+	 not before it (Bugs10 SIDE-5), and moved back only if it was moved
+	 here.  Moved first, an OutOfMemory or RecursionDepthExceeded the VM
+	 raised at the closures or at the send of ifCurtailed: left the lock
+	 on the new file while this image went on writing the old one, which
+	 then held no lock: the fault of Bugs08 FILES-3 over again.  A move
+	 that is refused leaves the lock where it was, and the error that
+	 says so leaves by the `^', which moves nothing back."
 	| changes old target |
 	SourceFiles == nil ifTrue: [^self].
 	changes := SourceFiles at: 2.
@@ -1222,18 +1231,20 @@ SystemDictionary >> copyChangesTo: newFileName [
 	((Disk includesKey: target)
 		and: [(Disk realPathNamed: target) = (Disk realPathNamed: old)])
 		ifTrue: [^self].
-	LibraryLocks holdingSources: [
-		(Disk doPrimitive: 8 arg1: target arg2: nil) == true ifFalse: [
+	LibraryLocks holdingSources: [ | moved |
+		moved := false.
+		[(Disk doPrimitive: 8 arg1: target arg2: nil) == true ifFalse: [
 			| f |
 			f := Disk fileClass new.
 			^self error: target , ' cannot be made this image''s changes file: '
 				, (f errorString: f lastError)
 				, '; another st2026 writing it would lose this one''s method source'].
-		[Transcript cr; show: 'Copying ' , old , ' to ' , target , '...'.
+		 moved := true.
+		 Transcript cr; show: 'Copying ' , old , ' to ' , target , '...'.
 		 self copyChangesFileTo: newFileName.
 		 SourceFiles at: 2 put: ((FileStream oldFileNamed: target) readOnly; yourself).
 		 Transcript show: ' done'; cr]
-			ifCurtailed: [Disk doPrimitive: 8 arg1: old arg2: nil]]
+			ifCurtailed: [moved ifTrue: [Disk doPrimitive: 8 arg1: old arg2: nil]]]
 ]
 
 { #category : '*System-Snapshot' }

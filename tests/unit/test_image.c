@@ -1526,8 +1526,12 @@
  *  3945 -> 3950 with Bugs10 KERNB-13, termination guard: AnyFailure
  *  class>>handles: and the new the bootstrap synthesizes for the class,
  *  and errorWhenUnhandled in Exception, Error and TestFailure.
+ *
+ *  3950 -> 3951 with Bugs10 SIDE-5: Delay>>scheduleMarking:, schedule
+ *  marking a cell once it has claimed the Delay, so that wait's unwind
+ *  block retires only a wait it queued.
  */
-#define LIB_METHODS             3950
+#define LIB_METHODS             3951
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4887,8 +4891,20 @@ test_browsing(void)
      *  3713156 -> 3714475 with Bugs10 SIDE-4: waitForChangeWithin:
      *  scheduling its timer before the guard and retiring it only after,
      *  and the comment that says why.
+     *
+     *  3714475 -> 3722411 with Bugs10 SIDE-5: the store, lock, lease or
+     *  start made before its ensure: or ifCurtailed: moved inside the
+     *  block it protects in Delay class>>holdingAccessProtect:, Delay>>wait
+     *  (and Delay>>scheduleMarking:, new), DeferredStop>>dropThoseLeftBy:,
+     *  Exception>>runHandler:of:, RestServer>>start and withConnectionDo:,
+     *  RestDispatcher>>withConnection:do:, SystemDictionary>>
+     *  copyChangesTo:, MessageSpy>>runFor:, MessageTally class>>spyOn:, and
+     *  TonelReader>>reading:, defineNew:comment:methods:as: and
+     *  redefine:reshapedFrom:comment:methods:, and the comments that say
+     *  why.  (The same commit's lib/Chronology-Compat and pharo/
+     *  Announcements-Core are not in this profile.)
      */
-    check_integer("(SourceFiles at: 1) contents size", 3714475);
+    check_integer("(SourceFiles at: 1) contents size", 3722411);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -27967,6 +27983,28 @@ test_bugs10_medium(void)
                      "(() true true )");
         ST_interp_set_max_call_depth(depth);
     }
+
+    /*
+     *  Bugs10 SIDE-5: Delay>>wait queues the Delay inside the block its
+     *  ensure: protects, and the unwind block retires only what this wait
+     *  queued, which scheduleMarking: marks once setResumption has claimed
+     *  the Delay.  A second process waiting on a Delay already waiting is
+     *  refused by setResumption with delayInProgress the first one's: an
+     *  unwind block that read delayInProgress alone would retire the first
+     *  wait, which would then sleep for good.  The refusal is an error, the
+     *  first wait ends at its time, and the Delay waits again afterwards.
+     *  Not a fault before the fix -- schedule was outside the ensure: then
+     *  -- but the one the fix had to be shaped around.
+     */
+    check_string("| d r |"
+                 " d := Delay forMilliseconds: 100. r := OrderedCollection new."
+                 " [d wait. r add: #woke] fork."
+                 " (Delay forMilliseconds: 10) wait."
+                 " r add: ([d wait. #waited] on: Error do: [:e | e messageText])."
+                 " (Delay forMilliseconds: 300) wait."
+                 " r add: ([d wait. #again] on: Error do: [:e | e messageText])."
+                 " ^r asArray printString",
+                 "('This Delay is already waiting' woke again )");
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

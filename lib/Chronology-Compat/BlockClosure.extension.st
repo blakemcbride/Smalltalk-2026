@@ -53,20 +53,36 @@ BlockClosure >> valueWithinMilliseconds: milliseconds onTimeout: timeoutBlock [
 	"Signalled by the watchdog once its signalException: has returned."
 	fired := Semaphore new.
 
-	"make a watchdog process"
-	watchdog := [
+	"make a watchdog process.
+	 Its ensure: is entered before the race is won, and signals fired if
+	 it was (Bugs10 SIDE-5): entered after, an OutOfMemory at the two
+	 closures left a watchdog that had moved the cell to #firing and
+	 would never signal, and the caller, losing the race, waited in its
+	 ensure: block for good."
+	watchdog := [ | won |
+		won := false.
 		delay wait. 	"wait for timeout or completion"
-		(state compareAndSwapSlot: 1 from: #running to: #firing) ifTrue: [
-			[theProcess signalException: (TimedOut new tag: tag)]
-				ensure: [fired signal]]
+		[(won := state compareAndSwapSlot: 1 from: #running to: #firing) ifTrue: [
+			theProcess signalException: (TimedOut new tag: tag)]]
+				ensure: [won ifTrue: [fired signal]]
 	] newProcess.
 
 	"Watchdog needs to run at high priority to do its job (but not at timing priority)"
 	watchdog priority: Processor timingPriority-1.
 
-	"catch the timeout signal"
-	^ [	watchdog resume.				"start up the watchdog"
-		self ensure:[						"evaluate the receiver"
+	"catch the timeout signal.
+	 The watchdog is started inside the block the ensure: protects, not
+	 before it (Bugs10 SIDE-5): started first, an OutOfMemory or
+	 RecursionDepthExceeded raised at the closure or at the send of
+	 ensure: went out with the cell still #running and a watchdog that,
+	 when its time came, won the race and signalled TimedOut into this
+	 process wherever it had got to by then -- Bugs07 KERNB-5's fault.
+	 Inside, the unwind block moves the cell to #done; a watchdog never
+	 started is a process nobody holds, and the signal on its Semaphore
+	 one nobody waits for."
+	^ [	[watchdog resume.				"start up the watchdog"
+		 self value]						"evaluate the receiver"
+			ensure:[
 			(state compareAndSwapSlot: 1 from: #running to: #done)
 				ifTrue: [delay delaySemaphore signal]	"arrange for the watchdog to exit"
 				ifFalse: [fired wait]			"it is firing: take the TimedOut here"

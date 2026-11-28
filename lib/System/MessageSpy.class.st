@@ -87,7 +87,14 @@ MessageSpy >> runFor: aTally [
 
 	 It samples only a process that is parked -- under -serve the
 	 observed process may be running on another worker, and has no
-	 suspendedContext to tally (Bugs6 KERNB-8)."
+	 suspendedContext to tally (Bugs6 KERNB-8).
+
+	 Started inside the block the ensure: protects, not before it (Bugs10
+	 SIDE-5): started first, an OutOfMemory or RecursionDepthExceeded the
+	 VM raised at the closures or at the send of ensure: left the timer
+	 sampling for good, at the user-interrupt priority, with nothing to
+	 terminate it.  A timer never started is a process nobody holds, and
+	 terminating it does nothing."
 	| myDelay myTimer |
 	myDelay := Delay forMilliseconds: interval.
 	myTimer := [[true] whileTrue: [ | context |
@@ -95,9 +102,9 @@ MessageSpy >> runFor: aTally [
 			(context := observed suspendedContext) isNil
 				ifFalse: [aTally tally: context]]] newProcess.
 	myTimer priority: Processor userInterruptPriority.
-	timer := myTimer.
-	myTimer resume.
-	^[block value] ensure: [
+	^[timer := myTimer.
+	  myTimer resume.
+	  block value] ensure: [
 		myTimer terminate.
 		timer == myTimer ifTrue: [timer := nil]]
 ]

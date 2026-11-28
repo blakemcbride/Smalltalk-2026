@@ -123,14 +123,19 @@ Announcer >> prevent: anAnnouncementClass during: aBlock [
 	 another began, and that one's class stayed prevented for good, and
 	 an announce: on a third worker walked the set while it grew (Bugs10
 	 KERNB-4).  The set is never changed once it is in place, so announce:
-	 reads it with no lock.  See PROVENANCE.md."
+	 reads it with no lock.  And entered is set as soon as the class is in
+	 preventions, before the set is made (Bugs10 SIDE-5): set after, an
+	 OutOfMemory or RecursionDepthExceeded the VM raised in the making --
+	 an allocation and a send -- left the class in preventions with
+	 nothing to take it out, prevented for good from the next set made.
+	 See PROVENANCE.md."
 	| entered |
 	entered := false.
 	[
 	lock critical: [
 		preventions add: anAnnouncementClass.
-		preventedAnnouncements := AnnouncementSet withAll: preventions.
-		entered := true ].
+		entered := true.
+		preventedAnnouncements := AnnouncementSet withAll: preventions ].
 	aBlock value ] ensure: [
 		entered ifTrue: [
 			lock critical: [

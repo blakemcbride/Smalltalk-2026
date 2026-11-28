@@ -43,7 +43,9 @@ The edit, every change marked `Smalltalk-2026:` in a comment:
 - `prevent:during:` adds to and removes from `preventions` under the lock
   and puts a fresh `AnnouncementSet` made from them in
   `preventedAnnouncements`, never changed once it is there, so `announce:`
-  still reads it without the lock;
+  still reads it without the lock; it marks the class as added as soon as
+  it is in `preventions`, before the set is made, so that an error the VM
+  raises in the making still takes it out again (Bugs10 SIDE-5);
 - `suspendAllWhileStoring:` makes the collection on the first call in force
   and drops it on the last, counted under the lock, and answers the
   collection it stored into;

@@ -311,11 +311,15 @@ TonelReader >> reading: aBlock [
 	"Answer what aBlock, a read of the text, answers -- or nil, if a
 	 refusal's signal comes back to refuse: before the read is done (see
 	 refuse:).  Each entry point that reads -- load, readBackHolding:,
-	 classNameDeclared, packageName -- reads inside this."
+	 classNameDeclared, packageName -- reads inside this.
+	 The way out is set inside the block the ensure: protects, not before
+	 it (Bugs10 SIDE-5): set first, an OutOfMemory or RecursionDepthExceeded
+	 the VM raised at the closure or at the send of ensure: left abandon
+	 holding a `^' into a method that had already returned, for the next
+	 refusal outside a read to take."
 	| outer |
 	outer := abandon.
-	abandon := [^nil].
-	^aBlock ensure: [abandon := outer]
+	^[abandon := [^nil]. aBlock value] ensure: [abandon := outer]
 ]
 
 { #category : 'private - scanning' }
@@ -1143,11 +1147,19 @@ TonelReader >> defineNew: header comment: comment methods: methods as: name [
 	"A class the image has not got: defined, its methods compiled against
 	 it, and taken out again -- removeFromSystem, which is what the
 	 Browser's `remove class' does -- if one of them fails, or if their
-	 sources cannot be logged, so that a bad file leaves no class behind."
-	definedClass := self define: header comment: comment as: name.
-	[self installAll: (self compileAll: methods substituting: nil for: name).
-	 self settleInitializingNewOf: definedClass]
-		ifCurtailed: [definedClass removeFromSystem. definedClass := nil]
+	 sources cannot be logged, so that a bad file leaves no class behind.
+	 Defined inside the block whose ifCurtailed: takes it out, not before
+	 it (Bugs10 SIDE-5): defined first, an OutOfMemory or
+	 RecursionDepthExceeded the VM raised at the closures or at the send
+	 of ifCurtailed: left the empty class in Smalltalk.  Taken out only if
+	 this defined it -- held in a temporary, as definedClass may still
+	 name the class an earlier read defined."
+	| new |
+	[new := self define: header comment: comment as: name.
+	 definedClass := new.
+	 self installAll: (self compileAll: methods substituting: nil for: name).
+	 self settleInitializingNewOf: new]
+		ifCurtailed: [new notNil ifTrue: [new removeFromSystem. definedClass := nil]]
 ]
 
 { #category : 'loading' }
@@ -1178,16 +1190,23 @@ TonelReader >> redefine: old reshapedFrom: header comment: comment methods: meth
 	 subclass that could not be laid out again, a superclass below it,
 	 a class the interpreter holds in its registers -- and a refusal
 	 stops here, before a method is removed (Bugs08 KERNB-23; see
-	 ClassDescription>>redefinitionIsRefusedUnder:instanceVariableNames:)."
+	 ClassDescription>>redefinitionIsRefusedUnder:instanceVariableNames:).
+
+	 The scratch class is defined inside the block whose ensure: removes
+	 it, not before it (Bugs10 SIDE-5): defined first, an OutOfMemory or
+	 RecursionDepthExceeded the VM raised at the closures or at the send
+	 of ensure: left it in Smalltalk, and the test above then refused
+	 every later redefinition of the class as `in the way' until somebody
+	 removed it by hand."
 	| scratchName scratch newSuper names |
 	scratchName := (old name, 'ScratchForTonel') asSymbol.
 	(Smalltalk includesKey: scratchName)
 		ifTrue: [^self fail: scratchName, ' is in the way of redefining ', old name, '; remove it'].
-	scratch := self define: header comment: nil as: scratchName.
-	[self compileAll: methods substituting: scratch for: old name.
+	[scratch := self define: header comment: nil as: scratchName.
+	 self compileAll: methods substituting: scratch for: old name.
 	 newSuper := scratch superclass.
 	 names := scratch allInstVarNames]
-		ensure: [scratch removeFromSystem].
+		ensure: [scratch notNil ifTrue: [scratch removeFromSystem]].
 	(old redefinitionIsRefusedUnder: newSuper instanceVariableNames: names)
 		ifTrue: [^self fail: old name, ' cannot be redefined as this file defines it'].
 	self removeMethodsNotIn: methods from: old.

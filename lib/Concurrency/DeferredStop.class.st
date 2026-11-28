@@ -258,7 +258,20 @@ DeferredStop >> dropThoseLeftBy: aTarget [
 
 	 Taken out in place, with remove:ifAbsent:, for the reason withdraw:
 	 gives: a signaller withdrawing one meanwhile works on this same
-	 collection."
+	 collection.
+
+	 The on:do: is switched on inside the block the ensure: that switches
+	 it off protects, not before it (Bugs10 SIDE-5).  Switched on first,
+	 an OutOfMemory or RecursionDepthExceeded the VM raised at the
+	 closure or at the send of ensure: unwound with nothing in place to
+	 switch it off again, and left an on:do: whose handler is running
+	 switched on: an exception that handler raised went to the handler
+	 itself, where the next one out should have had it.  This runs in
+	 the section's unwind block (value), where the VM puts both errors
+	 off until the block is done, so what reaches it is a block that has
+	 run away past that room; the shape is the one that holds whatever
+	 lands where.  Off is what it was found as, so the unwind block that
+	 turns it off where the turning on never happened changes nothing."
 	| leaving switchOn |
 	exceptions isNil ifTrue: [^nil].
 	aTarget isNil ifTrue: [^exceptions := nil].
@@ -267,8 +280,8 @@ DeferredStop >> dropThoseLeftBy: aTarget [
 	switchOn := aTarget method primitive = 199
 		and: [aTarget method ~~ (Exception compiledMethodAt: #runHandler)
 		and: [aTarget handlerIsActive not]].
-	switchOn ifTrue: [aTarget handlerIsActive: true].
-	[leaving := exceptions select: [:each |
+	[switchOn ifTrue: [aTarget handlerIsActive: true].
+	 leaving := exceptions select: [:each |
 		self isLeaving: (each findHandlerFrom: section) for: aTarget]]
 			ensure: [switchOn ifTrue: [aTarget handlerIsActive: false]].
 	leaving do: [:each | exceptions remove: each ifAbsent: [nil]].
