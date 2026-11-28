@@ -4961,8 +4961,17 @@ test_browsing(void)
      *  newProcessInside:with: (new, the latter newProcessEnsuring:'s body
      *  moved), Error>>isOnForkedProcess knowing the wrapper by its new
      *  method, and the comments that say why.
+     *
+     *  3748861 -> 3755583 with Bugs10 SIDE-12: OrderedCollection>>slideTo:
+     *  in place of moveBasicFrom:to:by:, allocating before its first store
+     *  and moving the indices with the slots, makeRoomAtFirst, makeRoomAtLast
+     *  and makeRoomAtBothEnds sending it last, removeFirst: and removeLast:
+     *  filling their answer before they take anything out, SortedCollection
+     *  >>addAll: and sortBlock: sorting into an Array before they change the
+     *  collection, reSort putting it back in one primitive, and the comments
+     *  that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3748861);
+    check_integer("(SourceFiles at: 1) contents size", 3755583);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28260,6 +28269,86 @@ test_bugs10_medium(void)
                  "   on: Error do: [:e | e class name]} printString",
                  "('a Delay signals a Semaphore when its time comes, not 3' "
                  "retired )");
+
+    /*
+     *  Bugs10 SIDE-12: OrderedCollection>>moveBasicFrom:to:by: moved the
+     *  slots, then sent min: or max: and allocated the Array of nils it
+     *  cleared the vacated ones with, and its callers moved firstIndex
+     *  and lastIndex only after it returned -- so an error the VM raised
+     *  at either send or the allocation left the slots moved and the
+     *  indices not.  An addFirst:, an addLast: and an add:beforeIndex:
+     *  that each have to slide the elements, at the bottom of a recursion,
+     *  for every depth from well inside a ceiling of two thousand to past
+     *  it; after each, the collection must hold what it held or what the
+     *  operation makes, with nil in every slot outside its indices.
+     *  Before, run by -bootstrap -eval with ST_MAX_CALL_DEPTH=2000:
+     *  `((addFirst->1989->(1 2 3 1 2 ) addLast->1989->(5 6 7 8 7 8 )
+     *  beforeIndex->1987->(1 1 2 3 4 ) ) true true )', and under -serve
+     *  at 1976, 1975 and 1973.  slideTo: allocates first and then moves
+     *  the slots and the indices with nothing that can raise between.
+     *  test_serve_faults' bugs10_side12 sweeps the table's ceiling across
+     *  these and the other shapes the fix found.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| rec bad deep ok whole run |"
+                     " rec := nil. bad := OrderedCollection new."
+                     " deep := 0. ok := 0."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " whole := [:c | | f l | f := c instVarAt: 1."
+                     "  l := c instVarAt: 2. (1 to: c basicSize) allSatisfy:"
+                     "  [:k | (k between: f and: l) or: [(c basicAt: k) isNil]]]."
+                     " run := [:name :make :op :answers |"
+                     "  1920 to: 2010 do: [:d | | c r |"
+                     "   c := make value."
+                     "   r := [rec value: d value: [op value: c]. #ok]"
+                     "    on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "   r == #deep ifTrue: [deep := deep + 1]"
+                     "    ifFalse: [ok := ok + 1]."
+                     "   ((answers includes: c asArray) and: [whole value: c])"
+                     "    ifFalse: [bad add: name -> d -> c asArray]]]."
+                     " run value: #addFirst value: [(OrderedCollection new: 8)"
+                     "   addFirst: 3; addFirst: 2; addFirst: 1; addLast: 4;"
+                     "   addLast: 5; yourself]"
+                     "  value: [:c | c addFirst: 0]"
+                     "  value: #(#(1 2 3 4 5) #(0 1 2 3 4 5))."
+                     " run value: #addLast value: [(OrderedCollection new: 8)"
+                     "   addLast: 4; addLast: 5; addLast: 6; addLast: 7;"
+                     "   addLast: 8; addFirst: 3; yourself]"
+                     "  value: [:c | c addLast: 9]"
+                     "  value: #(#(3 4 5 6 7 8) #(3 4 5 6 7 8 9))."
+                     " run value: #beforeIndex value: [(OrderedCollection new: 8)"
+                     "   addFirst: 3; addFirst: 2; addFirst: 1; addLast: 4;"
+                     "   addLast: 5; yourself]"
+                     "  value: [:c | c add: 99 beforeIndex: 2]"
+                     "  value: #(#(1 2 3 4 5) #(1 99 2 3 4 5))."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+        ST_interp_set_max_call_depth(depth);
+    }
+
+    /*
+     *  Bugs10 SIDE-12, the same shape in SortedCollection reached without
+     *  any shortage: addAll:'s fast path appended and then re-sorted, and
+     *  sortBlock: stored the block and then re-sorted, so a block that
+     *  refuses the elements it is given left the elements appended and
+     *  unsorted, or the collection ordered by one block and holding the
+     *  other.  Before: `(refused (1 2 3 5 nil 4 ) (1 2 3 ) false )', the
+     *  add: of 0 under the refusing block refused as well.  Both sort into
+     *  an Array first now, and an error leaves the collection as it was.
+     */
+    check_string("| s t b r |"
+                 " s := #(1 2 3) asSortedCollection."
+                 " r := [s addAll: #(5 nil 4). #added]"
+                 "  on: Error do: [:e | e return: #refused]."
+                 " t := #(1 2 3) asSortedCollection. b := t sortBlock."
+                 " [t sortBlock: [:x :y | x foo: y]]"
+                 "  on: Error do: [:e | e return: nil]."
+                 " [t add: 0] on: Error do: [:e | e return: nil]."
+                 " ^{r. s asArray. t asArray. t sortBlock == b} printString",
+                 "(refused (1 2 3 ) (0 1 2 3 ) true )");
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

@@ -56,11 +56,29 @@ SortedCollection >> sortBlock: aBlock [
 
 	 A Symbol is a sort block too: it answers value:value:, which is why
 	 `sort: #<=' sorts, and it was refused only here, with `fixTemps' sent
-	 to it (Bugs6 KERNA-22)."
-	sortBlock := aBlock isSymbol
+	 to it (Bugs6 KERNA-22).
+
+	 My elements are sorted by the new block before it is mine, and the
+	 block and the order they are in change together.  This stored the
+	 block and then sent reSort, whose copy, sort and stores all allocate
+	 and activate -- and whose sort runs the new block, which may refuse
+	 the elements it is given -- so an error there left me ordered by
+	 one block and holding the other, and the next add: searched an order
+	 that was not there (Bugs10 SIDE-12, found by the sweep for its
+	 shape: under a table filled to within 600 entries of its ceiling, 15
+	 of 40 trials of `sortBlock: [:a :b | a >= b]' left 1 2 3 with the
+	 descending block).  Now the sorted Array is made first; then a store
+	 and one run of primitive 105, which allocate, activate and refuse
+	 nothing here, so an error leaves me as I was."
+	| block ordered |
+	block := aBlock isSymbol
 		ifTrue: [aBlock]
 		ifFalse: [(aBlock ifNil: [[:x :y | x <= y]]) fixTemps].
-	self size > 0 ifTrue: [self reSort]
+	lastIndex > firstIndex ifTrue: [ordered := self asArray sort: block].
+	"From here on nothing allocates, activates or can be refused."
+	sortBlock := block.
+	ordered == nil ifFalse: [
+		self basicReplaceFrom: firstIndex to: lastIndex with: ordered startingAt: 1]
 ]
 
 { #category : '*Collections-Protocol' }
@@ -130,12 +148,20 @@ SortedCollection >> reSort [
 
 	 The elements are sorted in an Array and put back between firstIndex
 	 and lastIndex, which costs one Array and is simpler than merging in
-	 place in a collection whose storage starts wherever firstIndex says."
+	 place in a collection whose storage starts wherever firstIndex says.
+
+	 Put back in one primitive.  They went back a basicAt:put: at a time
+	 inside `1 to: ordered size do:', which is a send with a block, and
+	 every turn of it an activation that can be refused: an OutOfMemory
+	 or a RecursionDepthExceeded there left some slots sorted and the
+	 rest as they were, an element twice and another gone (Bugs10
+	 SIDE-12).  Primitive 105 between my own indices and an Array of the
+	 same size cannot refuse, so once the sort has run I am all sorted
+	 or, if it did not, as I was."
 	| ordered |
 	self size <= 1 ifTrue: [^self].
 	ordered := self asArray sort: sortBlock.
-	1 to: ordered size do: [:i |
-		self basicAt: firstIndex + i - 1 put: (ordered at: i)]
+	self basicReplaceFrom: firstIndex to: lastIndex with: ordered startingAt: 1
 ]
 
 { #category : '*Collections-Protocol' }
@@ -242,15 +268,51 @@ SortedCollection >> addAll: aCollection [
 	 1983 takes the fast path for a large argument -- addLast: each element
 	 and re-sort -- and enumerating myself while appending to myself does
 	 not stop where the elements stopped: 1 2 3 answered 1 1 1 2 2 3 3
-	 (Bugs3 B49).  A copy is what the caller meant."
+	 (Bugs3 B49).  A copy is what the caller meant.
+
+	 And the fast path sorts before it stores.  It appended the elements
+	 and then sent reSort, and between the two I was not in order: an
+	 OutOfMemory or a RecursionDepthExceeded at an append, at reSort's
+	 copy or sort or stores -- or an element the block refuses to
+	 compare, `addAll: #(5 nil 4)' -- left the elements appended and
+	 unsorted, and the next add: searched an order that was not there
+	 (Bugs10 SIDE-12, found by the sweep for its shape: under a table
+	 filled to within 600 entries of its ceiling, 17 of 40 trials of
+	 `addAll: #(4 2)' on 1 3 5 left 1 3 5 4 2 or 1 3 5 4).  Now my
+	 elements and the new ones are sorted together in an Array first --
+	 the same elements in the same order as before, so the same stable
+	 sort gives the same answer -- and then put in place: where my slots
+	 from firstIndex on hold them, or ending at my last slot, the range
+	 holding every slot I used and so leaving none behind, each one run
+	 of primitive 105 and the stores into my indices, none of which
+	 allocates, activates or can be refused; or, when I am too small, by
+	 becoming a larger collection filled from the Array, as grow does.
+	 So an error leaves me as I was, and the slow path's adds each leave
+	 me in order."
+	| ordered size room |
 	aCollection == self ifTrue: [self addAll: self copy. ^aCollection].
 	aCollection size > (self size // 3)
-		ifTrue:
-			["Faster to add the new elements and resort"
-			aCollection do: [:each | super addLast: each].
-			self reSort]
 		ifFalse: ["Faster to add the elements individually in their proper places"
-			aCollection do: [:each | self add: each]].
+			aCollection do: [:each | self add: each].
+			^aCollection].
+	"Faster to add the new elements and resort"
+	ordered := (self asArray , aCollection asArray) sort: sortBlock.
+	size := ordered size.
+	room := self basicSize.
+	size > room ifTrue: [
+		self become: ((self species new: size + self growSize)
+			setSortBlock: sortBlock slotsOf: ordered from: 1 to: size;
+			yourself).
+		^aCollection].
+	"From here on nothing allocates, activates or can be refused."
+	firstIndex + size - 1 <= room
+		ifTrue: [
+			self basicReplaceFrom: firstIndex to: firstIndex + size - 1 with: ordered startingAt: 1.
+			lastIndex := firstIndex + size - 1]
+		ifFalse: [
+			self basicReplaceFrom: room - size + 1 to: room with: ordered startingAt: 1.
+			firstIndex := room - size + 1.
+			lastIndex := room].
 	^aCollection
 ]
 

@@ -242,31 +242,26 @@ OrderedCollection >> makeRoomAtFirst [
 
 	 1983's, with its rule unchanged -- where the elements end up is what
 	 makes a run of addFirst: cheap, and is the same as it always was --
-	 and the slide done by moveBasicFrom:to:by: in one primitive rather
-	 than two basicAt:put:s an element (Bugs07 KERNA-2)."
+	 and the slide done by slideTo: in one primitive rather than two
+	 basicAt:put:s an element (Bugs07 KERNA-2), the indices moved with
+	 the slots (Bugs10 SIDE-12)."
 	| delta |
 	delta := self basicSize - self size.
 	delta = 0 ifTrue: [
 		self grow.
 		delta := self basicSize - self size].
 	lastIndex = self basicSize ifTrue: [^self].
-	self moveBasicFrom: firstIndex to: lastIndex by: delta + 1 - firstIndex.
-	firstIndex := delta + 1.
-	lastIndex := self basicSize
+	self slideTo: delta + 1
 ]
 
 { #category : '*Collections-Protocol' }
 OrderedCollection >> makeRoomAtLast [
 	"Free a slot after my last element: slide every element to the bottom
 	 of my Array, growing first if there is no free slot at all.  1983's
-	 rule and moveBasicFrom:to:by:'s move; see makeRoomAtFirst."
-	| newLast |
-	newLast := self size.
+	 rule and slideTo:'s move; see makeRoomAtFirst."
 	self basicSize - self size = 0 ifTrue: [self grow].
 	firstIndex = 1 ifTrue: [^self].
-	self moveBasicFrom: firstIndex to: lastIndex by: 1 - firstIndex.
-	firstIndex := 1.
-	lastIndex := newLast
+	self slideTo: 1
 ]
 
 { #category : '*Collections-Protocol' }
@@ -282,44 +277,69 @@ OrderedCollection >> makeRoomAtBothEnds [
 	 sides at random pays for it at most once per half of the free space,
 	 where sliding everything to one end paid for it on every change of
 	 side."
-	| size newFirst |
 	self basicSize - self size < 2 ifTrue: [self grow].
-	size := self size.
-	newFirst := (self basicSize - size) // 2 + 1.
-	self moveBasicFrom: firstIndex to: lastIndex by: newFirst - firstIndex.
-	firstIndex := newFirst.
-	lastIndex := newFirst + size - 1
+	self slideTo: self basicSize - self size // 2 + 1
 ]
 
 { #category : '*Collections-Protocol' }
-OrderedCollection >> moveBasicFrom: first to: last by: distance [
-	"Move my slots first to last -- indices into my underlying Array, as
-	 basicAt: takes them -- distance places, towards the end when it is
-	 positive, and put nil into the slots the move leaves behind.
+OrderedCollection >> slideTo: newFirst [
+	"Move my elements inside my underlying Array so that the first is at
+	 newFirst -- an index into that Array, as basicAt: takes it, from
+	 which all of them fit -- put nil into the slots the move leaves
+	 behind, and move firstIndex and lastIndex with them.
 
 	 A slot outside firstIndex..lastIndex holds nil, which is what keeps
 	 an element I no longer hold from being kept alive by me; 1983's
 	 makeRoomAtFirst and makeRoomAtLast nilled each source slot as they
 	 went, and this does it after the move for the ones nothing was moved
-	 into."
-	| vacatedFirst vacatedLast |
-	(last < first or: [distance = 0]) ifTrue: [^self].
-	self basicReplaceFrom: first + distance to: last + distance with: self startingAt: first.
-	distance > 0
-		ifTrue: [
-			vacatedFirst := first.
-			vacatedLast := first + distance - 1 min: last]
-		ifFalse: [
-			vacatedFirst := last + distance + 1 max: first.
-			vacatedLast := last].
-	vacatedFirst = vacatedLast
-		ifTrue: [self basicAt: vacatedFirst put: nil]
-		ifFalse: [
-			self
-				basicReplaceFrom: vacatedFirst
-				to: vacatedLast
-				with: (Array new: vacatedLast - vacatedFirst + 1)
-				startingAt: 1]
+	 into.
+
+	 Everything that can raise comes before the first store, and after
+	 it nothing can.  This was moveBasicFrom:to:by:, which moved the
+	 slots, then sent min: or max: to find the vacated ones and allocated
+	 the Array of nils it cleared them with, and left the indices to its
+	 three callers -- so an OutOfMemory at that allocation or at either
+	 send's context, or a RecursionDepthExceeded at either send, left the
+	 slots moved and firstIndex and lastIndex where they were: the
+	 collection garbled, reading 1 2 3 1 2 where it had held 1 2 3 4 5
+	 (Bugs10 SIDE-12).  An addFirst:, an addLast: and an add:beforeIndex:
+	 that each had to slide did it at one depth each of 91 around a
+	 ceiling of 2000, and under a table filled to within 600 entries of
+	 its ceiling at 3 to 5 trials of 40.  Now the vacated slots are
+	 found with comparisons the interpreter makes without a send, the
+	 Array of nils is made first, and what follows is two runs of
+	 primitive 105 -- which cannot refuse here, every index being inside
+	 me and the source a pointer object -- or one and a basicAt:put:,
+	 and two stores into my own variables, none of which allocates or
+	 activates anything.  So an error the VM raises in here, or at the
+	 send of this, leaves me as I was, and once the first slot has moved
+	 the rest of the slide and the indices follow before anything else
+	 can run.  The callers send it last, so the same holds for them."
+	| distance size vacatedFirst vacatedLast nils |
+	distance := newFirst - firstIndex.
+	distance = 0 ifTrue: [^self].
+	size := lastIndex - firstIndex + 1.
+	size > 0 ifTrue: [
+		distance > 0
+			ifTrue: [
+				vacatedFirst := firstIndex.
+				vacatedLast := distance < size
+					ifTrue: [firstIndex + distance - 1]
+					ifFalse: [lastIndex]]
+			ifFalse: [
+				vacatedLast := lastIndex.
+				vacatedFirst := 0 - distance < size
+					ifTrue: [lastIndex + distance + 1]
+					ifFalse: [firstIndex]].
+		vacatedFirst < vacatedLast
+			ifTrue: [nils := Array new: vacatedLast - vacatedFirst + 1].
+		"From here on nothing allocates, activates or can be refused."
+		self basicReplaceFrom: newFirst to: newFirst + size - 1 with: self startingAt: firstIndex.
+		nils == nil
+			ifTrue: [self basicAt: vacatedFirst put: nil]
+			ifFalse: [self basicReplaceFrom: vacatedFirst to: vacatedLast with: nils startingAt: 1]].
+	firstIndex := newFirst.
+	lastIndex := newFirst + size - 1
 ]
 
 { #category : '*Collections-Protocol' }
@@ -376,13 +396,39 @@ OrderedCollection >> removeFirst: count [
 	 it useful as the front half of a queue: `batch := queue removeFirst:
 	 10'.  Removing more than there are is an error rather than a short
 	 answer -- a caller that asked for ten and silently got three has a
-	 wrong answer, not a small one."
-	| removed |
+	 wrong answer, not a small one.
+
+	 All or nothing.  This took the elements off one removeFirst at a
+	 time and added each to the answer, and every addLast: there is an
+	 activation and may allocate -- so an OutOfMemory or a
+	 RecursionDepthExceeded raised partway left me with some elements
+	 gone and the answer they went into never handed back: they were
+	 lost (Bugs10 SIDE-12, found by the sweep for its shape; 12 of 40
+	 trials of `removeFirst: 3' under a table filled to within 600
+	 entries of its ceiling answered 2 3 4 5 or 3 4 5).  The answer is
+	 filled, and the Array of nils that clears my slots made, before
+	 anything of mine changes; after that comes one run of primitive 105
+	 -- or a basicAt:put: for one slot -- and a store into firstIndex,
+	 none of which allocates, activates or can be refused here, so once
+	 a slot is cleared firstIndex moves past it before anything else can
+	 run."
+	| removed index stop nils |
 	(count between: 0 and: self size)
 		ifFalse: [^self error: 'cannot remove ', count printString,
 			' of ', self size printString, ' elements'].
 	removed := OrderedCollection new: count.
-	count timesRepeat: [removed addLast: self removeFirst].
+	count = 0 ifTrue: [^removed].
+	index := firstIndex.
+	stop := firstIndex + count - 1.
+	[index <= stop] whileTrue: [
+		removed addLast: (self basicAt: index).
+		index := index + 1].
+	count > 1 ifTrue: [nils := Array new: count].
+	"From here on nothing allocates, activates or can be refused."
+	nils == nil
+		ifTrue: [self basicAt: firstIndex put: nil]
+		ifFalse: [self basicReplaceFrom: firstIndex to: stop with: nils startingAt: 1].
+	firstIndex := stop + 1.
 	^removed
 ]
 
@@ -394,13 +440,28 @@ OrderedCollection >> removeLast: count [
 	 removeLast: 2' answers (3 4), which is what the elements looked like
 	 in me.  Pharo answers the same way, and answering (4 3) would make
 	 `coll removeLast: n' and `coll last: n' disagree about a sequence
-	 neither of them reordered."
-	| removed |
+	 neither of them reordered.
+
+	 All or nothing, as removeFirst: is and for the same reason (Bugs10
+	 SIDE-12; 21 of 40 trials of `removeLast: 3' answered 1 2 3 or
+	 1 2 3 4)."
+	| removed index start nils |
 	(count between: 0 and: self size)
 		ifFalse: [^self error: 'cannot remove ', count printString,
 			' of ', self size printString, ' elements'].
 	removed := OrderedCollection new: count.
-	count timesRepeat: [removed addFirst: self removeLast].
+	count = 0 ifTrue: [^removed].
+	start := lastIndex - count + 1.
+	index := start.
+	[index <= lastIndex] whileTrue: [
+		removed addLast: (self basicAt: index).
+		index := index + 1].
+	count > 1 ifTrue: [nils := Array new: count].
+	"From here on nothing allocates, activates or can be refused."
+	nils == nil
+		ifTrue: [self basicAt: lastIndex put: nil]
+		ifFalse: [self basicReplaceFrom: start to: lastIndex with: nils startingAt: 1].
+	lastIndex := start - 1.
 	^removed
 ]
 

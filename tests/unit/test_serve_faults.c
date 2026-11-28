@@ -10260,6 +10260,109 @@ bugs10_side8_serve(void)
 }
 
 /*
+ *  Bugs10 SIDE-12: OrderedCollection>>moveBasicFrom:to:by: moved the
+ *  slots and then allocated the Array of nils it cleared the vacated
+ *  ones with, and its callers moved firstIndex and lastIndex once it had
+ *  returned, so an OutOfMemory there left the slots moved and the
+ *  indices not -- the collection garbled.  The sweep for that shape found
+ *  it in four more places: removeFirst: and removeLast: took elements
+ *  off one at a time into an answer that an OutOfMemory never handed
+ *  back, and SortedCollection>>addAll:'s fast path and sortBlock: changed
+ *  the collection and then re-sorted it, and reSort put the sorted
+ *  elements back a send at a time.  Each case makes a fresh collection
+ *  and does one thing to it in a loop that keeps an Array a turn, the
+ *  table filled to within 600 entries of where a first run was told and
+ *  one entry more kept for each trial, and after each trial the
+ *  collection being worked on when the OutOfMemory came must hold what
+ *  it held or what the operation makes, with nil in every slot outside
+ *  its indices -- and a SortedCollection must be in the order its block
+ *  says.  Two runs, so that each stays well inside the server's limit:
+ *  the slides, forty trials each, and the rest, twenty each, where every
+ *  other trial or so was hit.  Before, in one run of forty each:
+ *  addFirst: 4 of 40 reading (1 2 3 1 2 ), addLast: 3 reading (5 6 7 8 7
+ *  8 ), `removeFirst: 3' 12 answering (2 3 4 5 ) or (3 4 5 ), `removeLast:
+ *  3' 21, `addAll: #(4 2)' on 1 3 5 17 leaving (1 3 5 4 2 ) or (1 3 5 4 ),
+ *  and sortBlock: 15 leaving the new block over the old order.
+ */
+static void
+bugs10_side12(void)
+{
+    static char out[1048576];   /*  the collector's log of the trials  */
+    static char text[8192];
+    static const char *const cases[2] = {
+        " {#addFirst. [(OrderedCollection new: 8) addFirst: 3; addFirst: 2;"
+        " addFirst: 1; addLast: 4; addLast: 5; yourself]."
+        " [:x | x addFirst: 0]. #(#(1 2 3 4 5) #(0 1 2 3 4 5))}.\n"
+        " {#addLast. [(OrderedCollection new: 8) addLast: 4; addLast: 5;"
+        " addLast: 6; addLast: 7; addLast: 8; addFirst: 3; yourself]."
+        " [:x | x addLast: 9]. #(#(3 4 5 6 7 8) #(3 4 5 6 7 8 9))}\n",
+        " {#removeFirst. [(OrderedCollection new: 8) addAll: #(1 2 3 4 5);"
+        " yourself]. [:x | x removeFirst: 3]. #(#(1 2 3 4 5) #(4 5))}.\n"
+        " {#removeLast. [(OrderedCollection new: 8) addAll: #(1 2 3 4 5);"
+        " yourself]. [:x | x removeLast: 3]. #(#(1 2 3 4 5) #(1 2))}.\n"
+        " {#addAll. [#(1 3 5) asSortedCollection]. [:x | x addAll: #(4 2)]."
+        " #(#(1 3 5) #(1 2 3 4 5))}.\n"
+        " {#sortBlock. [#(1 2 3) asSortedCollection: [:a :b | a <= b]]."
+        " [:x | x sortBlock: [:a :b | a >= b]]. #(#(1 2 3) #(3 2 1))}\n"
+    };
+    static const int trials[2] = { 40, 20 };
+    static const char *const wanted[2] = { "==> (80 () )", "==> (80 () )" };
+    int         run;
+
+    for (run = 0; run < 2; ++run) {
+        int status;
+
+        snprintf(text, sizeof text,
+            "| keep extra pads n0 bad told whole cases c |\n"
+            "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+            "told := 0. pads := Array new: 200.\n"
+            "whole := [:x | | f l | f := x instVarAt: 1. l := x instVarAt: 2.\n"
+            "  (1 to: x basicSize) allSatisfy: [:k |\n"
+            "    (k between: f and: l) or: [(x basicAt: k) isNil]]].\n"
+            "cases := {\n%s}.\n"
+            "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+            "    on: OutOfMemory do: [:e | e return: nil].\n"
+            "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+            "keep := Array new: n0.\n"
+            "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+            "cases doWithIndex: [:case :ci |\n"
+            " 0 to: %d do: [:pad |\n"
+            "  pads at: (ci - 1 * %d) + pad + 1 put: (Array new: 1).\n"
+            "  extra := Array new: 4000. c := nil.\n"
+            "  Smalltalk garbageCollect.\n"
+            "  [ | i | i := 0.\n"
+            "    [c := (case at: 2) value. (case at: 3) value: c.\n"
+            "     extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+            "      on: OutOfMemory do: [:e | told := told + 1. e return: nil].\n"
+            "  extra := nil.\n"
+            "  (c isNil or: [((case at: 4) includes: c asArray)\n"
+            "      and: [whole value: c]])\n"
+            "    ifFalse: [bad add: (case at: 1) -> pad -> c asArray].\n"
+            "  ((case at: 1) == #sortBlock and: [c notNil]) ifTrue: [\n"
+            "    (c sortBlock value: 1 value: 2) = (c asArray first = 1)\n"
+            "      ifFalse: [bad add: #order -> pad -> c asArray]]]].\n"
+            "keep := nil. Smalltalk garbageCollect.\n"
+            "^{told. bad asArray}\n",
+            cases[run], trials[run] - 1, trials[run]);
+        status = bugs8_om1_run(run == 0 ? "bugs10-side12-slide.st"
+                                        : "bugs10-side12-rest.st",
+                               text, 1, out, sizeof out);
+        ++st_test_checks;
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL Bugs10 SIDE-12: could not run the server\n");
+            return;
+        }
+        expect(out, wanted[run], run == 0
+               ? "Bugs10 SIDE-12 a slide told OutOfMemory leaves an "
+                 "OrderedCollection whole"
+               : "Bugs10 SIDE-12 removeFirst:, removeLast:, addAll: and "
+                 "sortBlock: told OutOfMemory leave the collection whole");
+        expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-12 the pool carried on");
+    }
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11246,6 +11349,7 @@ main(void)
     bugs10_side11_refusal();
     bugs10_side8_pool();
     bugs10_side8_serve();
+    bugs10_side12();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

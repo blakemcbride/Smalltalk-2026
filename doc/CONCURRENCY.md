@@ -896,7 +896,22 @@ whole between any two of them (Bugs10 SIDE-10): `Delay>>activate`, making
 a shorter Delay the head, published it before it queued the head it
 displaced, and an `OutOfMemory` at that add left the displaced Delay
 neither the head nor queued, its waiter asleep for good. It arms, queues
-the old head and publishes, in that order, now.
+the old head and publishes, in that order, now. And a change that cannot
+be ordered so makes everything that can raise before its first store, and
+then nothing that can raise between its stores (Bugs10 SIDE-12):
+`OrderedCollection>>moveBasicFrom:to:by:` slid the elements, then sent
+`min:` and allocated the Array of nils it cleared the vacated slots with,
+and its callers moved `firstIndex` and `lastIndex` after it returned, so
+an error there left the slots moved and the indices not -- 1 2 3 4 5 read
+as 1 2 3 1 2. `slideTo:` makes the Array first and then moves the slots,
+clears them and moves both indices with primitives that cannot refuse and
+stores. `removeFirst:` and `removeLast:` fill their answer before they take
+anything out, where elements taken off one at a time were lost with an
+answer never handed back; `SortedCollection>>addAll:` and `sortBlock:`
+sort into an Array before they change the collection, where an error, or
+a block refusing the elements, left it unsorted or ordered by the other
+block; and `reSort` puts the sorted elements back in one primitive, where
+a send a turn could leave half of them back.
 Bookkeeping that had no unwind block at all is given one (Bugs10 SIDE-8):
 `RestConnectionPool>>acquire` draws a connection inside an `ifCurtailed:`
 that puts it back unless it was lent, where an error at the sends between
