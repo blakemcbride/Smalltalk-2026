@@ -1676,8 +1676,19 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  scrollAbsolute restated to take the place of the edge.  PopUpMenu>>
  *  startUp: and startUp:withHeading:, which open a menu, were restated
  *  already (SIDE-42) and move nothing.
+ *
+ *  4004 -> 4019 with Bugs10 SIDE-55: EdgeInputState>>cursorOffset and
+ *  pendingPress, InputState>>pendingPress, and InputSensor>>controlPoint,
+ *  pendingPress and pressTaken: new, for the press no controller has
+ *  taken yet; and Controller>>controlLoop, isControlActive and
+ *  viewHasCursor, MouseMenuController>>isControlActive,
+ *  StandardSystemController>>isControlActive, ScrollController>>
+ *  scrollBarContainsCursor, FormMenuController>>isControlActive,
+ *  ParagraphEditor>>processMouseButtons and ControlManager>>
+ *  searchForActiveController restated to ask about it.
+ *  EdgeInputState>>keyAt:put: was restated already and moves nothing.
  */
-#define LIB_METHODS             4004
+#define LIB_METHODS             4019
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5282,8 +5293,13 @@ test_browsing(void)
      *  Paragraph>>mouseSelect:to:, ListController>>redButtonActivity,
      *  SelectionInListController>>redButtonActivity and ScrollController>>
      *  scrollAbsolute taking the place of the edge, and their comments.
+     *
+     *  3851292 -> 3860208 with Bugs10 SIDE-55: the press no controller has
+     *  taken yet, kept by EdgeInputState and answered by InputSensor>>
+     *  controlPoint, and the control loop's questions and ControlManager>>
+     *  searchForActiveController asking about it, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3851292);
+    check_integer("(SourceFiles at: 1) contents size", 3860208);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30585,7 +30601,7 @@ test_bugs10_side(void)
      *  images, `zeta' or 6 among the list's answers.  The pivot, the
      *  menu's place, the lists' last trial and the marker's last move take
      *  the place of the edge now.  Which window or pane takes a press is
-     *  still the pointer's, and is not asked here.
+     *  not asked here; SIDE-55's check, below, asks it.
      */
     {
         char        dir[64];
@@ -30808,6 +30824,145 @@ test_bugs10_side(void)
                        " held and waitButton with one held should answer the"
                        " cursor as it is, and an edge taken while they wait"
                        " its place (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-55: which window and which pane a press belongs to followed
+     *  the pointer as it was when the image came to the press, not where
+     *  the press was made.  A desktop of three windows made by the
+     *  start-up -- texts A and B side by side, and W, whose two panes are
+     *  texts side by side -- and a process beside the desktop's that
+     *  writes, at each of the script's sentinels (the pointer at 1@1 to
+     *  5@5), which window is on top and what the texts have selected.
+     *  With A's text in control, a press at the start of its first line
+     *  with a move into B in the same instant; with A's text in control
+     *  again, a press in B's first line with a move back into A's text in
+     *  one instant; with W's left pane in control, a press in it with a
+     *  move into the right pane in one instant; with the left pane in
+     *  control again, a press in the right pane with a move back into the
+     *  left in one instant; and a press on A's label, held, dragged into
+     *  its text and along it with time between, which is a held button
+     *  the text takes as a press of its own, as in 1983.  Each press is
+     *  let go after a wait.  Before: `S3 'A' '' '' ... S4 'W' '' ''' --
+     *  the second and fourth presses taken by the text that held control,
+     *  which selected from the pointer, by any timing -- and the first and
+     *  third went where they were made or not by where a slice ended: the
+     *  same probe in another directory answered `S2 'B' '' ''', the first
+     *  press taken by B.  The controllers ask about the place of a press
+     *  until one has had a pass with it now.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[8192];
+        int         failed;
+        int         i;
+        FILE       *f;
+        static const char *files[2][2] = {
+            { "w.st",
+              "| pane ta va tb vb tw wl wr |\n"
+              "pane := [:s | StringHolderView container: (StringHolder new"
+              " contents: s; yourself)].\n"
+              "ta := StandardSystemView new. ta label: 'A'. ta borderWidth: 1.\n"
+              "va := pane value: 'alpha beta gamma delta epsilon zeta eta"
+              " theta'.\n"
+              "ta model: va model. ta addSubView: va.\n"
+              "ta window: (0@0 extent: 400@160) viewport: (40@40 extent:"
+              " 400@160).\n"
+              "tb := StandardSystemView new. tb label: 'B'. tb borderWidth: 1.\n"
+              "vb := pane value: 'one two three four five six seven eight"
+              " nine'.\n"
+              "tb model: vb model. tb addSubView: vb.\n"
+              "tb window: (0@0 extent: 400@160) viewport: (560@40 extent:"
+              " 400@160).\n"
+              "tw := StandardSystemView new. tw label: 'W'. tw borderWidth: 1.\n"
+              "wl := pane value: 'red orange yellow green blue'.\n"
+              "wr := pane value: 'north south east west up down'.\n"
+              "tw model: wl model. tw window: (0@0 extent: 800@140).\n"
+              "tw addSubView: wl in: (0@0 extent: 0.5@1) borderWidth: 1.\n"
+              "tw addSubView: wr in: (0.5@0 extent: 0.5@1) borderWidth: 1.\n"
+              "tw window: (0@0 extent: 800@140) viewport: (40@260 extent:"
+              " 800@140).\n"
+              "Smalltalk at: #S55V put: {va. vb. wl. wr}.\n"
+              "ScheduledControllers schedulePassive: tw controller;"
+              " schedulePassive: tb controller; schedulePassive: ta"
+              " controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| v r sel top waitAt |\n"
+              "v := Smalltalk at: #S55V.\n"
+              "sel := [:i | (v at: i) controller selection asString].\n"
+              "top := [ScheduledControllers scheduledControllers first view"
+              " label].\n"
+              "r := WriteStream on: String new.\n"
+              "waitAt := [:p | [Sensor mousePoint = p] whileFalse: [Processor"
+              " yield]].\n"
+              "waitAt value: 1@1.\n"
+              "r nextPutAll: 'S2 '; print: top value; space; print: (sel"
+              " value: 1); space; print: (sel value: 2).\n"
+              "waitAt value: 2@2.\n"
+              "r nextPutAll: ' S3 '; print: top value; space; print: (sel"
+              " value: 1); space; print: (sel value: 2).\n"
+              "waitAt value: 3@3.\n"
+              "r nextPutAll: ' S1 '; print: top value; space; print: (sel"
+              " value: 3); space; print: (sel value: 4).\n"
+              "waitAt value: 4@4.\n"
+              "r nextPutAll: ' S4 '; print: top value; space; print: (sel"
+              " value: 3); space; print: (sel value: 4).\n"
+              "waitAt value: 5@5.\n"
+              "r nextPutAll: ' D2 '; print: top value; space; print: (sel"
+              " value: 1).\n"
+              "r contents displayNl\n" } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side55")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-55\n");
+        } else {
+            for (i = 0; i < 2; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/w.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [ScheduledControllers"
+                " searchForActiveController]\" >/dev/null 2>&1 &&"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -inject 'w 40; m 300 120;"
+                " w 80; m 52 55; w 30; d 130; m 700 55; w 30; u 130; w 30;"
+                " m 1 1; w 30; m 52 120; w 30; m 600 55; d 130; m 100 55;"
+                " w 30; u 130; w 30; m 2 2; w 30; m 100 300; w 20; d 130;"
+                " w 30; u 130; w 30; m 60 280; w 30; d 130; m 600 280; w 30;"
+                " u 130; w 30; m 3 3; w 30; m 60 330; w 30; m 600 280;"
+                " d 130; m 120 280; w 30; u 130; w 30; m 4 4; w 30; m 48 28;"
+                " w 30; d 130; w 30; m 60 55; w 30; m 200 55; w 30; u 130;"
+                " w 30; m 5 5; w 60' -run %s/s.im 100000000 2>&1)",
+                dir, dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "S2 'A' 'alpha beta gamma delta epsilon zeta eta ' ''"
+                " S3 'B' 'alpha beta gamma delta epsilon zeta eta ' 'one'"
+                " S1 'W' 'ed orange yellow green blue' ''"
+                " S4 'W' 'ed orange yellow green blue' 'north south east '"
+                " D2 'A' 'lpha beta gamma'");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-55 (Bugs10): a press with a move after it"
+                       " in one instant should go to the window and the pane"
+                       " where it was made, and a press on a label dragged"
+                       " into the text should still select there (output in"
+                       " %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

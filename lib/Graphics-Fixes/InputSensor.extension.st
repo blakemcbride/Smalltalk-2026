@@ -71,6 +71,46 @@ every edge and never changes in place, so it is the same object exactly
 as long as no edge has been taken.  Path, Spline and LinearFit's examples
 send waitButton a second time while the press they have just seen is
 still held, and so take the cursor as it is, as they did in 1983.
+
+controlPoint, pendingPress and pressTaken: are where the controllers ask
+which window and which pane a press belongs to (Bugs10 SIDE-55).  Every
+control loop asks on every pass whether its controller keeps control and
+which controller under it wants control -- isControlActive,
+isControlWanted, viewHasCursor, scrollBarContainsCursor -- and 1983's
+answers read the pointer live, through primitive 90, while the buttons
+they see are the ones the input process has taken from the queue.  A
+press with a move after it in one instant -- a hand that clicks and moves
+on before the image has looked, or a script that posts both at once -- is
+taken in whole before any of them looks again, so the press went to
+whatever the pointer had moved onto, and a press in one pane with a move
+into another was taken by the other: a probe that pressed in window B's
+text with a move back into window A's in one instant had A, which held
+control, select from the pointer, and B was never asked, and the same
+with the two panes of one window.  The fix at the window level alone was
+tried, and changed nothing: the pane in control answers first, from the
+pointer, and takes the press before its window is asked.
+
+So the questions answer with controlPoint, which is the place of the press
+for as long as it is pending, and the pointer as it is otherwise.  A press
+is pending from the moment the input process takes its button's going
+down (EdgeInputState notes it) until the button comes up or a controller
+has taken it, and Controller>>controlLoop says when that is: once a
+controller that knew of the press when its pass began has run a pass of
+its activity with it.  That is the controller the press belongs to -- every
+controller above it has handed control down to it by the press's place,
+and every one beside it has given control up -- and from then on the
+questions read the pointer live, as in 1983, so that the drags made with
+the button held behave as they did: a switch that the hand leaves before
+letting go gives up, a bit editor paints where the pointer goes, a press
+on nothing but a window's label or the desktop is a held button that the
+pane or the window the hand drags it into takes, as it was.  A press
+nobody wants at all is marked taken by ControlManager>>
+searchForActiveController for the same reason.  What changes is only the
+instant of the press: the controllers that would have been asked had the
+image looked when the button went down are asked about the place where it
+went down.  The release that ends a press is a release wherever it was:
+whether a switch fires is still decided by the pointer as it is when the
+image comes to the release.
 "
 Extension { #name : 'InputSensor' }
 
@@ -91,6 +131,40 @@ InputSensor >> buttonEdgePoint [
 	place := CurrentInputState buttonEdgePoint.
 	place isNil ifTrue: [^nil].
 	^place - CurrentCursor offset
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> controlPoint [
+	"Answer the place the controllers ask about when they decide which of
+	 them a press belongs to: where the button went down while that press
+	 is held and no controller has taken it, the cursor as it is otherwise
+	 (Bugs10 SIDE-55; the comment above).  The place is the cursor point
+	 of the cursor that was shown when the button went down."
+
+	| current |
+	current := CurrentInputState pendingPress.
+	^(current notNil and: [self anyButtonPressed])
+		ifTrue: [current key]
+		ifFalse: [self cursorPoint]
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> pendingPress [
+	"Answer the press now held that no controller has taken yet, or nil:
+	 an object to hand back to pressTaken: and nothing else (Bugs10
+	 SIDE-55; the comment above)."
+
+	^CurrentInputState pendingPress
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> pressTaken: aPress [
+	"Note that a controller has taken aPress, which pendingPress answered,
+	 so that controlPoint answers the cursor as it is again.  A press that
+	 is no longer the pending one is marked all the same, which changes
+	 nothing (Bugs10 SIDE-55; the comment above)."
+
+	aPress isNil ifFalse: [aPress value: true]
 ]
 
 { #category : '*Graphics-Fixes' }

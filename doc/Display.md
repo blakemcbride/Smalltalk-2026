@@ -427,15 +427,23 @@ and ends where it came up, each when it is inside the text
 (`ListController>>redButtonActivity`, and `SelectionInListController`'s);
 and a scroll bar's marker is let go where the button came up
 (`ScrollController>>scrollAbsolute`). While the button is held, each still
-tracks the pointer as it is, as 1983 does. What does not take the place of the
-edge is which window and which pane a press belongs to. That is decided by
-the controller in its loop when the image comes to the press, through
-`isControlActive` and `viewHasCursor`, and those are asked on every pass of
-every control loop, during a drag as much as at a press — a bit editor paints
-the cell under the pointer while red is down, a switch fires if the pointer
-is inside it when the button comes up — with no note of whether the press
-they see has been taken yet, so the place of the press cannot stand in for
-the pointer there. Giving the window level alone the press's place did not
-help: the pane that held control, the one the pointer had moved into, took
-the press before its window was asked. So a script still waits after a press
-before it moves the pointer on, and need not wait after letting go.
+tracks the pointer as it is, as 1983 does. Which window and which pane a press
+belongs to is decided by the place of the press too (Bugs10 SIDE-55). The
+questions every control loop asks on every pass — `isControlActive`,
+`isControlWanted`, `viewHasCursor`, `scrollBarContainsCursor` — answer with
+`InputSensor>>controlPoint`: where the button went down while no controller
+has taken the press, and the pointer as it is otherwise. `EdgeInputState`
+keeps the press, with the cursor point of the cursor shown when it was made;
+`Controller>>controlLoop` marks it taken once a controller that knew of it
+when its pass began has run a pass of its activity with it, and
+`ControlManager>>searchForActiveController` once no controller wants it at
+all. From then on the questions read the pointer as 1983's did, so what a
+held button does is unchanged: a switch the hand leaves before letting go
+gives up, a bit editor paints where the pointer goes, and a press on a label
+or on the desktop, dragged into a pane, is taken there as a press of its own.
+The questions used to read the pointer as it was when the image came to the
+press, and a press in one window's text with a move into another's in the
+same instant went to the other, while a press elsewhere with a move back into
+the text in control was taken by that text. So a script need not wait after a
+press for it to go where it was made, nor after letting go; a move after a
+press, waited for or not, is a drag.

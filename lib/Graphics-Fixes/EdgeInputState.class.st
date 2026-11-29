@@ -58,13 +58,43 @@ primitive's answer agrees with x and y wherever they can say it and goes
 on where they cannot.  Where it fails -- a VM without it, or no room for
 the Point -- its body answers x @ y, which is what was noted before.
 
+I also keep the press that a mouse button's going down made until a
+controller has taken it (Bugs10 SIDE-55).  Which window and which pane a
+press belongs to is decided by questions every control loop asks on every
+pass -- Controller>>isControlActive, isControlWanted, viewHasCursor and
+the like -- and they asked where the pointer is, read live, while the
+button they saw was the one my process had taken from the queue.  A press
+with a move after it in one instant is taken in whole before any of them
+looks again, so the press went to whatever the pointer had moved onto: a
+press in one window's text with a move into another's in the same instant
+was taken by the other.  InputSensor>>controlPoint answers those questions
+with the place of the press for as long as it is pending, and
+Controller>>controlLoop marks it taken once a controller has had a pass
+with it; InputSensor's comment says why that and not more.
+
+The press is an Association, made new for every press: its key is the
+cursor point where the button went down, and its value whether a
+controller has taken it.  The key is the edge's place less the offset of
+the cursor shown as I take the edge, which is the cursor that was shown
+when the button went down -- my process outranks every process that could
+change the cursor, so none has run between the press and my taking it --
+rather than of the cursor shown when somebody asks.  A scroll bar changes
+the cursor's shape as it decides what a press in it means, and the
+change moves the pointer so that the cursor point stays where it was;
+the press's place, taken with the later cursor's offset, moved by the
+difference.  Only my process makes a press or puts nil here, and only a
+controller marks one taken, each writing a whole object or a single
+slot, so neither undoes the other: a controller that marks a press
+taken after my process has made a newer one marks the old one, which is
+no longer pending anyway.
+
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
 "
 Class {
 	#name : 'EdgeInputState',
 	#superclass : 'InputState',
-	#instVars : [ 'edgePoint' ],
+	#instVars : [ 'edgePoint', 'press' ],
 	#category : 'System-Support'
 }
 
@@ -83,8 +113,41 @@ EdgeInputState >> keyAt: index put: value [
 	 to BitMax, the codes whose edges are bits of bitState.  Noted before
 	 bitState changes: see the class comment."
 
-	(index >= BitMin and: [index <= BitMax]) ifTrue: [edgePoint := self primLocationTaken].
+	(index >= BitMin and: [index <= BitMax]) ifTrue: [
+		edgePoint := self primLocationTaken.
+		"A mouse button -- the first three codes -- makes a press as it
+		 goes down and ends the one pending as it comes up (Bugs10
+		 SIDE-55; see the class comment)."
+		index <= (BitMin + 2) ifTrue: [
+			press := value = 1
+				ifTrue: [(edgePoint - self cursorOffset) -> false]
+				ifFalse: [nil]]].
 	^super keyAt: index put: value
+]
+
+{ #category : 'private' }
+EdgeInputState >> cursorOffset [
+	"Answer the offset of the cursor shown now, which is the one that was
+	 shown when the edge I am taking happened (Bugs10 SIDE-55; see the
+	 class comment).  My process takes every input event, and a failure
+	 here would end it, so where nothing has shown a cursor the offset is
+	 none."
+
+	| cursor |
+	cursor := Sensor isNil ifFalse: [Sensor currentCursor].
+	^cursor isNil ifTrue: [0 @ 0] ifFalse: [cursor offset]
+]
+
+{ #category : 'mouse' }
+EdgeInputState >> pendingPress [
+	"Answer the press a mouse button made going down that is still held
+	 and that no controller has taken yet, or nil (Bugs10 SIDE-55; see the
+	 class comment).  It is an Association: its key is the cursor point
+	 where the button went down, its value whether it has been taken."
+
+	| current |
+	current := press.
+	^(current notNil and: [current value not]) ifTrue: [current] ifFalse: [nil]
 ]
 
 { #category : 'private' }

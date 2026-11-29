@@ -16,8 +16,29 @@ the input stream gives for the press instead (InputSensor>>
 buttonEdgePoint; EdgeInputState's class comment says how it is known),
 read where 1983 read the cursor, after `showWhile:' has put the cursor
 back, so that the cursor's offset is the same one.
+
+A window keeps control while a button is down only where the press now
+pending was made, not where the pointer has gone (Bugs10 SIDE-55;
+Controller's comment in this package has the fault and the fix).
+isControlActive is the only question of this class that reads the
+pointer; isControlWanted is Controller's, which asks viewHasCursor.
 "
 Extension { #name : 'StandardSystemController' }
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> isControlActive [
+	"Answer whether the receiver keeps control: while it is active and no
+	 button is down outside its view.
+
+	 1983's, but a button that is down is placed by controlPoint, where it
+	 went down while no controller has taken the press, rather than by the
+	 pointer as it is (Bugs10 SIDE-55; Controller's comment)."
+
+	^status == #active
+		and: [sensor anyButtonPressed
+				ifTrue: [view containsPoint: sensor controlPoint]
+				ifFalse: [true]]
+]
 
 { #category : '*Graphics-Fixes' }
 StandardSystemController >> move [

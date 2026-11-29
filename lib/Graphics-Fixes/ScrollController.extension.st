@@ -19,11 +19,30 @@ read under the same marker cursor as the loop's reads so that the cursor's
 offset is the same one.  A marker let go where the pointer last was, which
 is every ordinary drag, does not move again.
 
+Whether the scroll bar holds the cursor is one of the questions that
+decide which pane a press belongs to -- isControlActive asks it, and
+controlActivity asks it before it scrolls -- so it asks about the place of
+a press no controller has taken yet, not the pointer as it is (Bugs10
+SIDE-55; Controller's comment in this package).  markerContainsCursor,
+which nothing sends, is left as it was.
+
 The Scroll-Wheel package extends this class too; its methods are the
 wheel's and the controlActivity that asks about it, which this does not
 touch.
 "
 Extension { #name : 'ScrollController' }
+
+{ #category : '*Graphics-Fixes' }
+ScrollController >> scrollBarContainsCursor [
+	"Answer whether the place a press is decided by is anywhere within the
+	 scroll bar: where the button went down while no controller has taken
+	 the press, the cursor as it is otherwise.
+
+	 1983's, asking about the place of a press not yet taken rather than
+	 the pointer as it is (Bugs10 SIDE-55; the comment above)."
+
+	^scrollBar containsPoint: sensor controlPoint
+]
 
 { #category : '*Graphics-Fixes' }
 ScrollController >> scrollAbsolute [

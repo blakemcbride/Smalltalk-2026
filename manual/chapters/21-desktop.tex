@@ -457,6 +457,7 @@ buttons already as it asks answers where the pointer is. A menu opens where
 its button goes down, a text selection runs from where the button goes down
 to where it comes up, a list selects the item where the button comes up, and
 a scroll bar's marker stops where it is let go; while the button is held they
-follow the pointer. Which window and which pane a press belongs to follow the
-pointer as it is when the image comes to the press, so a script waits after a
-press before it moves the pointer on, and need not wait after letting go.
+follow the pointer. A press belongs to the window and the pane where its
+button goes down, wherever the pointer moves after it; a move after a press,
+with a wait between or not, is a drag, so a script need not wait after a
+press, or after letting go.
