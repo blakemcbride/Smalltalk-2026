@@ -1654,8 +1654,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  gives a package's class; InputState>>buttonEdgePoint,
  *  InputSensor>>buttonEdgePoint and InputSensor class>>install; and
  *  PopUpMenu>>markAtButtonEdge and the three startUps restated to send it.
+ *
+ *  3993 -> 3994 with Bugs10 SIDE-45: CharacterBlockScanner>>crossedX,
+ *  1983's restated so that the index past a space hanging at the end of
+ *  the last line is answered there and not as the space.
  */
-#define LIB_METHODS             3993
+#define LIB_METHODS             3994
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5231,8 +5235,11 @@ test_browsing(void)
      *  install that makes one, PopUpMenu's three startUps choosing where
      *  the button changed through markAtButtonEdge, and the comments that
      *  say why.
+     *
+     *  3830240 -> 3832941 with Bugs10 SIDE-45: CharacterBlockScanner>>
+     *  crossedX restated, and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3830240);
+    check_integer("(SourceFiles at: 1) contents size", 3832941);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30272,6 +30279,69 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-42 (Bugs10): a menu let go on its item in the"
                        " same instant as a move off it should choose the item"
                        " (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+
+    /*
+     *  SIDE-45: the text editor dropped a typed space -- or rather moved
+     *  it.  A line breaks after a space, and a space that does not fit
+     *  hangs past the right margin at the end of its line; typed at the
+     *  end of the text, it went in, and replaceSelectionWith: asked for the
+     *  caret one past it, characterBlockForIndex: scanned the last line
+     *  for that index, stopped on the space, which crosses the margin,
+     *  and 1983's CharacterBlockScanner>>crossedX answered the space as
+     *  the line's last character -- the caret before it, so that all that
+     *  was typed after went in front of the space and the space ended up
+     *  at the end of the text: `(Smalltalk at:#S42)' typed into a workspace
+     *  read `(Smalltalkat:#S42)'.  The desktop, headlessly: a workspace is
+     *  typed a string literal of lines of 99, 98 and 100 i's, each with a
+     *  space and a carriage return after it, then selected and done, and
+     *  the second workspace writes what the literal holds.  In this face
+     *  an i is 4 pixels and a space 5, and a workspace framed 400 wide
+     *  holds 99 i's and not 100, so the space after 99 hangs; since a space
+     *  is no narrower than an i, the space after a line of i's that just
+     *  fits always hangs, and 98 and 100 keep a line in play if the width
+     *  moves by an i.  Before: the space after the 99 i's was missing from
+     *  the literal (and after its closing quote).  crossedX answers that
+     *  index on the next line now (lib/Graphics-Fixes).
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char first[512];
+            static char second[512];
+            static char want[512];
+            static const int lines[3] = { 99, 98, 100 };
+            size_t      n;
+            size_t      w;
+            int         i;
+            int         k;
+
+            n = (size_t) snprintf(first, sizeof first,
+                                  "Smalltalk at:#Side45 put:'\r");
+            w = (size_t) snprintf(want, sizeof want, "side45: '\r");
+            for (i = 0; i < 3; ++i) {
+                for (k = 0; k < lines[i]; ++k) {
+                    first[n++] = 'i';
+                    want[w++] = 'i';
+                }
+                n += (size_t) snprintf(first + n, sizeof first - n, " \r");
+                w += (size_t) snprintf(want + w, sizeof want - w, " \r");
+            }
+            snprintf(first + n, sizeof first - n, "'");
+            snprintf(want + w, sizeof want - w, "'");
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed:'%s/side45.txt')nextPutAll:"
+                "(Smalltalk at:#Side45)printString;close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "side45", first, "", second, want)) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL SIDE-45 (Bugs10): a space typed at the end of the"
+                       " text that hangs at the margin should stay where it"
+                       " was typed (output in %s/out.txt)\n", dir);
             }
         }
     }
