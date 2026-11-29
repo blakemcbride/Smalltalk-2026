@@ -2351,13 +2351,17 @@ reserve_prune(void)
  *  (ceiling_slack), and not merely under it: re-armed, the table answers
  *  to ceiling_full_here, which tells the next process within the slack at
  *  its first collection -- and the holders go before what they kept does.
- *  A handler that has returned leaves its runaway held by the cycle
- *  between the exception and its signal context until a later collection,
- *  so the collection that found no holder found the runaway's array still
- *  alive, 84 entries under the ceiling, and re-armed: Bugs07 X-7's main
- *  process, a second runaway whose own handler had returned, needed a
- *  context, was told by ceiling_full_here outside any handler, and
- *  answered ERR OutOfMemory -- once in three runs after Bugs09 OM-2 began
+ *  A handler that has returned left its runaway held until a later
+ *  collection -- by the runaway's own Process, whose suspendedContext
+ *  still named the handler's frame it had parked in, and through it the
+ *  exception and its signal context, for as long as the process ran on;
+ *  each worker brings that field up to date as it parks for a collection
+ *  now (Bugs10 SIDE-47) -- so the collection that found no holder found
+ *  the runaway's array still alive, 84 entries under the ceiling, and
+ *  re-armed: Bugs07 X-7's main process, a second runaway whose own
+ *  handler had returned, needed a context, was told by ceiling_full_here
+ *  outside any handler, and answered ERR OutOfMemory -- once in three
+ *  runs after Bugs09 OM-2 began
  *  telling second runaways within the slack.  Left raised, the table
  *  answers to reserve_full_here, which tells a process near the ceiling
  *  only for what it has kept, until a collection finds the room.
@@ -2967,11 +2971,12 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
          *  one collection, and only one, since it holds a lift after.  Not
          *  remembering that the table was found full and refusing the next
          *  without collecting: whether a collection would make room cannot
-         *  be known without one.  A handler that has returned leaves its
-         *  runaway held by the cycle between the exception and its signal
-         *  context, and a holder whose frame is gone is dropped only by a
-         *  collection; refused on the memory of the last, the process that
-         *  waited for the handler was told after it had let go.  So any
+         *  be known without one.  A handler that has returned left its
+         *  runaway held until its process parked or ended (Bugs10 SIDE-47:
+         *  the process's stale suspendedContext, brought up to date at each
+         *  safepoint now), and a holder whose frame is gone is dropped only
+         *  by a collection; refused on the memory of the last, the process
+         *  that waited for the handler was told after it had let go.  So any
          *  process that needs room while another's handler holds the table
          *  full is told, wherever it is; the one place no handler can be,
          *  a forked process's last send of terminateActive, ends that

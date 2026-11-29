@@ -3271,6 +3271,57 @@ take_a_look(void)
 }
 
 /*
+ *  The running process's suspendedContext brought up to the frame its
+ *  worker is in, as the worker parks for a safepoint or goes into a
+ *  native call (Bugs10 SIDE-47).
+ *
+ *  The field is written when a process parks and read when a worker
+ *  switches to it, and in between it went on naming the frame the process
+ *  had last parked in, as the Blue Book leaves it: the running stack is
+ *  the interpreter's registers.  A process that parked in a frame and then
+ *  left it -- returned from it, which nils its sender and not its
+ *  temporaries, or jumped past it, as an exception's return: does, which
+ *  nils nothing -- held that frame through the field, and whatever the
+ *  frame held, for as long as it ran without parking again, and every
+ *  collection in that time found it alive.  Test_serve_faults' Bugs09
+ *  OM-2 check found it in a full run beside other load, `(A B told )'.
+ *  The first runaway's handler parked on a Semaphore in the handler
+ *  block, whose argument is the exception, whose signal context is the
+ *  frame of the add: that was refused, whose stack holds the runaway's
+ *  collection; it went on with `e return: #A' and signalled the main
+ *  process, and the main process, needing room for 2,000 Arrays it keeps,
+ *  collected five times with the million entries alive and was told for
+ *  what it had kept.  Alone the runaway's process ends a few bytecodes
+ *  after that signal, before the main process's first collection; beside
+ *  load the host can take its worker off its core in between.  Kept
+ *  running on purpose for three seconds after its handler, the runaway
+ *  answered `(A B told )' in every run, and the collector's walk found
+ *  1,009,561 objects through that one field at each of the twelve
+ *  collections after the second runaway was told; a server's loop that
+ *  carries on once an error is answered would hold them for good.
+ *
+ *  The frame the worker is in is the one the field would name were the
+ *  process to park there, and the snapshot writes the same (primitive
+ *  97).  Only for a process this worker owns: one it has disowned is
+ *  parked already, by its own wait, or ended, and nil is the mark of a
+ *  process terminated, which SCHED_end_active writes after disowning.
+ */
+void
+SCHED_note_running_context(void)
+{
+    st_oop  process = st_vm.active_process;
+    st_oop  context = st_vm.active_context;
+
+    if (disowned || !OM_is_object(process) || !OM_is_object(context)
+     || OM_fetch_word_length(process) <= ST_PROCESS_SUSPENDED_CONTEXT
+     || (OM_fetch_class(context) != ST_CLASS_METHOD_CONTEXT
+      && OM_fetch_class(context) != ST_CLASS_BLOCK_CONTEXT))
+        return;
+    if (OM_fetch_pointer(ST_PROCESS_SUSPENDED_CONTEXT, process) != context)
+        OM_store_pointer(ST_PROCESS_SUSPENDED_CONTEXT, process, context);
+}
+
+/*
  *  Bugs10 SCHED-7: a worker inside a native call reaches no bytecode
  *  boundary, so it can take no look, and a wake asking it was an ask
  *  spent on nobody (see ask_a_lower_worker_to_look).  Its row says so for
@@ -3332,6 +3383,41 @@ SCHED_leave_native(void)
              ? OM_fetch_pointer(ST_PROCESS_PRIORITY, active) : ST_NIL;
     if (OM_is_int(priority) && ready_above(OM_int_value(priority)))
         SCHED_look_at_ready_lists();
+}
+
+/*
+ *  A worker's row says what it ran until the switch below publishes what
+ *  it runs now, and the process was taken off its ready list before that
+ *  -- when the process it ran waited, yielded or ended -- so a process
+ *  made ready in between was compared by SCHED-10's scan with the row as
+ *  it stood: the priority of the process just left (Bugs10 SIDE-47).
+ *  Test_serve_faults' Bugs10 SCHED-2 check found it in a full run beside
+ *  other load, `late (1000 0 0 )': its priority-4 waiter waited on its
+ *  Semaphore and the worker took the loop lowered to 2 off its list, the
+ *  main process's signal 50 ms later made the waiter ready and found that
+ *  worker publishing the waiter's own 4 -- nobody below it -- and the
+ *  worker then published 2 and ran the loop, with the waiter ready behind
+ *  it for the whole of the 1,000 ms the probe allowed.  A window of a few
+ *  instructions, unless the host takes the worker off its core inside it,
+ *  and under load it does.  So, the row written, the lists are read
+ *  again, behind a full fence, as follow_a_running_priority reads them
+ *  after a lowering: a process made ready after this read finds the new
+ *  row and asks by the ordinary scan, and one made ready before it is
+ *  found here, and this worker looks at its next bytecode boundary.  A
+ *  few loads per switch, and the flag only when something outranks what
+ *  it switched to.
+ */
+static void
+look_again_after_publishing(st_hands *h, st_oop process)
+{
+    st_oop  priority;
+
+    ST_fence_seq();
+    priority = OM_is_present(process)
+             ? OM_fetch_pointer(ST_PROCESS_PRIORITY, process) : ST_NIL;
+    if (OM_is_int(priority) && ready_above(OM_int_value(priority))
+     && ST_exchange_acq_rel(&h->look, 1) == 0)
+        ST_fetch_add_acq_rel(&look_count, 1);
 }
 
 void
@@ -3517,6 +3603,7 @@ SCHED_check_process_switch(void)
                 publish(&h->held, new_process);
                 publish_priority(h, new_process);
                 publish(&h->nominee, ST_OOP_INVALID);
+                look_again_after_publishing(h, new_process);
             }
             new_process = ST_NIL;
             /*

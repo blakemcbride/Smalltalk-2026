@@ -73,8 +73,12 @@ WORKER_poll_slow(void)
      *  copy in a register.  Parking without storing it back leaves the
      *  collector reading the value from the last context switch -- too small
      *  and the live stack is not marked, too large and dead slots are.
+     *  And the frame into its process, for the same walk: the field still
+     *  named the frame the process last parked in, and everything that
+     *  frame held stayed alive (Bugs10 SIDE-47).
      */
     ST_store_active_context();
+    SCHED_note_running_context();
     ST_mutex_lock(&safepoint_lock);
     ST_store_relaxed(&self->at_safepoint, 1);
     ST_fetch_add_acq_rel(&parked_count, 1);
@@ -142,9 +146,11 @@ WORKER_enter_native(void)
      *  Blocking without writing it back leaves the collector reading a
      *  pointer from the last context switch, and the parked worker's live
      *  stack either under-marked or over-marked -- the first of which frees
-     *  an object the worker is about to use.
+     *  an object the worker is about to use.  And the frame into its
+     *  process, as the poll does (Bugs10 SIDE-47).
      */
     ST_store_active_context();
+    SCHED_note_running_context();
 #ifdef ST_OM_MT
     /*
      *  And out of the reclamation epoch, by the same promise: a worker
@@ -416,9 +422,11 @@ WORKER_at_safepoint(uint32_t (*fn)(void *user), void *user)
      *  The requester parks nobody, so it writes its own registers back here
      *  -- same reason as WORKER_poll_slow, and the requester is the thread
      *  most likely to be in the middle of something, since a collection is
-     *  usually asked for by whoever ran out of room.
+     *  usually asked for by whoever ran out of room.  And its frame into
+     *  its process, as the poll does (Bugs10 SIDE-47).
      */
     ST_store_active_context();
+    SCHED_note_running_context();
     asked = ST_time_monotonic_ns();
     WORKER_request_safepoint();
     got = ST_time_monotonic_ns();

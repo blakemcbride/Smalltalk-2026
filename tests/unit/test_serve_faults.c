@@ -7358,9 +7358,10 @@ bugs8_om16(void)
  *  room meanwhile: this process waits in aDone the whole time.  A third
  *  process that asks for room while A holds the table full is told as
  *  well, as OM-1 has it.  And then this process needs room, once both
- *  handlers have returned, and is not told.  A's runaway outlives the
- *  first collections after its handler returns, held by the cycle
- *  between the exception and its signal context; the collection that
+ *  handlers have returned, and is not told.  A's runaway outlived the
+ *  first collections after its handler returned, held by A's Process
+ *  until A ended -- its suspendedContext named the handler's frame A had
+ *  waited in, until Bugs10 SIDE-47 (bugs10_side47); the collection that
  *  found no holder left re-armed the reserve with the table a few dozen
  *  entries short of the ceiling, and the first process to need room was
  *  told by the test for a table with no lift held -- ERR OutOfMemory in
@@ -8576,6 +8577,17 @@ bugs10_sched1(void)
  *  lowering).  Each must run within a scheduling instant of the lowering
  *  or the wake, in place of the priority-2 loop.  Before: 'late (1000
  *  1000 1000)', the whole of each 1,000 ms wait, every run.
+ *
+ *  And `late (1000 0 0 )' once, in a full run beside other load (Bugs10
+ *  SIDE-47): the waiter's wait handed its worker the lowered loop, and
+ *  the signal 50 ms later came while that worker's row still said 4, the
+ *  waiter's own priority, before the switch had published the loop's 2.
+ *  A window of a few instructions, unless the host takes the worker off
+ *  its core inside it.  The switch reads the ready lists again once it
+ *  has published now (look_again_after_publishing in st_sched.c); a VM
+ *  that sleeps 100 ms there before publishing a priority-2 process
+ *  answers `late (1000 0 0 )' in every run without that read and
+ *  'prompt' with it.
  */
 static void
 bugs10_sched2(void)
@@ -10723,6 +10735,97 @@ bugs10_side40(void)
 }
 
 /*
+ *  Bugs10 SIDE-47: a running process held the frame it had last parked
+ *  in.  Its suspendedContext is written when it parks and went on naming
+ *  that frame while it ran, and a collection walks the field like any
+ *  other: a process that parked in a handler and went on past it held
+ *  the exception, its signal context and whatever those frames held, for
+ *  as long as it ran without parking again.  Bugs09 OM-2's check failed
+ *  so once in a full run beside other load, `(A B told )' -- the first
+ *  runaway, slow to end after its handler, held its million entries
+ *  through five of the main process's collections -- and Bugs07 X-7's
+ *  probe failed the same way (Bugs10 SIDE-48).  Each worker brings its
+ *  process's field up to the frame it is in as it parks for a safepoint
+ *  now (SCHED_note_running_context).
+ *
+ *  Two shapes, each run on two workers.  A process parks on a Semaphore
+ *  in the handler of an Error whose protected block holds an Array, is
+ *  let go, returns from the handler and runs on without parking while
+ *  the main process collects: the Array, held weakly as well, must be
+ *  gone.  Before, `'SIDE-47 true false'' in every run.  And Bugs09
+ *  OM-2's probe with its first runaway made slow on purpose: it runs on
+ *  for three seconds after its handler has returned and signalled, and
+ *  the main process's 2,000 Arrays must find the room.  Before, `(A B
+ *  told )' in every run, where the probe as OM-2 has it answers `(A B
+ *  fine )'.
+ */
+static void
+bugs10_side47(void)
+{
+    static char out[262144];    /*  the collector's log  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side47-frame.st",
+        "| w p go out done t r |\n"
+        "w := WeakArray new: 1. go := Semaphore new. out := false. "
+        "done := false.\n"
+        "p := [[ | m | m := Array new: 3. w at: 1 put: m. "
+        "Error signal: 'jump']\n"
+        "    on: Error do: [:e | go wait. e return: nil].\n"
+        "  out := true.\n"
+        "  [done] whileFalse] fork.\n"
+        "t := Time millisecondClockValue.\n"
+        "[go isEmpty and: [Time millisecondClockValue - t < 10000]] "
+        "whileTrue.\n"
+        "go signal.\n"
+        "[out or: [Time millisecondClockValue - t > 10000]] whileFalse.\n"
+        "Smalltalk garbageCollect.\n"
+        "r := (w at: 1) isNil.\n"
+        "done := true.\n"
+        "^'SIDE-47 ', out printString, ' ', r printString\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-47: could not run the server\n");
+    } else {
+        expect(out, "==> 'SIDE-47 true true'",
+               "Bugs10 SIDE-47 a running process lets go of the frame it "
+               "parked in");
+        expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-47 the pool carried on");
+    }
+
+    status = bugs8_om1_run("bugs10-side47-om2.st",
+        "| hold aDone bDone resA resB runB |\n"
+        "hold := Semaphore new. aDone := Semaphore new.\n"
+        "bDone := Semaphore new.\n"
+        "runB := [ | b | resB := [b := OrderedCollection new.\n"
+        "      [b add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e |\n"
+        "      b := nil. hold signal. e return: #B]. bDone signal].\n"
+        "[ | a t | resA := [a := OrderedCollection new.\n"
+        "      [a add: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e |\n"
+        "      runB fork. hold wait. a := nil. e return: #A]. aDone signal.\n"
+        "  t := Time millisecondClockValue.\n"
+        "  [Time millisecondClockValue - t < 3000] whileTrue] fork.\n"
+        "aDone wait. bDone wait.\n"
+        "^{resA. resB. [(1 to: 2000) collect: [:i | Array new: 1]. #fine]\n"
+        "    on: OutOfMemory do: [:e | e return: #told]}\n",
+        2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-47: could not run the server\n");
+    } else {
+        expect(out, "==> (A B fine )",
+               "Bugs10 SIDE-47 a runaway running on after its handler does "
+               "not hold what it made");
+        expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-47 the pool carried on");
+    }
+}
+
+/*
  *  Bugs10 SIDE-16: a forked process told OutOfMemory, with no handler and
  *  no unwind block, went on from the failed send with nil for its answer
  *  -- the rule for an unhandled Error in a fork that tore nothing down --
@@ -12370,6 +12473,7 @@ main(void)
     bugs10_side17();
     bugs10_side13();
     bugs10_side40();
+    bugs10_side47();
     bugs10_side15();
     bugs10_side30();
     bugs10_side31();

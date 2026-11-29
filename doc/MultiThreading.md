@@ -606,6 +606,12 @@ collection -- and was not done, because the case the rule exists for is a
 bystander too: the process that needs room once both handlers have returned,
 while the first runaway's array outlives its handler by a collection or two
 (`bugs9_om2`), which used to answer ERR OutOfMemory (Bugs07 X-7's main process).
+What held the array there was the runaway's own Process: a process's
+`suspendedContext` is written when it parks, and while it ran on it went on
+naming the handler's frame it had last waited in, and through it the exception,
+its signal context and the runaway's collection. Each worker now writes the
+frame it is in into its process's field as it parks for a collection (Bugs10
+SIDE-47), so the array goes at the first collection after the handler is left.
 The owner chose sparing bystanders over telling them. A process that does keep
 what it makes there is told by the two tests above.
 

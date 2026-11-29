@@ -220,6 +220,15 @@ void        SCHED_enter_native(void);
 void        SCHED_leave_native(void);
 
 /*
+ *  The running process's suspendedContext set to the frame this worker
+ *  is in, so that a collection does not find the frame it last parked in
+ *  through the field (Bugs10 SIDE-47).  Called with the registers stored,
+ *  as the worker parks for a safepoint, goes into a native call, or asks
+ *  for a safepoint itself.
+ */
+void        SCHED_note_running_context(void);
+
+/*
  *  Stop every other worker taking or running anything, wait until each
  *  has parked what it ran onto a ready list, and let them go again: what
  *  a snapshot needs so that the image it writes holds every process
