@@ -85,37 +85,113 @@ OrderedCollection >> remove: oldObject ifAbsent: absentBlock [
 { #category : '*Collections-Protocol' }
 OrderedCollection >> removeAllSuchThat: aBlock [
 	"Evaluate aBlock for each element of the receiver.  Remove each element
-	 for which aBlock evaluates to true, and answer them.  1983's, sending
-	 removeBasicIndex: where it sent removeIndex:.
+	 for which aBlock evaluates to true, and answer them.
 
-	 1983 stayed where it was after a removal, because its removeIndex:
-	 always moved the tail down into the gap and the next element to look
-	 at arrived there.  removeBasicIndex: moves whichever side is shorter
-	 now (Bugs07 KERNA-2), so the place is kept as a position from
-	 firstIndex, the number of elements kept so far: whichever side moved,
-	 the next element is that many after the first.
+	 Decided first and done after (Bugs10 SIDE-18).  1983's removed each
+	 element as the block accepted it, into an answer that only the
+	 normal end hands back, so an error partway -- the block's own, or an
+	 OutOfMemory or RecursionDepthExceeded the VM raises at the block's
+	 activation or at the answer's add: -- left the elements already
+	 accepted gone from me and from everywhere else: `[:x | x = 7 ifTrue:
+	 [nil foo]. x even]' on 1 to 10 left 1 3 5 7 8 9 10, and 2, 4 and 6
+	 were nowhere, and 1 to 40 at the bottom of a recursion lost its
+	 twenty evens at five depths of 91 around a ceiling of 2000.  Now the
+	 walk only marks -- in the bits of a SmallInteger for a collection of
+	 up to sixty, and in a ByteArray made when the block first accepts for
+	 a larger one -- and gathers the answer; I am not changed until the
+	 block has seen every element, and then the kept elements from the
+	 first accepted one on close up over the accepted ones with basicAt:
+	 and basicAt:put:, comparisons and arithmetic the interpreter makes
+	 without a send, whileTrue: loops, which are jumps (to:do: is a send,
+	 and its block an activation), and one store into lastIndex -- none of
+	 which allocates, activates or can be refused, so nothing can stop it
+	 halfway.  An error before that leaves me as I was, every element
+	 still mine.
 
-	 And the walk looks at as many elements as I held when it began.  It
-	 went on while its place was short of lastIndex, which it read at every
-	 step -- it must, since it removes as it goes -- so a block that added
-	 without removing kept the end ahead of it and the walk never finished
-	 (Bugs08 KERNA-21), where the manual's rule for a collection changed
-	 inside its own walk is that the walk is bounded when it starts.  What
-	 such a block's additions meet is unspecified, as the manual says;
-	 the second test keeps the place inside me if the block removed."
-	| position remaining element newCollection |
-	newCollection := self species new.
-	position := 0.
-	remaining := self size.
-	[remaining > 0 and: [firstIndex + position <= lastIndex]] whileTrue: [
-		remaining := remaining - 1.
-		element := self basicAt: firstIndex + position.
-		(aBlock value: element)
+	 The walk looks at as many elements as I held when it began (Bugs08
+	 KERNA-21): it went on while its place was short of lastIndex, so a
+	 block that added kept the end ahead of it and the walk never
+	 finished, where the manual's rule for a collection changed inside
+	 its own walk is that the walk is bounded when it starts.  What such
+	 a block's changes meet is unspecified, as the manual says, and the
+	 walk reads each element at its place from firstIndex as it reaches
+	 it and stops if that place is past my end, as it did when it removed
+	 as it went.  When the block has changed where my elements are --
+	 added or removed, moving firstIndex or lastIndex -- the marks no
+	 longer name places, and the elements it accepted are taken out of
+	 what I hold then, each once and by identity: see removeAccepted:.
+	 One that only replaced an element in place keeps its replacement
+	 unless that place's element was accepted."
+	| count first last marks bits removed i element from to |
+	count := self size.
+	first := firstIndex.
+	last := lastIndex.
+	removed := self species new.
+	bits := 0.
+	from := 0.
+	i := 0.
+	[i < count and: [firstIndex + i <= lastIndex]] whileTrue: [
+		element := self basicAt: firstIndex + i.
+		i := i + 1.
+		(aBlock value: element) ifTrue: [
+			removed add: element.
+			count <= 60
+				ifTrue: [bits := bits bitOr: (1 bitShift: i - 1)]
+				ifFalse: [
+					marks == nil ifTrue: [marks := ByteArray new: count].
+					marks at: i put: 1].
+			from = 0 ifTrue: [from := i]]].
+	from = 0 ifTrue: [^removed].
+	(firstIndex == first and: [lastIndex == last]) ifFalse: [
+		^self removeAccepted: removed].
+	"From here on nothing allocates, activates or can be refused."
+	to := first + from - 1.
+	i := from.
+	[i < count] whileTrue: [
+		i := i + 1.
+		(count <= 60
+			ifTrue: [(bits bitAnd: (1 bitShift: i - 1)) = 0]
+			ifFalse: [(marks at: i) = 0])
 			ifTrue: [
-				newCollection add: element.
-				self removeBasicIndex: firstIndex + position]
-			ifFalse: [position := position + 1]].
-	^newCollection
+				self basicAt: to put: (self basicAt: first + i - 1).
+				to := to + 1]].
+	lastIndex := to - 1.
+	[to <= last] whileTrue: [
+		self basicAt: to put: nil.
+		to := to + 1].
+	^removed
+]
+
+{ #category : '*Collections-Protocol' }
+OrderedCollection >> removeAccepted: removed [
+	"The end of a removeAllSuchThat: whose block changed where my elements
+	 are: take each element in removed out of what I hold now, once and by
+	 identity, and answer removed.  Everything that allocates comes first,
+	 and what changes me after it is one primitive and one store (Bugs10
+	 SIDE-18); see removeAllSuchThat:.  A taken element is crossed off by
+	 putting the list itself in its place, which no element of mine can be."
+	| pending m kept k i j hit element |
+	pending := removed asArray.
+	m := pending size.
+	kept := Array new: self size.
+	k := 0.
+	i := firstIndex.
+	[i <= lastIndex] whileTrue: [
+		element := self basicAt: i.
+		i := i + 1.
+		hit := 0.
+		j := 0.
+		[hit = 0 and: [j < m]] whileTrue: [
+			j := j + 1.
+			(pending at: j) == element ifTrue: [hit := j]].
+		hit = 0
+			ifTrue: [kept at: (k := k + 1) put: element]
+			ifFalse: [pending at: hit put: pending]].
+	"From here on nothing allocates, activates or can be refused."
+	lastIndex < firstIndex ifTrue: [^removed].
+	self basicReplaceFrom: firstIndex to: lastIndex with: kept startingAt: 1.
+	lastIndex := firstIndex + k - 1.
+	^removed
 ]
 
 { #category : '*Collections-Protocol' }

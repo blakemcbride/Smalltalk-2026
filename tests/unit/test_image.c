@@ -1563,8 +1563,12 @@
  *  3961 -> 3962 with Bugs10 SIDE-15: HttpServer>>passFailed:on:, the
  *  line in the log for a pass of the accept loop that an Error other
  *  than a failed accept's ended.
+ *
+ *  3962 -> 3963 with Bugs10 SIDE-18: OrderedCollection>>removeAccepted:,
+ *  the end of a removeAllSuchThat: whose block moved the elements, which
+ *  takes what it accepted out by identity.
  */
-#define LIB_METHODS             3962
+#define LIB_METHODS             3963
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5011,8 +5015,12 @@ test_browsing(void)
      *  3769955 -> 3773489 with Bugs10 SIDE-15: HttpServer>>acceptOn:
      *  protecting each pass as a whole and the loop around them,
      *  passFailed:on: (new), and the comments that say why.
+     *
+     *  3773489 -> 3776533 with Bugs10 SIDE-18: OrderedCollection>>
+     *  removeAllSuchThat: marking in its walk and closing up after it,
+     *  removeAccepted: (new), and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3773489);
+    check_integer("(SourceFiles at: 1) contents size", 3776533);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28576,6 +28584,73 @@ test_bugs10_medium(void)
                  " srv stop."
                  " ^r printString",
                  "('HTTP/1.1 200 OK' true )");
+
+    /*
+     *  Bugs10 SIDE-18: OrderedCollection>>removeAllSuchThat: removed each
+     *  element as the block accepted it, into an answer only its normal
+     *  end hands back, so an error partway lost the elements already
+     *  accepted.  A block that raises at 7, and at 77 of a hundred, whose
+     *  marks are a ByteArray and not the bits of a SmallInteger; the same
+     *  removal at the bottom of a recursion for every depth from well
+     *  inside a ceiling of two thousand to past it (each depth either
+     *  removes the evens or leaves all forty); and the walks a block that
+     *  changes the collection makes, which keep what they did -- the one
+     *  that removes the first element goes the new way, by identity, and
+     *  the one that replaces an element in place keeps that place's mark.
+     *  Before: `((err (1 3 5 7 8 9 10 ) err 62 ) (1971->30 1972->30
+     *  1973->30 1974->30 1975->30 ) ...'.  The walk only marks now, and
+     *  the collection closes up after it with nothing that can be stopped
+     *  halfway.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| oc r det bad deep ok rec mut s |"
+                     " oc := (1 to: 10) asOrderedCollection."
+                     " r := [oc removeAllSuchThat: [:x | x = 7 ifTrue: [nil foo]."
+                     "   x even]] on: MessageNotUnderstood do: [:e | e return: #err]."
+                     " det := {r. oc asArray}."
+                     " oc := (1 to: 100) asOrderedCollection."
+                     " r := [oc removeAllSuchThat: [:x | x = 77 ifTrue: [nil foo]."
+                     "   x even]] on: MessageNotUnderstood do: [:e | e return: #err]."
+                     " det := det, {r. oc size}."
+                     " bad := OrderedCollection new. deep := 0. ok := 0. rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " 1920 to: 2010 do: [:d | | c q |"
+                     "  c := (1 to: 40) asOrderedCollection."
+                     "  q := [rec value: d value: [c removeAllSuchThat: [:x | x even]]."
+                     "    #ok] on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  q == #deep"
+                     "   ifTrue: [deep := deep + 1. c asArray = (1 to: 40) asArray"
+                     "    ifFalse: [bad add: d -> c size]]"
+                     "   ifFalse: [ok := ok + 1. c asArray = (1 to: 40 by: 2) asArray"
+                     "    ifFalse: [bad add: d negated]]]."
+                     " mut := OrderedCollection new."
+                     " s := (1 to: 10) asOrderedCollection."
+                     " mut add: {(s removeAllSuchThat: [:x | x = 3 ifTrue: [s removeFirst]."
+                     "   x even]) asArray. s asArray}."
+                     " s := (1 to: 10) asOrderedCollection."
+                     " mut add: {(s removeAllSuchThat: [:x | x = 3 ifTrue: [s at: 5 put: 50]."
+                     "   x even]) asArray. s asArray}."
+                     " s := (1 to: 6) asOrderedCollection."
+                     " mut add: {(s removeAllSuchThat: [:x | s addLast: x * 10. x odd])"
+                     "   asArray. s asArray}."
+                     " s := #(5 3 8 1 9 2) asSortedCollection."
+                     " mut add: {(s removeAllSuchThat: [:x | x > 4]) asArray. s asArray}."
+                     " s := (1 to: 5) asOrderedCollection."
+                     " mut add: {(s removeAllSuchThat: [:x | true]) asArray. s asArray."
+                     "   (s instVarAt: 1) = ((s instVarAt: 2) + 1)}."
+                     " s := (1 to: 100) asOrderedCollection."
+                     " mut add: {(s removeAllSuchThat: [:x | x \\\\ 30 = 0]) asArray. s size."
+                     "   (s includes: 30) or: [(s includes: 60) or: [s includes: 90]]}."
+                     " ^{det. bad asArray. deep > 0. ok > 0. mut asArray} printString",
+                     "((err (1 2 3 4 5 6 7 8 9 10 ) err 100 ) () true true "
+                     "(((2 6 8 10 ) (3 4 5 7 9 ) ) ((2 4 50 6 8 10 ) (1 3 7 9 ) ) "
+                     "((1 3 5 ) (2 4 6 10 20 30 40 50 60 ) ) ((5 8 9 ) (1 2 3 ) ) "
+                     "((1 2 3 4 5 ) () true ) ((30 60 90 ) 97 false ) ) )");
+        ST_interp_set_max_call_depth(depth);
+    }
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

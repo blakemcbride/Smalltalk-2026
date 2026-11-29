@@ -922,6 +922,14 @@ sort into an Array before they change the collection, where an error, or
 a block refusing the elements, left it unsorted or ordered by the other
 block; and `reSort` puts the sorted elements back in one primitive, where
 a send a turn could leave half of them back.
+`OrderedCollection>>removeAllSuchThat:` decides before it changes anything
+(Bugs10 SIDE-18): it removed each element as its block accepted it, into an
+answer only its normal end hands back, so an error partway -- the block's
+own, or the VM's at the block's activation -- lost every element already
+accepted. Its walk only marks and gathers the answer now, and the kept
+elements close up after it in `whileTrue:` loops of `basicAt:` and
+`basicAt:put:` -- `to:do:` is a send and its block an activation, where the
+VM can raise -- and one store into `lastIndex`.
 A change that waiters are told of is made after they are woken, never
 before (Bugs10 SIDE-13): `Promise>>fulfill:`, `signalError:` and
 `breakIfUnsettled:` set `settled` and then sent `signalAll`, and
