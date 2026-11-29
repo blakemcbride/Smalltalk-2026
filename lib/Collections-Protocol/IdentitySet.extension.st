@@ -56,9 +56,10 @@ IdentitySet >> findElementOrNil: anObject [
 	 object for its life, so neither can happen.  A SmallInteger, which
 	 has no object to number, answers itself -- its identity IS its value
 	 (Object>>basicIdentityHash) -- so an IdentitySet of integers buckets
-	 exactly as it did.  This is the hash IdentityDictionary (asOop, the
-	 same primitive) and WeakIdentityKeyDictionary already probe by, and
-	 the one Pharo's IdentitySet>>scanFor: takes.
+	 exactly as it did.  This is the hash IdentityDictionary and
+	 WeakIdentityKeyDictionary already probe by, and the one Pharo's
+	 IdentitySet>>scanFor: takes; asOop answers the same number, and
+	 MethodDictionary probes from it unmixed (Bugs10 SIDE-29).
 
 	 The hash is then mixed before it picks a bucket, in exactly the
 	 arithmetic Set>>findElementOrNil: uses and for the reason given there

@@ -234,8 +234,9 @@ to the body, so they are put back after the swap.
 
 `OM_identity_hash(p)` reads a per-object field assigned at allocation from an
 atomic counter, and is stable across collection and across a snapshot. It has
-to be, because the *image* hashes: `IdentityDictionary>>findKeyOrNil:` probes
-from `key asOop \\ length + 1`. A method dictionary filled from slot zero is
+to be, because the *image* hashes: `MethodDictionary>>findKeyOrNil:` probes
+from `key asOop \\ length + 1`, and `IdentityDictionary>>findKeyOrNil:` from
+the same number mixed. A method dictionary filled from slot zero is
 perfectly good to the interpreter, which scans, and completely invisible to the
 image, which hashes. Primitive 75 answers this value and nothing else may
 compute it differently.

@@ -5083,8 +5083,13 @@ test_browsing(void)
      *  Dictionary>>removeKey:ifAbsent:, IdentityDictionary's removal and
      *  the bucketOf:length:s of the classes that probe their own way, and
      *  the comments that say why.
+     *
+     *  3786387 -> 3786913 with Bugs10 SIDE-29: the comments in
+     *  Set>>findElementOrNil:, IdentitySet>>findElementOrNil: and Symbol>>hash
+     *  corrected: IdentityDictionary probes from the mixed identity hash since
+     *  Bugs08 KERNA-8, and only MethodDictionary from asOop.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3786387);
+    check_integer("(SourceFiles at: 1) contents size", 3786913);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

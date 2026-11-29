@@ -79,10 +79,13 @@ Symbol >> hash [
 	 this same text hash under another name -- Symbol>>stringhash is
 	 `^super hash' -- so interning was never using primitive 75.
 
-	 Method dictionaries are IdentityDictionaries, and
-	 IdentityDictionary>>findKeyOrNil: probes by `key asOop', not by hash.
-	 That is also what the VM's own lookup_method uses, so the C and
-	 Smalltalk sides still agree about where a selector lives.
+	 Method dictionaries are MethodDictionaries, and
+	 MethodDictionary>>findKeyOrNil: probes from `key asOop', not from the
+	 hash, mixed or not.  That is also what the VM's own lookup_method
+	 uses, so the C and Smalltalk sides still agree about where a selector
+	 lives.  (This said IdentityDictionary>>findKeyOrNil:, which probes
+	 from the mixed identity hash since Bugs08 KERNA-8; MethodDictionary
+	 keeps 1983's start.  Bugs10 SIDE-29.)
 
 	 The C bootstrap finds globals by a linear scan over the association
 	 array, comparing text, so it has no opinion about this at all."

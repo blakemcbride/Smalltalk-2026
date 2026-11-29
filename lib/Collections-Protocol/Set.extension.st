@@ -118,11 +118,15 @@ Set >> findElementOrNil: anObject [
 	 This is the hottest loop in the image, which is why the mixing is
 	 written out here rather than sent as a method of its own.
 
-	 Dictionary>>findKeyOrNil: and IdentitySet>>findElementOrNil: do the
-	 same arithmetic, and must: a collection is only consistent with
-	 itself if every probe into it chooses buckets the same way.
-	 IdentityDictionary probes by `asOop', as the interpreter's own method
-	 lookup does in C, and is left exactly as it was.
+	 Dictionary>>findKeyOrNil:, IdentitySet>>findElementOrNil: and
+	 IdentityDictionary>>findKeyOrNil: do the same arithmetic, the last two
+	 on the identity hash, and must: a collection is only consistent with
+	 itself if every probe into it chooses buckets the same way.  Only
+	 MethodDictionary>>findKeyOrNil: starts at `key asOop \\ length + 1',
+	 1983's start unmixed, because the interpreter's own method lookup
+	 probes from there in C.  This comment said that IdentityDictionary
+	 probed by asOop, which it did until Bugs08 KERNA-8 gave it the mixed
+	 identity hash (Bugs10 SIDE-29).
 
 	 A Set with no indexed part is not one of 1983's: profiles/
 	 pharo-collections supersedes Set with Pharo's, which keeps its
