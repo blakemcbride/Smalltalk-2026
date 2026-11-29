@@ -495,21 +495,42 @@ HttpServerTest >> testAFileOutsideTheDocumentRootIsRefused [
 
 	 The link itself cannot be made from here -- this image has no
 	 primitive that makes one -- so what is checked is the comparison every
-	 request goes through, on names that need no link to be outside."
-	| handler here |
-	handler := HttpStaticFileHandler on: '.'.
-	here := Disk realPathNamed: '.'.
-	self assert: here notNil.
-	self assert: (Disk realPathNamed: 'no-such-file-anywhere.txt') isNil.
-	self deny: (handler isWithinDocumentRoot: '/etc/passwd').
-	self deny: (handler isWithinDocumentRoot: '/no-such-file-anywhere.txt').
-	self deny: (handler isWithinDocumentRoot: here, '/../..').
-	self assert: (handler isWithinDocumentRoot: 'README.md').
-	self assert: (handler isWithinDocumentRoot: here, '/README.md').
-	self assert: (handler isWithinDocumentRoot: '.').
-	"a root of `lib' does not admit a sibling whose name merely starts the same way"
-	self deny: ((HttpStaticFileHandler on: 'lib/Json') isWithinDocumentRoot: 'lib/Json-Tests/package.st').
-	self assert: ((HttpStaticFileHandler on: 'lib/Json') isWithinDocumentRoot: 'lib/Json/package.st')
+	 request goes through, on names that need no link to be outside.
+
+	 The files inside are the test's own, written in the directory it runs
+	 from and taken away after (Bugs10 SIDE-28).  It named README.md and
+	 lib/Json, which are files of the tree, and so it passed only when run
+	 from the tree's top: run from anywhere else, under -serve as a server
+	 is, those names reached nothing, the handler refused them as it must,
+	 and the test failed on the server being right.  The sibling whose name
+	 merely starts as the root's does is a second file of its own, the
+	 root's name with `.txt' after it: a root of the one file must not
+	 admit the other."
+	| handler here stream root sibling |
+	stream := Disk textFile: page.
+	[stream nextPutAll: 'inside'; shorten] ensure: [stream close].
+	root := self unusedName: 'http-server-test-root-' suffix: '' in: Disk.
+	sibling := root, '.txt'.
+	[stream := Disk textFile: root.
+	 [stream nextPutAll: 'a root'; shorten] ensure: [stream close].
+	 stream := Disk textFile: sibling.
+	 [stream nextPutAll: 'beside it'; shorten] ensure: [stream close].
+	 handler := HttpStaticFileHandler on: '.'.
+	 here := Disk realPathNamed: '.'.
+	 self assert: here notNil.
+	 self assert: (Disk realPathNamed: 'no-such-file-anywhere.txt') isNil.
+	 self deny: (handler isWithinDocumentRoot: '/etc/passwd').
+	 self deny: (handler isWithinDocumentRoot: '/no-such-file-anywhere.txt').
+	 self deny: (handler isWithinDocumentRoot: here, '/../..').
+	 self assert: (handler isWithinDocumentRoot: page).
+	 self assert: (handler isWithinDocumentRoot: here, '/', page).
+	 self assert: (handler isWithinDocumentRoot: '.').
+	 "a root does not admit a name that merely starts the same way"
+	 self deny: ((HttpStaticFileHandler on: root) isWithinDocumentRoot: sibling).
+	 self assert: ((HttpStaticFileHandler on: root) isWithinDocumentRoot: root)]
+		ensure: [
+			(Disk includesKey: root) ifTrue: [Disk removeKey: root].
+			(Disk includesKey: sibling) ifTrue: [Disk removeKey: sibling]]
 ]
 
 { #category : 'tests' }

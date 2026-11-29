@@ -5092,8 +5092,12 @@ test_browsing(void)
      *  3786913 -> 3788511 with Bugs10 SIDE-24: Odbc class>>connect:,
      *  DbConnection class>>open: and open:do: making the connect inside the
      *  protection that disconnects it, and the comments that say why.
+     *
+     *  3788511 -> 3789589 with Bugs10 SIDE-28:
+     *  HttpServerTest>>testAFileOutsideTheDocumentRootIsRefused writing the files
+     *  it tests in the directory it runs from, and saying why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3788511);
+    check_integer("(SourceFiles at: 1) contents size", 3789589);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
