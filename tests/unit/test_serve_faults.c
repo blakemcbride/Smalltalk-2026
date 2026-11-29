@@ -10866,6 +10866,46 @@ bugs10_side30(void)
 }
 
 /*
+ *  Bugs10 SIDE-31: the Delay timing process was forked on a loop whose one
+ *  protection was the on:do: around each pass, and that on:do: is a send
+ *  the loop's own frame makes, outside the handler it installs.  The VM
+ *  told it OutOfMemory there while SIDE-15's sweep held the table full,
+ *  nothing handled it, and since an unhandled OutOfMemory ends a forked
+ *  process (SIDE-16) the timing process ended: every Delay after it waited
+ *  for good, in one run of the sweep in three.  Here the error is put
+ *  where nothing of the loop's handled it, deterministically: the timing
+ *  process is told OutOfMemory with signalException: while it waits on
+ *  its TimingSemaphore, between passes.  It must still be the process
+ *  waiting there afterwards, and a Delay waited on after must come due.
+ *  Before: `(false false false )', the OutOfMemory reported from the
+ *  loop's frame.  The process's first frame is the loop's own on:do: now,
+ *  whose handler retries the loop.
+ */
+static void
+bugs10_side31(void)
+{
+    bugs7_probe("bugs10-side31.st",
+        "| ts tp d t |\n"
+        "ts := Delay classPool at: #TimingSemaphore.\n"
+        "t := Time millisecondClockValue.\n"
+        "[ts isEmpty and: [Time millisecondClockValue - t < 2000]] "
+        "whileTrue: [Processor yield].\n"
+        "tp := ts first.\n"
+        "tp signalException: OutOfMemory new.\n"
+        "t := Time millisecondClockValue.\n"
+        "[Time millisecondClockValue - t < 50] whileTrue: [Processor yield].\n"
+        "d := false.\n"
+        "[(Delay forMilliseconds: 10) wait. d := true] fork.\n"
+        "t := Time millisecondClockValue.\n"
+        "[d or: [Time millisecondClockValue - t > 2000]] "
+        "whileFalse: [Processor yield].\n"
+        "^{d. tp suspendedContext notNil. ts isEmpty not and: [ts first == tp]}\n",
+        2, "==> (true true true )",
+        "Bugs10 SIDE-31 the timing process told OutOfMemory between passes "
+        "carries on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11858,6 +11898,7 @@ main(void)
     bugs10_side13();
     bugs10_side15();
     bugs10_side30();
+    bugs10_side31();
     bugs10_side27();
     bugs9_kernb2();
     bugs9_docs2();

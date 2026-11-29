@@ -28,7 +28,7 @@ queued -- with AccessProtect held like every arm, so there is nothing to
 race.  Re-arming replaces the VM's one outstanding request, which is what
 primitive 136 does anyway.  The one arm made without the lock is the
 timing process's retry, made before each pass and replaced by whatever
-the pass arms (runTimingLoopOn:).
+the pass arms (timingLoopOn:).
 
 The lock is taken with critical: in the timing process, in wait and in
 retire, so an error inside any of them -- one the VM tells a section that
@@ -118,16 +118,78 @@ Delay class >> initializeTimingProcess [
 	 unreachable semaphore and collected (Bugs5 OM-12).  Bound at fork
 	 time, a superseded timing process waits on the semaphore it was made
 	 for, which nothing signals and nothing reaches once initialize has
-	 replaced it, and the collector takes them both."
-	| semaphore |
+	 replaced it, and the collector takes them both.
+
+	 Made whole here, by timingProcessOn:, and only resumed (Bugs10
+	 SIDE-31): see that method."
+	| semaphore process |
 	semaphore := TimingSemaphore.
-	[self runTimingLoopOn: semaphore] forkAt: Processor timingPriority
+	process := self timingProcessOn: semaphore.
+	process priority: Processor timingPriority.
+	process resume
 ]
 
 { #category : '*Concurrency' }
-Delay class >> runTimingLoopOn: semaphore [
-	"The timing process: wait on semaphore, then resume whatever is due
-	 and arm the timer for the rest -- for ever, whatever a pass meets.
+Delay class >> timingProcessOn: semaphore [
+	"The timing process for semaphore, made and not resumed: its first
+	 frame an activation of on:do: whose receiver is the loop timingLoopOn:
+	 makes and whose handler is the loop's own, built here by
+	 BlockClosure>>newProcessInside:withArguments:, so that nothing the
+	 process ever does is outside that handler (Bugs10 SIDE-31).
+
+	 The timing process was forked on `[self runTimingLoopOn: semaphore]',
+	 and the loop's one protection was the on:do: around each pass, which
+	 is itself a send: the activation of on:do:, a context, made once a
+	 tick, outside the handler it installs -- one of the sends the loop's
+	 own frame makes.  When the VM found no room for such a context --
+	 another process holding the object table full, as SIDE-15's sweep
+	 holds it -- it raised OutOfMemory in place of the send, in the loop's
+	 own frame, where no handler was.  Bugs07 X-7 knew this
+	 and counted on the unhandled report answering nil and the retry timer
+	 armed before the pass bringing the loop round again; but an unhandled
+	 OutOfMemory ends a forked process since Bugs10 SIDE-16 (OutOfMemory>>
+	 carriesOnWhenUnhandled), and this one was forked.  So the timing
+	 process ended, nothing resumed a Delay again, and every process that
+	 waited on one -- the sweep's own pauses, HttpServer's back-off, every
+	 timeout in the image -- waited for good: one run in three of SIDE-15's
+	 sweep stopped there, `OutOfMemory: out of room: no object table entry
+	 for a method's context' reported from Delay class>>runTimingLoopOn:
+	 and nothing after it.
+
+	 Exempting the timing process from SIDE-16's rule by name was the
+	 other way, and is not taken: it would leave the process to carry on
+	 from a send that never happened, which is what SIDE-16 found does not
+	 work, and it would leave every other error outside the pass -- one a
+	 pass's own handler raises in reporting, say -- to end it as before.
+	 Here there is no frame outside a handler at all.  The process's
+	 bottom frame is the on:do:, made by the process that asks, before
+	 there is a process: the first bytecode the timing process runs is
+	 inside it, as HttpServer's accept process is (Bugs10 SIDE-30).  An
+	 Error anywhere in it -- at the per-pass on:do:'s activation, in the
+	 pass's handler, at the wait -- reaches the handler, which retries:
+	 the loop is entered again from the top, in the same frame, and waits
+	 on semaphore, which the retry timer armed before the pass signals.
+	 The handler and its retry run on the room the VM gave the process
+	 when it told it, which is held while the frame it was told in is on
+	 the stack, and the handler runs above that frame; the retry unwinds
+	 the frame, and the room is given back at the next collection.  An
+	 error made in making any of this is raised here, in the process
+	 asking -- Delay's initialize, at the bootstrap -- before there is a
+	 timing process."
+	| loop |
+	loop := self timingLoopOn: semaphore.
+	^(loop at: 1)
+		newProcessInside: #on:do:
+		withArguments: (Array with: Error with: (loop at: 2))
+]
+
+{ #category : '*Concurrency' }
+Delay class >> timingLoopOn: semaphore [
+	"The timing process's loop on semaphore and the handler around it,
+	 `{loop. handler}', for timingProcessOn: to run as `loop on: Error do:
+	 handler' from a process's first frame (Bugs10 SIDE-31).  The loop:
+	 wait on semaphore, then resume whatever is due and arm the timer for
+	 the rest -- for ever, whatever a pass meets.
 
 	 Bugs07 X-7.  A pass allocates, as everything does -- a context for
 	 every send and a closure for every block -- and when another process
@@ -158,9 +220,14 @@ Delay class >> runTimingLoopOn: semaphore [
 	 an OutOfMemory is not reported, being not this process's fault and
 	 reported where it is, and every other Error is reported, as it
 	 always was (Bugs6 SCHED-7).  A refusal outside the pass -- the
-	 on:do: itself -- goes to the unhandled-error report, which on this
-	 process unwinds nothing and answers, and the retry comes round the
-	 same.
+	 on:do: itself -- went to the unhandled-error report, which on this
+	 process unwound nothing and answered, and the retry came round the
+	 same; since an unhandled OutOfMemory ends a forked process (Bugs10
+	 SIDE-16) it ended the timing process instead, and it is the handler
+	 answered here, around the whole loop, that takes it now, and retries
+	 (Bugs10 SIDE-31; see timingProcessOn:).  The handler reports what the
+	 pass's would, and sends nothing else but its retry: an OutOfMemory is
+	 met there on the room the VM gave with the telling.
 
 	 The lock is taken through holdingAccessProtect:, which leaves this
 	 process's priority as it is, so that the pass runs in the frame the
@@ -173,11 +240,15 @@ Delay class >> runTimingLoopOn: semaphore [
 	failed := [:e |
 		(e isKindOf: OutOfMemory) ifFalse: [e reportAsText].
 		e return: nil].
-	[true] whileTrue: [
-		semaphore wait.
-		Processor signal: semaphore atTime: Time millisecondClockValue + retry \\ 1073741824.
-		retry < 1000 ifTrue: [retry := retry * 2].
-		pass on: Error do: failed]
+	^Array
+		with: [[true] whileTrue: [
+			semaphore wait.
+			Processor signal: semaphore atTime: Time millisecondClockValue + retry \\ 1073741824.
+			retry < 1000 ifTrue: [retry := retry * 2].
+			pass on: Error do: failed]]
+		with: [:e |
+			(e isKindOf: OutOfMemory) ifFalse: [e reportAsText].
+			e retry]
 ]
 
 { #category : '*Concurrency' }
@@ -517,7 +588,7 @@ Delay class >> resumeWhatIsDue [
 
 	 In an order that a pass cut short anywhere loses nothing (Bugs07
 	 X-7): the timing process can be told OutOfMemory at any send here,
-	 and it comes round again (runTimingLoopOn:).  The head is resumed
+	 and it comes round again (timingLoopOn:).  The head is resumed
 	 BEFORE it is replaced: replaced first, a pass stopped at `resume'
 	 had taken it out of the queue and woken nobody, and its waiter slept
 	 for ever.  Resumed first, a pass stopped after the resume finds it

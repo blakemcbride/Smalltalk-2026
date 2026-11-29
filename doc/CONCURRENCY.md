@@ -155,7 +155,15 @@ over the queue: a retry ten milliseconds on, doubling to a second while passes
 keep failing, which a pass that completes replaces with the head's deadline or
 cancels. So a pass cut short -- the process told `OutOfMemory` while another
 holds the object table full -- is made again when the retry fires, and no
-delay is lost to it (Bugs07 X-7).
+delay is lost to it (Bugs07 X-7). And nothing the process does is outside a
+handler (Bugs10 SIDE-31): its first frame is the `on:do:` around its loop,
+built by `Delay class>>timingProcessOn:` in the process that starts it, and
+the handler retries the loop. It was forked on the loop, whose one
+protection was the `on:do:` around each pass -- itself a send of the loop's
+own frame, outside the handler it installs -- so an `OutOfMemory` told there
+went unhandled, and since an unhandled `OutOfMemory` ends a forked process
+(SIDE-16) it ended the timing process, and every `Delay` in the image waited
+for good.
 
 Two rules came out of building it, both learned by getting them wrong:
 
@@ -1011,7 +1019,10 @@ more error reported and counted, until the VM ended it anyway with its
 reserve spent. Any other unhandled error in a fork that tore nothing down
 still carries on from the failed send, and a top-level evaluator still
 answers, `OutOfMemory` included: the `-serve` run's own process ending is
-the pool ending.
+the pool ending. A process that must outlive such an error is made with its
+handler as its first frame, by `BlockClosure>>newProcessInside:withArguments:`,
+so that no send it makes is outside the handler: HttpServer's accept process
+(Bugs10 SIDE-30) and Delay's timing process (Bugs10 SIDE-31).
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process

@@ -1584,8 +1584,13 @@
  *
  *  3975 -> 3979 with Bugs10 SIDE-25: removeAllSuchThat: in Set, Bag and
  *  LinkedList, each whole or not at all, and Dictionary's, which refuses.
+ *
+ *  3979 -> 3980 with Bugs10 SIDE-31: Delay class>>runTimingLoopOn: is
+ *  gone, and in its place timingLoopOn:, the loop and its handler made by
+ *  the process that asks for them, and timingProcessOn:, the timing
+ *  process made whole, its first frame the loop's on:do:.
  */
-#define LIB_METHODS             3979
+#define LIB_METHODS             3980
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5119,8 +5124,12 @@ test_browsing(void)
      *  3795447 -> 3803463 with Bugs10 SIDE-25: Collection>>removeAllSuchThat:
      *  answering what it removed, Set's, Bag's and LinkedList's, Dictionary's
      *  refusal, and the comments that say why.
+     *
+     *  3803463 -> 3807344 with Bugs10 SIDE-31: the timing process made whole by
+     *  Delay class>>timingProcessOn:, its loop and handler by timingLoopOn: in
+     *  place of runTimingLoopOn:, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3803463);
+    check_integer("(SourceFiles at: 1) contents size", 3807344);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
