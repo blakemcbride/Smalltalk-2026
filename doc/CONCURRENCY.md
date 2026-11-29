@@ -878,6 +878,16 @@ place of either -- and the Monitor wrote its owner first: a recursion that
 reached the depth ceiling there unwound through the Mutex, which let go,
 and left the monitor owned by a process no longer inside, whose next
 `critical:` took the re-entry branch and ran beside whoever took the mutex.
+That leaves a gap on the way in, between `Mutex>>waitFor:` handing the
+process the mutex and the monitor's store of its owner, and a handler of an
+error the VM raises there runs on top of that stack, inside the monitor in
+all but the books: so `Monitor>>critical:` lets a process that holds the
+mutex in as the process inside it, a first entry that makes and undoes its
+own stores and leaves the mutex to the entry that took it (Bugs10 SIDE-17).
+Taken for a second process, such a handler went for the mutex and was
+refused as a re-entry, `Mutex is already held by this process` --
+`forkParallel:`'s handler, told inside its task's `fulfill:`, breaking the
+promise under the same monitor.
 So does anything else an unwind block undoes (Bugs10 SIDE-5): the change is
 made inside the protected block and the unwind block asks whether it was.
 `Delay class>>holdingAccessProtect:` raised its caller to the timing

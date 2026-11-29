@@ -130,7 +130,10 @@ exception resumes returns from the wait as from a wakeup.
 Reentrant means that a \ct{critical:} sent from inside another on the same
 monitor, by the same process, goes one level deeper rather than waiting for
 itself; the monitor is released when the outermost block ends, however it
-ends. \ct{waitForChange} and \ct{waitUntil:} give up the whole depth while
+ends. A handler of an error raised while \ct{critical:} is still taking the
+monitor---an \ct{OutOfMemory}, say---runs on the stack of the process
+taking it, and its own \ct{critical:} on that monitor goes in the same way.
+\ct{waitForChange} and \ct{waitUntil:} give up the whole depth while
 they wait---a waiter two levels in still lets everyone else in---and take it
 back with the monitor. The waits and the two signals are sent from inside
 \ct{critical:}, and each refuses with an error when it is not: the list of

@@ -4980,8 +4980,12 @@ test_browsing(void)
      *  not anything was torn down, Error>>carriesOnWhenUnhandled and
      *  OutOfMemory's (new), OutOfMemory's class comment, and the comments
      *  that say why.
+     *
+     *  3758678 -> 3760790 with Bugs10 SIDE-17: Monitor>>critical: letting
+     *  a process that holds the mutex in as the process inside the
+     *  monitor, and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3758678);
+    check_integer("(SourceFiles at: 1) contents size", 3760790);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28065,6 +28069,41 @@ test_bugs10_medium(void)
                      "  m critical: [[rec value: d value: [m critical: [d]]]"
                      "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
                      "   (m instVarAt: 4) ~= 1 ifTrue: [bad add: d negated]]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+
+        /*
+         *  Bugs10 SIDE-17: between Mutex>>waitFor:, which hands the
+         *  monitor's mutex over, and the store of owner, Monitor>>critical:
+         *  activates a block, makes two closures and sends ensure:, and an
+         *  error the VM raised at any of them reached a handler on top of
+         *  that stack with the mutex this process's and owner nil.  A
+         *  handler that took the same monitor -- reentrant, and this
+         *  process inside it -- was taken for a second process and refused
+         *  by the mutex: `Mutex is already held by this process'.  The
+         *  first entry at the bottom of a recursion, a handler that enters
+         *  the monitor again and answers whether it holds it there, and an
+         *  outer `on: Error do:' for a refusal; after each trial the
+         *  monitor must be free.  Before, under -serve with
+         *  ST_MAX_CALL_DEPTH=2000:
+         *  `((1973->'Mutex is already held by this process' ) true true )'.
+         */
+        check_string("| rec r bad deep ok m |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0."
+                     " rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " 1920 to: 2010 do: [:d |"
+                     "  m := Monitor new."
+                     "  r := [[rec value: d value: [m critical: [d]]. #ok]"
+                     "   on: RecursionDepthExceeded do: [:e |"
+                     "    e return: (m critical: [m isHeldByActiveProcess])]]"
+                     "   on: Error do: [:e | e messageText]."
+                     "  r == #ok ifTrue: [ok := ok + 1] ifFalse: ["
+                     "   r == true ifTrue: [deep := deep + 1]"
+                     "    ifFalse: [bad add: d -> r]]."
+                     "  ((m instVarAt: 3) notNil or: [(m instVarAt: 4) ~= 0"
+                     "   or: [(m instVarAt: 1) isHeld]]) ifTrue: [bad add: d]]."
                      " ^{bad asArray. deep > 0. ok > 0} printString",
                      "(() true true )");
 

@@ -10506,6 +10506,72 @@ bugs10_side16(void)
 }
 
 /*
+ *  Bugs10 SIDE-17: `Mutex is already held by this process' in SIDE-9's
+ *  sweeps came from forkParallel:'s handler.  A task's fulfill: was told
+ *  OutOfMemory inside Monitor>>critical:, at ensure:'s `self value' --
+ *  after Mutex>>waitFor: had handed it the monitor's mutex and before the
+ *  monitor wrote its owner -- and the handler, running on top of that
+ *  stack, sent signalError:, whose critical: on the same monitor found
+ *  owner nil, went for the mutex as a second process would and was
+ *  refused as a re-entry.  The refusal was raised inside the handler,
+ *  reported, and the promise broken by the task's last-resort unwind
+ *  block with the OutOfMemory lost.  A process holding the mutex is let
+ *  in as the process inside the monitor now.  SIDE-12's sweep: the table
+ *  filled to within 600 entries of where a first run was told, forty
+ *  trials keeping one entry more each, each entering a fresh Monitor in a
+ *  loop that keeps an Array a turn, with a handler that enters it again
+ *  and answers whether it holds it there, inside an `on: Error do:' that
+ *  answers a refusal's text; after each the monitor must be free.
+ *  Before: `(40 38 (1->'Mutex is already held by this process' 2->'Mutex
+ *  is already held by this process' ) )', two runs in two.
+ */
+static void
+bugs10_side17(void)
+{
+    static char out[1048576];   /*  the collector's log of forty trials  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side17.st",
+        "| keep extra pads n0 bad told m hits |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. hits := 0. pads := Array new: 100.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 39 do: [:pad | | r |\n"
+        "  pads at: pad + 1 put: (Array new: 1).\n"
+        "  m := Monitor new.\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  r := [[ | i | i := 0.\n"
+        "    [m critical: [i]. extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1.\n"
+        "        e return: (m critical: [(m instVarAt: 1) owner == "
+        "Processor activeProcess])]]\n"
+        "    on: Error do: [:e | e return: e messageText].\n"
+        "  extra := nil.\n"
+        "  r == true ifTrue: [hits := hits + 1].\n"
+        "  ((r == true or: [r == false]) and: [(m instVarAt: 3) isNil\n"
+        "     and: [(m instVarAt: 4) = 0 and: [(m instVarAt: 1) isHeld not]]])\n"
+        "    ifFalse: [bad add: pad -> r]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{told. hits. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-17: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (40 40 () )",
+           "Bugs10 SIDE-17 a handler of an error raised inside a Monitor's "
+           "entry takes the monitor again");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-17 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11494,6 +11560,7 @@ main(void)
     bugs10_side8_serve();
     bugs10_side12();
     bugs10_side16();
+    bugs10_side17();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

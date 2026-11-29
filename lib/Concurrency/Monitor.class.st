@@ -116,7 +116,36 @@ Monitor >> critical: aBlock [
 	 the depth one high until the outermost critical: puts it to 0, and
 	 depth decides nothing but what waitForChange gives up and puts back.
 	 The entry test, and so Bugs09 KERNB-4's terminator and Bugs10
-	 KERNB-8's, are as they were."
+	 KERNB-8's, are as they were.
+
+	 And a process that holds the mutex is inside, whether or not owner
+	 says so yet (Bugs10 SIDE-17).  Between Mutex>>waitFor:, which hands
+	 this process the mutex, and the store of owner are the activation of
+	 the block below, its two closures, the send of ensure: and ensure:'s
+	 `self value' -- four allocations and activations, at any of which the
+	 VM raises OutOfMemory or RecursionDepthExceeded in place of the send.
+	 A handler runs before anything unwinds, on top of that stack, so a
+	 handler that takes the same monitor -- forkParallel:'s, which breaks
+	 its task's Promise under the Promise's monitor when the task's
+	 fulfill: is told inside its own critical: -- found owner nil, took
+	 itself for a second process and went for the mutex, which refused it
+	 as a re-entry: `Mutex is already held by this process', raised inside
+	 the handler, where its on:do: no longer guards, so the error was
+	 reported and the promise broken by the task's last-resort unwind
+	 block with a text about a task that ended unsettled, the OutOfMemory
+	 lost (2 trials of 40 of a sweep that fills the table and then enters a
+	 Monitor in a loop with a handler that enters it again, and at depth
+	 1973 of 91 around a ceiling of 2000).  A reentrant monitor is to be
+	 taken again by the process inside it, and that one is.  Such an entry
+	 is this process's first in the monitor's books, so it makes the
+	 stores a first entry makes, inside its ensure:, and undoes them on the
+	 way out, the mutex left to the Mutex>>critical: that took it.  The
+	 mutex's owner is read only when owner is not this process, and is a
+	 quick return: no context, nothing the VM can refuse.  owner can only
+	 be nil then, since only the mutex's holder writes it and every way
+	 out clears it before the mutex is given back; a stop or a
+	 signalException: is put off to the end of the Mutex's section, so it
+	 is only the VM's own errors that land in that gap."
 	| me raised |
 	me := Processor activeProcess.
 	(me notNil and: [owner == me or: [owner notNil and: [self isUnwinding: owner]]]) ifTrue: [
@@ -125,6 +154,14 @@ Monitor >> critical: aBlock [
 		  raised := true.
 		  aBlock value]
 			ensure: [raised ifTrue: [depth := depth - 1]]].
+	(me notNil and: [mutex owner == me]) ifTrue: [
+		^[owner := me.
+		  depth := 1.
+		  aBlock value]
+			ensure: [
+				owner == me ifTrue: [
+					depth := 0.
+					owner := nil]]].
 	^mutex critical: [
 		[owner := me.
 		 depth := 1.
