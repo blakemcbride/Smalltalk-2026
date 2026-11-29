@@ -28,6 +28,23 @@
 #define ST_POSIX        1
 #endif
 
+/*
+ *  A function that only the collector ever calls, and rarely: out of
+ *  line, and out of the text the interpreter's loop and the allocation
+ *  path run in, so that adding one does not move them.  Where they sit
+ *  moves their speed whatever they run: 20 million `Array new: 1' took
+ *  1 to 4% longer in four builds that placed the stack walk of Bugs10
+ *  OM-1 (the bystander told by position) differently, each retiring the
+ *  same 172 billion instructions, and the old source with two functions
+ *  that nothing calls added took 0.6% less.  Out here it takes the time
+ *  it took.  Nothing on other compilers.
+ */
+#if defined(__GNUC__)
+#define ST_COLD         __attribute__((cold, noinline))
+#else
+#define ST_COLD
+#endif
+
 #ifdef ST_WINDOWS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

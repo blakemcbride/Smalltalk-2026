@@ -1282,6 +1282,7 @@ static int              was_marked(st_oop p);   /*  with the collector  */
 static st_oop         (*reserve_current)(void);
 static st_oop         (*cleanup_frame)(void);
 static int            (*cleanup_running)(st_oop context);
+static om_stack_walker  stack_walk;
 static void             kept_clear(void);
 static st_atomic_int    kept_on;
 
@@ -1290,6 +1291,13 @@ OM_set_reserve_hooks(om_reserve_judge judge, st_oop (*current)(void))
 {
     reserve_judge   = judge;
     reserve_current = current;
+}
+
+/*  The frames of a process's stack, for kept_unheld_rounds.  */
+ST_COLD void
+OM_set_stack_hook(om_stack_walker walk)
+{
+    stack_walk = walk;
 }
 
 void
@@ -1456,13 +1464,18 @@ reserve_held_here(void)
  *  keeps -- a request forked within the slack holds its own for as long
  *  as it runs, made at different rounds as it calls deeper -- and
  *  RecursionDepthExceeded and the ceiling are what bound a stack.  What a
- *  context's closures keep is not a context, and counts.
+ *  context's closures keep is not a context, and counts.  Nor what a
+ *  frame on the stack holds in a slot, which is the computation in
+ *  progress and not what the process keeps (kept_held): "nothing it
+ *  makes outlives three collections" was said here of a process that
+ *  keeps nothing, and is false wherever one turn of its work spans more
+ *  than three collections of room (Bugs10 OM-1, the bystander told by
+ *  position).
  *
  *  So the churning body is told after 8 or 9 collections (9 at a 4M
  *  ceiling), the two lighter ones after 5 or 6, the shape the test used
  *  after 5 as before, and a process that keeps nothing -- OM-2's loop,
- *  the churning body with nothing kept -- is never told: nothing it makes
- *  outlives three collections.  What
+ *  the churning body with nothing kept -- is never told.  What
  *  it costs is a process that holds objects of its own, made in different
  *  rounds, across three collections within the slack and would have let
  *  them go after: a loop collecting forty Strings while it makes 4,000
@@ -1696,6 +1709,179 @@ kept_is_context(const om_header *h)
 }
 
 /*
+ *  What a process's frames hold is not what it keeps (Bugs10 OM-1, the
+ *  bystander told by position).
+ *
+ *  The test of rounds counted an object once it had outlived KEPT_AGE
+ *  collections, on the ground that what a bystander makes dies "in the
+ *  collection after or the one after that".  That holds only while one
+ *  unit of the bystander's work fits in a collection or two of room, and
+ *  the room is not the bystander's to choose: it is what another's data
+ *  leaves under the ceiling, which is wherever that data's runaway
+ *  happened to be told.  bugs10_om1's bystander churns `[n := n + 1.
+ *  ((1 to: 40) asOrderedCollection collect: [:i | i * n]) asArray size
+ *  printString] on: OutOfMemory do: [...]' beside the data its own
+ *  first runaway kept, and a turn of that loop takes six or seven
+ *  hundred fresh entries.  Where the data left some 250 entries a
+ *  collection, a turn's objects died within the age; where it left 187
+ *  -- the same probe, its file's path a character longer or shorter,
+ *  which moves every allocation after it -- a turn ran across three
+ *  collections and four, and the two closures of the turn's own on:do:
+ *  and its two OrderedCollections of forty, made in two rounds, were
+ *  alive three collections on: told, `(A 3 true true )' to
+ *  `(A 7 true true )' by hand at 6 of 25 lengths of the path a character
+ *  apart, and in every full run of the suite, where the owner's decision
+ *  on Bugs10 OM-2 says that a process that keeps nothing is not told.
+ *  Nothing it held outlived the turn that made it.  The age could be
+ *  made longer, but a smaller room -- 25 entries a collection at some
+ *  lengths -- makes any age too short.
+ *
+ *  What a process keeps is what outlives the computation that made it,
+ *  and what a computation is working on, its frames hold.  The turn's
+ *  two closures are its on:do:'s receiver and argument; its first
+ *  OrderedCollection is collect:'s receiver, handed on by the
+ *  asOrderedCollection that made it and has returned; the second is
+ *  asArray's in its turn.  The runaway's String is in its collection,
+ *  and no frame holds it once the turn that printed it is over.  So a
+ *  record whose rounds would tell is counted again, its process's stack
+ *  walked (the stack hook, at the collector's safepoint, as reserve_judge
+ *  is asked), and an object that a frame on it has in a slot --
+ *  receiver, argument, temporary, a value on its stack -- is not counted,
+ *  however long it lives (kept_unheld_rounds).
+ *
+ *  A slot, and not everything a frame on the stack has made since it
+ *  began, which was tried first: a frame that never returns -- the
+ *  runaway's repeat and whileTrue, made as it was refused before its
+ *  loop began -- covered every String the runaway would ever keep, and
+ *  at some lengths of the path bugs10_om1's three runaways were told
+ *  after 22 to 643 collections, where its probe tells them after 5 to 8
+ *  now.  Nor the round a frame was made in and the one after, tried
+ *  second to cover what a frame makes as it begins and holds through
+ *  something else -- a temporary vector, a stream's buffer: the loop's
+ *  frames cover the round of Strings made as the loop begins, and
+ *  everything of the bystander's turn is in a slot.  What a process
+ *  holds through something other than its frames -- a collection it
+ *  fills over several rounds, a cache, what a temporary vector holds --
+ *  counts, which is what a runaway keeps, and the cost the owner
+ *  accepted with Bugs10 OM-1 when it is a working set the process would
+ *  have let go.
+ *
+ *  How many collections a turn spans is still the room's.  Beside data
+ *  that leaves 25 entries a collection, a turn of the churning runaway
+ *  spans 26 collections, and it is told after two turns, some sixty
+ *  collections, where the old rule told it after 14 for its turn's own
+ *  objects: before its first turn ends it has kept nothing that the
+ *  bystander does not hold as well, and telling it sooner is telling the
+ *  bystander.
+ *
+ *  What the walk finds past KEPT_HELD_MAX slots down is not looked at;
+ *  less is covered then, which is the rule as it was.
+ */
+#define KEPT_HELD_MAX       8192u
+#define KEPT_HELD_SLOTS     (2u * KEPT_HELD_MAX)    /*  a power of two  */
+
+static uint32_t         kept_held_idx[KEPT_HELD_SLOTS];
+static uint32_t         kept_held_gen[KEPT_HELD_SLOTS];
+static uint32_t         kept_held_now;      /*  a slot is in use at this  */
+static uint32_t         kept_held_n;
+
+/*  Where `idx' is in the set, or the empty place it would go.  */
+static uint32_t
+kept_held_find(uint32_t idx)
+{
+    uint32_t    i = (idx * 2654435761u) & (KEPT_HELD_SLOTS - 1u);
+
+    while (kept_held_gen[i] == kept_held_now && kept_held_idx[i] != idx)
+        i = (i + 1u) & (KEPT_HELD_SLOTS - 1u);
+    return i;
+}
+
+static int
+kept_held_has(uint32_t idx)
+{
+    return kept_held_gen[kept_held_find(idx)] == kept_held_now;
+}
+
+/*  The stack hook's visitor: what a frame's slots hold, or stop.  */
+ST_COLD static int
+kept_held_visit(st_oop context, void *arg)
+{
+    om_header  *h = OM_is_object(context) ? OM_head(context) : NULL;
+    st_oop     *slots;
+    uint32_t    i;
+
+    (void) arg;
+    if (!h || !(h->flags & ST_FMT_POINTERS))
+        return 0;
+    slots = (st_oop *) (h + 1);
+    for (i = 0; i < h->size; ++i) {
+        st_oop      v = ST_oop_load(&slots[i]);
+        uint32_t    at;
+
+        if (!OM_is_object(v))
+            continue;
+        at = kept_held_find((uint32_t) (v >> 1));
+        if (kept_held_gen[at] == kept_held_now)
+            continue;
+        if (kept_held_n >= KEPT_HELD_MAX)
+            return 0;
+        kept_held_gen[at] = kept_held_now;
+        kept_held_idx[at] = (uint32_t) (v >> 1);
+        ++kept_held_n;
+    }
+    return 1;
+}
+
+/*
+ *  The set for `r', from its process's stack: answers whether there is
+ *  one.  For kept_unheld_rounds, in kept_prune, under kept_lock, at the
+ *  collector's safepoint, before anything is freed.
+ */
+static int
+kept_held(const kept_record *r)
+{
+    if (!stack_walk || r->first_ask == 0)
+        return 0;
+    if (++kept_held_now == 0) {
+        memset(kept_held_gen, 0, sizeof kept_held_gen);
+        kept_held_now = 1;
+    }
+    kept_held_n = 0;
+    stack_walk(r->process, kept_held_visit, NULL);
+    return 1;
+}
+
+/*
+ *  kept_prune's count of rounds again, for a record it has just counted
+ *  and compacted -- every entry live -- leaving out what a frame on its
+ *  process's stack holds.  Asked only of a record whose count would tell
+ *  (KEPT_ROUNDS), so the stack is walked only then; and a function apart,
+ *  cold, so that the collector's loop and the allocation path beside it
+ *  are the code they were (st_port.h).
+ */
+ST_COLD static uint32_t
+kept_unheld_rounds(const kept_record *r, uint32_t now)
+{
+    uint32_t    rounds = 0;
+    uint32_t    last   = 0;
+    uint32_t    j;
+
+    if (!kept_held(r))
+        return r->rounds;
+    for (j = 0; j < r->n; ++j) {
+        if (r->born[j] >= r->first_ask
+         && now - r->born[j] >= KEPT_AGE
+         && (rounds == 0 || r->born[j] != last)
+         && !kept_is_context(OM_table_get(r->idx[j]))
+         && !kept_held_has(r->idx[j])) {
+            ++rounds;
+            last = r->born[j];
+        }
+    }
+    return rounds;
+}
+
+/*
  *  Strike out what the walk did not reach.  In a collection, after the
  *  walk and before the sweep, beside reserve_prune: nothing is freed yet,
  *  so every index written down still holds what it held.
@@ -1755,6 +1941,9 @@ kept_prune(void)
             r->n        = k;
             r->verified = k;
             r->rounds   = rounds;
+            /*  Less what its frames hold (kept_unheld_rounds).  */
+            if (rounds >= KEPT_ROUNDS)
+                r->rounds = kept_unheld_rounds(r, now);
         }
     }
     ST_mutex_unlock(&kept_lock);

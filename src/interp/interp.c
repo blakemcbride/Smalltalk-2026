@@ -1638,6 +1638,70 @@ reserve_still_spent(st_oop process, st_oop context)
     return context_on_chain(OM_fetch_pointer(ST_PROCESS_SUSPENDED_CONTEXT,
                                              process), context);
 }
+
+/*
+ *  Each frame on the chain that starts at `top', the innermost first,
+ *  until `visit' answers zero; bounded and shape-checked as
+ *  context_on_chain is.
+ */
+ST_COLD static void
+visit_chain(st_oop top, om_frame_visitor visit, void *arg)
+{
+    uint32_t    hops = (uint32_t) ST_load_relaxed(&st_om_table_limit);
+
+    while (hops-- > 0 && OM_is_present(top) && OM_pointer_bit(top)
+           && OM_fetch_word_length(top) > ST_CTX_SENDER) {
+        if (!visit(top, arg))
+            return;
+        top = OM_fetch_pointer(ST_CTX_SENDER, top);
+    }
+}
+
+/*
+ *  The frames of `process''s stack, for the object memory's question of
+ *  what a process keeps (the stack hook, om_mt.c's kept_held; Bugs10
+ *  OM-1, the bystander told by position).  Found where
+ *  reserve_still_spent looks, and at the same safepoint: the worker
+ *  running it, or for the image's own activeProcess every worker that has
+ *  never switched as well, and its suspendedContext.  A frame is on one
+ *  stack only, so a chain walked that is not this process's names no
+ *  frame of it.  Cold, as kept_unheld_rounds is, so that adding it does
+ *  not move the interpreter's loop (st_port.h); and reserve_still_spent's
+ *  search repeated, not rewritten as a walk of this, which would move
+ *  that function's code in the ordinary text, beside the loop.
+ */
+ST_COLD static void
+process_frames(st_oop process, om_frame_visitor visit, void *arg)
+{
+    st_oop      image_active = OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS,
+                                                SCHED_scheduler());
+    unsigned    i;
+
+    if (st_vm.active_process == process) {
+        visit_chain(st_vm.active_context, visit, arg);
+        return;
+    }
+    for (i = 0; i < MAX_INTERPRETERS; ++i) {
+        st_interp  *vm = (st_interp *) ST_load_acquire(&interpreters[i]);
+
+        if (vm && vm->active_process == process) {
+            visit_chain(vm->active_context, visit, arg);
+            return;
+        }
+    }
+    if (process == image_active) {
+        if (!OM_is_present(st_vm.active_process))
+            visit_chain(st_vm.active_context, visit, arg);
+        for (i = 0; i < MAX_INTERPRETERS; ++i) {
+            st_interp  *vm = (st_interp *) ST_load_acquire(&interpreters[i]);
+
+            if (vm && !OM_is_present(vm->active_process))
+                visit_chain(vm->active_context, visit, arg);
+        }
+    }
+    visit_chain(OM_fetch_pointer(ST_PROCESS_SUSPENDED_CONTEXT, process),
+                visit, arg);
+}
 #endif
 
 /*
@@ -1760,6 +1824,7 @@ ST_interp_install_roots(om_root_provider extra)
 #ifdef ST_OM_MT
     OM_set_reserve_hooks(reserve_still_spent, SCHED_active_process);
     OM_set_cleanup_hooks(put_off_frame, on_running_stack);
+    OM_set_stack_hook(process_frames);
 #endif
     OM_set_root_forwarder(ST_interp_forward_roots, ST_interp_forward_forbidden);
     OM_set_swap_guard(ST_interp_swap_forbidden);

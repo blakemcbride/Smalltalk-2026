@@ -536,8 +536,26 @@ time and waits for each holds a request's closure and Process -- made either
 side of a collection, when one comes every hundred and fifty entries -- while
 asking for almost none, and without the share Bugs10 OM-3's probe was told so
 outside any handler in four runs of five. Those bodies are told after 5 to 9
-collections. A bystander's objects die within a
-collection or two, and it is not told; a burst made at once is one round. The
+collections. A bystander's objects die with the work that made them, and it is
+not told; a burst made at once is one round. How many collections one unit of
+that work spans is not the bystander's to choose, though: it is the room
+another's data leaves, which is wherever that data's runaway happened to be
+told, and `bugs10_om1`'s bystander, a loop whose turn takes six or seven
+hundred fresh entries, ran its turns across three collections and four at some
+lengths of its probe's path, held each turn's closures and collections through
+three of them, and was told (Bugs10 OM-1, the bystander told by position). So
+what the process's frames hold is not counted: a record whose rounds would tell
+is counted again with its process's stack walked, and an object a frame on it
+has in a slot -- receiver, argument, temporary, a value on its stack -- is
+passed over however long it lives. The turn's closures and collections are
+slots of its `on:do:`, `collect:` and `asArray` frames; the runaway's String is
+in its collection once the turn that printed it has returned. A slot, and not
+everything a frame has made since it began: the runaway's `repeat` never
+returns, and would cover every String it keeps. What a turn spans is still the
+room's: beside data that leaves 25 entries a collection a turn of the churning
+runaway spans 26 collections, and it is told after two turns, some sixty
+collections, since before the first ends it has kept nothing a bystander does
+not hold too. The
 price is a process that holds objects of its own, made in different rounds,
 across three collections while another's data holds the table there and would
 have let them go after -- a loop collecting forty Strings over a few thousand

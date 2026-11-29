@@ -312,14 +312,26 @@ uint32_t    OM_table_reservation(void);
  *  cannot abandon a block that was disarmed before it ran (cleanup_lift_
  *  locked in om_mt.c; Bugs10, the Symbols lock), nor reach a handler with
  *  the timer queue's lock held (Bugs10 SIDE-11).
+ *
+ *
+ *  The stack hook: `walk' calls `visit' with each frame of `process''s
+ *  stack, the innermost first, until `visit' answers zero or the stack
+ *  ends.  Asked by the collector at its safepoint, as the judge is, so
+ *  that what a process keeps is told from what the computation it is in
+ *  the middle of holds (kept_held in om_mt.c; Bugs10 OM-1, the
+ *  bystander told by position).
  */
 typedef int (*om_reserve_judge)(st_oop process, st_oop context);
+typedef int (*om_frame_visitor)(st_oop context, void *arg);
+typedef void (*om_stack_walker)(st_oop process, om_frame_visitor visit,
+                                void *arg);
 
 int     OM_release_table_reserve(st_oop process, st_oop context);
 void    OM_rearm_table_reserve(void);
 void    OM_set_reserve_hooks(om_reserve_judge judge, st_oop (*current)(void));
 void    OM_set_cleanup_hooks(st_oop (*frame)(void),
                              int (*running)(st_oop context));
+void    OM_set_stack_hook(om_stack_walker walk);
 extern st_atomic_uint   st_om_table_limit;  /*  first index past the used range */
 
 static inline om_header *

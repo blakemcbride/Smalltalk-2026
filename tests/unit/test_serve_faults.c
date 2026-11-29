@@ -9499,9 +9499,41 @@ bugs10_tests2(void)
  *  And then what the rule must not do: a process within the slack of a
  *  handler's data that stays, churning the third body for three seconds
  *  and keeping none of it, is never told -- the bystander the owner's
- *  decision on Bugs10 OM-2 spares.  It passes before and after; it is
- *  here so that a later rule that tells by what is made, not by what is
- *  kept, fails.
+ *  decision on Bugs10 OM-2 spares.  It is here so that a later rule that
+ *  tells by what is made, not by what is kept, fails.
+ *
+ *  It passed where it was written and failed in every full run of the
+ *  suite after, answering `(A 7 true true )': told seven times (Bugs10
+ *  OM-1, the bystander told by position).  Its file's path is in the
+ *  batch line, so its length -- this run's process id is in it -- moves
+ *  every allocation after it, and with them where the first runaway was
+ *  told and how much room its data left: some 250 entries a collection
+ *  at most lengths, 187 at some, and there a turn of the loop, six or
+ *  seven hundred fresh entries, ran across three collections and four,
+ *  and its own on:do:'s two closures and its two OrderedCollections,
+ *  made in two rounds, outlived three of them.  Run by hand at path
+ *  lengths a character apart, 6 of 25 answered `(A 3 true true )' to
+ *  `(A 7 true true )' on the old rule -- one length in three over some
+ *  stretches, none over a stretch of six.  What a frame on the stack
+ *  holds is not counted now (kept_unheld_rounds in om_mt.c), and it
+ *  answers `(A 0 true true )' at 30 of 30 lengths; the probe is run at
+ *  ten lengths a character apart, so that a position at which it is told
+ *  cannot hide behind the one this run's path happens to give.
+ *
+ *  The runaways' probe gives the second runaway room of its own, a spare
+ *  300 Arrays the holder drops in its handler, where it used to leave it
+ *  whatever the first runaway's tell left: some 250 entries a collection
+ *  at most lengths of the path, and 25 at one in ten, where the first
+ *  runaway went round its loop five more collections before it was told.
+ *  At 25 a turn of the churning body spans 26 collections, so it has
+ *  kept nothing in the first 15 that the bystander does not hold as
+ *  well, and a rule that spares the bystander cannot tell it within
+ *  them: the old rule told it after 14 there, and the Symbol body after
+ *  9, for their turns' own objects, which is what told the bystander;
+ *  counting what they keep, 64 and 13.  The bound is the rule's, not the
+ *  position's; with the room given, the three bodies are told after 5,
+ *  5 or 6, and 5 to 8 collections at ten lengths of the path, twice
+ *  over, and each is run at three here.
  */
 static int
 bugs10_om1_run(const char *name, const char *body, char *out, size_t len)
@@ -9521,10 +9553,12 @@ bugs10_om1_run(const char *name, const char *body, char *out, size_t len)
         "    on: OutOfMemory do: [:e |\n"
         "      nil reportOnStandardError: 'OM-1 MARK B'. b := nil.\n"
         "      hold signal. e return: #B]. bDone signal].\n"
-        "[ | a | resA := [a := OrderedCollection new.\n"
+        "[ | a spare | spare := (1 to: 300) collect: [:i | Array new: 1].\n"
+        "    resA := [a := OrderedCollection new.\n"
         "      [a add: (Array new: 1)] repeat]\n"
         "    on: OutOfMemory do: [:e |\n"
-        "      nil reportOnStandardError: 'OM-1 MARK A'. runB fork.\n"
+        "      nil reportOnStandardError: 'OM-1 MARK A'. spare := nil.\n"
+        "      runB fork.\n"
         "      hold wait. a := nil. e return: #A]. aDone signal] fork.\n"
         "aDone wait. bDone wait.\n"
         "^{resA. resB. [(1 to: 2000) collect: [:i | Array new: 1]. #fine]\n"
@@ -9553,17 +9587,51 @@ static void
 bugs10_om1(void)
 {
     static char out[65536];
+    /*
+     *  Each body at three lengths of its probe's path, as the bystander
+     *  is run at ten (see above).
+     */
     static const struct {
         const char *name;
         const char *body;
     } shapes[] = {
         { "bugs10-om1-print.st", "n := n + 1. b add: n printString" },
+        { "bugs10-om1-printx.st", "n := n + 1. b add: n printString" },
+        { "bugs10-om1-printxx.st", "n := n + 1. b add: n printString" },
         { "bugs10-om1-symbol.st",
+          "n := n + 1. b add: (n printString , n printString reversed) "
+          "asSymbol printString size printString" },
+        { "bugs10-om1-symbolx.st",
+          "n := n + 1. b add: (n printString , n printString reversed) "
+          "asSymbol printString size printString" },
+        { "bugs10-om1-symbolxx.st",
           "n := n + 1. b add: (n printString , n printString reversed) "
           "asSymbol printString size printString" },
         { "bugs10-om1-churn.st",
           "n := n + 1. b add: ((1 to: 40) asOrderedCollection collect: "
           "[:i | i * n]) asArray size printString" },
+        { "bugs10-om1-churnx.st",
+          "n := n + 1. b add: ((1 to: 40) asOrderedCollection collect: "
+          "[:i | i * n]) asArray size printString" },
+        { "bugs10-om1-churnxx.st",
+          "n := n + 1. b add: ((1 to: 40) asOrderedCollection collect: "
+          "[:i | i * n]) asArray size printString" },
+    };
+    /*
+     *  The bystander's probe at ten lengths of its path, a character
+     *  apart: see above (Bugs10 OM-1, the bystander told by position).
+     */
+    static const char *const bystanders[] = {
+        "bugs10-om1-bystander.st",
+        "bugs10-om1-bystanderx.st",
+        "bugs10-om1-bystanderxx.st",
+        "bugs10-om1-bystanderxxx.st",
+        "bugs10-om1-bystanderxxxx.st",
+        "bugs10-om1-bystanderxxxxx.st",
+        "bugs10-om1-bystanderxxxxxx.st",
+        "bugs10-om1-bystanderxxxxxxx.st",
+        "bugs10-om1-bystanderxxxxxxxx.st",
+        "bugs10-om1-bystanderxxxxxxxxx.st",
     };
     size_t      i;
     int         status;
@@ -9588,30 +9656,45 @@ bugs10_om1(void)
         }
     }
 
-    status = bugs8_om1_run("bugs10-om1-bystander.st",
-        "| keep res t0 n told |\n"
-        "keep := OrderedCollection new.\n"
-        "res := [[keep add: (Array new: 1)] repeat]\n"
-        "    on: OutOfMemory do: [:e | e return: #A].\n"
-        "Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
-        "t0 := Time millisecondClockValue. n := 0. told := 0.\n"
-        "[Time millisecondClockValue - t0 < 3000] whileTrue: [\n"
-        "    [n := n + 1. ((1 to: 40) asOrderedCollection collect: "
-        "[:i | i * n]) asArray size printString]\n"
-        "        on: OutOfMemory do: [:e | told := told + 1. e return: 0]].\n"
-        "^{res. told. n > 0. keep size > 0}\n",
-        2, out, sizeof out);
-    ++st_test_checks;
-    if (status < 0) {
-        ++st_test_failures;
-        printf("  FAIL Bugs10 OM-1: could not run the server for the "
-               "bystander\n");
-        return;
+    for (i = 0; i < sizeof bystanders / sizeof bystanders[0]; ++i) {
+        const char *answer;
+        const char *end;
+
+        status = bugs8_om1_run(bystanders[i],
+            "| keep res t0 n told |\n"
+            "keep := OrderedCollection new.\n"
+            "res := [[keep add: (Array new: 1)] repeat]\n"
+            "    on: OutOfMemory do: [:e | e return: #A].\n"
+            "Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+            "t0 := Time millisecondClockValue. n := 0. told := 0.\n"
+            "[Time millisecondClockValue - t0 < 3000] whileTrue: [\n"
+            "    [n := n + 1. ((1 to: 40) asOrderedCollection collect: "
+            "[:i | i * n]) asArray size printString]\n"
+            "        on: OutOfMemory do: [:e | told := told + 1. "
+            "e return: 0]].\n"
+            "^{res. told. n > 0. keep size > 0}\n",
+            2, out, sizeof out);
+        ++st_test_checks;
+        if (status < 0) {
+            ++st_test_failures;
+            printf("  FAIL Bugs10 OM-1: could not run the server for the "
+                   "bystander (%s)\n", bystanders[i]);
+            continue;
+        }
+        ++st_test_checks;
+        if (!strstr(out, "contentsOfEntireFile ==> (A 0 true true )")) {
+            answer = strstr(out, "contentsOfEntireFile ==> ");
+            answer = answer ? answer + strlen("contentsOfEntireFile ==> ")
+                            : "(no answer)";
+            end = strchr(answer, '\n');
+            ++st_test_failures;
+            printf("  FAIL Bugs10 OM-1 a process churning beside another's "
+                   "data, keeping nothing, is not told: %s answered "
+                   "%.*s, want (A 0 true true )\n", bystanders[i],
+                   end ? (int) (end - answer) : 80, answer);
+        }
+        expect(out, "3 + 4 ==> 7", "Bugs10 OM-1 the pool carried on");
     }
-    expect(out, "==> (A 0 true true )",
-           "Bugs10 OM-1 a process churning beside another's data, keeping "
-           "nothing, is not told");
-    expect(out, "3 + 4 ==> 7", "Bugs10 OM-1 the pool carried on");
 }
 
 /*
