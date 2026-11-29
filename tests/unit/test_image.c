@@ -22287,10 +22287,70 @@ fi_check(int op, const char *expression, const char *want)
 #endif
 
 /*
+ *  A shared directory of this run's checks, under the build's test
+ *  directory, given up at the end of the run: what a failed check wrote
+ *  there goes into the log first, and then the directory goes, whether
+ *  or not a check failed (Bugs10 SIDE-41).
+ *
+ *  The two such directories, bugs8l_5b's and bugs9's, were kept whenever
+ *  a check in them had failed, so that its output could be looked at,
+ *  and named `bugs8l-5b-XXXXXX' and `bugs9-XXXXXX', which the sweep of
+ *  dead runs' fixtures at the start of the next run passes over -- it
+ *  takes `<pid>-...' alone (Bugs10 TESTS-1).  So nothing ever took them:
+ *  each run whose GUI-2 check failed left a bugs9 directory of eight 6 MB
+ *  images and their changes, 50 MB -- three in one worker's tree in a
+ *  night, and one in the owner's tree from an earlier run -- and a run
+ *  killed before its end -- a Ctrl-C, the Makefile's thirty-minute limit
+ *  -- left them whether its checks passed or not.  The output is what a
+ *  failure line names (`output in .../out.txt'), so the small text files
+ *  are printed, each one's last 4 KB under its name; the images, which
+ *  any rerun makes again, are not kept.  And the names carry this run's
+ *  pid, so that what a killed run leaves is swept by the next.
+ */
+static void
+bugs_run_dir_give_up(const char *dir, int failed)
+{
+    DIR            *d;
+    struct dirent  *e;
+
+    if (!dir || !*dir)
+        return;
+    if (failed && (d = opendir(dir)) != NULL) {
+        while ((e = readdir(d)) != NULL) {
+            size_t      n = strlen(e->d_name);
+            char        path[1024];
+            char        text[4097];
+            struct stat st;
+            FILE       *f;
+            size_t      got;
+
+            if (n < 5 || strcmp(e->d_name + n - 4, ".txt") != 0)
+                continue;
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)
+             || (f = fopen(path, "rb")) == NULL)
+                continue;
+            if (st.st_size > 4096)
+                (void) fseek(f, (long) st.st_size - 4096, SEEK_SET);
+            got = fread(text, 1, sizeof text - 1, f);
+            fclose(f);
+            text[got] = '\0';
+            printf("       %s%s:\n%s%s", path,
+                   st.st_size > 4096 ? " (its last 4 KB)" : "", text,
+                   got && text[got - 1] != '\n' ? "\n" : "");
+        }
+        closedir(d);
+    }
+    (void) st_test_remove_tree_(dir);
+}
+
+/*
  *  Bugs08, group 5b's low-mediums and lows: files, the changes file,
  *  snapshots and the database.  Image-side, in-process doIts, one worker;
  *  every file is made in a directory of this run's own under the build's
- *  test directory, and the directory goes at the end.
+ *  test directory, and the directory goes at the end -- with what a failed
+ *  check wrote there printed first (Bugs10 SIDE-41; see
+ *  bugs_run_dir_give_up).
  */
 static char bugs8l_5b_dir[512];
 
@@ -22329,8 +22389,8 @@ test_bugs8l_5b(void)
     int         keep = 0;      /*  a check failed: its output stays  */
 
     test_dialect = ST_DIALECT_CLOSURES;
-    snprintf(bugs8l_5b_dir, sizeof bugs8l_5b_dir, "%s/bugs8l-5b-XXXXXX",
-             st_test_dir());
+    snprintf(bugs8l_5b_dir, sizeof bugs8l_5b_dir, "%s/%ld-bugs8l-5b-XXXXXX",
+             st_test_dir(), st_test_pid());
     if (!mkdtemp(bugs8l_5b_dir)) {
         ++st_test_checks;
         ++st_test_failures;
@@ -23118,10 +23178,7 @@ test_bugs8l_5b(void)
         }
     }
 
-    if (!keep) {
-        snprintf(command, sizeof command, "rm -rf '%s'", dir);
-        (void) system(command);
-    }
+    bugs_run_dir_give_up(dir, keep);
     test_dialect = ST_DIALECT_BLUE_BOOK;
 }
 
@@ -25470,7 +25527,7 @@ test_bugs9_high(void)
     }
 }
 
-static int  bugs9_keep;         /*  a check failed: its directory stays  */
+static int  bugs9_keep;         /*  a check failed: its output is shown  */
 
 /*
  *  A directory of this run for the tenth audit's checks that run the
@@ -25488,7 +25545,8 @@ bugs9_image_dir(void)
     char        command[1400];
 
     if (bugs9_made < 0) {
-        snprintf(bugs9_dir, sizeof bugs9_dir, "%s/bugs9-XXXXXX", st_test_dir());
+        snprintf(bugs9_dir, sizeof bugs9_dir, "%s/%ld-bugs9-XXXXXX",
+                 st_test_dir(), st_test_pid());
         bugs9_made = mkdtemp(dir) != NULL;
         if (bugs9_made) {
             snprintf(command, sizeof command,
@@ -25514,16 +25572,53 @@ bugs9_image_dir_if_made(void)
     return bugs9_made > 0 ? bugs9_dir : NULL;
 }
 
-/*  The directory bugs9_image_dir made, removed unless a check failed.  */
+/*
+ *  The directory bugs9_image_dir made, removed whether or not a check
+ *  failed, what the failed ones wrote printed first (Bugs10 SIDE-41; see
+ *  bugs_run_dir_give_up).
+ */
 static void
 bugs9_cleanup(void)
 {
-    const char *dir = bugs9_image_dir_if_made();
-    char        command[600];
+    bugs_run_dir_give_up(bugs9_image_dir_if_made(), bugs9_keep);
+}
 
-    if (dir && !bugs9_keep) {
-        snprintf(command, sizeof command, "rm -rf %s", dir);
-        (void) system(command);
+/*
+ *  Bugs10 SIDE-41: the two shared directories of this run are gone once
+ *  bugs9_cleanup has run, and their names begin with this run's pid,
+ *  which is what lets the next run's sweep take them when this one is
+ *  killed before its end.  Before: `bugs9-XXXXXX' and `bugs8l-5b-XXXXXX',
+ *  so the name check failed every run, and after a run with a failed
+ *  check in either the directory was still there -- fifty megabytes of
+ *  images each time, which nothing ever took.  A directory a check that
+ *  failed wrote to has its text files printed into the log as it goes.
+ */
+static void
+test_bugs10_side41(void)
+{
+    const char *dirs[2];
+    char        prefix[64];
+    unsigned    i;
+
+    dirs[0] = bugs8l_5b_dir;
+    dirs[1] = bugs9_image_dir_if_made();
+    snprintf(prefix, sizeof prefix, "%ld-", st_test_pid());
+    for (i = 0; i < 2; ++i) {
+        const char *base;
+
+        if (!dirs[i] || !*dirs[i])
+            continue;
+        base = strrchr(dirs[i], '/');
+        base = base ? base + 1 : dirs[i];
+        ++st_test_checks;
+        if (strncmp(base, prefix, strlen(prefix)) != 0
+         || access(dirs[i], F_OK) == 0) {
+            ++st_test_failures;
+            printf("  FAIL SIDE-41: %s should carry this run's pid (%s) and be"
+                   " gone at the end of the run (%s)\n", dirs[i], prefix,
+                   access(dirs[i], F_OK) == 0 ? "it is still there"
+                                              : "it is gone");
+        }
     }
 }
 
@@ -30275,6 +30370,7 @@ main(void)
     test_bugs10_medium();
     test_bugs10_side();
     bugs9_cleanup();
+    test_bugs10_side41();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();
