@@ -5307,8 +5307,13 @@ test_browsing(void)
      *  3860208 -> 3862346 with Bugs10 SIDE-56: ScrollController>>scroll
      *  and the three scrollAmounts reading the place of the press, and
      *  their comments.
+     *
+     *  3862346 -> 3864765 with Bugs10 SIDE-58: EdgeInputState>>keyAt:put:
+     *  noting the cursor point of an edge with the offset of the cursor
+     *  shown as it is taken, InputSensor>>buttonEdgePoint answering a copy
+     *  of it, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3862346);
+    check_integer("(SourceFiles at: 1) contents size", 3864765);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30481,6 +30486,15 @@ test_bugs10_side(void)
      *  at the jump, the originFromUser: one 1014@714 in another run, the
      *  cursor's offset differing; each takes the place of the edge now
      *  (InputSensor>>buttonEdgePoint).
+     *
+     *  The moved label's origin is 642@422, the cursor point of the press
+     *  under the origin cursor and where 1983's put it; this check had
+     *  640@420 until Bugs10 SIDE-58, which asserted SIDE-58's fault:
+     *  StandardSystemController>>move asks for the place after the origin
+     *  cursor has been put away, and buttonEdgePoint took off the offset
+     *  of the cursor shown as it was asked rather than as the button went
+     *  down, so the window went down two pixels off where it had been
+     *  shown following the pointer.
      */
     {
         const char *dir;
@@ -30516,7 +30530,7 @@ test_bugs10_side(void)
                     "side50: (400@300 420@320 202@402 corner: 314@494"
                     " 152@422 corner: 274@514 600@400 corner: 640@430"
                     " 622@422 corner: 746@484 )an OrderedCollection(102@462"
-                    " 640@420 )")) {
+                    " 642@422 )")) {
                 ++st_test_failures;
                 bugs9_keep = 1;
                 printf("  FAIL SIDE-50 (Bugs10): a press or release with a move"
@@ -31081,6 +31095,63 @@ test_bugs10_side(void)
                        " a move after it in one instant should scroll by the"
                        " zone and the height where it was made (output in"
                        " %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-58: the place of a button's edge took off the offset of the
+     *  cursor shown when it was asked for, not of the one shown when the
+     *  button changed.  A process beside the desktop's waits for a press
+     *  under the cross-hair cursor, whose offset is -7@-7, puts the arrow
+     *  back (offset 0@0; the change moves the pointer so that the cursor
+     *  point stays) and asks Sensor buttonEdgePoint and cursorPoint; then
+     *  waits for the release under the cross-hair again and asks the same
+     *  once the arrow is back.  The hand rests at each edge, so the cursor
+     *  point of the edge and the cursor point as it is agree.  Before:
+     *  (400@300 407@307 420@320 427@327 ) -- the pointer's places, off by
+     *  the cross-hair's offset, which StandardSystemController>>move met
+     *  for real (SIDE-50's check, above, says how).  EdgeInputState takes
+     *  the offset off as it takes the edge now.
+     */
+    {
+        char        dir[64];
+        char        command[4096];
+        int         failed;
+        const char *startup =
+            "Display beDisplay. ScheduledControllers restore."
+            " [| r | r := OrderedCollection new."
+            " Cursor crossHair showWhile: [[Sensor anyButtonPressed]"
+            " whileFalse: [Processor yield]]."
+            " r add: Sensor buttonEdgePoint; add: Sensor cursorPoint."
+            " Cursor crossHair showWhile: [[Sensor anyButtonPressed]"
+            " whileTrue: [Processor yield]]."
+            " r add: Sensor buttonEdgePoint; add: Sensor cursorPoint."
+            " r asArray printString displayNl] fork."
+            " [true] whileTrue: [ScheduledControllers"
+            " searchForActiveController]";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side58")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-58\n");
+        } else {
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"%s\" >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject 'w 20; m 400 300; d 130; w 30;"
+                " m 420 320; u 130; w 40' -run %s/s.im 40000000 2>&1)",
+                dir, startup, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                         "(407@307 407@307 427@327 427@327 )");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-58 (Bugs10): the place of a button's edge"
+                       " should be the cursor point of the cursor shown when"
+                       " the button changed (output in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

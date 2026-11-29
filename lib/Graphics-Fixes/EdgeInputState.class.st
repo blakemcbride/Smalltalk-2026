@@ -58,6 +58,28 @@ primitive's answer agrees with x and y wherever they can say it and goes
 on where they cannot.  Where it fails -- a VM without it, or no room for
 the Point -- its body answers x @ y, which is what was noted before.
 
+And what is noted is a cursor point: that place less the offset of the
+cursor shown as I take the edge (Bugs10 SIDE-58).  The place the queue
+gives is where the pointer was, and the image acts at the cursor point,
+the pointer less the offset of the cursor shown (InputSensor>>
+cursorPoint).  InputSensor>>buttonEdgePoint used to take the offset off
+as it was asked, which is the offset of the cursor shown then and not of
+the one shown when the button changed, so a gesture that changes the
+cursor between the edge and its question was answered a place off by the
+difference.  StandardSystemController>>move is one: the window follows
+the cursor point under the origin cursor, whose offset is -2@-2, and the
+place of the press that puts it down is asked after `showWhile:' has put
+the cursor before it back, so the window went down two pixels above and
+left of where it was shown following the pointer, and of where 1983's
+put it -- test_image's SIDE-50 check had it at 640@420 for a press with
+the pointer at 640@420, whose cursor point under the origin cursor is
+642@422.  A process that waits for a press under the cross-hair cursor,
+offset -7@-7, and asks once it has put the arrow back had the pointer's
+400@300 where the cursor point, the pointer untouched since, was
+407@307.  The offset is the one SIDE-55's press takes, for the reason
+given below, and taking it off here rather than keeping it beside the
+place keeps edgePoint one object, written whole.
+
 I also keep the press that a mouse button's going down made until a
 controller has taken it (Bugs10 SIDE-55).  Which window and which pane a
 press belongs to is decided by questions every control loop asks on every
@@ -74,11 +96,12 @@ with it; InputSensor's comment says why that and not more.
 
 The press is an Association, made new for every press: its key is the
 cursor point where the button went down, and its value whether a
-controller has taken it.  The key is the edge's place less the offset of
-the cursor shown as I take the edge, which is the cursor that was shown
-when the button went down -- my process outranks every process that could
-change the cursor, so none has run between the press and my taking it --
-rather than of the cursor shown when somebody asks.  A scroll bar changes
+controller has taken it.  The key is edgePoint, the edge's place less
+the offset of the cursor shown as I take the edge, which is the cursor
+that was shown when the button went down -- my process outranks every
+process that could change the cursor, so none has run between the press
+and my taking it -- rather than of the cursor shown when somebody asks.
+A scroll bar changes
 the cursor's shape as it decides what a press in it means, and the
 change moves the pointer so that the cursor point stays where it was;
 the press's place, taken with the later cursor's offset, moved by the
@@ -100,8 +123,10 @@ Class {
 
 { #category : 'mouse' }
 EdgeInputState >> buttonEdgePoint [
-	"Answer where the pointer was when a mouse button last went down or
-	 came up, as the input queue placed it, or nil if none has."
+	"Answer the cursor point where a mouse button last went down or came
+	 up -- the place the input queue gave, less the offset of the cursor
+	 shown then (Bugs10 SIDE-58; see the class comment) -- or nil if none
+	 has.  A new Point for every edge, never changed in place."
 
 	^edgePoint
 ]
@@ -114,13 +139,16 @@ EdgeInputState >> keyAt: index put: value [
 	 bitState changes: see the class comment."
 
 	(index >= BitMin and: [index <= BitMax]) ifTrue: [
-		edgePoint := self primLocationTaken.
+		"The cursor point of the edge, with the offset of the cursor shown
+		 as it happened, not of whichever is shown when somebody asks
+		 (Bugs10 SIDE-58; see the class comment)."
+		edgePoint := self primLocationTaken - self cursorOffset.
 		"A mouse button -- the first three codes -- makes a press as it
 		 goes down and ends the one pending as it comes up (Bugs10
 		 SIDE-55; see the class comment)."
 		index <= (BitMin + 2) ifTrue: [
 			press := value = 1
-				ifTrue: [(edgePoint - self cursorOffset) -> false]
+				ifTrue: [edgePoint -> false]
 				ifFalse: [nil]]].
 	^super keyAt: index put: value
 ]
@@ -128,10 +156,10 @@ EdgeInputState >> keyAt: index put: value [
 { #category : 'private' }
 EdgeInputState >> cursorOffset [
 	"Answer the offset of the cursor shown now, which is the one that was
-	 shown when the edge I am taking happened (Bugs10 SIDE-55; see the
-	 class comment).  My process takes every input event, and a failure
-	 here would end it, so where nothing has shown a cursor the offset is
-	 none."
+	 shown when the edge I am taking happened (Bugs10 SIDE-55 and
+	 SIDE-58; see the class comment).  My process takes every input
+	 event, and a failure here would end it, so where nothing has shown a
+	 cursor the offset is none."
 
 	| cursor |
 	cursor := Sensor isNil ifFalse: [Sensor currentCursor].

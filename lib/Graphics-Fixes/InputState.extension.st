@@ -11,8 +11,8 @@ Extension { #name : 'InputState' }
 
 { #category : '*Graphics-Fixes' }
 InputState >> buttonEdgePoint [
-	"Answer where the pointer was when a mouse button last changed, or nil
-	 if that is not known, which for a plain InputState it never is."
+	"Answer the cursor point where a mouse button last changed, or nil if
+	 that is not known, which for a plain InputState it never is."
 
 	^nil
 ]

@@ -125,12 +125,20 @@ InputSensor >> buttonEdgePoint [
 	 a coordinate of at most 4095, and this used to take a coordinate
 	 noted at 4095 from the pointer as it was, which had moved on by the
 	 time anyone asked; EdgeInputState notes the whole coordinates the VM
-	 keeps beside the words instead (Bugs10 SIDE-51)."
+	 keeps beside the words instead (Bugs10 SIDE-51).
 
-	| place |
-	place := CurrentInputState buttonEdgePoint.
-	place isNil ifTrue: [^nil].
-	^place - CurrentCursor offset
+	 The place is a cursor point of the cursor that was shown when the
+	 button changed.  This used to take the offset of the cursor shown as
+	 it was asked off the pointer's place, and a gesture that changes the
+	 cursor in between -- StandardSystemController>>move, which asks once
+	 the origin cursor has been put away -- was answered a place off by
+	 the difference; EdgeInputState takes the offset off as it takes the
+	 edge instead (Bugs10 SIDE-58; its class comment has the fault).  The
+	 answer is a copy, a new Point on every ask as the subtraction made
+	 it, so that a sender that changes it in place cannot change the
+	 place noted, which the waits below and the next sender read."
+
+	^CurrentInputState buttonEdgePoint copy
 ]
 
 { #category : '*Graphics-Fixes' }

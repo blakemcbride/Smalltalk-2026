@@ -427,7 +427,12 @@ and ends where it came up, each when it is inside the text
 (`ListController>>redButtonActivity`, and `SelectionInListController`'s);
 and a scroll bar's marker is let go where the button came up
 (`ScrollController>>scrollAbsolute`). While the button is held, each still
-tracks the pointer as it is, as 1983 does. Which window and which pane a press
+tracks the pointer as it is, as 1983 does. The place of an edge is a cursor
+point of the cursor shown when the button changed, its offset taken off as the
+input process takes the edge, so a gesture that changes the cursor before it
+asks is answered where the hand was: `move` asks once the origin cursor is put
+away, and put the window down two pixels off while the offset was the one shown
+at the question (Bugs10 SIDE-58). Which window and which pane a press
 belongs to is decided by the place of the press too (Bugs10 SIDE-55). The
 questions every control loop asks on every pass — `isControlActive`,
 `isControlWanted`, `viewHasCursor`, `scrollBarContainsCursor` — answer with
