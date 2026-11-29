@@ -5088,8 +5088,12 @@ test_browsing(void)
      *  Set>>findElementOrNil:, IdentitySet>>findElementOrNil: and Symbol>>hash
      *  corrected: IdentityDictionary probes from the mixed identity hash since
      *  Bugs08 KERNA-8, and only MethodDictionary from asOop.
+     *
+     *  3786913 -> 3788511 with Bugs10 SIDE-24: Odbc class>>connect:,
+     *  DbConnection class>>open: and open:do: making the connect inside the
+     *  protection that disconnects it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3786913);
+    check_integer("(SourceFiles at: 1) contents size", 3788511);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -29421,6 +29425,9 @@ test_bugs10_medium(void)
 static void
 test_bugs10_side(void)
 {
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
     /*
      *  SIDE-23: evaluate() copied each check into 2048 bytes, and snprintf
      *  cut what did not fit without a word, so a longer check compiled as
@@ -29471,6 +29478,73 @@ test_bugs10_side(void)
             check_string("(String new: 1400 withAll: $7) , '!'", want);
         }
     }
+
+    /*
+     *  SIDE-24: DbConnection class>>open: took the handle from Odbc
+     *  connect: and only then entered the ifCurtailed: that disconnects
+     *  it, and connect: itself sent check: to the primitive's answer, so
+     *  an error the VM raised at check:'s activation, or at the blocks and
+     *  the ifCurtailed: open: made after it, left a connection open in the
+     *  VM and known to nothing: a slot of the VM's sixty-four for good.
+     *  open:do: had the same window between open: and its ensure:.  An
+     *  open at the bottom of a recursion for every depth from well inside
+     *  a ceiling of two thousand to past it, on an SQLite database in
+     *  memory; the connection made, if one was, is closed, and the VM's
+     *  free connections, counted by opening until it refuses, must be as
+     *  many after the sweep as before it, and more than none; and the
+     *  same for open:do:.  Counted once a sweep, not once a depth, which
+     *  took more than a check's 20 million bytecodes.  Before:
+     *  `((2 2 ) () true true true )', and under -serve, counted at every
+     *  depth, `((open->1973->1 open->1974->1 openDo->1972->1
+     *  openDo->1973->1 ) true true )'.  The connect is made inside the
+     *  protection now, in
+     *  open:, in open:do: and in Odbc class>>connect: itself.  Skipped
+     *  where there is no ODBC or no SQLite driver.
+     */
+    {
+        int     depth = ST_interp_set_max_call_depth(2000);
+        st_oop  value = evaluate(
+            "| db rec bad deep ok free count run leaks |"
+            " db := 'DRIVER=SQLITE3;Database=:memory:;'."
+            " [(DbConnection open: db) close] on: Error do: [:e | ^'skipped']."
+            " rec := nil. rec := [:i :blk | i = 0 ifTrue: [blk value]"
+            "  ifFalse: [rec value: i - 1 value: blk]]."
+            " count := [| got | got := OrderedCollection new."
+            "  [[got add: (DbConnection open: db)] repeat]"
+            "   on: DbError do: [:e | e return: nil]."
+            "  got do: [:c | c close]. got size]."
+            " free := count value. bad := OrderedCollection new. deep := 0. ok := 0."
+            " run := [:op | | before | before := count value."
+            "  1920 to: 2010 do: [:d | | r made |"
+            "   made := nil."
+            "   r := [[rec value: d value: [made := op value]. #ok]"
+            "     on: RecursionDepthExceeded do: [:e | e return: #deep]]"
+            "    on: Error do: [:e | e return: e class name]."
+            "   r == #deep ifTrue: [deep := deep + 1] ifFalse: [r == #ok"
+            "    ifTrue: [ok := ok + 1] ifFalse: [bad add: d -> r]]."
+            "   made isNil ifFalse: [made close]]."
+            "  before - count value]."
+            " leaks := {run value: [DbConnection open: db]."
+            "  run value: [DbConnection open: db do: [:c | c isOpen]. nil]}."
+            " ^{leaks. bad asArray. deep > 0. ok > 0. free > 0} printString");
+        char    text[256];
+
+        ST_interp_set_max_call_depth(depth);
+        ++st_test_checks;
+        OM_string_of(value, text, sizeof text);
+        if (!OM_is_present(value)) {
+            ++st_test_failures;
+            printf("  FAIL SIDE-24: the open sweep gave no answer\n");
+        } else if (strcmp(text, "skipped") == 0) {
+            printf("  SIDE-24 skipped: no ODBC, or no SQLITE3 driver\n");
+        } else if (strcmp(text, "((0 0 ) () true true true )") != 0) {
+            ++st_test_failures;
+            printf("  FAIL SIDE-24: an open cut short left a connection "
+                   "open: got '%s', want '((0 0 ) () true true true )'\n",
+                   text);
+        }
+    }
+    test_dialect = saved;
 }
 
 /*

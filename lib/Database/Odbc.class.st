@@ -146,9 +146,21 @@ Odbc class >> check: answer [
 
 { #category : 'connections' }
 Odbc class >> connect: connectionString [
-	"Answer a connection handle.  Raises if the database refuses."
+	"Answer a connection handle.  Raises if the database refuses.
 
-	^self check: (self primCommand: 2 with: connectionString with: nil with: nil)
+	 The handle is disconnected if it cannot be answered (Bugs10
+	 SIDE-24).  It was the primitive's answer handed straight to check:,
+	 whose activation the VM refuses with RecursionDepthExceeded, or
+	 OutOfMemory, and then the connection was open in the VM and known to
+	 nothing.  The answer is stored as the primitive returns, with no send
+	 between, inside an ifCurtailed: entered before the connect, and
+	 answered from it; a caller that stores what this answers as it
+	 returns, inside a protection of its own, as DbConnection class>>open:
+	 does, holds it from here on."
+	| answer |
+	^[answer := self primCommand: 2 with: connectionString with: nil with: nil.
+	  self check: answer]
+		ifCurtailed: [answer == nil ifFalse: [self disconnect: answer]]
 ]
 
 { #category : 'connections' }

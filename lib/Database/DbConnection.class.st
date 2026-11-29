@@ -47,11 +47,22 @@ DbConnection class >> open: connectionString [
 	 the driver-specific form for a driver that needs no DSN."
 
 	| handle |
-	handle := Odbc connect: connectionString.
 	"Turning autocommit off raises when the driver refuses it (Bugs07
 	 FILES-1), and the handle is nobody's yet: disconnected here, or it
-	 is a server-side connection nothing in this image can close."
-	^[self new setHandle: handle] ifCurtailed: [Odbc disconnect: handle]
+	 is a server-side connection nothing in this image can close.
+
+	 And the connect is made INSIDE the protected block, its answer
+	 stored as connect: returns, with no send between (Bugs10 SIDE-24).
+	 The handle was taken first and the ifCurtailed: entered after, and
+	 the blocks it is given and its own activation are an allocation and
+	 an activation, where the VM raises OutOfMemory and RecursionDepth-
+	 Exceeded: raised there, the connection stayed open in the VM and
+	 known to nothing in the image, one of the VM's sixty-four for good
+	 -- at two depths of 91 around a ceiling of 2000, with connect:'s own
+	 window, which connect: now closes itself."
+	^[handle := Odbc connect: connectionString.
+	  self new setHandle: handle]
+		ifCurtailed: [handle == nil ifFalse: [Odbc disconnect: handle]]
 ]
 
 { #category : 'instance creation' }
@@ -62,8 +73,13 @@ DbConnection class >> open: connectionString do: aBlock [
 	 ever free."
 
 	| connection |
-	connection := self open: connectionString.
-	^[aBlock value: connection] ensure: [connection close]
+	"The open is made inside the ensure: (Bugs10 SIDE-24), its answer
+	 stored as open: returns: opened first, the connection was nobody's
+	 while the blocks and the ensure: were made, and an error the VM
+	 raised there left it open.  An open that fails closes its own."
+	^[connection := self open: connectionString.
+	  aBlock value: connection]
+		ensure: [connection == nil ifFalse: [connection close]]
 ]
 
 { #category : 'private' }

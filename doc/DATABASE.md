@@ -316,6 +316,17 @@ serial is not the slot's current one is nobody's, and every call on it answers
 "no such database connection" (or statement) for as long as the object lives.
 The image sees the handle as an Integer and never looks inside it.
 
+**A connection whose hand-over is cut short is disconnected** (Bugs10
+SIDE-24). The handle a connect makes is a number in a temporary until a
+`DbConnection` holds it, and the sends between are where the VM raises
+`OutOfMemory` and `RecursionDepthExceeded`: `Odbc class>>connect:` handed the
+primitive's answer to `check:`, and `DbConnection class>>open:` took the handle
+and only then entered the `ifCurtailed:` that disconnects it, and `open:do:`
+opened before its `ensure:`. Raised there, the connection stayed open in the VM
+and known to nothing, one of the table's sixty-four for good. Each now makes the
+connect inside its protection and stores the answer as the call returns, with
+no send between, so whatever is cut short disconnects what it was given.
+
 **Two failures, two routes**, and getting them the same way round is what makes
 a diagnostic useful:
 
