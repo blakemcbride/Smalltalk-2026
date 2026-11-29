@@ -163,7 +163,14 @@ protection was the `on:do:` around each pass -- itself a send of the loop's
 own frame, outside the handler it installs -- so an `OutOfMemory` told there
 went unhandled, and since an unhandled `OutOfMemory` ends a forked process
 (SIDE-16) it ended the timing process, and every `Delay` in the image waited
-for good.
+for good. And the retry is armed by a primitive (Bugs10 SIDE-32):
+`ProcessorScheduler>>signal:atTime:` is primitive 136, with 1983's body only
+for a value the primitive does not take. It was 1983's Smalltalk method --
+`digitLength`, `negative`, four `digitAt:`s and a `ByteArray` before
+primitive 100 -- and refused while the table was full it left the retry
+unarmed and the tick that had woken the loop spent: the loop went back to its
+wait with nothing coming, and every run of SIDE-15's sweep stopped with every
+`Delay` waiting.
 
 Two rules came out of building it, both learned by getting them wrong:
 

@@ -1589,8 +1589,12 @@
  *  gone, and in its place timingLoopOn:, the loop and its handler made by
  *  the process that asks for them, and timingProcessOn:, the timing
  *  process made whole, its first frame the loop's on:do:.
+ *
+ *  3980 -> 3981 with Bugs10 SIDE-32: ProcessorScheduler>>signal:atTime:,
+ *  1983's restated as primitive 136, so that the timing process's retry
+ *  arm makes nothing a full table can refuse.
  */
-#define LIB_METHODS             3980
+#define LIB_METHODS             3981
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5128,8 +5132,11 @@ test_browsing(void)
      *  3803463 -> 3807344 with Bugs10 SIDE-31: the timing process made whole by
      *  Delay class>>timingProcessOn:, its loop and handler by timingLoopOn: in
      *  place of runTimingLoopOn:, and the comments that say why.
+     *
+     *  3807344 -> 3810382 with Bugs10 SIDE-32: ProcessorScheduler>>signal:atTime:
+     *  as primitive 136 with 1983's body behind it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3807344);
+    check_integer("(SourceFiles at: 1) contents size", 3810382);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -29634,6 +29641,47 @@ test_bugs10_side(void)
             "^{answers asArray. bad asArray. deep > 0. ok > 0} printString ",
             "(((2 4 6 8 10 ) (1 2 3 ) 5 3 (b ) 1 (3 3 (1 3 5 ) ) 10 refused ) () "
             "true true )");
+        ST_interp_set_max_call_depth(depth);
+    }
+    /*
+     *  SIDE-32: the Delay timing process arms its retry with `Processor
+     *  signal:atTime:' before every pass, outside the pass's protection, on
+     *  the promise that the arm makes nothing that can be refused, and it
+     *  was 1983's Smalltalk method -- digitLength, negative, a ByteArray and
+     *  four digitAt:s before primitive 100.  Refused while the table was
+     *  full, the retry was never armed and the tick that woke the loop was
+     *  spent: every run of SIDE-15's sweep stopped with every Delay
+     *  waiting.  The arm made at the bottom of a recursion for every depth
+     *  from eight inside a ceiling of two thousand, found by halving, to two
+     *  past it, on TimingSemaphore at once, which the timing process takes
+     *  as a look at the clock: wherever the recursion reached the arm, the
+     *  arm must have been made.  Before, under -eval: `((1992 1993 1994 )
+     *  true )', the arm refused at three depths, at its own activation and
+     *  the ones its body makes.  It is primitive 136 now, which activates
+     *  nothing.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| rec ts bad deep lo hi reached armed |"
+                     " ts := Delay classPool at: #TimingSemaphore."
+                     " bad := OrderedCollection new. deep := 0. rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " lo := 1000. hi := 3000."
+                     " [hi - lo > 1] whileTrue: [| mid | mid := lo + hi // 2."
+                     "  ([rec value: mid value: [nil]. false]"
+                     "    on: RecursionDepthExceeded do: [:e | e return: true])"
+                     "   ifTrue: [hi := mid] ifFalse: [lo := mid]]."
+                     " hi - 8 to: hi + 2 do: [:d |"
+                     "  reached := armed := false."
+                     "  [rec value: d value: [reached := true."
+                     "    Processor signal: ts atTime: Time millisecondClockValue \\\\ 1073741824."
+                     "    armed := true]]"
+                     "   on: RecursionDepthExceeded do: [:e | deep := deep + 1. e return: nil]."
+                     "  (reached and: [armed not]) ifTrue: [bad add: d]]."
+                     " ^{bad asArray. deep > 0} printString",
+                     "(() true )");
         ST_interp_set_max_call_depth(depth);
     }
     /*

@@ -233,7 +233,9 @@ there in turn is the timing process. When every
 thing to look for. Its first frame is the handler around its loop, so an
 error raised anywhere in it, an \ct{OutOfMemory} the VM tells it while
 another process holds the object table full included, is caught, and the
-loop goes round again.
+loop goes round again. The retry it arms before each pass is
+\ct{Processor signal:atTime:}, one primitive call that makes nothing, so a
+full table cannot refuse it.
 \end{stnote}
 
 \section{Timing things}

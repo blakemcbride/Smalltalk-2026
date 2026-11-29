@@ -290,3 +290,47 @@ ProcessorScheduler >> anyProcessesAbove: aPriority [
 				and: [each suspendedContext notNil or: [each == self activeProcess]]]
 		ifNone: [nil]) notNil
 ]
+
+{ #category : '*Concurrency' }
+ProcessorScheduler >> signal: aSemaphore atTime: timeInterval [
+	"Signal aSemaphore when the millisecond clock reaches timeInterval, an
+	 Integer, or with aSemaphore nil cancel the request outstanding; there
+	 is one, and this replaces it.  Primitive 136, which takes the value
+	 as a SmallInteger, and 1983's body when the primitive fails, for a
+	 value of any other kind, which spells the number out in four bytes
+	 for primitive 100 as 1983 did.
+
+	 A primitive, and not 1983's method, because the Delay timing process
+	 arms its retry with this before every pass, outside the pass's
+	 protection, on the promise that it makes no object and so cannot be
+	 refused (Bugs07 X-7), and the promise was false (Bugs10 SIDE-32).
+	 1983's signal:atTime: is Smalltalk: it activates digitLength, negative
+	 and digitAt: four times and makes a ByteArray before it reaches
+	 primitive 100, and every one of those is an activation or an
+	 allocation the VM refuses with OutOfMemory while another process
+	 holds the object table full.  Refused there, the retry was never
+	 armed and the tick that had woken the timing process was spent: with
+	 the loop's handler around it (Bugs10 SIDE-31) the process went back to
+	 its wait with no tick coming, the head of the queue already due, and
+	 every Delay in the image waited for good -- the timer's own trace of
+	 SIDE-15's sweep shows the last tick delivered to the timing process
+	 and its next wait made with no arm between, and every run of the
+	 sweep stopped so, after two to eleven of its twenty trials.  Before
+	 SIDE-31 the same refusal ended the timing process, the commoner of
+	 SIDE-31's two shapes.  As a primitive the arm is one call that
+	 allocates nothing and activates nothing, so there is nothing to
+	 refuse, on the timing process or anywhere else: Delay>>armTimer and
+	 every cancel of the timer in the queue's section send it too, where
+	 the VM puts its errors off but the section had to be given room for
+	 the ByteArray and the five activations."
+	| milliseconds |
+	<primitive: 136>
+	(timeInterval digitLength > 4 or: [timeInterval negative])
+		ifTrue: [^self error: 'Can''t convert time to double word'].
+	milliseconds := ByteArray new: 4.
+	milliseconds at: 1 put: (timeInterval digitAt: 1).
+	milliseconds at: 2 put: (timeInterval digitAt: 2).
+	milliseconds at: 3 put: (timeInterval digitAt: 3).
+	milliseconds at: 4 put: (timeInterval digitAt: 4).
+	^self signal: aSemaphore atMilliseconds: milliseconds
+]

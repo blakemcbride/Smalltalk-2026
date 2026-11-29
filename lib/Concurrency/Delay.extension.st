@@ -206,7 +206,16 @@ Delay class >> timingLoopOn: semaphore [
 
 	 So the timer is armed for a retry FIRST, before anything that can
 	 allocate: `Processor signal:atTime:', the clock and the arithmetic
-	 are primitives that make no object.  A pass that completes arms for
+	 are primitives that make no object.  The first of those was not
+	 (Bugs10 SIDE-32): 1983's signal:atTime: is Smalltalk, five
+	 activations and a ByteArray before its primitive, and the VM refused
+	 them as it refuses anything while the table is full, so the retry
+	 was never armed, the tick that had woken the loop was spent, and the
+	 loop went back to its wait with nothing coming -- every Delay in the
+	 image waiting for good, in every run of SIDE-15's sweep once SIDE-31
+	 had kept the process alive.  It is primitive 136 now, with 1983's body
+	 for a value the primitive does not take (ProcessorScheduler>>signal:
+	 atTime:).  A pass that completes arms for
 	 the head of the queue or, with nothing waiting, cancels
 	 (resumeWhatIsDue), and that replaces the retry -- there is one
 	 request outstanding, and every pass that completes leaves the last
