@@ -228,8 +228,9 @@ write_file(const char *path, const char *text)
 
 /*
  *  Run a shell command, collecting everything it writes to either stream,
- *  and answer its exit status (or -1).  The output is capped; every
- *  answer this test looks for is near the end.
+ *  and answer its exit status (or -1).  The output is capped at len, and
+ *  every answer this test looks for is near the end, so output past the
+ *  cap is a failure rather than a shorter answer (Bugs10 SIDE-23).
  */
 static int
 run(const char *command, char *out, size_t len)
@@ -250,9 +251,28 @@ run(const char *command, char *out, size_t len)
         got += n;
         if (got >= len - 1) {
             char    sink[4096];
+            size_t  more = 0;
+            size_t  k;
 
-            while (fread(sink, 1, sizeof sink, p) > 0)
-                ;
+            while ((k = fread(sink, 1, sizeof sink, p)) > 0)
+                more += k;
+            /*
+             *  Output past the buffer is dropped, and that is a failure
+             *  that says so (Bugs10 SIDE-23).  It was dropped without a
+             *  word, and what a check looks for is near the END: an
+             *  expect() of it then failed for a reason it did not give,
+             *  and an expect_absent() of an error in the dropped part
+             *  passed while testing nothing.  No run of the suite came
+             *  near its buffer when this was written.
+             */
+            if (more) {
+                ++st_test_checks;
+                ++st_test_failures;
+                printf("  FAIL the output of `%.120s' passed its %lu bytes"
+                       " by %lu, which were dropped; give it a larger buffer"
+                       " (Bugs10 SIDE-23)\n",
+                       command, (unsigned long) len, (unsigned long) more);
+            }
             break;
         }
     }

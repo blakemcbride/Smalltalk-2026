@@ -41,6 +41,54 @@ static int      st_test_checks    ST_TEST_UNUSED;
 static int      st_test_failures  ST_TEST_UNUSED;
 
 /*
+ *  snprintf that says when it cuts (Bugs10 SIDE-23).
+ *
+ *  The suites build the text they test in fixed buffers -- a doIt, a
+ *  command line with an -eval in it, a batch for a server, a path -- and
+ *  snprintf cuts what does not fit without a word.  A cut check is not a
+ *  check that fails: test_image's evaluate() copied every doIt into 2048
+ *  bytes, and a doIt cut at a statement's end compiles and runs as the
+ *  fragment before the cut, so a check could pass while testing less than
+ *  it says, and nothing anywhere would ever say so.  Every snprintf in a
+ *  file that includes this one comes here, and a cut is a failure that
+ *  names the line and the size it needed, so a buffer that has become too
+ *  small is a red run rather than a quieter test.  Measuring with a size of
+ *  0 is not a cut.  A caller that cuts on purpose writes `(snprintf)(...)',
+ *  which the macro does not reach.  The format is still checked: the
+ *  wrapper carries printf's format attribute.
+ */
+#include <stdarg.h>
+
+#if defined(__GNUC__) || defined(__clang__)
+#define ST_TEST_PRINTF_LIKE(f, a)   __attribute__((format(printf, f, a)))
+#else
+#define ST_TEST_PRINTF_LIKE(f, a)
+#endif
+
+ST_TEST_UNUSED ST_TEST_PRINTF_LIKE(5, 6) static int
+st_test_snprintf_(const char *file, int line, char *buf, size_t size,
+                  const char *format, ...)
+{
+    va_list ap;
+    int     n;
+
+    va_start(ap, format);
+    n = vsnprintf(buf, size, format, ap);
+    va_end(ap);
+    if (size > 0 && (n < 0 || (size_t) n >= size)) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL %s:%d: snprintf needed %d bytes and its buffer has"
+               " %lu, so the text it made was cut; make the buffer larger"
+               " (Bugs10 SIDE-23)\n",
+               file, line, n + 1, (unsigned long) size);
+    }
+    return n;
+}
+
+#define snprintf(...)   st_test_snprintf_(__FILE__, __LINE__, __VA_ARGS__)
+
+/*
  *  strdup is POSIX rather than C, and MSVC spells it with an underscore
  *  while warning about the plain name.  Tests use this instead.
  */

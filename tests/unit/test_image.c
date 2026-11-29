@@ -1933,13 +1933,25 @@ evaluate(const char *expression)
     st_compile_context  ctx;
     st_compile_result   res;
     /*
-     *  2048, not 1024: the Bugs2 checks below write out a 300-element
+     *  As long as the expression, not 2048 bytes (Bugs10 SIDE-23).  It was
+     *  1024 and then 2048 -- the Bugs2 checks below write out a 300-element
      *  literal array and a 300-character string literal, because the fault
-     *  they are about was a buffer that dropped what did not fit.
+     *  they are about was a buffer that dropped what did not fit -- and the
+     *  checks went on growing past it: snprintf cut what did not fit
+     *  without a word, and a doIt cut at a statement's end compiles and
+     *  runs as the fragment before the cut, so a check could pass while
+     *  testing less than it says.  The buffer is made to fit, and
+     *  st_test.h's snprintf fails any other cut loudly.
      */
-    char                source[2048];
+    size_t              length = strlen(expression) + sizeof "doIt ^";
+    char               *source = (char *) malloc(length);
     st_oop              context;
 
+    if (!source) {
+        printf("  cannot allocate %lu bytes for \"%.60s...\"\n",
+               (unsigned long) length, expression);
+        return ST_OOP_INVALID;
+    }
     fill_compile_context(&ctx);
 
     /*
@@ -1957,13 +1969,15 @@ evaluate(const char *expression)
      *  which is not a sentence in any dialect.
      */
     if (strchr(expression, '^'))
-        snprintf(source, sizeof source, "doIt %s", expression);
+        snprintf(source, length, "doIt %s", expression);
     else
-        snprintf(source, sizeof source, "doIt ^%s", expression);
+        snprintf(source, length, "doIt ^%s", expression);
     if (COMPILE_method(source, &ctx, &res) != 0) {
         printf("  cannot compile \"%s\": %s\n", expression, res.error);
+        free(source);
         return ST_OOP_INVALID;
     }
+    free(source);
     context = OM_instantiate_pointers(ST_CLASS_METHOD_CONTEXT, 64);
     if (!OM_is_present(context))
         return ST_OOP_INVALID;
@@ -2006,16 +2020,27 @@ check_refused(const char *expression, const char *wanted)
 {
     st_compile_context  ctx;
     st_compile_result   res;
-    char                source[2048];
+    /*  As long as the expression, as in evaluate() (Bugs10 SIDE-23).  */
+    size_t              length = strlen(expression) + sizeof "doIt ";
+    char               *source = (char *) malloc(length);
+    int                 compiled;
 
-    fill_compile_context(&ctx);
-    snprintf(source, sizeof source, "doIt %s", expression);
-    memset(&res, 0, sizeof res);
     ++st_test_checks;
-    if (COMPILE_method(source, &ctx, &res) == 0) {
+    if (!source) {
         ++st_test_failures;
-        printf("  FAIL a %u-character doIt compiled; it should have been "
-               "refused with '%s'\n", (unsigned) strlen(source), wanted);
+        printf("  FAIL cannot allocate %lu bytes for a doIt\n",
+               (unsigned long) length);
+        return;
+    }
+    fill_compile_context(&ctx);
+    snprintf(source, length, "doIt %s", expression);
+    memset(&res, 0, sizeof res);
+    compiled = COMPILE_method(source, &ctx, &res) == 0;
+    free(source);
+    if (compiled) {
+        ++st_test_failures;
+        printf("  FAIL a %lu-character doIt compiled; it should have been "
+               "refused with '%s'\n", (unsigned long) (length - 1), wanted);
         return;
     }
     if (!strstr(res.error, wanted)) {
@@ -2069,7 +2094,15 @@ check_string(const char *expression, const char *want)
      *  a check that had passed for months would then have failed for
      *  ever with a want string no answer could equal.
      */
+    /*
+     *  And an answer longer than that is read whole (Bugs10 SIDE-23):
+     *  OM_string_of cuts at the buffer, and an answer cut there equals a
+     *  want of exactly its first 1023 characters, which says nothing about
+     *  the rest of it.
+     */
     char    text[1024];
+    char   *got = text;
+    size_t  room = sizeof text;
 
     ++st_test_checks;
     if (!OM_is_present(value)) {
@@ -2077,11 +2110,23 @@ check_string(const char *expression, const char *want)
         printf("  FAIL %s: no answer, want '%s'\n", expression, want);
         return;
     }
-    OM_string_of(value, text, sizeof text);
-    if (strcmp(text, want) != 0) {
-        ++st_test_failures;
-        printf("  FAIL %s: got '%s', want '%s'\n", expression, text, want);
+    if (OM_is_object(value) && OM_fetch_byte_length(value) >= sizeof text) {
+        room = (size_t) OM_fetch_byte_length(value) + 1;
+        got = (char *) malloc(room);
+        if (!got) {
+            ++st_test_failures;
+            printf("  FAIL %s: cannot allocate %lu bytes for its answer\n",
+                   expression, (unsigned long) room);
+            return;
+        }
     }
+    OM_string_of(value, got, room);
+    if (strcmp(got, want) != 0) {
+        ++st_test_failures;
+        printf("  FAIL %s: got '%s', want '%s'\n", expression, got, want);
+    }
+    if (got != text)
+        free(got);
 }
 
 static void
@@ -29365,6 +29410,65 @@ test_bugs10_medium(void)
 }
 
 /*
+ *  Bugs10 SIDE-23 onwards: what was found while fixing the eleventh
+ *  audit, in the harness and in the library.
+ */
+static void
+test_bugs10_side(void)
+{
+    /*
+     *  SIDE-23: evaluate() copied each check into 2048 bytes, and snprintf
+     *  cut what did not fit without a word, so a longer check compiled as
+     *  the fragment before the cut -- an error, or, cut at a statement's
+     *  end, a doIt that answers nil and tests less than it says.  No check
+     *  here was that long when it was found (the longest, measured from
+     *  the source and by a run that reported every one past the buffer,
+     *  was 1880 characters), so this one is: four hundred statements,
+     *  4828 characters, whose answer is the count of the ones that ran.
+     *  Before: got '', want '400' -- the cut fell at the end of the 169th
+     *  statement, and the fragment before it compiled, ran and answered
+     *  nil, which is the fault exactly.
+     *  The buffer is made to fit now, and st_test.h's snprintf fails any
+     *  other cut by name.  And check_string's answer, read into 1024
+     *  bytes, is read whole: the four hundred digits after it.
+     */
+    {
+        static const char   head[] = "| s | s := 0. ";
+        static const char   step[] = "s := s + 1. ";
+        static const char   tail[] = "^s printString";
+        char               *text = (char *) malloc(sizeof head
+                                                   + 400 * (sizeof step - 1)
+                                                   + sizeof tail);
+        char               *at = text;
+        int                 i;
+
+        if (!text) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL SIDE-23: cannot allocate the long check\n");
+        } else {
+            memcpy(at, head, sizeof head - 1);
+            at += sizeof head - 1;
+            for (i = 0; i < 400; ++i) {
+                memcpy(at, step, sizeof step - 1);
+                at += sizeof step - 1;
+            }
+            memcpy(at, tail, sizeof tail);
+            check_string(text, "400");
+            free(text);
+        }
+        {
+            char    want[1402];
+
+            memset(want, '7', 1400);
+            want[1400] = '!';
+            want[1401] = '\0';
+            check_string("(String new: 1400 withAll: $7) , '!'", want);
+        }
+    }
+}
+
+/*
  *  The eleventh audit's critical finding (.blake/Bugs10.md).
  */
 static void
@@ -29640,6 +29744,7 @@ main(void)
     test_bugs10_lib();
     test_bugs10_high();
     test_bugs10_medium();
+    test_bugs10_side();
     bugs9_cleanup();
     test_bugs7f_net();
     test_bugs7f_gui();
