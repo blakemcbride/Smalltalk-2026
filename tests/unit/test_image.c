@@ -5165,8 +5165,12 @@ test_browsing(void)
      *  3818439 -> 3821770 with Bugs10 SIDE-20: LibraryLocks' nine
      *  holding...: methods marked 196, so that the VM puts its own errors
      *  off to the end of their sections, and the comments that say why.
+     *
+     *  3821770 -> 3822988 with Bugs10 SIDE-22: ContextPart>>runUnwindBlock
+     *  not asking hasReturnedFromCurtailedReceiver of a frame that sends
+     *  it to itself, ensure:'s normal path, and the comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3821770);
+    check_integer("(SourceFiles at: 1) contents size", 3822988);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

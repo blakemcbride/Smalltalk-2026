@@ -10906,6 +10906,42 @@ bugs10_side31(void)
 }
 
 /*
+ *  Bugs10 SIDE-22: ContextPart>>runUnwindBlock asked every frame it ran
+ *  hasReturnedFromCurtailedReceiver, two compiledMethodAt:s, on ensure:'s
+ *  normal path too, and skips the question there now, so every ensure:
+ *  allocates less and SIDE-10's sweep above runs out of room in other
+ *  places: in its first trial at the activation of the timing process's
+ *  on:do:, outside its pass.  On the tree before SIDE-31 the timing
+ *  process ended there, an unhandled OutOfMemory ending a forked process
+ *  since SIDE-16, and the sweep stopped with every process blocked; it
+ *  carries on now, and this is the same hand-off on one worker, where the
+ *  timing process and the main process take turns on the one interpreter.
+ *  The probe hands the waiting timing process an OutOfMemory and then
+ *  waits on a 10 ms Delay.  Before SIDE-31: `(false true 0 )', the Delay
+ *  never due, the process ended and nobody waiting on TimingSemaphore.
+ */
+static void
+bugs10_side22(void)
+{
+    bugs7_probe("bugs10-side22.st",
+        "| ts tp d t |\n"
+        "ts := Delay classPool at: #TimingSemaphore.\n"
+        "tp := ts first.\n"
+        "tp signalException: OutOfMemory new.\n"
+        "t := Time millisecondClockValue.\n"
+        "[Time millisecondClockValue - t < 100] whileTrue: [Processor yield].\n"
+        "d := false.\n"
+        "[(Delay forMilliseconds: 10) wait. d := true] fork.\n"
+        "t := Time millisecondClockValue.\n"
+        "[d or: [Time millisecondClockValue - t > 2000]] "
+        "whileFalse: [Processor yield].\n"
+        "^{d. tp suspendedContext isNil. ts size}\n",
+        1, "==> (true false 1 )",
+        "Bugs10 SIDE-22 the timing process handed an OutOfMemory while it "
+        "waits goes on resuming Delays");
+}
+
+/*
  *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
  *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
  *  on top of the stack the error was raised on, before anything unwinds
@@ -12080,6 +12116,7 @@ main(void)
     bugs10_side31();
     bugs10_side27();
     bugs10_side20();
+    bugs10_side22();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

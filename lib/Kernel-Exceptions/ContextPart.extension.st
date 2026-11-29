@@ -260,7 +260,26 @@ ContextPart >> runUnwindBlock [
 	 workers (Bugs08 KERNB-1).  Pharo's ifCurtailed: keeps a flag the
 	 unwinder reads; the frame's own pc is that flag here (see
 	 hasReturnedFromCurtailedReceiver), so there is no window between
-	 the return and the setting of it."
+	 the return and the setting of it.
+
+	 That question is not asked of a frame that sends this to itself
+	 (Bugs10 SIDE-22).  ensure:'s normal path is `thisContext
+	 runUnwindBlock', so a frame that is this activation's sender as well
+	 as its receiver is an ensure: frame whose block has returned and that
+	 asks for its unwind block to run -- an ifCurtailed: frame never sends
+	 this -- and the answer could only be no.  Asked anyway, it cost
+	 hasReturnedFromCurtailedReceiver's two `compiledMethodAt:
+	 #ifCurtailed:', a method dictionary looked up through 1983's at:,
+	 at:ifAbsent: and findKey:ifAbsent: with their blocks, about 3.9 us
+	 each on one worker, against 0.45 us for `Array new: 1': 200,000
+	 `[i] ensure: [i]' took 1525 ms where `[i] ifCurtailed: [i]' took
+	 193, and every lock in the library leaves through ensure:'s normal
+	 path -- Semaphore>>critical: once, Mutex>>critical: twice (its own
+	 and release's), Monitor>>critical: three times, so a million `m
+	 critical: [i]' took 27 s.  Asked only on the other paths now -- an
+	 exception's unwinding, a non-local return, a terminate, each of
+	 which sends this from another frame -- where an ifCurtailed: frame
+	 can be what is being unwound."
 	| block |
 	block := self tempAt: 1.
 	block isNil ifTrue: [^nil].
@@ -269,7 +288,8 @@ ContextPart >> runUnwindBlock [
 	 read the block and both run it (Bugs6 KERNB-13).  The first
 	 temporary is slot 7 -- after a MethodContext's six named fields."
 	(self compareAndSwapSlot: 7 from: block to: nil) ifFalse: [^nil].
-	self hasReturnedFromCurtailedReceiver ifTrue: [^nil].
+	thisContext sender == self ifFalse: [
+		self hasReturnedFromCurtailedReceiver ifTrue: [^nil]].
 	^block value
 ]
 
