@@ -1559,8 +1559,12 @@
  *  unwind block of a connect, an accept or a listen whose hand-over of
  *  the handle was cut short, which closes the handle by its number when
  *  the Socket never held it.
+ *
+ *  3961 -> 3962 with Bugs10 SIDE-15: HttpServer>>passFailed:on:, the
+ *  line in the log for a pass of the accept loop that an Error other
+ *  than a failed accept's ended.
  */
-#define LIB_METHODS             3961
+#define LIB_METHODS             3962
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5003,8 +5007,12 @@ test_browsing(void)
      *  ServerSocket class>>listenOn:address:backlog:, accept and
      *  acceptTimeout: storing the handle inside an ifCurtailed: that
      *  sends it, and the comments that say why.
+     *
+     *  3769955 -> 3773489 with Bugs10 SIDE-15: HttpServer>>acceptOn:
+     *  protecting each pass as a whole and the loop around them,
+     *  passFailed:on: (new), and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3769955);
+    check_integer("(SourceFiles at: 1) contents size", 3773489);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28533,6 +28541,41 @@ test_bugs10_medium(void)
                      "(() true true )");
         ST_interp_set_max_call_depth(depth);
     }
+
+    /*
+     *  Bugs10 SIDE-15: HttpServer>>acceptOn: caught only NetError, and only
+     *  around the accept, so any other Error raised in a pass ended the
+     *  accept loop with the listener open and running true: the kernel's
+     *  backlog took every later connection and nothing read one.  An
+     *  OutOfMemory in serve: is the case that happens (test_serve_faults'
+     *  bugs10_side15); here an Error that serve: raises for one connection
+     *  -- a maxConnections that is not a number, put back after it --
+     *  stands for it, and the next connection must be answered.  Before:
+     *  `(TimedOut true )'.  A pass is protected as a whole now, and its
+     *  Error is one connection lost and a line in the log.
+     */
+    check_string("| srv c r crlf in |"
+                 " crlf := String with: (Character value: 13)"
+                 "  with: (Character value: 10)."
+                 " srv := HttpServer new port: 0; bindAddress: '127.0.0.1';"
+                 "  name: 'bugs10-side15'; yourself."
+                 " srv at: '/x' put: [:req | HttpResponse text: 'ok']."
+                 " srv start."
+                 " srv instVarAt: 12 put: nil."
+                 " c := Socket connectTo: '127.0.0.1' port: srv port."
+                 " (Delay forMilliseconds: 100) wait."
+                 " c close."
+                 " srv maxConnections: 100."
+                 " c := Socket connectTo: '127.0.0.1' port: srv port."
+                 " r := [c send: 'GET /x HTTP/1.1', crlf, 'Host: t', crlf,"
+                 "   'Connection: close', crlf, crlf."
+                 "  in := SocketStream on: c. in readTimeout: 2000. in nextLine]"
+                 "  on: Error do: [:e | e class name asSymbol]."
+                 " c close."
+                 " r := {r. srv isRunning}."
+                 " srv stop."
+                 " ^r printString",
+                 "('HTTP/1.1 200 OK' true )");
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

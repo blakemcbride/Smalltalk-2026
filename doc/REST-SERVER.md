@@ -448,6 +448,20 @@ a temporary declared in its body is one variable for every iteration — the
 gate on the socket layer found a forked process reading the socket the next
 iteration accepted.
 
+**An error in the accept loop loses one connection, never the server**
+(Bugs10 SIDE-15). The loop ends only when its listener is closed — a stop —
+or is not the server's any more. A failed accept, and any other `Error`
+raised in accepting a connection or handing it to its process — an
+`OutOfMemory` beside requests that have filled the object table, most of
+all — is that connection lost: its socket is closed and its place in the
+count given back, a line goes to the log (`accept failed: ...` or
+`accept loop: <class>: <text>`), and the loop goes round again after a
+back-off that doubles from 10 ms to a second and is forgotten once a
+connection is served. It caught only the accept's `NetError`, and an
+`OutOfMemory` in handing a connection over ended the loop with the listener
+still open: the server said it was running, the kernel's backlog took every
+connection after it, and nothing ever read one.
+
 ### Another port is another origin
 
 Kiss's development layout serves the front end from its own static server on

@@ -46,7 +46,9 @@ and sessions (Bugs07 NET-13).  The server knows its open connections for
 this, and a connection's change from idle to busy is made under the same
 lock stop looks at them under: see requestBegun:.  A NetError from an accept whose
 listener is still open is NOT the end -- it is one connection lost, logged,
-and the loop goes round again after a back-off.  See acceptOn:.
+and the loop goes round again after a back-off -- and nor is any other Error
+raised in accepting a connection or handing it to its process, an
+OutOfMemory among them (Bugs10 SIDE-15).  See acceptOn:.
 
 A request is IN FLIGHT from its first byte until its connection either goes
 back to waiting for the next one or closes, and the server counts them:
@@ -393,6 +395,38 @@ HttpServer >> acceptOn: aListener [
 	 how stop stops it: close wakes this process, and acceptFailed: sees
 	 the closed listener and lets the loop end.
 
+	 NOR IS ANY OTHER ERROR IN A PASS (Bugs10 SIDE-15).  Only NetError was
+	 caught, and only around the accept, so any other Error raised in a
+	 pass ended the loop the same way, the listener open and running true
+	 -- isRunning said yes, the kernel's backlog took every connection, and
+	 nothing ever read one.  The VM raises OutOfMemory and RecursionDepth-
+	 Exceeded at any send, and a pass makes a Socket and its Semaphores in
+	 accept, and in serve: an HttpConnection, a process and the blocks they
+	 run: an OutOfMemory told there, beside requests that had filled the
+	 table, was a server that never answered again.  A pass is now
+	 protected as a whole, and an Error raised in it is what a failed accept
+	 is: one connection lost -- serve: has closed its socket and given its
+	 place back on the way out (Bugs10 SIDE-8), and an accepted connection
+	 its Socket did not get was closed by accept (Bugs10 SIDE-14) -- a
+	 line in the log and the back-off, at the top of the next pass, inside
+	 its protection, so that an error in the logging or the wait is one
+	 more of the same; the wait comes before the line, so that a line
+	 that cannot be written -- every time, as a name that is not a String
+	 makes it -- is a pass a second and not a worker spinning.  The loop's
+	 own send is covered too: an error raised at the protection of a pass
+	 -- the activation of on:do:, the one send this frame makes for a
+	 pass, its blocks being made once, before the loop -- is caught by the
+	 handler around the whole loop, which pauses ten milliseconds, so that
+	 a failure that recurs is not a worker spinning, and runs the loop
+	 again, the failure to be logged first.  What is not covered is what
+	 this frame makes before that handler is in place, a Delay and four
+	 blocks: the accept process's first allocations, made as the server
+	 starts, where an error is the process's and ends it as it begins.
+	 The loop still ends only as it always did: a listener gone, or a
+	 server stopped or started again.  What is lost is what HttpConnection
+	 loses to such an error, which is also a line in the log (`connection:
+	 ...'): the connection, never the server.
+
 	 THE BACK-OFF is what makes retrying safe.  An accept that fails
 	 because there is no room for another socket fails again at once, so a
 	 bare retry would be a worker spinning at 100% writing a log line per
@@ -400,7 +434,10 @@ HttpServer >> acceptOn: aListener [
 	 from 10 ms to a second and is forgotten the moment an accept
 	 succeeds, so a server whose table has filled starts serving again
 	 within a second of a connection closing and costs nothing while it
-	 waits.
+	 waits.  A pass that fails backs off the same way and is forgotten
+	 when a connection has been served, so that a table full of other
+	 requests' objects has time to empty and an error that every
+	 connection meets is a line a second, not a line a connection.
 
 	 The socket still reaches its process as serve:'s ARGUMENT and not as
 	 this loop's temporary -- see the class comment; whileTrue: is inlined,
@@ -417,20 +454,47 @@ HttpServer >> acceptOn: aListener [
 	 Socket's class comment rules out.  Bound to its own, it sees its
 	 listener gone and ends, and the server's running is left to whoever
 	 owns the listener now."
-	| backoff socket |
+	| backoff socket failure pass caught pause |
 	backoff := 0.
-	[running and: [listener == aListener]] whileTrue: [
-		socket := [aListener accept]
-			on: NetError
-			do: [:e | self acceptFailed: e on: aListener. nil].
-		socket isNil
-			ifTrue: [
-				(running and: [listener == aListener]) ifTrue: [
-					backoff := backoff = 0 ifTrue: [10] ifFalse: [(backoff * 2) min: 1000].
-					(Delay forMilliseconds: backoff) wait]]
-			ifFalse: [
-				backoff := 0.
-				self serve: socket]]
+	failure := nil.
+	pause := Delay forMilliseconds: 10.
+	pass := [
+		failure isNil ifFalse: [ | lost |
+			lost := failure.
+			failure := nil.
+			backoff := backoff = 0 ifTrue: [10] ifFalse: [(backoff * 2) min: 1000].
+			(running and: [listener == aListener]) ifTrue: [
+				(Delay forMilliseconds: backoff) wait].
+			self passFailed: lost on: aListener].
+		(running and: [listener == aListener]) ifTrue: [
+			socket := [aListener accept]
+				on: NetError
+				do: [:e | self acceptFailed: e on: aListener. nil].
+			socket isNil
+				ifTrue: [
+					(running and: [listener == aListener]) ifTrue: [
+						backoff := backoff = 0 ifTrue: [10] ifFalse: [(backoff * 2) min: 1000].
+						(Delay forMilliseconds: backoff) wait]]
+				ifFalse: [
+					self serve: socket.
+					backoff := 0]].
+		nil].
+	caught := [:e | e].
+	[[running and: [listener == aListener]] whileTrue: [
+		failure := pass on: Error do: caught]]
+		on: Error
+		do: [:e | failure := e. pause wait. e retry]
+]
+
+{ #category : 'private' }
+HttpServer >> passFailed: anError on: aListener [
+	"A pass of the loop accepting on aListener that an Error other than a
+	 failed accept's ended: one connection lost, worth a line in the log
+	 while the server is still this listener's (Bugs10 SIDE-15).  See
+	 acceptOn:."
+	(running and: [listener == aListener]) ifFalse: [^self].
+	self log: 'accept loop: ', anError class name, ': ',
+		(anError messageText ifNil: ['no reason given'])
 ]
 
 { #category : 'private' }
