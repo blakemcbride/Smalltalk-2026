@@ -161,25 +161,37 @@ st_test_pid(void)
  *  is kept in a table here, one entry per name, so that the address
  *  sanitizer sees it reachable rather than leaked -- a bare malloc that
  *  was never freed failed every ASAN run of the suites that use this.
+ *  The table keeps its own copy of each name: test_serve_faults' table
+ *  of the same shape kept the caller's pointer, and the first caller to
+ *  format a name on its stack left entries whose names became whatever
+ *  that stack held next (Bugs10 SIDE-46).  Every caller here passes
+ *  static storage, but nothing would say so the day one did not.
  */
 ST_TEST_UNUSED static const char *
 st_test_path(const char *name)
 {
-    static struct { const char *name; char *path; } made[64];
+    static struct { char *name; char *path; } made[64];
     size_t  i;
     size_t  n;
+    size_t  len = strlen(name);
 
     for (i = 0; i < sizeof made / sizeof made[0] && made[i].name; ++i)
         if (strcmp(made[i].name, name) == 0)
             return made[i].path;
     if (i == sizeof made / sizeof made[0])
         return name;
-    n = strlen(st_test_dir()) + strlen(name) + 32;
+    n = strlen(st_test_dir()) + len + 32;
     made[i].path = (char *) malloc(n);
-    if (!made[i].path)
+    made[i].name = (char *) malloc(len + 1);
+    if (!made[i].path || !made[i].name) {
+        free(made[i].path);
+        free(made[i].name);
+        made[i].path = NULL;
+        made[i].name = NULL;
         return name;
+    }
     snprintf(made[i].path, n, "%s/%ld-%s", st_test_dir(), st_test_pid(), name);
-    made[i].name = name;
+    memcpy(made[i].name, name, len + 1);
     return made[i].path;
 }
 

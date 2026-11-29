@@ -124,19 +124,49 @@ static const char *st2026;
  *  its batch were written into the tree's root and left there.  So a
  *  name with no room is now a failure that says so, rather than a
  *  passing run that leaves files behind for the next table to find.
+ *
+ *  The table keeps a copy of each name, not the caller's pointer.  Every
+ *  caller passed a literal until bugs10_oracle_probe, which formats its
+ *  two names into buffers on its own stack: the entries it made pointed
+ *  into a frame that was gone once it returned, and the next oracle
+ *  probe, called from the same depth, formatted its names into the same
+ *  bytes -- so bugs10-om6 found `bugs10-om6.st' already in the table,
+ *  under om5's entry, and was handed om5's paths, and om7 after it the
+ *  same; and any call after that compared names against whatever the
+ *  stack held there next (Bugs10 SIDE-46).  A name found in the table is
+ *  also held to the path it was made with, so that an entry whose name
+ *  has changed under it is a failure that says so, not a check quietly
+ *  run under another check's files.
+ *
+ *  And 512, not 256: om6's and om7's four names had been riding on om5's
+ *  two entries, and with each probe under its own the run needed four
+ *  more than the table held -- SIDE-22's probe, KERNB-2's and COMP-24's
+ *  image and batch went into the tree's root.
  */
-static struct { const char *name; char *path; } fixtures_made[256];
+static struct { char *name; char *path; } fixtures_made[512];
 
 static const char *
 fixture(const char *name)
 {
     size_t  i;
     size_t  n;
+    size_t  len = strlen(name);
 
     for (i = 0; i < sizeof fixtures_made / sizeof fixtures_made[0]
                 && fixtures_made[i].name; ++i)
-        if (strcmp(fixtures_made[i].name, name) == 0)
-            return fixtures_made[i].path;
+        if (strcmp(fixtures_made[i].name, name) == 0) {
+            const char *path = fixtures_made[i].path;
+            size_t      plen = strlen(path);
+
+            if (plen <= len || path[plen - len - 1] != '-'
+                    || strcmp(path + plen - len, name) != 0) {
+                ++st_test_checks;
+                ++st_test_failures;
+                printf("  FAIL Bugs10 SIDE-46 fixture %s was found under"
+                       " the entry made for %s\n", name, path);
+            }
+            return path;
+        }
     if (i == sizeof fixtures_made / sizeof fixtures_made[0]) {
         ++st_test_checks;
         ++st_test_failures;
@@ -145,13 +175,19 @@ fixture(const char *name)
                name);
         return name;
     }
-    n = strlen(st_test_dir()) + strlen(name) + 32;
+    n = strlen(st_test_dir()) + len + 32;
     fixtures_made[i].path = (char *) malloc(n);
-    if (!fixtures_made[i].path)
+    fixtures_made[i].name = (char *) malloc(len + 1);
+    if (!fixtures_made[i].path || !fixtures_made[i].name) {
+        free(fixtures_made[i].path);
+        free(fixtures_made[i].name);
+        fixtures_made[i].path = NULL;
+        fixtures_made[i].name = NULL;
         return name;
+    }
     snprintf(fixtures_made[i].path, n, "%s/%ld-%s", st_test_dir(),
              st_test_pid(), name);
-    fixtures_made[i].name = name;
+    memcpy(fixtures_made[i].name, name, len + 1);
     return fixtures_made[i].path;
 }
 
