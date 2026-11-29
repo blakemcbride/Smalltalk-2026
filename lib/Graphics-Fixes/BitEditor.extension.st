@@ -1,7 +1,8 @@
 "
 BitEditor class>>locateMagnifiedView:scale:, which lets go of the click
 that places the editor before the editor starts, and places it where that
-click went down (Bugs10 SIDE-50).
+click went down (Bugs10 SIDE-50), and which refuses with a sentence where
+there is no desktop to click with (Bugs10 SIDE-53).
 "
 Extension { #name : 'BitEditor' }
 
@@ -37,12 +38,26 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	 gridded as the loop's reads are, by `scaleFactor asPoint': the loop
 	 never runs when red is down already, so a SmallInteger scale, which
 	 the loop's own `grid: scaleFactor' would not take, has been answered
-	 here all along, and test_image's Bugs08 GUI-15 check asks with 4."
+	 here all along, and test_image's Bugs08 GUI-15 check asks with 4.
+
+	 The first line and the yield in the first loop are Rectangle class>>
+	 originFromUser:grid:'s (Bugs10 SIDE-53).  That loop waits on `Sensor
+	 redButtonPressed' with no other way out, so headless -- an -eval or a
+	 -serve request of `aForm bitEdit', which comes here through
+	 openOnForm: -- it spun until it ran out of bytecodes or the process
+	 was killed, holding a core; and 1983's never yields, which holds one
+	 where there is a screen too.  It raises an Error with a sentence where
+	 no desktop could press the button, as Rectangle class>>fromUser: and
+	 Sensor waitButton do, and yields while it waits."
 
 	| tempExtent tempRect place |
+	self canOpenUserInterface ifFalse: [
+		^Error new signal:
+			'no display: a BitEditor would wait forever for a place nobody can click'].
 	tempExtent := aForm extent * scaleFactor + (0 @ 50).
 	tempRect := Sensor cursorPoint extent: tempExtent.
 	[Sensor redButtonPressed] whileFalse: [
+		Processor yield.
 		Display reverse: tempRect.
 		Display reverse: tempRect.
 		tempRect := (Sensor cursorPoint grid: scaleFactor) extent: tempExtent].

@@ -5265,8 +5265,13 @@ test_browsing(void)
      *  3840379 -> 3840779 with Bugs10 SIDE-54: waitButton and waitNoButton
      *  noting the last edge as they begin and answering an edge's place
      *  only for a later one, and their comments.
+     *
+     *  3840779 -> 3842531 with Bugs10 SIDE-53: Rectangle class>>
+     *  originFromUser:grid: and BitEditor class>>locateMagnifiedView:scale:
+     *  refusing where no desktop could press the button and yielding while
+     *  they wait, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3840779);
+    check_integer("(SourceFiles at: 1) contents size", 3842531);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -18717,11 +18722,22 @@ test_bugs8l_6a(void)
      *  The process is forked only once red is seen, because the loop that
      *  waits for the press is 1983's and never yields.  Before: the
      *  rectangle at once, in the first check.
+     *
+     *  The method refuses where no desktop could press a button (Bugs10
+     *  SIDE-53: headless, its wait for the press spun for good), and this
+     *  image runs no desktop, so for the length of the check
+     *  ScheduledControllers is given an activeControllerProcess, which is
+     *  what Object>>canOpenUserInterface asks for: a process that never
+     *  runs, so that nothing takes it for the one it is in, and nil again
+     *  in the clean-up.
      */
     GFX_inject_mouse(100, 100);
     GFX_inject_button(130, 1);
-    check_string("Processor yield. Smalltalk at: #Bugs8lBitEd put: nil. "
+    check_string("| i | Processor yield. Smalltalk at: #Bugs8lBitEd put: nil. "
                  "Sensor redButtonPressed ifFalse: [^'red is not down']. "
+                 "i := ControlManager allInstVarNames indexOf: 'activeControllerProcess'. "
+                 "(ScheduledControllers instVarAt: i) isNil ifFalse: [^'a desktop is running']. "
+                 "ScheduledControllers instVarAt: i put: [] newProcess. "
                  "Smalltalk at: #Bugs8lBitEdProcess put: [Smalltalk at: #Bugs8lBitEd put: "
                  "  (BitEditor locateMagnifiedView: (Form extent: 4@4) scale: 4)] fork. "
                  "Processor yield. Processor yield. "
@@ -18732,6 +18748,8 @@ test_bugs8l_6a(void)
                  "^(Smalltalk at: #Bugs8lBitEd) printString",
                  "100@100 corner: 116@166");
     evaluate("(Smalltalk at: #Bugs8lBitEdProcess ifAbsent: [nil]) ifNotNil: [:p | p terminate]. "
+             "ScheduledControllers instVarAt: (ControlManager allInstVarNames "
+             "  indexOf: 'activeControllerProcess') put: nil. "
              "Smalltalk removeKey: #Bugs8lBitEd ifAbsent: [nil]; "
              "  removeKey: #Bugs8lBitEdProcess ifAbsent: [nil]. ^1");
 
@@ -30249,6 +30267,31 @@ test_bugs10_side(void)
         if (made)
             bugs_run_dir_give_up(dir, failed);
     }
+
+    /*
+     *  SIDE-53: Rectangle class>>originFromUser:grid: waited on `Sensor
+     *  redButtonPressed' with no guard and no yield, so with no desktop
+     *  to press the button it spun until stopped, holding a core: an
+     *  -eval ran out its 200,000,000 bytecodes there.  originFromUser: is
+     *  the same with a grid of 1@1, and BitEditor class>>
+     *  locateMagnifiedView:scale:, where `aForm bitEdit' goes through
+     *  openOnForm:, waits in a copy of the same loop.  Each raises an
+     *  Error with a sentence now, as fromUser: and waitButton do (the
+     *  checks of the interactive primitives, headless, above).  Before:
+     *  each of the four ran out the doIt's bytecodes.
+     */
+    check_string("^[Rectangle originFromUser: 10@10 grid: 1@1. 'waited']"
+                 " on: Error do: [:e | e messageText]",
+                 "no display: originFromUser would wait forever for a place"
+                 " nobody can click");
+    check_string("^[Rectangle originFromUser: 10@10. 'waited']"
+                 " on: Error do: [:e | 'signalled']", "signalled");
+    check_string("^[BitEditor locateMagnifiedView: (Form extent: 4@4)"
+                 " scale: 8@8. 'waited'] on: Error do: [:e | e messageText]",
+                 "no display: a BitEditor would wait forever for a place"
+                 " nobody can click");
+    check_string("^[(Form extent: 4@4) bitEdit. 'waited']"
+                 " on: Error do: [:e | 'signalled']", "signalled");
 
 #ifdef ST_HAVE_SDL3
     /*

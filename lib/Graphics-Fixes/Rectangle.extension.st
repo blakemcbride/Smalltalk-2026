@@ -18,7 +18,8 @@ this package is the other half of the repair.
 Rectangle class>>fromUser: is also here, for an unrelated reason: it waits
 for a mouse button, and headless there is nobody to press one.  Its own
 comment carries that story, and InputSensor>>waitButton in this package
-carries the rule the two of them follow.
+carries the rule the two of them follow.  originFromUser:grid: waits the
+same way and follows the same rule (Bugs10 SIDE-53).
 
 fromUser:, fromUserAspectRatio: and originFromUser:grid: are here for a
 third: each puts a corner where a button went down or came up, and 1983's
@@ -141,12 +142,29 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 
 	 1983's, with one statement after the loop: the origin is put at the
 	 place where the button went down, not where the pointer was when the
-	 loop last read it (Bugs10 SIDE-50; the comment above)."
+	 loop last read it (Bugs10 SIDE-50; the comment above).
+
+	 And with the first line and the yield, for fromUser:'s reason (Bugs10
+	 SIDE-53).  The loop waits on `Sensor redButtonPressed' and has no
+	 other way out, and headless that is a button nothing can press: an
+	 -eval of `Rectangle originFromUser: 10@10 grid: 1@1' -- or of
+	 originFromUser:, which is this with a grid of 1@1 -- ran out its
+	 200,000,000 bytecodes in the loop, and under -serve it would hold its
+	 worker until the process was killed.  fromUser: had been given the
+	 guard in Bugs4 and this, the same wait written a third way, had not;
+	 it raises the same kind of Error now, with a sentence that says why.
+	 1983's loop also never yields, which with native workers is a core
+	 held at full speed for as long as the person takes to click even
+	 where there is a screen; it yields as fromUser:'s loops do."
 
 	| tempRect place |
+	self canOpenUserInterface ifFalse: [
+		^Error new signal:
+			'no display: originFromUser would wait forever for a place nobody can click'].
 	tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
 	[Sensor redButtonPressed] whileFalse:
-		[Display reverse: tempRect.
+		[Processor yield.
+		Display reverse: tempRect.
 		Display reverse: tempRect.
 		tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint].
 	place := Sensor buttonEdgePoint.
