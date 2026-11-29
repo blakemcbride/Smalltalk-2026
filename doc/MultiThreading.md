@@ -177,6 +177,11 @@ limit with it, for as long as that lives; a snapshot taken then is loaded into
 exactly the state it was written in, by the same VM with the same settings
 (Bugs08 OM-2). Only an image written under a larger ceiling than the
 reservation can hold is refused, and the message names `ST_MAX_OBJECTS`.
+The free entries between the ceiling and that limit are on a chain of their
+own, which only a process holding a lift draws from: given back to every
+process, they were room past the ceiling for whichever process came next, and
+a loop told once a turn had its room grow by what each handler before it had
+made (Bugs10 SIDE-38).
 
 A segmented table — a fixed directory of fixed-size chunks, so growth adds a
 chunk and never moves an existing one — would not move either, but it is a

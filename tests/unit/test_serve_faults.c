@@ -10555,6 +10555,66 @@ bugs10_side12(void)
 }
 
 /*
+ *  Bugs10 SIDE-38: the room past the ceiling went to everyone.  A lift is
+ *  made from the top of what is in use, a handler runs on fresh entries
+ *  above the ceiling, and what it made, freed as it returned, went back
+ *  to the chain every process draws from; whatever the handler kept held
+ *  the limit up there, so the next lift was made from it and the next
+ *  handler's entries were added to the rest.  A process near the ceiling
+ *  used them all before it was refused and told: its room was the
+ *  ceiling plus what every handler before it had made.  SIDE-12's slide
+ *  failed on it in one image layout of two, the room growing by some
+ *  fifty a trial until its Array overflowed.  Here the handler makes
+ *  three thousand Arrays and keeps one, so that the growth, if any, is
+ *  three thousand a round whatever the layout: eight rounds of a loop
+ *  that keeps an Array a turn until it is told, the table filled to
+ *  within 600 entries of where a first run was told, two collections
+ *  between rounds.  The rooms must not grow.  Before: `(false (599 2893
+ *  5098 8161 11036 13544 16688 19171 ) )'.
+ */
+static void
+bugs10_side38(void)
+{
+    static char out[1048576];   /*  the collector's log of the rounds  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side38.st",
+        "| keep extra n0 counts tops |\n"
+        "keep := Array new: 1100000. n0 := 0.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "counts := Array new: 8. tops := Array new: 8.\n"
+        "1 to: 8 do: [:round | | i |\n"
+        "  extra := Array new: 40000. i := 0.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [[extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | | made |\n"
+        "      made := Array new: 3000.\n"
+        "      1 to: 3000 do: [:k | made at: k put: (Array new: 1)].\n"
+        "      tops at: round put: (Array new: 1).\n"
+        "      e return: nil].\n"
+        "  counts at: round put: i.\n"
+        "  extra := nil.\n"
+        "  Smalltalk garbageCollect. Smalltalk garbageCollect].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{(counts at: 8) - (counts at: 2) < 1000. counts}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-38: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (true (",
+           "Bugs10 SIDE-38 the room a process near the ceiling is given "
+           "does not grow by what handlers made past it");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-38 the pool carried on");
+}
+
+/*
  *  Bugs10 SIDE-16: a forked process told OutOfMemory, with no handler and
  *  no unwind block, went on from the failed send with nil for its answer
  *  -- the rule for an unhandled Error in a fork that tore nothing down --
@@ -12197,6 +12257,7 @@ main(void)
     bugs10_side8_pool();
     bugs10_side8_serve();
     bugs10_side12();
+    bugs10_side38();
     bugs10_side16();
     bugs10_side17();
     bugs10_side13();

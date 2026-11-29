@@ -131,6 +131,63 @@ static uint32_t     free_head;          /*  index chain through class_oop  */
 static void         rebuild_free_chain(uint32_t limit);
 
 /*
+ *  The free entries at or past the ceiling, on a chain of their own that
+ *  only a process holding a lift draws from (Bugs10 SIDE-38).
+ *
+ *  A lift is made from the top of what is in use, so a process told
+ *  OutOfMemory runs its handler on fresh indices above the ceiling, and
+ *  what the handler made is freed as it returns -- into the worker's
+ *  magazine, onto the one chain at the next collection -- and from there
+ *  every process took them.  The ceiling held only for fresh indices
+ *  (table_alloc_locked) and was asked about what is alive only once a
+ *  process had run its chain dry and collected, so a process near the
+ *  ceiling that was not told used every entry the last handler had left
+ *  above it before it was refused, and was told with what is alive past
+ *  the ceiling by as many: its room was the ceiling plus whatever the
+ *  handlers before it had made.  And whatever a handler kept, or its
+ *  process made before the collection that let its lift go, held the
+ *  limit up there, the next lift was made from that limit, and its
+ *  handler's entries were added to the rest: SIDE-12's slide, a loop
+ *  told once a trial and keeping an Array a trial, was told after 390,
+ *  438, 481 ... 4,381 allocations where it is told after the 600 the
+ *  table has left, what is alive at each telling rising past the
+ *  ceiling of 1,048,576 by some fifty a trial (1,049,001, 1,049,054 ...)
+ *  and the limit with it, until the 4,000-slot Array it filled overflowed
+ *  -- in one image layout of two, by which collections the byte bound
+ *  happened to make between the handler and the trial's next Array.  A
+ *  server told once a request would have had its ceiling climb a
+ *  handler's worth at a time until the sixteen lifts' room was spent.
+ *
+ *  So the room past the ceiling is the holders' however it comes back:
+ *  an entry at or past it is released to this chain and not to a
+ *  magazine, the sweep and a rebuild put it here, and table_alloc_locked
+ *  hands it out only to a process reserve_held_here says holds a lift,
+ *  after the chain below the ceiling and before a fresh index.  A
+ *  process that holds none has the entries below the ceiling and nothing
+ *  else, as a fresh index past it was already refused it.
+ *  `ceiling_index' is the ceiling the reserve is lifted from, which does
+ *  not move once OM_init has set it: st_om_table_max leaves it only
+ *  while a lift is held and comes back to it when the reserve is
+ *  re-armed.
+ */
+static uint32_t     lifted_head;        /*  free entries past the ceiling  */
+static uint32_t     ceiling_index;      /*  what the reserve is lifted from  */
+
+/*  Onto the chain its index belongs on.  Under the table lock, or where
+ *  nothing else is touching the table.  */
+static void
+chain_push(uint32_t index, om_header *head)
+{
+    if (index >= ceiling_index) {
+        head->class_oop = lifted_head;
+        lifted_head     = index;
+    } else {
+        head->class_oop = free_head;
+        free_head       = index;
+    }
+}
+
+/*
  *  When to collect.
  *
  *  Collection used to happen only when the table was completely full, so a
@@ -569,8 +626,7 @@ magazines_drain(void)
                  */
                 shrink_free_body(magazines[i].idx[j]);
                 f = OM_table_get(magazines[i].idx[j]);
-                f->class_oop = free_head;
-                free_head    = magazines[i].idx[j];
+                chain_push(magazines[i].idx[j], f);
             }
         }
         magazines[i].n           = 0;
@@ -930,6 +986,8 @@ OM_init(void)
     }
     ST_store_seq(&st_om_table_limit, 1);
     free_head         = FREE_END;
+    lifted_head       = FREE_END;
+    ceiling_index     = st_om_table_max;
     gc_threshold      = GC_THRESHOLD_FLOOR;
     ST_store_relaxed(&bytes_grown, 0);
     ST_store_relaxed(&gc_bytes_threshold, GC_BYTES_FLOOR);
@@ -964,6 +1022,7 @@ OM_shutdown(void)
     reserve_reset();
     ST_store_seq(&st_om_table_limit, 0);
     free_head         = FREE_END;
+    lifted_head       = FREE_END;
     memset(magazines, 0, sizeof magazines);
     live_objects      = 0;
     live_bytes        = 0;
@@ -1086,7 +1145,8 @@ grow_tables_to(uint32_t entries)
  *  OM-2).  The writer's table could never reach past the reservation,
  *  the ceiling and every lift above it, so up to there the loaded image
  *  is in exactly the state the writer was in: the free entries below the
- *  limit handed out as ever, a fresh one past the ceiling refused, and
+ *  ceiling handed out as ever, those past it kept for a process holding a
+ *  lift (Bugs10 SIDE-38; see lifted_head), a fresh one past it refused, and
  *  the next process out of room lifted from the limit
  *  (OM_release_table_reserve).  Past the reservation the file was written
  *  under a larger ceiling, and the loader says so.  Before any worker.
@@ -2199,7 +2259,7 @@ reserve_prune(void)
  *  Once a collection finds a whole reserve's worth of room under the
  *  ceiling -- what is alive at least OM_TABLE_RESERVE short of it -- the
  *  table is not full: a holder still in its handler has the free entries
- *  below the limit like everyone else, and is told again, with a lift of
+ *  below the ceiling like everyone else, and is told again, with a lift of
  *  its own, only if the table fills again.  Not merely `under the
  *  ceiling', which is where the first runaway is told -- one entry short,
  *  the table holding every index up to it but one -- so that the
@@ -2256,11 +2316,15 @@ reserve_prune(void)
  *  asking for nothing above the ceiling (Bugs5 OM-8's second fact) kept a
  *  server whose runaway was followed by one cached String lifted for the
  *  rest of its life (Bugs07 OM-2).  Re-armed with the limit still above
- *  the ceiling, the table hands out the free entries below the limit as
- *  ever and refuses a fresh one, and the next process out of room is
- *  lifted from the limit (OM_release_table_reserve), so its reserve is
- *  whole.  Bugs5 OM-8's first fact still holds: the test is what is
- *  alive, not where.
+ *  the ceiling, the table hands out the free entries below the ceiling as
+ *  ever, keeps those between it and the limit for the next holder, and
+ *  refuses a fresh one, and the next process out of room is lifted from
+ *  the limit (OM_release_table_reserve), so its reserve is whole.  Bugs5
+ *  OM-8's first fact still holds for the re-arming: the test is what is
+ *  alive, not where.  Where an entry is decides only who may have it:
+ *  the entries past the ceiling went to everyone, and a process near it
+ *  had every handler's leavings as room of its own (Bugs10 SIDE-38; see
+ *  lifted_head).
  */
 void
 OM_rearm_table_reserve(void)
@@ -2323,6 +2387,18 @@ table_alloc_locked(void)
         index = free_head;
         /*  The free chain threads through the unused class field.  */
         free_head = (uint32_t) OM_table_get(index)->class_oop;
+        free(OM_table_get(index));
+        OM_table_set(index, NULL);
+        return index;
+    }
+    /*
+     *  The room past the ceiling that has come back, before a fresh index,
+     *  and only to a process holding a lift (Bugs10 SIDE-38; see
+     *  lifted_head).
+     */
+    if (lifted_head != FREE_END && reserve_held_here()) {
+        index = lifted_head;
+        lifted_head = (uint32_t) OM_table_get(index)->class_oop;
         free(OM_table_get(index));
         OM_table_set(index, NULL);
         return index;
@@ -3064,6 +3140,14 @@ release_one(st_oop p)
         om_magazine  *mag = magazine_of();
         uint64_t      freed_bytes;
 
+        /*
+         *  Not an entry past the ceiling: a magazine's entries go to
+         *  whatever process allocates next on this worker, and that room
+         *  is the holders' (Bugs10 SIDE-38; see lifted_head).  The locked
+         *  release below puts it on their chain.
+         */
+        if (index >= ceiling_index)
+            mag = NULL;
         if (mag) {
             if (mag->n >= MAGAZINE_MAX) {
                 uint32_t    i;
@@ -3075,8 +3159,7 @@ release_one(st_oop p)
                     /*  Handed back without its body (Bugs6 OM-4).  */
                     shrink_free_body(mag->idx[i]);
                     f = OM_table_get(mag->idx[i]);
-                    f->class_oop = free_head;
-                    free_head    = mag->idx[i];
+                    chain_push(mag->idx[i], f);
                 }
                 ST_mutex_unlock(&table_lock);
                 memmove(mag->idx, mag->idx + MAGAZINE_REFILL,
@@ -3138,9 +3221,8 @@ release_one(st_oop p)
     head->size      = 0;
     ST_store_relaxed(&st_om_refcounts[index], 0);
     ST_store_relaxed(&st_om_rises[index], 0);
-    head->class_oop = free_head;
     OM_table_set(index, head);
-    free_head = index;
+    chain_push(index, head);
     ST_mutex_unlock(&table_lock);
 }
 
@@ -4799,9 +4881,8 @@ collect_at_safepoint(void *unused)
             head->size      = 0;
             ST_store_relaxed(&st_om_refcounts[index], 0);
             ST_store_relaxed(&st_om_rises[index], 0);
-            head->class_oop = free_head;
             OM_table_set(index, head);
-            free_head = index;
+            chain_push(index, head);
             ++reclaimed;
         }
         (void) p;
@@ -4940,14 +5021,13 @@ rebuild_free_chain(uint32_t limit)
 {
     uint32_t    i;
 
-    free_head = FREE_END;
+    free_head   = FREE_END;
+    lifted_head = FREE_END;
     for (i = limit; i-- > 1; ) {
         om_header  *head = OM_table_get(i);
 
-        if (head && (head->flags & ST_FMT_FREE)) {
-            head->class_oop = free_head;
-            free_head = i;
-        }
+        if (head && (head->flags & ST_FMT_FREE))
+            chain_push(i, head);
     }
 }
 
