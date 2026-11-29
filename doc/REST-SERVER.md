@@ -253,9 +253,13 @@ The pool is a `SharedQueue` of open `DbConnection`s, which bounds the
 requests inside the database at once to the pool's size; `lib/Database` asks
 that a connection belong to one process at a time, and that is what the
 queue enforces. A connection that is no longer alive (`DbConnection>>isAlive`)
-when a request hands it back is closed and replaced; when the replacement
-cannot be opened, the pool keeps a place for it that the next `acquire`
-fills, so the pool never shrinks; and an `acquire` that has waited
+when a request hands it back is closed, and the pool keeps a place for it
+that the next `acquire` to draw it opens a connection for, or gives back
+when the database is down, so the pool never shrinks; the hand-back is made
+whole inside an `ensure:` block, where the VM puts off the errors it would
+raise, so a release cut short leaves the connection lent and nothing else
+changed (Bugs10 SIDE-33), and `open` closes a connection cut short on its way
+into the queue; and an `acquire` that has waited
 `waitSeconds` (thirty) is refused with a `RestLogError` rather than left
 waiting for ever. What an `acquire` draws from the queue goes back to it on
 every way out but the one that hands it to the request, an `OutOfMemory`

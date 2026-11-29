@@ -1600,8 +1600,12 @@
  *  3982 -> 3984 with Bugs10 SIDE-36: ProcessTest>>waitUntil: and
  *  withEveryWorkerBusyDo:, how its tests reach the state they assert on
  *  any number of workers.
+ *
+ *  3984 -> 3983 with Bugs10 SIDE-33: RestConnectionPool>>replace: and
+ *  putBack: gone, release: and discard: handing back through the new
+ *  takeBack:alive:, a place for a broken connection always.
  */
-#define LIB_METHODS             3984
+#define LIB_METHODS             3983
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5153,8 +5157,12 @@ test_browsing(void)
      *
      *  3812527 -> 3816372 with Bugs10 SIDE-36: ProcessTest waiting for the state
      *  each test asserts on, its two helpers, and the class comment that says why.
+     *
+     *  3816372 -> 3818439 with Bugs10 SIDE-33: RestConnectionPool>>open closing a
+     *  connection cut short on its way into the queue, release: and discard:
+     *  handing back whole through takeBack:alive:, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3816372);
+    check_integer("(SourceFiles at: 1) contents size", 3818439);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -29723,6 +29731,82 @@ test_bugs10_side(void)
                      "  (reached and: [armed not]) ifTrue: [bad add: d]]."
                      " ^{bad asArray. deep > 0} printString",
                      "(() true )");
+        ST_interp_set_max_call_depth(depth);
+    }
+    /*
+     *  SIDE-33: RestConnectionPool>>open put each connection in its queue
+     *  with a send after DbConnection open: had answered, and release:
+     *  took a connection off the lent ones and then put it back, or closed
+     *  it and opened another for the queue, with sends between, so an
+     *  error the VM raised at one of them left a connection open and held
+     *  by nothing, or the pool a connection smaller for good.  Each of the
+     *  three -- an open, the release of a closed connection, the release
+     *  of a live one -- at the bottom of a recursion for every depth from
+     *  well inside a ceiling of two thousand to past it, on a pool of two
+     *  over an SQLite database in memory; after each the pool, if open,
+     *  must count its size between the queue and the lent, or none at all
+     *  when the open was refused before it began, and once it is closed
+     *  and the connection released again, the VM's free
+     *  connections, counted by opening until it refuses, must be as many
+     *  after the sweep as before.  One evaluation each, for the budget.
+     *  Before: open `(3 0 () true true )', the closed one's release
+     *  `(6 7 () true true )' and the live one's `(0 9 () true true )'.
+     *  Skipped where there is no ODBC or no SQLite driver.
+     */
+    {
+        static const char *const ops[][3] = {
+            { "open",        "nil",                                 "p open" },
+            { "releaseDead", "((p open; acquire) close; yourself)", "p release: c" },
+            { "releaseLive", "(p open; acquire)",                   "p release: c" }
+        };
+        int         depth = ST_interp_set_max_call_depth(2000);
+        unsigned    i;
+
+        for (i = 0; i < sizeof ops / sizeof ops[0]; ++i) {
+            char        expression[2048];
+            char        text[256];
+            st_oop      value;
+
+            snprintf(expression, sizeof expression,
+                "| db rec bad deep ok count before short |"
+                " db := 'DRIVER=SQLITE3;Database=:memory:;'."
+                " [(DbConnection open: db) close] on: Error do: [:e | ^'skipped']."
+                " rec := nil. rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                "  ifFalse: [rec value: i - 1 value: blk]]."
+                " count := [| got | got := OrderedCollection new."
+                "  [[got add: (DbConnection open: db)] repeat]"
+                "   on: DbError do: [:e | e return: nil]."
+                "  got do: [:x | x close]. got size]."
+                " before := count value. short := 0. deep := 0. ok := 0."
+                " bad := OrderedCollection new."
+                " 1920 to: 2010 do: [:d | | r p c |"
+                "  p := RestConnectionPool on: db size: 2. c := %s."
+                "  r := [[rec value: d value: [%s]. #ok]"
+                "    on: RecursionDepthExceeded do: [:e | e return: #deep]]"
+                "   on: Error do: [:e | e return: e class name]."
+                "  r == #deep ifTrue: [deep := deep + 1] ifFalse: [r == #ok"
+                "   ifTrue: [ok := ok + 1] ifFalse: [bad add: d -> r]]."
+                "  (p isClosed not and: [p available + p lentCount"
+                "    between: 1 and: p size - 1]) ifTrue: [short := short + 1]."
+                "  p closeAll. c isNil ifFalse: [p release: c]]."
+                " ^{before - count value. short. bad asArray. deep > 0. ok > 0}"
+                " printString", ops[i][1], ops[i][2]);
+            value = evaluate(expression);
+            ++st_test_checks;
+            OM_string_of(value, text, sizeof text);
+            if (!OM_is_present(value)) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-33: the %s sweep gave no answer\n", ops[i][0]);
+            } else if (strcmp(text, "skipped") == 0) {
+                printf("  SIDE-33 skipped: no ODBC, or no SQLITE3 driver\n");
+                break;
+            } else if (strcmp(text, "(0 0 () true true )") != 0) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-33: a pool's %s cut short should leave no "
+                       "connection open and the pool whole: got '%s', want "
+                       "'(0 0 () true true )'\n", ops[i][0], text);
+            }
+        }
         ST_interp_set_max_call_depth(depth);
     }
     /*

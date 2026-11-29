@@ -17,12 +17,17 @@ there (DbConnection>>isAlive), since a connection the server dropped
 mid-request answers isOpen true for as long as the object lives, and before
 it was asked only that (Bugs6 FILES-8).
 
-The pool never shrinks.  When the replacement cannot be opened -- the
-database is down -- what goes back into the queue is a PLACE: the pool
-itself, standing for a connection to be opened by the next acquire that
-draws it.  Before, the failure was logged and the pool was one connection
-smaller for the rest of the server's life, and at zero every request waited
-for ever on an empty queue, long after the database was back.  And acquire
+The pool never shrinks.  What goes back into the queue for a broken
+connection is a PLACE: the pool itself, standing for a connection to be
+opened by the next acquire that draws it, and put back again by that
+acquire when the database is down.  The replacement was once opened by
+release: at once, and when it could not be the failure was logged and the
+pool was one connection smaller for the rest of the server's life, and at
+zero every request waited for ever on an empty queue, long after the
+database was back; the place first went back only for a replacement that
+could not be opened.  Now it goes back always, in the same section that
+takes the broken one off the lent ones, with nothing that can be refused
+between (Bugs10 SIDE-33: see release:).  And acquire
 waits for waitSeconds at most, thirty by default, then refuses the request
 with a RestLogError -- a line in the log, not a request that never answers.
 
@@ -76,8 +81,22 @@ RestConnectionPool >> open [
 	 database at its connection limit, a network that drops part way --
 	 the k - 1 already open were left in the queue, and the error went to
 	 a caller that had no pool to close: closeAll here closes them and
-	 marks the pool closed before the error goes on."
-	[size timesRepeat: [queue nextPut: (DbConnection open: connectionString)]]
+	 marks the pool closed before the error goes on.
+
+	 And each connection is closed if it is cut short on its way into the
+	 queue (Bugs10 SIDE-33).  closeAll closes what is IN the queue, and
+	 the queue's nextPut: is a send the VM can refuse with an OutOfMemory
+	 or a RecursionDepthExceeded after DbConnection open: has answered: the
+	 connection was then open in the VM and held by nothing, one of its
+	 sixty-four for good -- three in a sweep of ninety-one depths around a
+	 call ceiling.  The open is made inside a protection set up before it,
+	 which closes what it holds; the assignment is a store, not a send."
+	[size timesRepeat: [ | made |
+		made := nil.
+		[made := DbConnection open: connectionString.
+		 queue nextPut: made.
+		 made := nil]
+			ifCurtailed: [made == nil ifFalse: [self close: made]]]]
 		ifCurtailed: [self closeAll]
 ]
 
@@ -231,46 +250,56 @@ RestConnectionPool >> giveBack: aConnectionOrMark [
 RestConnectionPool >> release: aConnection [
 	"Put a connection back for the next request -- unless it is no longer
 	 a connection to anything, whether closed or dropped by the server,
-	 in which case it is closed and replaced.  Into a closed pool nothing
-	 goes back: the connection is closed.  Nor does one this pool did not
-	 lend -- see the class comment."
-	| mine |
-	mine := lock critical: [(lent remove: aConnection ifAbsent: [nil]) notNil].
-	mine ifFalse: [^self close: aConnection].
-	(aConnection isOpen and: [aConnection isAlive])
-		ifFalse: [^self discard: aConnection].
-	(self putBack: aConnection) ifFalse: [self close: aConnection]
+	 in which case it is closed and a place goes back for it, which the
+	 next acquire that draws it opens.  Into a closed pool nothing goes
+	 back: the connection is closed.  Nor does one this pool did not lend
+	 -- see the class comment.
+
+	 Whole or not at all (Bugs10 SIDE-33): the driver is asked whether the
+	 connection is alive, which changes nothing, and everything after is
+	 takeBack:alive:, inside an ensure: block, where the VM puts off the
+	 errors it would raise at a send until the block is done.  It took the
+	 connection off the lent ones first and put it back, or closed it and
+	 opened another for the queue, with sends between, and a refusal at
+	 any of them -- an OutOfMemory or a RecursionDepthExceeded -- left the
+	 connection lent to nobody and in no queue, the pool a connection
+	 smaller for good, and a fresh connection open and held by nothing:
+	 a sweep of ninety-one depths around a call ceiling left the pool short
+	 sixteen times and six connections open.  RestServer>>
+	 withConnectionDo: releases inside an ensure: of its own and was never
+	 cut short; a service that acquires and releases for itself was."
+	| alive |
+	alive := aConnection isOpen and: [aConnection isAlive].
+	[] ensure: [self takeBack: aConnection alive: alive]
 ]
 
 { #category : 'using' }
 RestConnectionPool >> discard: aConnection [
-	"The request broke this one: close it and open another in its place."
-	lock critical: [lent remove: aConnection ifAbsent: [nil]].
-	self close: aConnection.
-	self replace: aConnection
+	"The request broke this one: close it, and put a place back for it
+	 that the next acquire to draw it opens -- see release:."
+	[] ensure: [self takeBack: aConnection alive: false]
 ]
 
 { #category : 'private' }
-RestConnectionPool >> replace: aConnection [
-	"A fresh connection in aConnection's place -- or, when the database
-	 cannot be reached now, a place in the queue for acquire to fill when
-	 it can.  The pool keeps its size either way.  A closed pool is not
-	 refilled."
-	| fresh |
-	closed ifTrue: [^self].
-	fresh := [DbConnection open: connectionString]
-		on: Error
-		do: [:e |
-			RestLog error: 'cannot reopen a database connection: ', e messageText.
-			^self putBack: self].
-	(self putBack: fresh) ifFalse: [self close: fresh]
-]
-
-{ #category : 'private' }
-RestConnectionPool >> putBack: aConnectionOrPlace [
-	"Into the queue for the next acquire, unless the pool is closed.
-	 Answer whether it went in."
-	^lock critical: [closed ifFalse: [queue nextPut: aConnectionOrPlace]. closed not]
+RestConnectionPool >> takeBack: aConnection alive: alive [
+	"A lent connection off the lent ones and, in the same section, back in
+	 the queue when it is alive or a place in its stead when it is not;
+	 closed when it is not kept -- dead, not this pool's, or come back to
+	 a closed pool.  Sent from an ensure: block, where nothing it sends is
+	 refused (see release:).  The fresh connection that replace: opened at
+	 once, between the two, is opened by acquire instead, for the place:
+	 that open is protected where acquire draws the place (Bugs10 SIDE-8),
+	 and it is then the one place a connection is opened for the pool after
+	 start, where a database that is down is already answered with a
+	 refusal and the place given back."
+	| kept |
+	kept := false.
+	lock critical: [
+		((lent remove: aConnection ifAbsent: [nil]) notNil and: [closed not])
+			ifTrue: [
+				queue nextPut: (alive ifTrue: [aConnection] ifFalse: [self]).
+				kept := alive]].
+	kept ifFalse: [self close: aConnection]
 ]
 
 { #category : 'private' }
