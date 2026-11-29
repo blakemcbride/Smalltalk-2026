@@ -1687,8 +1687,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  ParagraphEditor>>processMouseButtons and ControlManager>>
  *  searchForActiveController restated to ask about it.
  *  EdgeInputState>>keyAt:put: was restated already and moves nothing.
+ *
+ *  4019 -> 4023 with Bugs10 SIDE-56: ScrollController>>scroll and
+ *  scrollAmount, ListController>>scrollAmount and ParagraphEditor>>
+ *  scrollAmount restated to read the zone and the distance from the place
+ *  of the press.
  */
-#define LIB_METHODS             4019
+#define LIB_METHODS             4023
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5298,8 +5303,12 @@ test_browsing(void)
      *  taken yet, kept by EdgeInputState and answered by InputSensor>>
      *  controlPoint, and the control loop's questions and ControlManager>>
      *  searchForActiveController asking about it, and their comments.
+     *
+     *  3860208 -> 3862346 with Bugs10 SIDE-56: ScrollController>>scroll
+     *  and the three scrollAmounts reading the place of the press, and
+     *  their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3860208);
+    check_integer("(SourceFiles at: 1) contents size", 3862346);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30962,6 +30971,115 @@ test_bugs10_side(void)
                        " in one instant should go to the window and the pane"
                        " where it was made, and a press on a label dragged"
                        " into the text should still select there (output in"
+                       " %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-56: which zone of a scroll bar a press landed in, and how far
+     *  a press in the top or the bottom zone scrolled, were read from the
+     *  pointer as it was when the image came to the press.  A text of
+     *  sixty lines, C, made by the start-up, its bar from 89@450 to
+     *  121@690 while its text has control, and a process beside the
+     *  desktop's that writes the text's offset at each of the script's
+     *  sentinels (the pointer near 300@5, 400@5 and 500@5 -- near, since
+     *  the bar's cursors move the pointer by their offsets) and, at the
+     *  last, the text's selection.  A press in the zone that scrolls
+     *  toward the end, at 112@600, held and let go with time between,
+     *  scrolls by five lines, as before; then, with the pointer resting
+     *  there, a press in the zone that scrolls toward the beginning at
+     *  93@520 with a move into the text at 300@620 in one instant, which
+     *  scrolls back two lines; then, with the pointer resting in that
+     *  zone at 93@470, a press in the other at 112@650 with a move into
+     *  the text at 300@500 in one instant, which scrolls toward the end
+     *  by seven.  Neither press selects anything in the text.  Before:
+     *  `130 286 338' on the tree before SIDE-55 and `130 286 234' on
+     *  SIDE-55's -- the second press scrolled toward the end, by the
+     *  height the pointer moved to, and the third went by the zone and
+     *  the height the pointer was in or moved to, by where a slice ended.
+     *  The zone and the distance are read from the place of the press
+     *  now.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[8192];
+        int         failed;
+        int         i;
+        FILE       *f;
+        static const char *files[2][2] = {
+            { "w.st",
+              "| tc vc text |\n"
+              "text := WriteStream on: String new.\n"
+              "1 to: 60 do: [:i | text nextPutAll: 'line ', i printString;"
+              " cr].\n"
+              "tc := StandardSystemView new. tc label: 'C'. tc borderWidth: 1.\n"
+              "vc := StringHolderView container: (StringHolder new contents:"
+              " text contents; yourself).\n"
+              "tc model: vc model. tc addSubView: vc.\n"
+              "tc window: (0@0 extent: 400@240) viewport: (120@450 extent:"
+              " 400@240).\n"
+              "Smalltalk at: #S56V put: vc.\n"
+              "ScheduledControllers schedulePassive: tc controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| v para offset r waitAt |\n"
+              "v := Smalltalk at: #S56V.\n"
+              "para := v controller instVarAt: (v controller class"
+              " allInstVarNames indexOf: 'paragraph').\n"
+              "offset := [para clippingRectangle top - para"
+              " compositionRectangle top].\n"
+              "r := WriteStream on: String new.\n"
+              "waitAt := [:p | [(Sensor mousePoint - p) abs < (10@10)]"
+              " whileFalse: [Processor yield]].\n"
+              "waitAt value: 300@5.\n"
+              "r print: offset value.\n"
+              "waitAt value: 400@5.\n"
+              "r space; print: offset value.\n"
+              "waitAt value: 500@5.\n"
+              "r space; print: offset value; space; print: v controller"
+              " selection asString.\n"
+              "r contents displayNl\n" } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side56")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-56\n");
+        } else {
+            for (i = 0; i < 2; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/w.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [ScheduledControllers"
+                " searchForActiveController]\" >/dev/null 2>&1 &&"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 300 \"$ST2026\" -inject 'w 40; m 300 600;"
+                " w 30; d 130; w 30; u 130; w 30; m 112 600; w 30; d 130;"
+                " w 30; u 130; w 30; m 300 5; w 30; m 300 600; w 30;"
+                " m 112 600; w 30; m 93 520; d 130; m 300 620; w 30; u 130;"
+                " w 30; m 400 5; w 30; m 300 600; w 30; m 93 470; w 30;"
+                " m 112 650; d 130; m 300 500; w 30; u 130; w 30; m 500 5;"
+                " w 60' -run %s/s.im 60000000 2>&1)",
+                dir, dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command, "130 78 260 ''");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-56 (Bugs10): a press in a scroll bar with"
+                       " a move after it in one instant should scroll by the"
+                       " zone and the height where it was made (output in"
                        " %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */

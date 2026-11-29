@@ -36,9 +36,27 @@ The press needs no such repair here.  A list's controller sees a press only
 when the pointer, read live, is over the list -- its isControlActive and
 MouseMenuController>>controlActivity ask -- and from then on the loop
 follows the hand, which is what a drag is; where the press itself went down
-matters to which pane takes it, which this does not decide.
+matters to which pane takes it, which this does not decide.  (Which pane
+takes a press is decided by where it went down: Bugs10 SIDE-55,
+Controller's comment in this package.)
+
+How far a press in the top or the bottom zone of the scroll bar scrolls is
+read from the place of the press, not the pointer as it is (Bugs10
+SIDE-56; ScrollController's comment in this package), and this class has
+its own scrollAmount, restated with it.
 "
 Extension { #name : 'ListController' }
+
+{ #category : '*Graphics-Fixes' }
+ListController >> scrollAmount [
+	"Answer how far a press in the scroll bar scrolls the list: from the top
+	 of the bar's inside to the place a press is decided by.
+
+	 1983's, reading the place of a press not yet taken rather than the
+	 pointer as it is (Bugs10 SIDE-56; the comment above)."
+
+	^sensor controlPoint y - scrollBar inside top
+]
 
 { #category : '*Graphics-Fixes' }
 ListController >> redButtonActivity [

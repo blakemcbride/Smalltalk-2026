@@ -441,9 +441,19 @@ all. From then on the questions read the pointer as 1983's did, so what a
 held button does is unchanged: a switch the hand leaves before letting go
 gives up, a bit editor paints where the pointer goes, and a press on a label
 or on the desktop, dragged into a pane, is taken there as a press of its own.
+A press in a scroll bar is read the same way (Bugs10 SIDE-56):
+`ScrollController>>scroll` reads whether a button is down and then the zone
+from `controlPoint`, and the `scrollAmount` of `ScrollController`,
+`ListController` and `ParagraphEditor` the distance, so a press in the zone
+that scrolls toward the beginning scrolls by its own height there even when
+the pointer has moved on into the text or to the other zone; a pass that saw
+no button down only shows the zone's cursor, so that a press arriving after
+the place was read is not taken for one in the zone the pointer was in before.
 The questions used to read the pointer as it was when the image came to the
 press, and a press in one window's text with a move into another's in the
 same instant went to the other, while a press elsewhere with a move back into
-the text in control was taken by that text. So a script need not wait after a
+the text in control was taken by that text; a press in a scroll bar with a
+move into the text scrolled by the zone and the height the pointer had moved
+to, or was taken by the text. So a script need not wait after a
 press for it to go where it was made, nor after letting go; a move after a
 press, waited for or not, is a drag.

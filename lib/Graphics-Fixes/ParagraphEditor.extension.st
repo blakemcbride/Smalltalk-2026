@@ -15,8 +15,24 @@ viewHasCursor finds the press's place in the view, asked after the button
 so that a press that comes between the two is asked about by its own
 place; MouseMenuController>>controlActivity has always asked both.  The
 next pass's isControlActive sends a press made elsewhere where it belongs.
+
+How far a press in the top or the bottom zone of the scroll bar scrolls is
+read from the place of the press, not the pointer as it is (Bugs10
+SIDE-56; ScrollController's comment in this package), and this class has
+its own scrollAmount, restated with it.
 "
 Extension { #name : 'ParagraphEditor' }
+
+{ #category : '*Graphics-Fixes' }
+ParagraphEditor >> scrollAmount [
+	"Answer how far a press in the scroll bar scrolls the text: from the top
+	 of the bar to the place a press is decided by.
+
+	 1983's, reading the place of a press not yet taken rather than the
+	 pointer as it is (Bugs10 SIDE-56; the comment above)."
+
+	^sensor controlPoint y - scrollBar top
+]
 
 { #category : '*Graphics-Fixes' }
 ParagraphEditor >> processMouseButtons [
