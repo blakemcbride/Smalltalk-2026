@@ -1596,8 +1596,12 @@
  *
  *  3981 -> 3982 with Bugs10 SIDE-35: HttpServerTest>>
  *  testARootOfTheFileSystemServesWhatIsUnderIt.
+ *
+ *  3982 -> 3984 with Bugs10 SIDE-36: ProcessTest>>waitUntil: and
+ *  withEveryWorkerBusyDo:, how its tests reach the state they assert on
+ *  any number of workers.
  */
-#define LIB_METHODS             3982
+#define LIB_METHODS             3984
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5146,8 +5150,11 @@ test_browsing(void)
      *  isWithinDocumentRoot: admitting what is under a root that ends in its
      *  separator, HttpServerTest>>testARootOfTheFileSystemServesWhatIsUnderIt, and
      *  the comments that say why.
+     *
+     *  3812527 -> 3816372 with Bugs10 SIDE-36: ProcessTest waiting for the state
+     *  each test asserts on, its two helpers, and the class comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3812527);
+    check_integer("(SourceFiles at: 1) contents size", 3816372);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
