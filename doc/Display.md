@@ -412,8 +412,10 @@ SIDE-42; `EdgeInputState`, `PopUpMenu>>markAtButtonEdge`). The gestures that
 answer a place do the same with the press or the release that ends them
 (Bugs10 SIDE-50; `InputSensor>>buttonEdgePoint`): `Sensor waitButton` and
 `waitNoButton`, and so `Line example` and the place FillInTheBlank's
-examples open a prompt; framing a window (`StandardSystemView>>getFrame`),
-its origin where red went down and its corner where it came up; the click
+examples open a prompt — for an edge taken while they wait; one that begins
+with the buttons already as asked answers the cursor as it is, as 1983 does,
+not the place of an edge from before it (Bugs10 SIDE-54); framing a window
+(`StandardSystemView>>getFrame`), its origin where red went down and its corner where it came up; the click
 that puts a moved window down (`StandardSystemController>>move`);
 `Rectangle class>>fromUser:`, `fromUserAspectRatio:` and
 `originFromUser:grid:`; and where a bit editor is placed. What follows the pointer as it is still does: which window a press

@@ -5261,8 +5261,12 @@ test_browsing(void)
      *  primLocationTaken, the method, and InputSensor>>buttonEdgePoint
      *  without its fallback to the pointer at 4095, and the comments that
      *  say why.
+     *
+     *  3840379 -> 3840779 with Bugs10 SIDE-54: waitButton and waitNoButton
+     *  noting the last edge as they begin and answering an edge's place
+     *  only for a later one, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3840379);
+    check_integer("(SourceFiles at: 1) contents size", 3840779);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30497,6 +30501,69 @@ test_bugs10_side(void)
             }
             snprintf(command, sizeof command, "rm -rf %s", dir);
             (void) system(command);
+        }
+    }
+
+    /*
+     *  SIDE-54: Sensor waitButton and waitNoButton answered the place of
+     *  the last edge even when none came while they waited.  With the
+     *  buttons already as asked -- waitNoButton with nothing pressed,
+     *  waitButton with a button held -- the wait is over at once, and
+     *  SIDE-50 made it answer the place of the edge before it: a release
+     *  however old, or the press of a drag that has moved on, where 1983
+     *  answered the cursor as it is.  A process beside the desktop's
+     *  waits for a press at 400@300 and its release at 420@320, each with
+     *  a jump to 1000@700 in the same instant, puts the pointer at 700@500
+     *  and asks waitNoButton with nothing held; then waits for a press at
+     *  500@400 with a jump after it, puts the pointer at 800@600 and asks
+     *  waitButton with that press held; then waits for the release at
+     *  520@410.  The first, second, fourth and last are edges taken during
+     *  their waits and keep SIDE-50's places; the third and fifth are the
+     *  cursor as it is.  Before: (400@300 420@320 420@320 500@400 500@400
+     *  520@410 ).  Each wait notes the last edge as it begins and answers
+     *  an edge's place only for a later one now.
+     */
+    {
+        char        dir[64];
+        char        command[4096];
+        int         failed;
+        const char *startup =
+            "Display beDisplay. ScheduledControllers restore."
+            " [| r | r := OrderedCollection new."
+            " r add: Sensor waitButton; add: Sensor waitNoButton."
+            " Sensor cursorPoint: 700@500."
+            " r add: Sensor waitNoButton; add: Sensor waitButton."
+            " Sensor cursorPoint: 800@600."
+            " r add: Sensor waitButton; add: Sensor waitNoButton."
+            " r asArray printString displayNl] fork."
+            " [true] whileTrue: [ScheduledControllers"
+            " searchForActiveController]";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side54")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-54\n");
+        } else {
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"%s\" >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject 'w 20; m 400 300; d 130; m 1000 700;"
+                " w 20; m 420 320; u 130; m 1000 700; w 40; m 500 400;"
+                " d 130; m 1000 700; w 20; m 520 410; u 130; m 1000 700;"
+                " w 40' -run %s/s.im 40000000 2>&1)",
+                dir, startup, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                         "(400@300 420@320 700@500 500@400 800@600 520@410 )");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-54 (Bugs10): waitNoButton with no button"
+                       " held and waitButton with one held should answer the"
+                       " cursor as it is, and an edge taken while they wait"
+                       " its place (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
         }
     }
 #endif

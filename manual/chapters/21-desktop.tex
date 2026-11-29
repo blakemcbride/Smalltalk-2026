@@ -452,8 +452,9 @@ posted at once. A menu chooses the item under the place where its button is
 let go, wherever the pointer moves after, and the gestures that answer a
 place take the place where their button goes down or comes up: framing a
 window, putting a moved window down, \ct{Sensor waitButton} and
-\ct{waitNoButton}, and \ct{Rectangle fromUser}. Which window a press belongs
-to and where a menu opens follow the pointer as it is when the image comes to
+\ct{waitNoButton}, and \ct{Rectangle fromUser}; a wait that begins with the
+buttons already as it asks answers where the pointer is. Which window a press
+belongs to and where a menu opens follow the pointer as it is when the image comes to
 the press, and the selection in a list or a text follows it until the image
 sees the release, so a script waits after a move before it presses, and after
 letting go in a list or a text before it moves on.
