@@ -485,6 +485,25 @@ HttpServer >> acceptLoopOn: aListener [
 	 requests' objects has time to empty and an error that every
 	 connection meets is a line a second, not a line a connection.
 
+	 AND AN ACCEPTED SOCKET IS CLOSED IF ITS PASS IS CUT SHORT BEFORE
+	 serve: HAS IT (Bugs10 SIDE-27).  accept answered the Socket into the
+	 pass, and between that and the ifCurtailed: inside serve: that closes
+	 it are sends -- `socket isNil', the activation of serve:, the two
+	 blocks serve: makes and its ifCurtailed: -- at which the VM raises
+	 OutOfMemory: raised there, the pass's protection took the error and
+	 the next pass the variable, and the connection stayed open in the VM,
+	 known to nothing, its client waiting for an answer that never came --
+	 one to four sockets of twenty trials of SIDE-15's sweep, and all five
+	 of five connections accepted by a server whose serve: was told
+	 OutOfMemory as it was entered.  The pass
+	 now accepts inside an ifCurtailed: that closes what it holds, and
+	 hands it on with nothing between that can be refused: `==' is not a
+	 send.  Once serve: has entered its own protection it closes the
+	 socket itself on the way out, and a second close is nothing; once it
+	 has handed the socket to the connection's process it returns with
+	 nothing more that can fail, and the variable is cleared before
+	 anything else is done.
+
 	 The socket still reaches its process as serve:'s ARGUMENT and not as
 	 this loop's temporary -- see the class comment; whileTrue: is inlined,
 	 so `socket' below is one variable for every iteration and would be the
@@ -513,17 +532,20 @@ HttpServer >> acceptLoopOn: aListener [
 				(Delay forMilliseconds: backoff) wait].
 			self passFailed: lost on: aListener].
 		(running and: [listener == aListener]) ifTrue: [
-			socket := [aListener accept]
+			socket := nil.
+			[socket := [aListener accept]
 				on: NetError
 				do: [:e | self acceptFailed: e on: aListener. nil].
-			socket isNil
+			 socket == nil
 				ifTrue: [
 					(running and: [listener == aListener]) ifTrue: [
 						backoff := backoff = 0 ifTrue: [10] ifFalse: [(backoff * 2) min: 1000].
 						(Delay forMilliseconds: backoff) wait]]
 				ifFalse: [
 					self serve: socket.
-					backoff := 0]].
+					socket := nil.
+					backoff := 0]]
+				ifCurtailed: [socket == nil ifFalse: [socket close]]].
 		nil].
 	caught := [:e | e].
 	^Array

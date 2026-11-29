@@ -5108,8 +5108,12 @@ test_browsing(void)
      *  acceptLoopOn:, acceptOn: and acceptProcessOn:,
      *  BlockClosure>>newProcessInside:withArguments:, Error>>isOnForkedProcess
      *  knowing it, and the comments that say why.
+     *
+     *  3794173 -> 3795447 with Bugs10 SIDE-27: the accept loop's pass accepting
+     *  inside an ifCurtailed: that closes the socket it holds, and the comment
+     *  that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3794173);
+    check_integer("(SourceFiles at: 1) contents size", 3795447);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -10748,6 +10748,50 @@ bugs10_side15(void)
 }
 
 /*
+ *  Bugs10 SIDE-27: the accept loop's pass took the Socket accept answered
+ *  and then sent `socket isNil' and serve:, and serve: made two blocks and
+ *  entered its ifCurtailed: -- sends at which the VM raises OutOfMemory,
+ *  before anything that closes the socket was in place -- so an error
+ *  raised there was one pass lost, as SIDE-15 made it, and one connection
+ *  left open in the VM for good, its client never answered: one to four
+ *  sockets of SIDE-15's twenty trials.  Here the error is put exactly
+ *  there: a server whose serve: is told OutOfMemory as it is entered
+ *  accepts five connections, is stopped, and its clients are closed; no
+ *  socket may be left.  Before: `(true 5 )'.  The pass accepts inside an
+ *  ifCurtailed: that closes what it holds now.
+ */
+static void
+bugs10_side27(void)
+{
+    bugs7_probe("bugs10-side27.st",
+        "| cls srv ls port s0 hs p ended t0 left |\n"
+        "cls := HttpServer subclass: #Side27Server\n"
+        "	instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' category: 'Side27'.\n"
+        "cls compile: 'serve: aSocket\n"
+        "	^OutOfMemory new signal: ''told at the activation of serve:'''.\n"
+        "s0 := Socket openCount.\n"
+        "srv := cls new name: 'side27'; yourself.\n"
+        "ls := ServerSocket listenOn: 0 address: '127.0.0.1' backlog: 8.\n"
+        "port := ls localPort.\n"
+        "srv instVarAt: 3 put: ls; instVarAt: 16 put: true.\n"
+        "ended := false.\n"
+        "p := [srv acceptOn: ls] newProcessEnsuring: [ended := true].\n"
+        "p resume.\n"
+        "hs := (1 to: 5) collect: [:k | Socket primCommand: 11 with: '127.0.0.1' with: port with: 0].\n"
+        "(Delay forMilliseconds: 800) wait.\n"
+        "srv stop.\n"
+        "t0 := Time millisecondClockValue.\n"
+        "[ended not and: [Time millisecondClockValue - t0 < 2000]] whileTrue: [(Delay forMilliseconds: 10) wait].\n"
+        "hs do: [:h | Socket primCommand: 7 with: h with: nil with: nil].\n"
+        "(Delay forMilliseconds: 100) wait.\n"
+        "left := Socket openCount - s0.\n"
+        "Smalltalk removeKey: #Side27Server ifAbsent: [nil].\n"
+        "^{ended. left}\n"
+        , 2, "==> (true 0 )",
+        "Bugs10 SIDE-27 a pass cut short after its accept closes the socket");
+}
+
+/*
  *  Bugs10 SIDE-30: HttpServer>>start forked `[self acceptOn: socket]',
  *  and acceptOn: made its Delay and its blocks and entered the on:do:
  *  that covers its loop in the new process, where an OutOfMemory or
@@ -11814,6 +11858,7 @@ main(void)
     bugs10_side13();
     bugs10_side15();
     bugs10_side30();
+    bugs10_side27();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
