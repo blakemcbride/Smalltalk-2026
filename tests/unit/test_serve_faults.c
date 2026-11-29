@@ -6270,6 +6270,22 @@ bugs7f_sched(void)
      *  gives its lift back once the table has room: before, the reserve
      *  stayed lifted for the life of the image -- oopsLeft four lifts
      *  above what it was before the runaway.
+     *
+     *  Beside other load it answered ERR OutOfMemory now and then, `no
+     *  object table entry for a method's context', and the re-armed line
+     *  was missing behind it (Bugs10 SIDE-48): the main process, its
+     *  handler done and the runaway let go, asked to grow the full table,
+     *  a collection asked for meanwhile was served first, freed the
+     *  runaway's array and re-armed the reserve, and the growth and then
+     *  the main process were refused
+     *  with a million entries free.  The allocator asks the table again
+     *  when a collection has finished since it last looked and left what
+     *  is alive short of the ceiling by more than its slack (om_mt.c,
+     *  instantiate_entry).  The window wants the main process to find no
+     *  entry without being refused, and another worker's collection to be
+     *  served ahead of its growth, and nothing in Smalltalk can arrange
+     *  either, so this check still catches the old allocator only now and
+     *  then: two runs of thirty-one beside other load.
      */
     {
         static char out[65536];

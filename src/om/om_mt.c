@@ -2642,6 +2642,22 @@ ceiling_full_here(void)
 }
 
 /*
+ *  Whether what is alive is short of the ceiling -- the one the reserve
+ *  was lifted from while it is raised -- by more than its slack: room
+ *  that a collection made, and not the handful a collection at the
+ *  ceiling turns over.  Under the table lock.  Asked by an allocation
+ *  whose growth was refused after somebody else's collection (Bugs10
+ *  SIDE-48; see instantiate_entry).
+ */
+static int
+room_after_collection(void)
+{
+    uint32_t    ceiling = reserve_raised ? reserve_ceiling : st_om_table_max;
+
+    return (uint64_t) live_objects + ceiling_slack(ceiling) < ceiling;
+}
+
+/*
  *  The byte bound, set from what is alive now: at the end of a collection,
  *  and after an image is loaded.  Every worker is parked or there are none.
  */
@@ -2954,6 +2970,7 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
          */
         collect_unless_collected(seen);
         ST_mutex_lock(&table_lock);
+    collected:
         /*
          *  Past the ceiling with no lift of its own, what the retry finds
          *  is not the question (Bugs08 OM-1).  Every collection begins by
@@ -2996,7 +3013,8 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
         }
         index = table_alloc_locked();
         while (index == 0) {
-            int     grown;
+            int         grown;
+            uint32_t    before = (uint32_t) ST_load_relaxed(&collections_run);
 
             /*
              *  A collection did not help, so the table itself is full rather
@@ -3026,6 +3044,45 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
                     gc_threshold = st_om_table_size;
                 index = table_alloc_locked();
             }
+            /*
+             *  And not refused for a table another worker's collection
+             *  has just emptied (Bugs10 SIDE-48).  Growing asks for a
+             *  safepoint, and a worker that asks while another is stopping
+             *  the world parks for that one first: what this process found
+             *  full before may have been freed by the time it is refused.
+             *  Bugs07 X-7's main process, its handler done, found the table
+             *  full while the first runaway's array was still alive and
+             *  asked to grow; a collection made meanwhile, that same
+             *  handler having let the runaway go, freed its million
+             *  entries and re-armed the reserve, the growth was refused at
+             *  the re-armed ceiling, and so was the main process, with
+             *  1,009,368 entries on the free chain: `ERR OutOfMemory: out
+             *  of room: no object table entry for a method's context', in
+             *  two runs of thirty-one beside other load.  A collection
+             *  finished since this process last looked, and one that left
+             *  what is alive short of the ceiling by more than its slack,
+             *  is asked about as the one above was: the tests again,
+             *  against the table as it is now, and then the chain.
+             *
+             *  Only such a collection.  Within the slack of the ceiling a
+             *  collection has nearly always finished since -- another
+             *  worker's, turning over the handful the last allocations
+             *  churned -- and a process the tests let by there, one that
+             *  has kept nothing while a lift is held, is refused nowhere
+             *  else: looking again after any collection, it would never
+             *  be told while anybody else allocated, and every worker
+             *  would stop the world once per handful of allocations,
+             *  Bugs08 OM-1's stall.  A table within the slack of its
+             *  ceiling is still full, here as for the tests.
+             *
+             *  Not for a process that took a silent lift here: it holds
+             *  its room, and the tests would lift it again over the frame
+             *  it has not yet let go.
+             */
+            if (index == 0 && !grown && !lifted
+             && (uint32_t) ST_load_relaxed(&collections_run) != before
+             && room_after_collection())
+                goto collected;
             if (index == 0) {
                 /*  Once: lifted, it is a holder, and the lift is its room.  */
                 if (lifted || !cleanup_lift_locked(&drop))
