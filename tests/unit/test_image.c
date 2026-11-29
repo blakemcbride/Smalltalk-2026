@@ -1581,8 +1581,11 @@
  *  acceptProcessOn:, the accept process start makes whole, its first frame
  *  the loop's on:do:, built by the new BlockClosure>>newProcessInside:
  *  withArguments:.
+ *
+ *  3975 -> 3979 with Bugs10 SIDE-25: removeAllSuchThat: in Set, Bag and
+ *  LinkedList, each whole or not at all, and Dictionary's, which refuses.
  */
-#define LIB_METHODS             3975
+#define LIB_METHODS             3979
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5112,8 +5115,12 @@ test_browsing(void)
      *  3794173 -> 3795447 with Bugs10 SIDE-27: the accept loop's pass accepting
      *  inside an ifCurtailed: that closes the socket it holds, and the comment
      *  that says why.
+     *
+     *  3795447 -> 3803463 with Bugs10 SIDE-25: Collection>>removeAllSuchThat:
+     *  answering what it removed, Set's, Bag's and LinkedList's, Dictionary's
+     *  refusal, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3795447);
+    check_integer("(SourceFiles at: 1) contents size", 3803463);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -29563,6 +29570,62 @@ test_bugs10_side(void)
                    "open: got '%s', want '((0 0 ) () true true true )'\n",
                    text);
         }
+    }
+    /*
+     *  SIDE-25: Collection>>removeAllSuchThat: answered the receiver,
+     *  where OrderedCollection's answers what it removed, as 1983's did
+     *  and Path's is built on, and took the accepted elements out with a
+     *  remove:ifAbsent: each, so an error the VM raised at one left some
+     *  removed and the rest not.  What Set, Bag, IdentitySet and
+     *  LinkedList answer and keep, a block that raises halfway, a
+     *  Dictionary, which refuses; and removals from a Set, a Bag and a
+     *  LinkedList at the bottom of a recursion for every depth from well
+     *  inside a ceiling of two thousand to past it, each of which must be
+     *  whole or untouched.  Before: `(((1 3 5 7 9 ) (1 2 3 ) 1 3 (c a ) 2
+     *  (3 3 (1 3 5 ) ) 10 Dictionary ) () true true )' -- each answered
+     *  itself.  Set, Bag and LinkedList decide everything and make the
+     *  answer first and then change with nothing that can be refused.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string(
+            "| rec bad deep ok answers mk links s b | "
+            "answers := OrderedCollection new. "
+            "answers add: ((Set withAll: (1 to: 10)) removeAllSuchThat: [:x | x even]) asSortedCollection asArray. "
+            "s := Set withAll: (1 to: 10). s removeAllSuchThat: [:x | x > 3]. answers add: s asSortedCollection asArray. "
+            "answers add: ((Bag withAll: #(1 1 2 3 3 3)) removeAllSuchThat: [:x | x odd]) size. "
+            "b := Bag withAll: #(1 1 2 3 3 3). b removeAllSuchThat: [:x | x = 3]. answers add: b size. "
+            "answers add: ((IdentitySet withAll: #(#a #b #c)) removeAllSuchThat: [:x | x == #b]) asArray. "
+            "answers add: ((Set withAll: {1. nil. 2}) removeAllSuchThat: [:x | x isNil]) size. "
+            "links := LinkedList new. 1 to: 6 do: [:k | links add: Link new]. "
+            "mk := links asArray. "
+            "answers add: {(links removeAllSuchThat: [:l | (mk indexOf: l) even]) size. links size. "
+            "   (links asArray collect: [:l | mk indexOf: l]) }. "
+            "s := Set withAll: (1 to: 10). "
+            "[s removeAllSuchThat: [:x | x = 7 ifTrue: [nil foo]. x even]] "
+            "   on: MessageNotUnderstood do: [:e | e return: nil]. "
+            "answers add: s size. "
+            "answers add: ([Dictionary new removeAllSuchThat: [:x | true]] on: Error do: [:e | e return: #refused]). "
+            "bad := OrderedCollection new. deep := 0. ok := 0. rec := nil. "
+            "rec := [:i :blk | i = 0 ifTrue: [blk value] ifFalse: [rec value: i - 1 value: blk]]. "
+            "1920 to: 2010 do: [:d | | l q all | "
+            "  s := Set withAll: (1 to: 40). "
+            "  b := Bag new. 1 to: 20 do: [:k | b add: k withOccurrences: 2]. "
+            "  l := LinkedList new. 1 to: 20 do: [:k | l add: Link new]. all := l asArray. "
+            "  q := [rec value: d value: [s removeAllSuchThat: [:x | x even]. b removeAllSuchThat: [:x | x even]. "
+            "         l removeAllSuchThat: [:x | (all indexOf: x) even]]. #ok] "
+            "     on: RecursionDepthExceeded do: [:e | e return: #deep]. "
+            "  q == #deep ifTrue: [deep := deep + 1] ifFalse: [ok := ok + 1]. "
+            "  ((s size = 40 or: [s size = 20 and: [s allSatisfy: [:x | x odd]]]) "
+            "     and: [(s reject: [:x | s includes: x]) isEmpty]) ifFalse: [bad add: d -> #set -> s size]. "
+            "  (b size = 40 or: [b size = 20 and: [b allSatisfy: [:x | x odd]]]) ifFalse: [bad add: d -> #bag -> b size]. "
+            "  ((l size = 20 and: [l asArray = all]) or: [l size = 10 and: [l asArray = ((1 to: 20 by: 2) collect: [:k | all at: k]) asArray]]) "
+            "     ifFalse: [bad add: d -> #list -> l size]]. "
+            "^{answers asArray. bad asArray. deep > 0. ok > 0} printString ",
+            "(((2 4 6 8 10 ) (1 2 3 ) 5 3 (b ) 1 (3 3 (1 3 5 ) ) 10 refused ) () "
+            "true true )");
+        ST_interp_set_max_call_depth(depth);
     }
     test_dialect = saved;
 }

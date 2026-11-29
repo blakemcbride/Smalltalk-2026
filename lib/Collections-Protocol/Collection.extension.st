@@ -675,16 +675,37 @@ Collection >> collect: aBlock as: aClass [
 
 { #category : '*Collections-Protocol' }
 Collection >> removeAllSuchThat: aBlock [
-	"Remove every element the block accepts, and answer me.
+	"Remove every element the block accepts, and answer them, in a
+	 collection of my species.
 
 	 Gathered first and removed afterwards, because removing from a
 	 collection while enumerating it is undefined for a Set -- the scan
-	 relocates on every removal."
-	| doomed |
+	 relocates on every removal.
+
+	 THE ANSWER IS WHAT WAS REMOVED (Bugs10 SIDE-25), as
+	 OrderedCollection's is: 1983 gave that answer to the one class that
+	 had the message, Path>>removeAllSuchThat: is built on it, and this
+	 answered me, so the one selector answered two things by the class of
+	 its receiver.  Pharo's answers the receiver, which its caller already
+	 has; no sender in the library or in Pharo's packages here uses this
+	 one's answer at all.
+
+	 And the block sees every element, and the answer is made whole,
+	 before the first removal, so that the block's own error, or one the
+	 VM raises while it runs or while the answer is made, leaves me as I
+	 was.  What is left is the removals, one remove:ifAbsent: each, which
+	 is all a collection known only as a Collection offers: an error the
+	 VM raises in one leaves some removed and the rest not.  The
+	 collections of the library that come here and can remove -- Set and
+	 IdentitySet, Bag, LinkedList -- each do the whole of it with nothing
+	 that can be stopped halfway; see their own."
+	| doomed removed |
 	doomed := OrderedCollection new.
 	self do: [:each | (aBlock value: each) ifTrue: [doomed add: each]].
+	removed := self species new.
+	doomed do: [:each | removed add: each].
 	doomed do: [:each | self remove: each ifAbsent: [nil]].
-	^self
+	^removed
 ]
 
 { #category : '*Collections-Protocol' }

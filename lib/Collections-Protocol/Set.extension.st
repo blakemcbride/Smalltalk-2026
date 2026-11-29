@@ -350,3 +350,71 @@ Set >> bucketOf: anElement length: length [
 	^(((hash + (hash bitShift: -30) bitAnd: 16r3FFFFFFF) * 16r9E3779B1)
 		bitShift: -16) \\ length + 1
 ]
+
+{ #category : '*Collections-Protocol' }
+Set >> removeAllSuchThat: aBlock [
+	"Remove every element aBlock accepts and answer them, in a collection
+	 of my species, as Collection>>removeAllSuchThat: answers.
+
+	 With nothing that can be stopped halfway (Bugs10 SIDE-25).
+	 Collection's took each accepted element out with remove:ifAbsent:, a
+	 probe and a closing of the gap each, so an error the VM raised at one
+	 left some removed and the rest not.  Here the block sees every
+	 element of a copy of my slots and the answer is made before anything
+	 of mine changes; then the elements I keep are placed afresh in an
+	 Array of my size, each from the slot its probe starts at
+	 (bucketOf:length:), which is a layout findElementOrNil: finds every
+	 one of them in; and only then are my slots written from it and my
+	 tally lowered, with basicAt:put:, at: and SmallInteger arithmetic in
+	 whileTrue: loops, none of which allocates, activates or can be
+	 refused -- the way OrderedCollection's has done it since Bugs10
+	 SIDE-18.  A block that changes me while it is asked is answered as
+	 Collection answers, an element at a time, from what I hold when it is
+	 done: a layout made from what I held before would undo what it did.
+
+	 A Set with no indexed slots is Collection's to answer: Pharo's Set,
+	 under the pharo profiles, keeps its elements in an `array' and not in
+	 me, and inherits this, Pharo's having none; asked of its slots, it
+	 removed nothing and answered nothing, which test_image's KERNA-9
+	 check of pharo-weak caught.  makeRoomFor: asks the same question."
+	| length slots marks removed fresh i element home n |
+	length := self basicSize.
+	length = 0 ifTrue: [^super removeAllSuchThat: aBlock].
+	slots := Array new: length.
+	i := 0.
+	[i < length] whileTrue: [i := i + 1. slots at: i put: (self basicAt: i)].
+	marks := Array new: length.
+	removed := self species new.
+	n := 0.
+	i := 0.
+	[i < length] whileTrue: [
+		i := i + 1.
+		element := slots at: i.
+		element == nil ifFalse: [
+			(aBlock value: element enclosedElement) ifTrue: [
+				marks at: i put: true.
+				removed add: element enclosedElement.
+				n := n + 1]]].
+	n = 0 ifTrue: [^removed].
+	self basicSize = length ifTrue: [
+		i := 0.
+		[i < length and: [(self basicAt: i + 1) == (slots at: i + 1)]]
+			whileTrue: [i := i + 1]].
+	(self basicSize = length and: [i = length]) ifFalse: [
+		removed do: [:each | self remove: each ifAbsent: [nil]].
+		^removed].
+	fresh := Array new: length.
+	i := 0.
+	[i < length] whileTrue: [
+		i := i + 1.
+		element := slots at: i.
+		(element == nil or: [(marks at: i) == true]) ifFalse: [
+			home := self bucketOf: element length: length.
+			[(fresh at: home) == nil] whileFalse: [home := home \\ length + 1].
+			fresh at: home put: element]].
+	"From here on nothing allocates, activates or can be refused."
+	i := 0.
+	[i < length] whileTrue: [i := i + 1. self basicAt: i put: (fresh at: i)].
+	tally := tally - n.
+	^removed
+]

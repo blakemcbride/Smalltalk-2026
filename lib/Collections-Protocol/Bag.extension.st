@@ -128,3 +128,32 @@ Bag >> asBag [
 		aBag add: element withOccurrences: count].
 	^aBag
 ]
+
+{ #category : '*Collections-Protocol' }
+Bag >> removeAllSuchThat: aBlock [
+	"Remove every occurrence aBlock accepts and answer them, in a Bag, as
+	 Collection>>removeAllSuchThat: answers.
+
+	 With nothing that can be stopped halfway (Bugs10 SIDE-25).
+	 Collection's took the accepted occurrences out one remove:ifAbsent:
+	 at a time, and an error the VM raised at one left some taken and the
+	 rest not.  Here the block is asked once for each occurrence, as do:
+	 would ask it, and the answer and a new table of what is kept are made
+	 from what it said; then the table is mine, in one store."
+	| accepted removed kept |
+	accepted := contents species new: contents size.
+	removed := self species new.
+	contents keysAndValuesDo: [:element :count | | n |
+		n := 0.
+		count timesRepeat: [(aBlock value: element) ifTrue: [n := n + 1]].
+		n > 0 ifTrue: [
+			accepted at: element put: n.
+			removed add: element withOccurrences: n]].
+	accepted isEmpty ifTrue: [^removed].
+	kept := contents species new: contents size.
+	contents keysAndValuesDo: [:element :count | | n |
+		n := count - (accepted at: element ifAbsent: [0]).
+		n > 0 ifTrue: [kept at: element put: n]].
+	contents := kept.
+	^removed
+]

@@ -330,3 +330,70 @@ LinkedList >> remove: aLink ifAbsent: aBlock [
 	aLink nextLink: nil.
 	^aLink
 ]
+
+{ #category : '*Collections-Protocol' }
+LinkedList >> removeAllSuchThat: aBlock [
+	"Remove every link aBlock accepts and answer them, in a list of my
+	 species, in the order they were in, as Collection>>removeAllSuchThat:
+	 answers.
+
+	 With nothing that can be stopped halfway (Bugs10 SIDE-25).
+	 Collection's took the accepted links out one remove:ifAbsent: at a
+	 time, each a walk and three stores, and an error the VM raised at one
+	 left some out and the rest in.  Here the block is asked about every
+	 link, and my links and its answers are kept in two Arrays; then the
+	 two chains -- what I keep and what is answered -- are relinked in one
+	 walk of those Arrays, with instVarAt:put: on each link and stores into
+	 the two lists, none of which allocates, activates or can be refused:
+	 a link's nextLink: is a send and is not used for it.  A block that
+	 changes me while it is asked is answered as Collection answers, a link
+	 at a time, from what I hold when it is done."
+	| all marks removed link n i firstKept lastKept firstGone lastGone same |
+	all := OrderedCollection new.
+	link := firstLink.
+	[link == nil] whileFalse: [all addLast: link. link := link nextLink].
+	all := all asArray.
+	marks := Array new: all size.
+	n := 0.
+	1 to: all size do: [:k |
+		(aBlock value: (all at: k)) ifTrue: [marks at: k put: true. n := n + 1]].
+	removed := self species new.
+	n = 0 ifTrue: [^removed].
+	same := all isEmpty
+		ifTrue: [firstLink == nil]
+		ifFalse: [firstLink == all first and: [lastLink == all last]].
+	i := 0.
+	link := firstLink.
+	[same and: [i < all size]] whileTrue: [
+		i := i + 1.
+		same := link == (all at: i).
+		link := link nextLink].
+	(same and: [link == nil]) ifFalse: [
+		1 to: all size do: [:k | (marks at: k) == true ifTrue: [
+			self remove: (all at: k) ifAbsent: [nil].
+			removed add: (all at: k)]].
+		^removed].
+	"From here on nothing allocates, activates or can be refused."
+	i := 0.
+	[i < all size] whileTrue: [
+		i := i + 1.
+		link := all at: i.
+		(marks at: i) == true
+			ifTrue: [
+				lastGone == nil
+					ifTrue: [firstGone := link]
+					ifFalse: [lastGone instVarAt: 1 put: link].
+				lastGone := link]
+			ifFalse: [
+				lastKept == nil
+					ifTrue: [firstKept := link]
+					ifFalse: [lastKept instVarAt: 1 put: link].
+				lastKept := link]].
+	lastKept == nil ifFalse: [lastKept instVarAt: 1 put: nil].
+	lastGone instVarAt: 1 put: nil.
+	firstLink := firstKept.
+	lastLink := lastKept.
+	removed instVarAt: 1 put: firstGone.
+	removed instVarAt: 2 put: lastGone.
+	^removed
+]

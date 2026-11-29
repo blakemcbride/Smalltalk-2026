@@ -452,3 +452,13 @@ Dictionary >> removeKey: key ifAbsent: aBlock [
 	self closeGapAt: index values: nil.
 	^element
 ]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> removeAllSuchThat: aBlock [
+	"Refused, as remove: is: a Dictionary removes by key.  Set's
+	 removeAllSuchThat:, which a Dictionary would otherwise inherit, works
+	 on the slots of a Set of elements, and Collection's, which it reached
+	 before (Bugs10 SIDE-25), asked the block about every value and was
+	 then refused by remove:.  Refused here before the block is asked."
+	^self shouldNotImplement
+]

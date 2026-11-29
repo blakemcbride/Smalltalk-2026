@@ -944,6 +944,16 @@ nothing that can refuse. `IdentityDictionary` removes the same way, its
 values moving beside its keys, and makes the Association it answers before
 it takes the key out. A class that probes from another slot than its
 superclass answers its own `bucketOf:length:`.
+`removeAllSuchThat:` is whole or not at all in every collection of the
+library that removes (Bugs10 SIDE-25), and answers what it removed, as
+`OrderedCollection`'s does: `Collection`'s took each accepted element out
+with `remove:ifAbsent:`, a send at a time, and answered the receiver.
+`Set` asks the block about a copy of its slots, places what it keeps in a
+fresh Array from each element's home, and then writes its slots from it;
+`Bag` makes the table of what it keeps and stores it once; `LinkedList`
+relinks both chains with `instVarAt:put:`. `Collection`'s, for a class
+known only as a Collection, asks the block and makes the answer before its
+first removal.
 A change that waiters are told of is made after they are woken, never
 before (Bugs10 SIDE-13): `Promise>>fulfill:`, `signalError:` and
 `breakIfUnsettled:` set `settled` and then sent `signalAll`, and
