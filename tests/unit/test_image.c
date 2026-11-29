@@ -29889,6 +29889,81 @@ test_bugs10_side(void)
             free(command);
         }
     }
+    /*
+     *  SIDE-34: what SIDE-26 left -- WeakSet>>remove:ifAbsent: and
+     *  WeakIdentitySet's put flag in the slot and then sent
+     *  fixCollisionsFrom:, which re-probes the cluster after it with
+     *  scanFor:, and the weak-keyed dictionaries' vacate:in: emptied the
+     *  slot and then asked each entry after it for its key and its home,
+     *  so a RecursionDepthExceeded or OutOfMemory the VM raised at one of
+     *  those sends left the cluster cut and an element behind it
+     *  unfindable.  Under pharo-weak, SIDE-26's sweep over a WeakSet, a
+     *  WeakIdentitySet, a WeakKeyDictionary, a WeakIdentityKeyDictionary
+     *  and a WeakValueDictionary of 24, every key held by the check so
+     *  that nothing is collected.  Before: `((wset->30 wkdict->15 wiset->3
+     *  ) true true )'.  lib/Collections-Weak-Compat's WeakSet>>closeGapAt:
+     *  and vacate:in: find every home first.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs10-s34-XXXXXX";
+        char   *command;
+        size_t  size = 8192;
+
+        ++st_test_checks;
+        if (!mkdtemp(dir) || (command = malloc(size)) == NULL) {
+            ++st_test_failures;
+            printf("  FAIL SIDE-34 (Bugs10): cannot make a scratch directory\n");
+        } else {
+            snprintf(command, size,
+                "ST_MAX_CALL_DEPTH=2000 " ST_TEST_TIMEOUT " 300 \"$ST2026\""
+                " -bootstrap -profile profiles/pharo-weak.profile"
+                " -eval \""
+                "| rec bad deep ok cls keys mk sets | "
+                "cls := Object subclass: #Side34Key instanceVariableNames: 'n' classVariableNames: '' poolDictionaries: '' category: 'Side34'. "
+                "cls compile: 'n: k n := k' classified: 'x'. "
+                "cls compile: 'hash ^self deep: n' classified: 'x'. "
+                "cls compile: 'deep: k ^k = 0 ifTrue: [3] ifFalse: [self deep: k - 1]' classified: 'x'. "
+                "bad := OrderedCollection new. deep := 0. ok := 0. rec := nil. "
+                "rec := [:i :blk | i = 0 ifTrue: [blk value] ifFalse: [rec value: i - 1 value: blk]]. "
+                "sets := #(#wset #wiset). "
+                "mk := [:kind | kind == #wset ifTrue: [WeakSet new] ifFalse: [ "
+                "	kind == #wiset ifTrue: [WeakIdentitySet new] ifFalse: [ "
+                "	kind == #wkdict ifTrue: [WeakKeyDictionary new] ifFalse: [ "
+                "	kind == #wikdict ifTrue: [WeakIdentityKeyDictionary new] ifFalse: [ "
+                "	WeakValueDictionary new]]]]]. "
+                "#(#wset #wiset #wkdict #wikdict #wvdict) do: [:kind | "
+                "  #(1 5 12) do: [:victim | "
+                "    keys := (1 to: 24) collect: [:k | (kind == #wiset or: [kind == #wikdict]) "
+                "      ifTrue: [(k * 7) printString asSymbol] "
+                "      ifFalse: [cls new n: (k = victim ifTrue: [0] ifFalse: [6])]]. "
+                "    1955 to: 1995 do: [:d | | c q target | "
+                "      c := mk value: kind. "
+                "      (sets includes: kind) "
+                "        ifTrue: [keys do: [:k | c add: k]] "
+                "        ifFalse: [keys do: [:k | c at: k put: k]]. "
+                "      target := keys at: victim. "
+                "      q := [rec value: d value: [(sets includes: kind) "
+                "                ifTrue: [c remove: target] ifFalse: [c removeKey: target]]. #ok] "
+                "        on: RecursionDepthExceeded do: [:e | e return: #deep]. "
+                "      q == #deep ifTrue: [deep := deep + 1] ifFalse: [ok := ok + 1]. "
+                "      ((keys reject: [:k | k == target]) allSatisfy: [:k | "
+                "          (sets includes: kind) "
+                "            ifTrue: [c includes: k] ifFalse: [(c at: k ifAbsent: [nil]) == k]]) "
+                "        ifFalse: [bad add: kind]]]]. "
+                "^{(bad asBag sortedCounts collect: [:a | a value -> a key]) asArray. deep > 0. ok > 0} printString "
+                "\"");
+            if (!bugs5_sys_output_has(dir, command, "(() true true )")) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-34 (Bugs10): a removal from Pharo's weak"
+                       " collections stopped by the VM should leave every other"
+                       " element findable (output in %s/out.txt)\n", dir);
+            } else {
+                snprintf(command, size, "rm -rf %s", dir);
+                (void) system(command);
+            }
+            free(command);
+        }
+    }
     test_dialect = saved;
 }
 

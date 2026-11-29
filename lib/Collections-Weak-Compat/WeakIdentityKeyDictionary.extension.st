@@ -181,20 +181,48 @@ WeakIdentityKeyDictionary >> vacate: index in: table [
 	 the hole and at or before where the entry stands -- the hole moving
 	 to where that entry was.  Each entry is looked at once, where
 	 Pharo's fixCollisionsFrom: probes every one of them again from its
-	 home."
-	| size hole at element home |
+	 home.
+
+	 Every home is found first, into an Array made before anything
+	 changes, and only then is the slot emptied (Bugs10 SIDE-34).  The
+	 walk emptied the slot and then asked each entry after it for its key
+	 and its home -- sends, at any of which the VM can raise an
+	 OutOfMemory or a RecursionDepthExceeded -- so an error there left the
+	 cluster cut by the empty slot and every entry behind the cut that its
+	 probe reaches only across it unfindable: a key gone from at: and a
+	 second at:put: of it making a second entry, in fifteen of 123
+	 removals from a WeakKeyDictionary swept around a call ceiling.
+	 HashedCollection>>closeGapAt:'s order (Bugs10 SIDE-26): after the
+	 homes, nothing here allocates, activates or can be refused."
+	| size count at homes k hole home |
 	size := table size.
+	count := 0.
+	at := index \\ size + 1.
+	[at ~= index and: [(table at: at) ~~ nil]] whileTrue: [
+		count := count + 1.
+		at := at \\ size + 1].
+	count = 0 ifTrue: [^table at: index put: nil].
+	homes := Array new: count.
+	k := 0.
+	at := index.
+	[k < count] whileTrue: [
+		k := k + 1.
+		at := at \\ size + 1.
+		homes at: k put: (self homeOf: (table at: at) key in: size)].
+	"From here on nothing allocates, activates or can be refused."
+	table at: index put: nil.
 	hole := index.
-	table at: hole put: nil.
-	at := hole.
-	[at := at \\ size + 1.
-	 (element := table at: at) == nil] whileFalse: [
-		home := self homeOf: element key in: size.
+	at := index.
+	k := 0.
+	[k < count] whileTrue: [
+		k := k + 1.
+		at := at \\ size + 1.
+		home := homes at: k.
 		(hole < at
 			ifTrue: [home <= hole or: [home > at]]
 			ifFalse: [home <= hole and: [home > at]])
 			ifTrue: [
-				table at: hole put: element.
+				table at: hole put: (table at: at).
 				table at: at put: nil.
 				hole := at]]
 ]

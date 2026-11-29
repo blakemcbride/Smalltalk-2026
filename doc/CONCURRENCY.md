@@ -964,7 +964,10 @@ way (Bugs10 SIDE-26): their `fixCollisionsFrom:` re-probed the cluster
 after the emptied slot with `scanFor:` and moved with `swap:with:`, sends
 at which an error cut it, and `lib/Collections-Compat`'s
 `HashedCollection>>closeGapAt:` finds each home with `homeSlotOf:` before
-it empties the slot.
+it empties the slot. `WeakSet` and `WeakIdentitySet` do the same with
+`flag` for the empty slot, leaving a slot the collector has emptied where it
+stands, and the weak-keyed dictionaries' `vacate:in:` finds every home before
+it empties the slot too (Bugs10 SIDE-34).
 `removeAllSuchThat:` is whole or not at all in every collection of the
 library that removes (Bugs10 SIDE-25), and answers what it removed, as
 `OrderedCollection`'s does: `Collection`'s took each accepted element out

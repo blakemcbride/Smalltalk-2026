@@ -27,9 +27,15 @@ it, and `PackageManifest` is not a class this system has.
 (`lib/Collections-Weak-Compat` answers `WeakIdentityValueDictionary>>homeSlotOf:`,
 so that the removal `lib/Collections-Compat` gives Pharo's `Dictionary`, homes
 found before the slot is emptied, is its removal too (Bugs10 SIDE-26; see
-`../Collections-Unordered/PROVENANCE.md`).  `WeakSet` and `WeakIdentitySet`
-keep their own `remove:ifAbsent:` and `fixCollisionsFrom:`, which mark an empty
-slot with `flag` and meet slots the collector empties as they walk.)
+`../Collections-Unordered/PROVENANCE.md`).  And it replaces `WeakSet>>remove:ifAbsent:`
+by extension, adding `closeGapAt:`, `homeSlotOf:` and `homeSlotsMatchScanFor` to
+`WeakSet` and the last two to `WeakIdentitySet` (Bugs10 SIDE-34): Pharo's marked the
+slot with `flag` and then sent `fixCollisionsFrom:`, which re-probes the cluster after
+it with `scanFor:`, so an `OutOfMemory` or `RecursionDepthExceeded` the VM raised at
+one of those sends left the cluster cut and an element behind the cut unfindable.
+The replacement finds every home first, keeps `flag` for the empty slot, and leaves
+a slot the collector has emptied where it stands.  `fixCollisionsFrom:` itself is
+untouched, and is still what a subclass whose `scanFor:` is its own is given.)
 
 That is the point of the directory: this package is the first real test of whether
 Pharo's source runs here *unmodified*. Anything that has to change to make it load is
