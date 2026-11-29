@@ -47,3 +47,34 @@ Dictionary >> declare: key from: aDictionary [
 					aDictionary removeKey: key.
 					self add: found]]]
 ]
+
+{ #category : '*Collections-Compat' }
+Dictionary >> removeKey: key ifAbsent: aBlock [
+	"Pharo's, with the gap closed by closeGapAt:, which finds every home
+	 before it empties the slot, where fixCollisionsFrom: probed each
+	 entry after it again with findElementOrNil:, a frame deeper than the
+	 find before it, once the slot was empty, and an error at one of its
+	 sends left the cluster cut and an entry behind the cut unfindable
+	 (Bugs10 SIDE-26)."
+	| index assoc |
+	index := self findElementOrNil: key.
+	assoc := array at: index.
+	assoc == nil ifTrue: [^aBlock value].
+	self closeGapAt: index.
+	^assoc value
+]
+
+{ #category : '*Collections-Compat' }
+Dictionary >> homeSlotOf: anAssociation [
+	"Where scanFor: starts: the hash of the key (Bugs10 SIDE-26; see
+	 HashedCollection>>closeGapAt:)."
+	^anAssociation key hash \\ array size + 1
+]
+
+{ #category : '*Collections-Compat' }
+Dictionary >> homeSlotsMatchScanFor [
+	"At once for an instance of exactly me, whose scanFor: and
+	 homeSlotOf: are both mine (Bugs10 SIDE-26; see
+	 HashedCollection>>homeSlotsMatchScanFor)."
+	^self class == Dictionary or: [super homeSlotsMatchScanFor]
+]

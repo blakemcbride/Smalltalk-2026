@@ -14,7 +14,25 @@ All 21 `.st` files, byte for byte.
 
 ## Local edits
 
-None.
+None to the files.  `lib/Collections-Compat`, loaded after this package,
+replaces two of its methods by extension (Bugs10 SIDE-26):
+`Set>>remove:ifAbsent:` and `Dictionary>>removeKey:ifAbsent:` cleared the
+slot and then sent `fixCollisionsFrom:`, which probes each element of the
+cluster after it again with `scanFor:` -- a hash and an `=` a slot, a frame
+deeper than the find before it in a Dictionary -- and moves it with
+`swap:with:`, so an OutOfMemory or RecursionDepthExceeded the VM raised at
+one of those sends left the cluster cut by the empty slot and every element
+behind the cut that its probe reaches only across it unfindable.  The two
+now close the gap with `HashedCollection>>closeGapAt:`, which finds each
+element's home first, with the new `homeSlotOf:` -- answered by `Set`,
+`IdentitySet`, `PluggableSet`, `Dictionary`, `IdentityDictionary` and
+`PluggableDictionary`, each where its `scanFor:` starts -- into an Array
+made before anything changes, and then empties the slot and moves back the
+elements a probe would no longer reach with `at:put:` and nothing that can
+refuse (Knuth's Algorithm R, the layout `fixCollisionsFrom:` makes).
+`fixCollisionsFrom:` itself is unchanged and still used, for a class whose
+`scanFor:` comes from another class than its `homeSlotOf:`.  The scores of
+the suites do not move.
 
 ## Status: a working substitution
 

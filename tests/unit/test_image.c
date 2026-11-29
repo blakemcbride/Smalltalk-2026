@@ -29627,6 +29627,86 @@ test_bugs10_side(void)
             "true true )");
         ST_interp_set_max_call_depth(depth);
     }
+    /*
+     *  SIDE-26: Pharo's Set>>remove:ifAbsent: and
+     *  Dictionary>>removeKey:ifAbsent: cleared the slot and then sent
+     *  fixCollisionsFrom:, which probes each element of the cluster after
+     *  it again with scanFor:, and a RecursionDepthExceeded or OutOfMemory
+     *  the VM raised at one of those sends left the cluster cut and an
+     *  element behind the cut unfindable -- the shape SIDE-19 took out of
+     *  the 1983 Set.  Under pharo-collections, a Set, an IdentitySet, a
+     *  PluggableSet, a Dictionary, an IdentityDictionary and a
+     *  PluggableDictionary of 24 each lose one element, the first, fifth
+     *  or twelfth of a cluster, at the bottom of a recursion swept across
+     *  41 depths around a ceiling of 2000; the keys hash alike, and the
+     *  one removed hashes six frames shallower than the rest, so that the
+     *  re-probe of the rest is deeper than the find.  Every element not
+     *  removed must still be found.  Before: `((pdict->21 dict->18
+     *  set->15 pset->15 idict->1 ) true true )', removals that left an
+     *  element unfindable, by kind.  lib/Collections-Compat's
+     *  HashedCollection>>closeGapAt: finds every home first.
+     */
+    {
+        char    dir[] = "/tmp/st2026-bugs10-s26-XXXXXX";
+        char   *command;
+        size_t  size = 8192;
+
+        ++st_test_checks;
+        if (!mkdtemp(dir) || (command = malloc(size)) == NULL) {
+            ++st_test_failures;
+            printf("  FAIL SIDE-26 (Bugs10): cannot make a scratch directory\n");
+        } else {
+            snprintf(command, size,
+                "ST_MAX_CALL_DEPTH=2000 " ST_TEST_TIMEOUT " 300 \"$ST2026\""
+                " -bootstrap -profile profiles/pharo-collections.profile"
+                " -eval \""
+                "| rec bad deep ok cls keys shallow mk sets | "
+                "cls := Object subclass: #Side26Key instanceVariableNames: 'n' classVariableNames: '' poolDictionaries: '' category: 'Side26'. "
+                "cls compile: 'n: k n := k' classified: 'x'. "
+                "cls compile: 'hash ^self deep: n' classified: 'x'. "
+                "cls compile: 'deep: k ^k = 0 ifTrue: [3] ifFalse: [self deep: k - 1]' classified: 'x'. "
+                "bad := OrderedCollection new. deep := 0. ok := 0. rec := nil. "
+                "rec := [:i :blk | i = 0 ifTrue: [blk value] ifFalse: [rec value: i - 1 value: blk]]. "
+                "sets := #(#set #iset #pset). "
+                "mk := [:kind | kind == #set ifTrue: [Set new] ifFalse: [ "
+                "	kind == #iset ifTrue: [IdentitySet new] ifFalse: [ "
+                "	kind == #pset ifTrue: [PluggableSet new hashBlock: [:x | x hash]; yourself] ifFalse: [ "
+                "	kind == #dict ifTrue: [Dictionary new] ifFalse: [ "
+                "	kind == #idict ifTrue: [IdentityDictionary new] ifFalse: [ "
+                "	PluggableDictionary new hashBlock: [:x | x hash]; yourself]]]]]]. "
+                "#(#set #iset #pset #dict #idict #pdict) do: [:kind | "
+                "  #(1 5 12) do: [:victim | "
+                "    keys := (1 to: 24) collect: [:k | (kind == #iset or: [kind == #idict]) "
+                "      ifTrue: [(k * 7) printString asSymbol] "
+                "      ifFalse: [cls new n: (k = victim ifTrue: [0] ifFalse: [6])]]. "
+                "    1955 to: 1995 do: [:d | | c q target | "
+                "      c := mk value: kind. "
+                "      (sets includes: kind) "
+                "        ifTrue: [keys do: [:k | c add: k]] "
+                "        ifFalse: [keys do: [:k | c at: k put: k]]. "
+                "      target := keys at: victim. "
+                "      q := [rec value: d value: [(sets includes: kind) "
+                "                ifTrue: [c remove: target] ifFalse: [c removeKey: target]]. #ok] "
+                "        on: RecursionDepthExceeded do: [:e | e return: #deep]. "
+                "      q == #deep ifTrue: [deep := deep + 1] ifFalse: [ok := ok + 1]. "
+                "      ((keys reject: [:k | k == target]) allSatisfy: [:k | "
+                "          (sets includes: kind) "
+                "            ifTrue: [c includes: k] ifFalse: [(c at: k ifAbsent: [nil]) == k]]) "
+                "        ifFalse: [bad add: kind]]]]. "
+                "^{(bad asBag sortedCounts collect: [:a | a value -> a key]) asArray. deep > 0. ok > 0} printString "
+                "\"");
+            if (!bugs5_sys_output_has(dir, command, "(() true true )")) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-26 (Bugs10): a removal from Pharo's hashed"
+                       " collections stopped by the VM should leave every other"
+                       " element findable (output in %s/out.txt)\n", dir);
+            } else {
+                snprintf(command, size, "rm -rf %s", dir);
+                (void) system(command);
+            }
+            free(command);
+        }
+    }
     test_dialect = saved;
 }
 

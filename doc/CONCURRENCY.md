@@ -944,6 +944,12 @@ nothing that can refuse. `IdentityDictionary` removes the same way, its
 values moving beside its keys, and makes the Association it answers before
 it takes the key out. A class that probes from another slot than its
 superclass answers its own `bucketOf:length:`.
+Under the pharo profiles, Pharo's `Set` and `Dictionary` remove the same
+way (Bugs10 SIDE-26): their `fixCollisionsFrom:` re-probed the cluster
+after the emptied slot with `scanFor:` and moved with `swap:with:`, sends
+at which an error cut it, and `lib/Collections-Compat`'s
+`HashedCollection>>closeGapAt:` finds each home with `homeSlotOf:` before
+it empties the slot.
 `removeAllSuchThat:` is whole or not at all in every collection of the
 library that removes (Bugs10 SIDE-25), and answers what it removed, as
 `OrderedCollection`'s does: `Collection`'s took each accepted element out
