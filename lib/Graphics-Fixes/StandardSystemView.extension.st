@@ -1,0 +1,75 @@
+"
+A window is framed where the red button went down and came up, not where
+the pointer was when the image came to look (Bugs10 SIDE-50).
+
+1983's getFrame tracks the pointer live, through primitive 90, and sees
+the red button as the input process has taken it from the queue.  A press
+or a release with a move after it in one instant -- a hand that clicks and
+moves on before the image has looked, or a script that posts both at once
+-- is taken in whole before the loop looks again, and the two loops kept
+whatever they had last read: the origin loop read the pointer after each
+check of the button, so its origin was the pointer's place before the
+press or after the move; the corner loop builds the frame from the corner
+it read one pass earlier, so a move and its release in one instant framed
+the window to where the pointer had been before the move, and a release
+followed by a move was framed where the hand had been on the pass before.
+A probe that pressed at 200@400 and let go at 300@480, jumping to
+1000@700 in the instant of each edge, was framed 1002@702 corner:
+1052@752.
+
+So once each loop has seen the button change, getFrame puts the origin,
+or builds the frame's corner, from the place the input stream gives for
+that change (InputSensor>>buttonEdgePoint; EdgeInputState's class comment
+says how it is known), read inside the same `showWhile:' as the loop's own
+reads so that the cursor's offset is the same one.  The rubber band while
+the button is held is 1983's.  A frame dragged out and let go where the
+pointer last was, which is every ordinary drag, comes out as before.
+"
+Extension { #name : 'StandardSystemView' }
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemView >> getFrame [
+	"Ask the user to designate a rectangular area in which the receiver
+	 should be displayed: its origin where the red button goes down, its
+	 corner where the button comes up, within the minimum and maximum
+	 sizes.
+
+	 1983's, with a statement after each tracking loop that takes the place
+	 where the button changed (see the comment above)."
+
+	| origin minimumCorner maximumCorner frame corner place |
+	Sensor waitNoButton.
+	Cursor origin
+		showWhile:
+			[origin := Sensor cursorPoint.
+			[Sensor redButtonPressed]
+				whileFalse: [Processor yield.
+							 origin := Sensor cursorPoint].
+			place := Sensor buttonEdgePoint.
+			place isNil ifFalse: [origin := place]].
+	minimumCorner := origin + self minimumSize.
+	maximumCorner := origin + self maximumSize.
+	frame := origin corner: minimumCorner.
+	Display fill: frame rule: Form reverse mask: Form gray.
+	Display fill: frame rule: Form reverse mask: Form gray.
+	minimumCorner = maximumCorner
+		ifFalse:
+			[Sensor cursorPoint: minimumCorner.
+			Cursor corner
+				showWhile:
+					[corner := Sensor cursorPoint.
+					[Sensor redButtonPressed]
+						whileTrue:
+							[Processor yield.
+							frame := origin corner:
+										((corner max: minimumCorner)
+											min: maximumCorner).
+							Display fill: frame rule: Form reverse mask: Form gray.
+							Display fill: frame rule: Form reverse mask: Form gray.
+							corner := Sensor cursorPoint].
+					place := Sensor buttonEdgePoint.
+					place isNil ifFalse:
+						[frame := origin corner:
+									((place max: minimumCorner) min: maximumCorner)]]].
+	^frame
+]

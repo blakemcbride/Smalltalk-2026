@@ -404,6 +404,17 @@ live and the buttons as the input process has drained them, and a release with
 a move after it and no `w` between used to be taken where the pointer went
 (Bugs10 SIDE-37); once its loop sees the button change, it marks the item under
 the place the input stream gives for that change and chooses that (Bugs10
-SIDE-42; `EdgeInputState`, `PopUpMenu>>markAtButtonEdge`). Other gestures —
-framing a window, `Sensor waitNoButton` — take the pointer as it is when the
-image comes to the release, so a script still waits after letting a button go.
+SIDE-42; `EdgeInputState`, `PopUpMenu>>markAtButtonEdge`). The gestures that
+answer a place do the same with the press or the release that ends them
+(Bugs10 SIDE-50; `InputSensor>>buttonEdgePoint`): `Sensor waitButton` and
+`waitNoButton`, and so `Line example` and the place FillInTheBlank's
+examples open a prompt; framing a window (`StandardSystemView>>getFrame`),
+its origin where red went down and its corner where it came up; the click
+that puts a moved window down (`StandardSystemController>>move`);
+`Rectangle class>>fromUser:`, `fromUserAspectRatio:` and
+`originFromUser:grid:`; and where a bit editor is placed. What follows the pointer as it is still does: which window a press
+belongs to and where a menu opens are decided where the pointer is when the
+image comes to the press, and a list's selection, a text selection and a
+scroll bar's marker track it until the image sees the release. So a script
+still waits after moving before it presses, and after letting go in a list, a
+text or a scroll bar before it moves on.

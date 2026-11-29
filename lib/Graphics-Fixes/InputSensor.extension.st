@@ -34,8 +34,30 @@ written the way the code beside it writes one.
 buttonEdgePoint and the class side's install are another matter: where a
 button changed, as against where the pointer is now, which a menu needs
 in order to choose where it was let go (Bugs10 SIDE-42; EdgeInputState's
-class comment has the fault).  waitButton and waitNoButton still answer
-the cursor as it is when they see the button change, as 1983's did.
+class comment has the fault).
+
+waitButton and waitNoButton answer that place too (Bugs10 SIDE-50).
+1983's answer `self cursorPoint' once the loop has seen the button change,
+and the loop sees the button as the input process has taken it from the
+queue while cursorPoint reads the pointer live, through primitive 90.
+Whatever came into the queue in the same instant as the edge is taken in
+with it, before the loop looks again, so a press or a release with a move
+after it -- a hand that clicks and moves on before the image has looked, or
+a script that posts both at once -- was answered at the place the pointer
+had moved to: `Line example', `Sensor waitClickButton', and the place
+FillInTheBlank's and BinaryChoice's examples open a prompt at all took a
+point the person never clicked.  A probe that pressed at 400@300 and
+moved to 1000@700 in one instant had 1000@700 from waitButton, and the
+same with a release at 420@320 from waitNoButton.  They answer the place
+the input stream gives for the edge that ended the wait -- the press for
+waitButton, the release for waitNoButton -- which is where cursorPoint
+would have been had the image looked at that instant, and the live cursor
+only when nobody has noted one (a plain InputState, or no button yet).
+If the buttons were already as asked when the wait began, the edge that
+made them so is still the last one, and its place is answered: the
+press that is being held, not wherever the hand has dragged it since,
+which is what Path, Spline and LinearFit's examples want when they send
+waitButton a second time to take the point of a press already seen.
 "
 Extension { #name : 'InputSensor' }
 
@@ -76,28 +98,35 @@ InputSensor class >> install [
 
 { #category : '*Graphics-Fixes' }
 InputSensor >> waitButton [
-	"Wait for the user to press any mouse button and then answer with the
-	 current location of the cursor.  See the comment above for what
-	 happens when there is no user."
+	"Wait for the user to press any mouse button and then answer the place
+	 where the cursor was when it went down (Bugs10 SIDE-50), or where it
+	 is if that place is not known.  See the comment above for why that
+	 place and not the cursor as it is, and for what happens when there is
+	 no user."
 
+	| place |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: waitButton would wait forever for a mouse button nothing can press'].
 	[self anyButtonPressed] whileFalse: [Processor yield].
-	^self cursorPoint
+	place := self buttonEdgePoint.
+	^place isNil ifTrue: [self cursorPoint] ifFalse: [place]
 ]
 
 { #category : '*Graphics-Fixes' }
 InputSensor >> waitNoButton [
-	"Wait for the user to release any mouse button and then answer with the
-	 current location of the cursor.  See the comment above.
+	"Wait for the user to release any mouse button and then answer the
+	 place where the cursor was when the last one came up (Bugs10 SIDE-50),
+	 or where it is if that place is not known.  See the comment above.
 
 	 waitClickButton is waitButton followed by this one, so it needs no
 	 repair of its own."
 
+	| place |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: waitNoButton would wait forever for a mouse button nothing can release'].
 	[self anyButtonPressed] whileTrue: [Processor yield].
-	^self cursorPoint
+	place := self buttonEdgePoint.
+	^place isNil ifTrue: [self cursorPoint] ifFalse: [place]
 ]

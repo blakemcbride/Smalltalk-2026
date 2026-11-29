@@ -1,6 +1,7 @@
 "
 BitEditor class>>locateMagnifiedView:scale:, which lets go of the click
-that places the editor before the editor starts.
+that places the editor before the editor starts, and places it where that
+click went down (Bugs10 SIDE-50).
 "
 Extension { #name : 'BitEditor' }
 
@@ -23,15 +24,30 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 
 	 The wait is the loop beside it written the other way round rather than
 	 Sensor waitNoButton, which asks first whether a desktop is driving the
-	 screen: a press has just been read, so there is a mouse to let go of."
+	 screen: a press has just been read, so there is a mouse to let go of.
 
-	| tempExtent tempRect |
+	 The rectangle is put at the place where the press happened, which the
+	 input stream gives (InputSensor>>buttonEdgePoint), and not where the
+	 loop last read the pointer: the loop reads it live and sees the button
+	 as the input process has taken it, so a press with a move after it in
+	 one instant, taken in whole before the loop looked again, was placed
+	 before the press or after the move, as Rectangle class>>
+	 originFromUser:grid:, this loop's 1983 original, was (Bugs10 SIDE-50;
+	 Rectangle's class comment in this package has it at length).  It is
+	 gridded as the loop's reads are, by `scaleFactor asPoint': the loop
+	 never runs when red is down already, so a SmallInteger scale, which
+	 the loop's own `grid: scaleFactor' would not take, has been answered
+	 here all along, and test_image's Bugs08 GUI-15 check asks with 4."
+
+	| tempExtent tempRect place |
 	tempExtent := aForm extent * scaleFactor + (0 @ 50).
 	tempRect := Sensor cursorPoint extent: tempExtent.
 	[Sensor redButtonPressed] whileFalse: [
 		Display reverse: tempRect.
 		Display reverse: tempRect.
 		tempRect := (Sensor cursorPoint grid: scaleFactor) extent: tempExtent].
+	place := Sensor buttonEdgePoint.
+	place isNil ifFalse: [tempRect := (place grid: scaleFactor asPoint) extent: tempExtent].
 	[Sensor anyButtonPressed] whileTrue: [Processor yield].
 	^tempRect
 ]

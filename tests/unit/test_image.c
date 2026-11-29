@@ -1658,8 +1658,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  3993 -> 3994 with Bugs10 SIDE-45: CharacterBlockScanner>>crossedX,
  *  1983's restated so that the index past a space hanging at the end of
  *  the last line is answered there and not as the space.
+ *
+ *  3994 -> 3998 with Bugs10 SIDE-50: Rectangle class>>
+ *  fromUserAspectRatio: and originFromUser:grid:, StandardSystemView>>
+ *  getFrame and StandardSystemController>>move, 1983's restated to take
+ *  the place where the button changed.  waitButton, waitNoButton,
+ *  Rectangle class>>fromUser: and BitEditor class>>locateMagnifiedView:
+ *  scale: were restated already and move nothing.
  */
-#define LIB_METHODS             3994
+#define LIB_METHODS             3998
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5238,8 +5245,15 @@ test_browsing(void)
      *
      *  3830240 -> 3832941 with Bugs10 SIDE-45: CharacterBlockScanner>>
      *  crossedX restated, and the comment that says why.
+     *
+     *  3832941 -> 3839468 with Bugs10 SIDE-50: waitButton, waitNoButton,
+     *  Rectangle class>>fromUser:, fromUserAspectRatio: and
+     *  originFromUser:grid:, StandardSystemView>>getFrame,
+     *  StandardSystemController>>move and BitEditor class>>
+     *  locateMagnifiedView:scale: taking the place where the button
+     *  changed, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3832941);
+    check_integer("(SourceFiles at: 1) contents size", 3839468);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30342,6 +30356,79 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-45 (Bugs10): a space typed at the end of the"
                        " text that hangs at the margin should stay where it"
                        " was typed (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+
+    /*
+     *  SIDE-50: the gestures that answer a point -- Sensor waitButton and
+     *  waitNoButton, a window's frame (StandardSystemView>>getFrame),
+     *  Rectangle class>>fromUser:, originFromUser:grid: and
+     *  fromUserAspectRatio:, and the click that puts a moved window down
+     *  (StandardSystemController>>move) -- took the pointer as it was when
+     *  the image came to look, not where the button went down or came up.
+     *  Each loop reads the pointer live and the button as the input
+     *  process has taken it from the queue, and a press or release with a
+     *  move after it in one instant is taken in whole before the loop
+     *  looks again, so the loop's last read is before the edge or after
+     *  the move; SIDE-42 fixed menus alone.  Here every edge is posted
+     *  with a move to it before and a jump to 1000@700 after, in one
+     *  instant, so the image never sees the pointer at the edge's place
+     *  except through the stream: a do-it in the first workspace runs the
+     *  six gestures in turn and keeps what they answer, the script then
+     *  moves that workspace through its window menu and clicks it down at
+     *  640@420, and the second workspace writes the answers and the
+     *  windows' label origins.  The points carry the cursors' offsets as
+     *  1983 gives them -- origin's -2@-2 and corner's -14@-14 inside
+     *  getFrame, fromUser: and fromUserAspectRatio: -- and the aspect
+     *  ratio's constraint makes 714@484 from 622@422 at 2@1 into
+     *  746@484.  Before: (1000@700 1000@700 1002@702 corner: 1052@752
+     *  1012@712 corner: 1013@713 1000@700 corner: 1040@730 1002@702
+     *  corner: 1004@703 ) and the moved label at 1002@702 -- every point
+     *  at the jump, the originFromUser: one 1014@714 in another run, the
+     *  cursor's offset differing; each takes the place of the edge now
+     *  (InputSensor>>buttonEdgePoint).
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char second[512];
+
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed:'%s/side50.txt')nextPutAll:"
+                "(Smalltalk at:#S50)asArray printString,"
+                "((ScheduledControllers scheduledControllers select:[:c|c view"
+                " isKindOf:StandardSystemView])collect:[:c|c view"
+                " labelDisplayBox origin])printString;close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "side50",
+                    "|r S R|r:=OrderedCollection new.S:=Sensor.R:=Rectangle."
+                    "Smalltalk at:#S50 put:r.r add:S waitButton;add:S"
+                    " waitNoButton;add:StandardSystemView new getFrame;add:R"
+                    " fromUser;add:(R originFromUser:40@30).S waitNoButton.r"
+                    " add:(R fromUserAspectRatio:2@1)",
+                    " m 400 300; d 130; m 1000 700; w 20;"
+                    " m 420 320; u 130; m 1000 700; w 20;"
+                    " m 200 400; d 130; m 1000 700; w 20;"
+                    " m 300 480; u 130; m 1000 700; w 20;"
+                    " m 150 420; d 130; m 1000 700; w 20;"
+                    " m 260 500; u 130; m 1000 700; w 20;"
+                    " m 600 400; d 130; m 1000 700; w 20; u 130; w 20;"
+                    " m 620 420; d 130; m 1000 700; w 20;"
+                    " m 700 470; u 130; m 1000 700; w 30;"
+                    " m 300 200; w 10; d 128; w 30; m 300 226; w 30; u 128; w 60;"
+                    " m 640 420; d 130; m 1000 700; w 20; u 130; w 30;",
+                    second,
+                    "side50: (400@300 420@320 202@402 corner: 314@494"
+                    " 152@422 corner: 274@514 600@400 corner: 640@430"
+                    " 622@422 corner: 746@484 )an OrderedCollection(102@462"
+                    " 640@420 )")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL SIDE-50 (Bugs10): a press or release with a move"
+                       " after it in one instant should be taken where the"
+                       " button changed (output in %s/out.txt)\n", dir);
             }
         }
     }

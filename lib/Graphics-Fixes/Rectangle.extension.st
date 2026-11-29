@@ -19,6 +19,24 @@ Rectangle class>>fromUser: is also here, for an unrelated reason: it waits
 for a mouse button, and headless there is nobody to press one.  Its own
 comment carries that story, and InputSensor>>waitButton in this package
 carries the rule the two of them follow.
+
+fromUser:, fromUserAspectRatio: and originFromUser:grid: are here for a
+third: each puts a corner where a button went down or came up, and 1983's
+put it where the pointer was when the image came to look (Bugs10 SIDE-50).
+Their loops track the pointer live, through primitive 90, and see the
+buttons as the input process has taken them from the queue; a press or a
+release with a move after it, in one instant -- a hand that clicks and
+moves on before the image has looked, or a script that posts both at once
+-- is taken in whole before the loop looks again, so the loop's last read
+of the pointer was either before the edge, wherever the pointer had been,
+or after it, wherever it went.  A probe that pressed at 150@420, let go at
+260@500 and jumped to 1000@700 with each edge had `Rectangle fromUser'
+answer 1012@712 corner: 1013@713, nowhere near either.  So once a loop has
+seen the button change, the corner is put at the place the input stream
+gives for that change (InputSensor>>buttonEdgePoint, EdgeInputState's
+class comment), and the tracking while the button is held is 1983's.  A
+release where the pointer last was, which is every ordinary drag, gives
+the corner the loop had already drawn.
 "
 Extension { #name : 'Rectangle' }
 
@@ -31,20 +49,26 @@ Rectangle >> hash [
 { #category : '*Graphics-Fixes' }
 Rectangle class >> fromUser: gridPoint [
 	"Answer an instance of me that the user designates by dragging out its
-	 two corners, gridded by gridPoint.
+	 two corners, gridded by gridPoint: the origin where the red button
+	 went down and the corner where it came up.
 
-	 The 1983 body is below unchanged; what is new is the first line.  Its
-	 two loops wait on `Sensor redButtonPressed', and headless that is a
-	 button nothing can press: `st2026 -serve img 'Rectangle fromUser'' spun
-	 until the process was killed, and `Form fromUser' -- which is
-	 `Rectangle fromUser:' followed by `fromDisplay:' -- did the same
-	 (Bugs4, section 11).  Unlike Sensor waitButton this one never sends a
-	 wait method, so it needs the guard in its own right.
+	 The 1983 body is below with two statements added, each after a loop:
+	 the origin and the corner are put at the place the button changed,
+	 not where the pointer was when the image came to look (Bugs10
+	 SIDE-50; the comment above).
+
+	 What is new before them is the first line.  Its two loops wait on
+	 `Sensor redButtonPressed', and headless that is a button nothing can
+	 press: `st2026 -serve img 'Rectangle fromUser'' spun until the
+	 process was killed, and `Form fromUser' -- which is `Rectangle
+	 fromUser:' followed by `fromDisplay:' -- did the same (Bugs4, section
+	 11).  Unlike Sensor waitButton this one never sends a wait method, so
+	 it needs the guard in its own right.
 
 	 InputSensor>>waitButton in this package carries the reasoning for
 	 raising an Error rather than resuming with something invented."
 
-	| originPoint newSelf minCorner oldCursor |
+	| originPoint newSelf minCorner oldCursor place |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: fromUser would wait forever for a rectangle nobody can drag out'].
@@ -55,6 +79,8 @@ Rectangle class >> fromUser: gridPoint [
 		Processor yield.
 		Cursor origin showGridded: gridPoint.
 		originPoint := Sensor cursorPoint grid: gridPoint].
+	place := Sensor buttonEdgePoint.
+	place isNil ifFalse: [originPoint := place grid: gridPoint].
 	newSelf := self new origin: originPoint.
 	minCorner := originPoint + gridPoint.
 	Sensor cursorPoint: minCorner.
@@ -63,7 +89,67 @@ Rectangle class >> fromUser: gridPoint [
 		Cursor corner showGridded: gridPoint.
 		newSelf corner: ((Sensor cursorPoint grid: gridPoint) max: minCorner).
 		Display flash: newSelf].
+	place := Sensor buttonEdgePoint.
+	place isNil ifFalse: [newSelf corner: ((place grid: gridPoint) max: minCorner)].
 	Cursor cursorLink: true.
 	oldCursor show.
 	^newSelf
+]
+
+{ #category : '*Graphics-Fixes' }
+Rectangle class >> fromUserAspectRatio: aspectPoint [
+	"Answer an instance of Rectangle that is determined by having the user
+	 designate the top left and bottom right corners, constrained so the
+	 aspect ratio is determined by aspectPoint: the origin where a button
+	 went down and the corner where the last one came up.
+
+	 1983's, with its constraint taken into a block so that it can be
+	 applied once more after the loop, to the place where the button came
+	 up rather than to wherever the loop last read the pointer (Bugs10
+	 SIDE-50; the comment above).  The origin is Sensor waitButton's,
+	 which answers the place of the press."
+
+	| rectangle ratio place constrainTo |
+	Cursor origin showWhile:
+		[rectangle := Sensor waitButton extent: 1@1].
+	ratio := aspectPoint y / aspectPoint x.
+	constrainTo := [:point | | extent |
+		extent := point - rectangle origin max: 1@1.
+		(extent y * aspectPoint x) > (aspectPoint y * extent x)
+			ifTrue: [extent x: (extent y / ratio) rounded]		"constrain width"
+			ifFalse: [extent y: (extent x * ratio) rounded].	"constrain height"
+		rectangle extent: extent].
+	Cursor corner showWhile:
+		[Sensor cursorPoint: rectangle corner.
+		[Sensor anyButtonPressed] whileTrue:
+			[constrainTo value: Sensor cursorPoint.
+			Display flash: rectangle].
+		place := Sensor buttonEdgePoint.
+		place isNil ifFalse: [constrainTo value: place]].
+	^rectangle
+
+	"Rectangle fromUserAspectRatio: Sensor waitButton"
+]
+
+{ #category : '*Graphics-Fixes' }
+Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
+	"Answer an instance of me that is determined by having the user
+	 designate the top left corner, where the red button goes down.  The
+	 width and height are determined by extentPoint.  The gridding for user
+	 selection is scaleFactor.  Assumes that the sender has determined an
+	 extent that is a proper multiple of scaleFactor.
+
+	 1983's, with one statement after the loop: the origin is put at the
+	 place where the button went down, not where the pointer was when the
+	 loop last read it (Bugs10 SIDE-50; the comment above)."
+
+	| tempRect place |
+	tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
+	[Sensor redButtonPressed] whileFalse:
+		[Display reverse: tempRect.
+		Display reverse: tempRect.
+		tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint].
+	place := Sensor buttonEdgePoint.
+	place isNil ifFalse: [tempRect := (place grid: scaleFactor) extent: extentPoint].
+	^tempRect
 ]
