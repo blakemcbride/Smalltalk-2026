@@ -1526,6 +1526,26 @@ reserve_held_here(void)
  *  the rest.  The share: a runaway asks for nearly every collection there
  *  is, since it is what empties the free chain, and a process that waits
  *  while others work asks for few, whatever it holds for them.
+ *
+ *  But asking is not the only thing a process that is not waiting does
+ *  while a collection comes (Bugs10 SIDE-40).  A runaway whose turn forks
+ *  a process -- SIDE-13's sweep: a fresh Promise or SharedQueue a turn, a
+ *  fresh waiter forked on it, two yields, and an Array kept -- shares the
+ *  turn's allocations with that waiter, and the waiter was the one the
+ *  dry chain refused in 118 of the 192 collections of a trial: the loop
+ *  asked for 74, its 137 rounds of kept Arrays never counted, and it was
+ *  told only when what it kept met the room, 140 turns and 194
+ *  whole-table collections on, in two trials of three -- 2,794
+ *  collections and 107 s for the forty where its budget is 60, and the
+ *  same cost at a 64M ceiling with collections of seconds.  What sets
+ *  OM-3's forker apart is that it is WAITING: on its Semaphore through
+ *  the ten collections its request asks for; the loop yields and is
+ *  ready.  So a process is also counted as going round the loop if it was
+ *  waiting on a Semaphore at fewer than one in KEPT_SHARE of the
+ *  collections since its first refusal (`waits', kept_waiting), and a
+ *  process that waits while others work is still spared, by what it was
+ *  doing rather than by who happened to empty the chain.
+ *
  *  Since its first refusal within the slack: what a process made before
  *  the table was full for it is not what is filling it, and OM-2's
  *  process -- told, and going on within the slack -- holds two objects
@@ -1571,6 +1591,7 @@ typedef struct {
     uint32_t    first_ask;      /*  its first refusal within the slack  */
     uint32_t    last_ask;       /*  its latest  */
     uint32_t    asks;           /*  the collections it was refused after  */
+    uint32_t    waits;          /*  those since, it was waiting at (SIDE-40)  */
     uint32_t    rounds;         /*  see above (Bugs10 OM-1)  */
 } kept_record;
 
@@ -1723,6 +1744,7 @@ kept_forget_locked(st_oop process)
         r->first_ask = 0;
         r->last_ask  = 0;
         r->asks      = 0;
+        r->waits     = 0;
         r->rounds    = 0;
     }
     ST_mutex_unlock(&kept_lock);
@@ -1732,7 +1754,8 @@ kept_forget_locked(st_oop process)
  *  What the running process has kept, as of the last walk, and in how
  *  many rounds what it has kept since its first refusal within the slack
  *  was made -- or none, if it has asked for fewer than one in KEPT_SHARE
- *  of the collections since (Bugs10 OM-1).  Asked only within the slack,
+ *  of the collections since (Bugs10 OM-1) and was waiting at one in
+ *  KEPT_SHARE of them or more (Bugs10 SIDE-40).  Asked only within the slack,
  *  so the first time it is asked is that first refusal, and its number is
  *  written down -- with a record made for it if it has none, so that what
  *  it makes from here on is counted from here.  The collection that
@@ -1757,17 +1780,61 @@ kept_here(uint32_t *rounds)
         if (r->first_ask == 0) {
             r->first_ask = now;
             r->asks      = 0;
+            r->waits     = 0;
         }
         if (r->asks == 0 || r->last_ask != now) {
             r->last_ask = now;
             ++r->asks;
         }
         if ((uint64_t) r->asks * KEPT_SHARE
-                >= (uint64_t) (now - r->first_ask) + 1u)
+                >= (uint64_t) (now - r->first_ask) + 1u
+         || (uint64_t) r->waits * KEPT_SHARE
+                < (uint64_t) (now - r->first_ask) + 1u)
             *rounds = r->rounds;
     }
     ST_mutex_unlock(&kept_lock);
     return kept;
+}
+
+/*
+ *  Whether `process' is waiting on a Semaphore -- a wait, a Mutex's or a
+ *  Monitor's, a SharedQueue's, a Delay's, a socket's -- rather than
+ *  running, ready to run or suspended (Bugs10 SIDE-40).  A Process's
+ *  myList, its field 3 (st_sched.h), is the list it is on: a ready list
+ *  is a LinkedList, and a wait puts it on the Semaphore's.  Subclasses of
+ *  Semaphore count, their superclass chains walked (a class's field 0) no
+ *  deeper than any image has them.  At the collector's safepoint.
+ */
+#define KEPT_MY_LIST        3u
+#define KEPT_CLASS_DEPTH    16u
+
+static int
+kept_waiting(st_oop process)
+{
+    om_header  *h;
+    st_oop      cls;
+    uint32_t    depth;
+
+    if (!OM_is_object(process))
+        return 0;
+    h = OM_head(process);
+    if (!(h->flags & ST_FMT_POINTERS) || h->size <= KEPT_MY_LIST)
+        return 0;
+    cls = ST_oop_load(&((st_oop *) (h + 1))[KEPT_MY_LIST]);
+    if (!OM_is_object(cls) || cls == ST_NIL)
+        return 0;
+    cls = OM_head(cls)->class_oop;
+    for (depth = 0; depth < KEPT_CLASS_DEPTH; ++depth) {
+        if (cls == ST_CLASS_SEMAPHORE)
+            return 1;
+        if (!OM_is_object(cls) || cls == ST_NIL)
+            return 0;
+        h = OM_head(cls);
+        if (!(h->flags & ST_FMT_POINTERS) || h->size < 1)
+            return 0;
+        cls = ST_oop_load(&((st_oop *) (h + 1))[0]);
+    }
+    return 0;
 }
 
 /*  Whether `h' is a frame (Bugs10 OM-1: a stack is not what is kept).  */
@@ -1979,6 +2046,9 @@ kept_prune(void)
             kept_drop(r);
             continue;
         }
+        /*  What it is doing as this collection comes (Bugs10 SIDE-40).  */
+        if (r->first_ask != 0 && kept_waiting(r->process))
+            ++r->waits;
         /*
          *  The rounds: entries are written down in the order they are
          *  made, so `born' only rises along the record, and a round is a
@@ -2491,7 +2561,8 @@ ceiling_slack(uint32_t ceiling)
  *  OM-2), or has kept, since it was first refused there, objects made in
  *  KEPT_ROUNDS different rounds that have each outlived KEPT_AGE
  *  collections, and asked for at least one in KEPT_SHARE of the
- *  collections since (Bugs10 OM-1: the runaway that works for what it
+ *  collections since or was waiting at fewer than one in KEPT_SHARE of
+ *  them (Bugs10 SIDE-40) (Bugs10 OM-1: the runaway that works for what it
  *  keeps keeps too little at a time for the first test to meet it, and
  *  met it after hundreds of collections; see KEPT_AGE).  Under the table
  *  lock, after a collection.

@@ -553,8 +553,13 @@ itself and asks for nearly all of them; a process that forks requests one at a
 time and waits for each holds a request's closure and Process -- made either
 side of a collection, when one comes every hundred and fifty entries -- while
 asking for almost none, and without the share Bugs10 OM-3's probe was told so
-outside any handler in four runs of five. Those bodies are told after 5 to 9
-collections. A bystander's objects die with the work that made them, and it is
+outside any handler in four runs of five. What spares that process is that it
+waits, so a process that was waiting on a Semaphore at fewer than half those
+collections is counted as asking too (Bugs10 SIDE-40): a runaway whose turn
+forks a helper that does most of the allocating is refused in fewer than half,
+and was told only when what it kept met the room -- a hundred and more turns,
+and 2,794 whole-table collections for SIDE-13's sweep of forty trials, where it
+makes 488 now. Those bodies are told after 5 to 9 collections. A bystander's objects die with the work that made them, and it is
 not told; a burst made at once is one round. How many collections one unit of
 that work spans is not the bystander's to choose, though: it is the room
 another's data leaves, which is wherever that data's runaway happened to be

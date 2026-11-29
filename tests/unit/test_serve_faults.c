@@ -10659,6 +10659,70 @@ bugs10_side38(void)
 }
 
 /*
+ *  Bugs10 SIDE-40: a runaway within the slack is told for what it keeps
+ *  once it is the one going round the loop, and that was judged only by
+ *  how many of the collections since its first refusal it had asked for
+ *  itself -- one in two.  A runaway whose turn forks a helper shares the
+ *  turn's allocations with it, and the helper empties the free chain in
+ *  most of the collections, so the runaway kept an Array a turn for a
+ *  hundred and more turns, a whole-table collection or two each, and was
+ *  told only when what it kept met the room: SIDE-13's sweep, a fresh
+ *  waiter forked a turn, ran 2,794 collections and 107 s against its
+ *  60 s, in two trials of three.  A process that was waiting on a
+ *  Semaphore at fewer than one in two of those collections counts as
+ *  going round the loop now, and one that waits while others work -- Bugs10
+ *  OM-3's forker -- is spared as before.  Three trials, the table filled to
+ *  within 300 entries of where a first run was told: each turn forks a
+ *  helper that makes 150 Arrays and dies, makes fifty itself, yields until
+ *  the helper is done, and keeps one; the turns until it is told are
+ *  counted.  Before: `(false (136 135 130 ) )', 1,291 collections and
+ *  45 s; after, `(true (12 6 6 ) )', 83 and 3.9 s.
+ */
+static void
+bugs10_side40(void)
+{
+    static char out[262144];    /*  the collector's log  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side40.st",
+        "| keep extra n0 turns results |\n"
+        "keep := Array new: 1100000. n0 := 0. results := OrderedCollection new.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 300 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "1 to: 3 do: [:trial |\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  turns := 0.\n"
+        "  [[ | done |\n"
+        "     done := false.\n"
+        "     [[(1 to: 150) do: [:i | Array new: 1]] on: Error do: [:e | nil].\n"
+        "      done := true] fork.\n"
+        "     (1 to: 50) do: [:i | Array new: 1].\n"
+        "     [done] whileFalse: [Processor yield].\n"
+        "     extra at: (turns := turns + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | e return: nil].\n"
+        "  extra := nil.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  results add: turns].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{results allSatisfy: [:t | t < 40]. results asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-40: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (true (",
+           "Bugs10 SIDE-40 a runaway whose turn forks a helper is told for "
+           "what it keeps");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-40 the pool carried on");
+}
+
+/*
  *  Bugs10 SIDE-16: a forked process told OutOfMemory, with no handler and
  *  no unwind block, went on from the failed send with nil for its answer
  *  -- the rule for an unhandled Error in a fork that tore nothing down --
@@ -12305,6 +12369,7 @@ main(void)
     bugs10_side16();
     bugs10_side17();
     bugs10_side13();
+    bugs10_side40();
     bugs10_side15();
     bugs10_side30();
     bugs10_side31();
