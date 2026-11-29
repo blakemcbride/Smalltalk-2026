@@ -436,7 +436,12 @@ one claiming chunks it did not have, which a client or a proxy must reject.
 **A file must really be under the document root.** `..` is caught by reading
 the path's segments; a symbolic link inside the root that points out of it is
 not visible in the path at all, so the file's resolved name and the root's are
-asked of the file system and compared, and anything outside is 403.
+asked of the file system and compared, and anything outside is 403. The
+file's name must be the root's or the root's followed by a separator, so that
+`/srv/www` does not admit `/srv/www-old`; a root that already ends in its
+separator -- `/` or `C:\`, the root of a file system -- admits every name
+that resolves (Bugs10 SIDE-35: a root of `/` refused every file, the
+character after it being a letter).
 
 **A `HEAD` answers the length a `GET` would have.** The response is built
 exactly as the `GET`'s and sent without its body.

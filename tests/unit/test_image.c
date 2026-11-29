@@ -1593,8 +1593,11 @@
  *  3980 -> 3981 with Bugs10 SIDE-32: ProcessorScheduler>>signal:atTime:,
  *  1983's restated as primitive 136, so that the timing process's retry
  *  arm makes nothing a full table can refuse.
+ *
+ *  3981 -> 3982 with Bugs10 SIDE-35: HttpServerTest>>
+ *  testARootOfTheFileSystemServesWhatIsUnderIt.
  */
-#define LIB_METHODS             3981
+#define LIB_METHODS             3982
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4042,8 +4045,11 @@ test_sunit(void)
      *  621 -> 622 with Bugs10 KERNB-13's SUnitReportingTest>>
      *  testAFailureGoesPastTheTestsOwnErrorHandlers; the three fixtures
      *  beside it are not tests.
+     *
+     *  622 -> 623 with Bugs10 SIDE-35's HttpServerTest>>
+     *  testARootOfTheFileSystemServesWhatIsUnderIt.
      */
-    check_integer("TestCase allTests tests size", 622);
+    check_integer("TestCase allTests tests size", 623);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -5135,8 +5141,13 @@ test_browsing(void)
      *
      *  3807344 -> 3810382 with Bugs10 SIDE-32: ProcessorScheduler>>signal:atTime:
      *  as primitive 136 with 1983's body behind it, and the comments that say why.
+     *
+     *  3810382 -> 3812527 with Bugs10 SIDE-35: HttpStaticFileHandler>>
+     *  isWithinDocumentRoot: admitting what is under a root that ends in its
+     *  separator, HttpServerTest>>testARootOfTheFileSystemServesWhatIsUnderIt, and
+     *  the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3810382);
+    check_integer("(SourceFiles at: 1) contents size", 3812527);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

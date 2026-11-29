@@ -533,6 +533,36 @@ HttpServerTest >> testAFileOutsideTheDocumentRootIsRefused [
 			(Disk includesKey: sibling) ifTrue: [Disk removeKey: sibling]]
 ]
 
+{ #category : 'tests - static files' }
+HttpServerTest >> testARootOfTheFileSystemServesWhatIsUnderIt [
+	"Bugs10 SIDE-35.  A document root of `/' -- or `C:\' -- is the one
+	 root whose resolved name ends in its separator, and the containment
+	 test asked for a separator after it as after any other: the character
+	 after `/' in `/tmp/x' is `t', so every file was refused, the handler
+	 as well as a request, 403 for a file the server was given.  The test's
+	 page, named from the root of the file system the directory it runs
+	 from is on, must be admitted and served; a name that resolves to
+	 nothing is still refused, and `..' still forbidden."
+	| here fsRoot handler url stream reply |
+	stream := Disk textFile: page.
+	[stream nextPutAll: 'from the top'; shorten] ensure: [stream close].
+	here := Disk realPathNamed: '.'.
+	self assert: here notNil.
+	fsRoot := here first = $/ ifTrue: ['/'] ifFalse: [here copyFrom: 1 to: 3].
+	handler := HttpStaticFileHandler on: fsRoot.
+	self assert: (handler isWithinDocumentRoot: here, '/', page).
+	self assert: (handler isWithinDocumentRoot: fsRoot).
+	self deny: (handler isWithinDocumentRoot: fsRoot, 'no-such-file-anywhere.txt').
+	url := '/', ((here copyFrom: fsRoot size + 1 to: here size) copyReplaceAll: '\' with: '/').
+	url last = $/ ifFalse: [url := url, '/'].
+	server documentRoot: fsRoot.
+	server start.
+	reply := self get: url, page.
+	self assert: (reply at: 1) equals: 'HTTP/1.1 200 OK'.
+	self assert: (reply at: 3) equals: 'from the top'.
+	self assert: ((self get: '/../', page) at: 1) equals: 'HTTP/1.1 403 Forbidden'
+]
+
 { #category : 'tests' }
 HttpServerTest >> testAFailedAcceptDoesNotEndTheAcceptLoop [
 	"Bugs4 NET-1.  The whole accept loop sat inside `on: NetError do: [:e |

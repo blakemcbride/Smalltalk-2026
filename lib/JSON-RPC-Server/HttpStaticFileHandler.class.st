@@ -185,14 +185,24 @@ HttpStaticFileHandler >> isWithinDocumentRoot: aPath [
 	 filled in lazily is shared mutable state, and a link can be made after
 	 the server starts -- a cached answer would then be the answer to a
 	 question about a directory that has since changed.  It is one call to
-	 the file system beside the several a served file already costs."
+	 the file system beside the several a served file already costs.
+
+	 A ROOT THAT ENDS IN A SEPARATOR is the root of a file system -- `/',
+	 or `C:\' -- the one directory whose resolved name keeps its separator,
+	 and there the prefix is the whole test (Bugs10 SIDE-35).  Asked for
+	 the separator after it, as for any other root, a root of `/' found
+	 `/etc/hostname''s `e' where the separator should be and refused every
+	 file there is: a server given the whole file system served nothing.
+	 What it admits is every name that resolves, which is what a root of
+	 `/' means; a name that resolves to nothing is still refused, above."
 	| root real |
 	root := Disk realPathNamed: documentRoot.
 	real := Disk realPathNamed: aPath.
-	(root isNil or: [real isNil]) ifTrue: [^false].
+	(root isNil or: [real isNil or: [root isEmpty]]) ifTrue: [^false].
 	real = root ifTrue: [^true].
 	real size > root size ifFalse: [^false].
 	(real copyFrom: 1 to: root size) = root ifFalse: [^false].
+	('/\' includes: root last) ifTrue: [^true].
 	^('/\' includes: (real at: root size + 1))
 ]
 

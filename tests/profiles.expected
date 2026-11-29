@@ -573,9 +573,12 @@
 # HashTableSizesCompatTest in lib/Collections-Compat-Tests, which both
 # profiles load, compares the two entry by entry.
 #
+# HttpServerTest adds one with Bugs10 SIDE-35: a document root of `/' serves
+# the files under it and still refuses `..'.  Every row moved by one.
+#
 # profile               run  passed
-st2026                  622  622
-pharo-announcements     687  687
-pharo-time              1247 1247
-pharo-weak              3285 3285
-pharo-collections       2363 2363
+st2026                  623  623
+pharo-announcements     688  688
+pharo-time              1248 1248
+pharo-weak              3286 3286
+pharo-collections       2364 2364
