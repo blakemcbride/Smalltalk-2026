@@ -1669,8 +1669,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  3998 -> 3999 with Bugs10 SIDE-51: EdgeInputState>>primLocationTaken,
  *  primitive 215, the whole coordinates of the location words taken last,
  *  which a word carries only up to 4095.
+ *
+ *  3999 -> 4004 with Bugs10 SIDE-52: PopUpMenu>>openingPointFor: new, and
+ *  Paragraph>>mouseSelect:to:, ListController>>redButtonActivity,
+ *  SelectionInListController>>redButtonActivity and ScrollController>>
+ *  scrollAbsolute restated to take the place of the edge.  PopUpMenu>>
+ *  startUp: and startUp:withHeading:, which open a menu, were restated
+ *  already (SIDE-42) and move nothing.
  */
-#define LIB_METHODS             3999
+#define LIB_METHODS             4004
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5270,8 +5277,13 @@ test_browsing(void)
      *  originFromUser:grid: and BitEditor class>>locateMagnifiedView:scale:
      *  refusing where no desktop could press the button and yielding while
      *  they wait, and their comments.
+     *
+     *  3842531 -> 3851292 with Bugs10 SIDE-52: PopUpMenu>>openingPointFor:,
+     *  Paragraph>>mouseSelect:to:, ListController>>redButtonActivity,
+     *  SelectionInListController>>redButtonActivity and ScrollController>>
+     *  scrollAbsolute taking the place of the edge, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3842531);
+    check_integer("(SourceFiles at: 1) contents size", 3851292);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30544,6 +30556,198 @@ test_bugs10_side(void)
             }
             snprintf(command, sizeof command, "rm -rf %s", dir);
             (void) system(command);
+        }
+    }
+
+    /*
+     *  SIDE-52: what SIDE-42 and SIDE-50 left reading the pointer as it was
+     *  when the image came to a button's edge.  A desktop of four windows
+     *  made by the start-up -- a text, A; a pluggable list, B, whose
+     *  controller is SelectionInListController; a plain ListView, D,
+     *  whose controller is ListController; and a text of sixty lines, C
+     *  -- and a process beside the desktop's that writes what it finds at
+     *  each of the script's sentinels (the pointer at 1@1, 2@2, 3@3, 4@4):
+     *  a press at the start of A's text with a move along the line after
+     *  it in one instant, held and let go there, and the text selected;
+     *  a press on the bare desktop at 700@600 with a move to 900@650 after
+     *  it in one instant, on which that process starts a menu up, and
+     *  whether the menu's frame holds the press or the move; twenty
+     *  clicks in each list on its second and third items in turn, each
+     *  let go with a move onto the sixth in the same instant, and what
+     *  the model was told; twenty drags of C's scroll-bar marker to two
+     *  heights in turn, each let go with a move to 5@5 in the same
+     *  instant, and how many scrolls there were, how many offsets, and
+     *  whether any went to the top.  The press and the menu are decided
+     *  the same way every run; a release is lost to the move only when a
+     *  slice ended between the loop's question about the button and its
+     *  read of the pointer, which one image hit three times in twenty
+     *  and another never.  Before: `text '' menu false true' and, in some
+     *  images, `zeta' or 6 among the list's answers.  The pivot, the
+     *  menu's place, the lists' last trial and the marker's last move take
+     *  the place of the edge now.  Which window or pane takes a press is
+     *  still the pointer's, and is not asked here.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char inject[8192];
+        static char command[12288];
+        static char want[1024];
+        size_t      n = 0;
+        size_t      w;
+        int         failed;
+        int         i;
+        int         k;
+        FILE       *f;
+        static const char *files[3][2] = {
+            { "c.st",
+              "| cls m |\n"
+              "cls := Object subclass: #S52Model instanceVariableNames: 'log sel'"
+              " classVariableNames: '' poolDictionaries: '' category: 'S52'.\n"
+              "cls compile: 'log ^log isNil ifTrue: [log := OrderedCollection new]"
+              " ifFalse: [log]' classified: 'x'.\n"
+              "cls compile: 'toggleListIndex: i self log add: i' classified: 'x'.\n"
+              "cls compile: 'items ^#(''alpha'' ''beta'' ''gamma'' ''delta''"
+              " ''epsilon'' ''zeta'')' classified: 'x'.\n"
+              "cls compile: 'item ^sel' classified: 'x'.\n"
+              "cls compile: 'item: x sel := x. self log add: x' classified: 'x'.\n"
+              "m := cls new.\n"
+              "Smalltalk at: #S52M put: m.\n"
+              "^m\n" },
+            { "w.st",
+              "| m ta va tb la lb tc vc td text |\n"
+              "m := Smalltalk at: #S52M.\n"
+              "text := 'alpha beta gamma delta epsilon zeta eta theta'.\n"
+              "ta := StandardSystemView new. ta label: 'A'. ta borderWidth: 1.\n"
+              "va := StringHolderView container: (StringHolder new contents: text;"
+              " yourself).\n"
+              "ta model: va model. ta addSubView: va.\n"
+              "ta window: (0@0 extent: 400@160) viewport: (40@40 extent: 400@160).\n"
+              "tb := StandardSystemView new. tb label: 'B'. tb borderWidth: 1."
+              " tb model: m.\n"
+              "la := SelectionInListView on: m printItems: false oneItem: false"
+              " aspect: #item change: #item: list: #items menu: nil"
+              " initialSelection: #item.\n"
+              "tb addSubView: la.\n"
+              "tb window: (0@0 extent: 300@240) viewport: (560@40 extent: 300@240).\n"
+              "td := StandardSystemView new. td label: 'D'. td borderWidth: 1."
+              " td model: m.\n"
+              "lb := ListView new. lb model: m. lb list: m items.\n"
+              "td addSubView: lb.\n"
+              "td window: (0@0 extent: 300@200) viewport: (560@330 extent: 300@200).\n"
+              "text := WriteStream on: String new.\n"
+              "1 to: 60 do: [:i | text nextPutAll: 'line ', i printString; cr].\n"
+              "tc := StandardSystemView new. tc label: 'C'. tc borderWidth: 1.\n"
+              "vc := StringHolderView container: (StringHolder new contents:"
+              " text contents; yourself).\n"
+              "tc model: vc model. tc addSubView: vc.\n"
+              "tc window: (0@0 extent: 400@200) viewport: (80@360 extent: 400@200).\n"
+              "Smalltalk at: #S52V put: {va. la. lb. vc. ta. tb. tc. td}.\n"
+              "ScheduledControllers schedulePassive: td controller; schedulePassive:"
+              " tc controller; schedulePassive: tb controller; schedulePassive:"
+              " ta controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| v para r waitAt menu frame sc last offset |\n"
+              "v := Smalltalk at: #S52V.\n"
+              "para := [:view | view controller instVarAt: (view controller class"
+              " allInstVarNames indexOf: 'paragraph')].\n"
+              "offset := [(para value: (v at: 4)) clippingRectangle top - (para"
+              " value: (v at: 4)) compositionRectangle top].\n"
+              "r := WriteStream on: String new.\n"
+              "waitAt := [:p | [Sensor mousePoint = p] whileFalse: [Processor"
+              " yield]].\n"
+              "waitAt value: 1@1.\n"
+              "r nextPutAll: 'text '; print: (v at: 1) controller selection"
+              " asString.\n"
+              "waitAt value: 2@2.\n"
+              "[Sensor redButtonPressed] whileFalse: [Processor yield].\n"
+              "menu := PopUpMenu labels: 'one\ntwo'.\n"
+              "menu startUpRedButton.\n"
+              "frame := menu instVarAt: (PopUpMenu allInstVarNames indexOf:"
+              " 'frame').\n"
+              "r nextPutAll: ' menu '; print: (frame containsPoint: 700@600);"
+              " space; print: (frame containsPoint: 900@650).\n"
+              "waitAt value: 3@3.\n"
+              "r nextPutAll: ' log '; print: (Smalltalk at: #S52M) log asArray.\n"
+              "sc := OrderedCollection new.\n"
+              "last := offset value.\n"
+              "[Sensor mousePoint = (4@4)] whileFalse: [\n"
+              "  offset value = last ifFalse: [last := offset value. sc add: last].\n"
+              "  Processor yield].\n"
+              "r nextPutAll: ' scroll '; print: sc size; space; print: sc asSet"
+              " size; space; print: (sc includes: 0).\n"
+              "r contents displayNl\n" } };
+        static const int lists[2][5] = {
+            { 600, 255, 107, 133, 211 }, { 700, 525, 396, 422, 500 } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side52")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-52\n");
+        } else {
+            for (i = 0; i < 3; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            n += (size_t) snprintf(inject + n, sizeof inject - n,
+                "w 40; m 300 120; w 80; m 52 55; d 130; m 240 55; w 20; u 130;"
+                " w 20; m 1 1; w 30; m 2 2; w 30; m 700 600; d 130; m 900 650;"
+                " w 30; m 1010 20; w 10; u 130; w 30;");
+            for (k = 0; k < 2; ++k) {
+                n += (size_t) snprintf(inject + n, sizeof inject - n,
+                    " m %d %d; w 10; d 130; w 30; u 130; w 30;",
+                    lists[k][0], lists[k][1]);
+                for (i = 0; i < 20; ++i)
+                    n += (size_t) snprintf(inject + n, sizeof inject - n,
+                        " m %d %d; w 8; d 130; w %d; u 130; m %d %d; w 12;",
+                        lists[k][0], lists[k][2 + i % 2], 3 + (i * 5) % 11,
+                        lists[k][0], lists[k][4]);
+            }
+            n += (size_t) snprintf(inject + n, sizeof inject - n,
+                " m 3 3; w 30; m 300 450; w 10; d 130; w 30; u 130; w 30;");
+            for (i = 0; i < 20; ++i)
+                n += (size_t) snprintf(inject + n, sizeof inject - n,
+                    " m 300 450; w 15; m 65 380; w 10; d 130; w 5; m 65 %d;"
+                    " w %d; u 130; m 5 5; w 30;",
+                    i % 2 ? 520 : 420, 1 + (i * 7) % 29);
+            snprintf(inject + n, sizeof inject - n, " m 4 4; w 60");
+            w = (size_t) snprintf(want, sizeof want,
+                "text 'alpha beta gamma delt' menu true false log (nil ");
+            for (i = 0; i < 20; ++i)
+                w += (size_t) snprintf(want + w, sizeof want - w, "'%s' ",
+                                       i % 2 ? "gamma" : "beta");
+            for (i = 0; i < 20; ++i)
+                w += (size_t) snprintf(want + w, sizeof want - w, "%d ",
+                                       i % 2 ? 3 : 2);
+            snprintf(want + w, sizeof want - w, ") scroll 20 2 false");
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/c.st') contentsOfEntireFile. Compiler"
+                " evaluate: (FileStream oldFileNamed: '%s/w.st')"
+                " contentsOfEntireFile. ScheduledControllers restore. [Compiler"
+                " evaluate: (FileStream oldFileNamed: '%s/o.st')"
+                " contentsOfEntireFile] fork. [true] whileTrue:"
+                " [ScheduledControllers searchForActiveController]\""
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 300"
+                " \"$ST2026\" -inject '%s' -run %s/s.im 300000000 2>&1)",
+                dir, dir, dir, dir, inject, dir);
+            failed = !bugs5_sys_output_has(dir, command, want);
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-52 (Bugs10): a text selection, a menu, a"
+                       " list and a scroll bar should act where the button went"
+                       " down or came up, not where the pointer went after"
+                       " (output in %s/out.txt; want %s)\n", dir, want);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
         }
     }
 

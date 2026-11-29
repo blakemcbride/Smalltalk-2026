@@ -453,8 +453,10 @@ let go, wherever the pointer moves after, and the gestures that answer a
 place take the place where their button goes down or comes up: framing a
 window, putting a moved window down, \ct{Sensor waitButton} and
 \ct{waitNoButton}, and \ct{Rectangle fromUser}; a wait that begins with the
-buttons already as it asks answers where the pointer is. Which window a press
-belongs to and where a menu opens follow the pointer as it is when the image comes to
-the press, and the selection in a list or a text follows it until the image
-sees the release, so a script waits after a move before it presses, and after
-letting go in a list or a text before it moves on.
+buttons already as it asks answers where the pointer is. A menu opens where
+its button goes down, a text selection runs from where the button goes down
+to where it comes up, a list selects the item where the button comes up, and
+a scroll bar's marker stops where it is let go; while the button is held they
+follow the pointer. Which window and which pane a press belongs to follow the
+pointer as it is when the image comes to the press, so a script waits after a
+press before it moves the pointer on, and need not wait after letting go.

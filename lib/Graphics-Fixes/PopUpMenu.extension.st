@@ -23,6 +23,20 @@ While the button is held nothing is different; the mark follows the
 pointer as before, and only the choice is made where the hand let go.  A
 menu let go where it was pressed without the pointer having moved, as a
 script that opens one twice does, chooses exactly what it chose before.
+
+Where a menu opens is the place of the press that opens it (Bugs10
+SIDE-52).  startUp: and startUp:withHeading: centred the menu on `Sensor
+cursorPoint', the pointer as it was when the menu came to be shown, and a
+menu is shown once the image has seen the press, which the input process
+takes in with whatever came after it in the same instant: a press with a
+move after it -- a hand that clicks and moves on before the image has
+looked, or a script that posts both at once -- opened the menu where the
+hand went.  When the button the menu answers to is already down as it
+starts up, the press that put it down is what opened the menu, and the
+menu is centred on the place the input stream gives for it
+(InputSensor>>buttonEdgePoint); when it is not, as for a menu a program
+starts up and waits on, it opens where the pointer is, as it did.
+startUpAndWaitForSelectionAt: is told where to open.
 "
 Extension { #name : 'PopUpMenu' }
 
@@ -45,9 +59,11 @@ PopUpMenu >> markAtButtonEdge [
 PopUpMenu >> startUp: aSymbol [
 	"Display and make a selection from the receiver as long as the button
 	 denoted by the symbol, aSymbol, is pressed.  Answer the item under the
-	 place where the button changed, or 0 for none (see the comment above)."
+	 place where the button changed, or 0 for none (see the comment above).
+	 Opened where the button went down if it is down already, the press
+	 that opened the menu (Bugs10 SIDE-52; the comment above)."
 
-	self displayAt: Sensor cursorPoint
+	self displayAt: (self openingPointFor: aSymbol)
 		during: [Sensor cursorPoint: marker center.
 				[self buttonPressed: aSymbol] whileFalse: [].
 				[self buttonPressed: aSymbol] whileTrue: [self manageMarker].
@@ -59,9 +75,11 @@ PopUpMenu >> startUp: aSymbol [
 PopUpMenu >> startUp: aSymbol withHeading: aText [
 	"Display and make a selection from the receiver as long as the button
 	 denoted by the symbol, aSymbol, is pressed.  Answer the item under the
-	 place where the button changed, or 0 for none (see the comment above)."
+	 place where the button changed, or 0 for none (see the comment above).
+	 Opened where the button went down if it is down already, the press
+	 that opened the menu (Bugs10 SIDE-52; the comment above)."
 
-	self displayAt: Sensor cursorPoint withHeading: aText
+	self displayAt: (self openingPointFor: aSymbol) withHeading: aText
 		during: [Sensor cursorPoint: marker center.
 				[self buttonPressed: aSymbol]
 					whileFalse: [(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
@@ -84,4 +102,16 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 					whileTrue: [self manageMarker].
 				self markAtButtonEdge].
 	^selection
+]
+
+{ #category : '*Graphics-Fixes' }
+PopUpMenu >> openingPointFor: aSymbol [
+	"Answer where a menu that answers to the button aSymbol names is to be
+	 centred: the place where that button went down if it is down now and
+	 the place is known, and the pointer as it is otherwise (Bugs10
+	 SIDE-52; the comment above)."
+
+	| place |
+	(self buttonPressed: aSymbol) ifTrue: [place := Sensor buttonEdgePoint].
+	^place isNil ifTrue: [Sensor cursorPoint] ifFalse: [place]
 ]

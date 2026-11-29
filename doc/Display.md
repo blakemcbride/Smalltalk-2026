@@ -418,9 +418,24 @@ not the place of an edge from before it (Bugs10 SIDE-54); framing a window
 (`StandardSystemView>>getFrame`), its origin where red went down and its corner where it came up; the click
 that puts a moved window down (`StandardSystemController>>move`);
 `Rectangle class>>fromUser:`, `fromUserAspectRatio:` and
-`originFromUser:grid:`; and where a bit editor is placed. What follows the pointer as it is still does: which window a press
-belongs to and where a menu opens are decided where the pointer is when the
-image comes to the press, and a list's selection, a text selection and a
-scroll bar's marker track it until the image sees the release. So a script
-still waits after moving before it presses, and after letting go in a list, a
-text or a scroll bar before it moves on.
+`originFromUser:grid:`; and where a bit editor is placed. So do the gestures
+that act where a button changed (Bugs10 SIDE-52): a menu started up on the
+button that is down opens where that button went down
+(`PopUpMenu>>openingPointFor:`); a text selection pivots where red went down
+and ends where it came up, each when it is inside the text
+(`Paragraph>>mouseSelect:to:`); a list selects the item where red came up
+(`ListController>>redButtonActivity`, and `SelectionInListController`'s);
+and a scroll bar's marker is let go where the button came up
+(`ScrollController>>scrollAbsolute`). While the button is held, each still
+tracks the pointer as it is, as 1983 does. What does not take the place of the
+edge is which window and which pane a press belongs to. That is decided by
+the controller in its loop when the image comes to the press, through
+`isControlActive` and `viewHasCursor`, and those are asked on every pass of
+every control loop, during a drag as much as at a press — a bit editor paints
+the cell under the pointer while red is down, a switch fires if the pointer
+is inside it when the button comes up — with no note of whether the press
+they see has been taken yet, so the place of the press cannot stand in for
+the pointer there. Giving the window level alone the press's place did not
+help: the pane that held control, the one the pointer had moved into, took
+the press before its window was asked. So a script still waits after a press
+before it moves the pointer on, and need not wait after letting go.

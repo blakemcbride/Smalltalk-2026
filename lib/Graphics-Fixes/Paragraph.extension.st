@@ -35,6 +35,11 @@ is what every reference sees, and there is no second copy to keep in step.
 
 The bluebook profile does not load lib/, so the museum piece keeps 1983's
 caret and trace2 is untouched.
+
+mouseSelect:to: is here for an unrelated reason: a text selection runs
+from where the red button went down to where it came up, which 1983 read
+from the pointer as it was when the image came to look (Bugs10 SIDE-52).
+Its own comment has the fault.
 "
 Extension { #name : 'Paragraph' }
 
@@ -56,4 +61,94 @@ Paragraph class >> repairCaretOffset [
 	caret := TextConstants at: #CaretForm ifAbsent: [^self].
 	caret offset x > 0 ifTrue: [
 		caret offset: caret offset x negated @ caret offset y]
+]
+
+{ #category : '*Graphics-Fixes' }
+Paragraph >> mouseSelect: previousStartBlock to: previousStopBlock [
+	"Answer an Array of two CharacterBlocks that represent the text
+	 selection the user makes with the red button: from the place where it
+	 went down to the place where it came up, the selection following the
+	 pointer while it is held and scrolling to extend it.
+
+	 1983's, with a statement before the loop and one after it (Bugs10
+	 SIDE-52).  1983's took the pivot -- the end of the selection that
+	 stays put -- from `Sensor cursorPoint' as it began, and the end that
+	 moves from the pointer as its loop last read it.  Both read the pointer
+	 live, through primitive 90, while the loop sees the red button as the
+	 input process has taken it from the queue, so a press or a release
+	 with a move after it in one instant -- a hand that clicks and moves on
+	 before the image has looked, or a script that posts both at once -- is
+	 taken in whole before the image reads the pointer again: a press at
+	 the start of `alpha' with a move to `gamma' made the pivot `gamma', and
+	 the press selected nothing where it went down; a release followed by a
+	 move ended the selection where the hand went, whenever the slice
+	 before had ended with the loop between its question about the button
+	 and its read of the pointer -- SIDE-42's race, in text.
+
+	 So the pivot is put at the place the input stream gives for the press
+	 (InputSensor>>buttonEdgePoint; EdgeInputState's class comment says how
+	 it is known), and once the loop has seen the button come up the end is
+	 put at the place of the release, as one more pass of the loop that
+	 does not scroll.  Each only when the place is inside the visible text:
+	 a press outside it was not made in this text -- it reached here because
+	 the pointer was dragged in with the button held -- and starts where
+	 the pointer is, as it did; and a release outside it leaves the end
+	 where the loop's scrolling left it.  An ordinary press and release,
+	 where the pointer is when the image looks, come out as before."
+
+	| pivotBlock startBlock stopBlock showingCaret dy pt okToScroll scrollDelay word place |
+	place := Sensor buttonEdgePoint.
+	(place notNil and: [clippingRectangle containsPoint: place])
+		ifFalse: [place := Sensor cursorPoint].
+	startBlock := stopBlock := pivotBlock := self characterBlockAtPoint: place.
+	self displayCaretForBlock: pivotBlock.
+	showingCaret := true.
+	okToScroll := true.
+	scrollDelay := Delay forMilliseconds: 250. "For Dorados"
+	[Sensor redButtonPressed] whileTrue: [
+		pt := Sensor cursorPoint.
+		(okToScroll
+		 and: [(dy := self dyForPoint: pt) ~= 0]) ifTrue: [
+			[okToScroll := false. scrollDelay wait. okToScroll := true]
+				forkAt: Processor userInterruptPriority.
+			showingCaret
+				ifTrue: [
+					self displayCaretForBlock: pivotBlock.
+					showingCaret := false]
+				ifFalse: [self reverseFrom: startBlock to: pivotBlock].
+			self scrollBy: dy.
+			pt := dy < 0
+				ifTrue: [clippingRectangle topLeft]
+				ifFalse: [clippingRectangle bottomRight].
+			pivotBlock := self characterBlockForIndex: pivotBlock stringIndex.
+			startBlock := pivotBlock ].
+		stopBlock := self characterBlockAtPoint: pt.
+		stopBlock = startBlock ifFalse: [
+			showingCaret ifTrue: [
+				self displayCaretForBlock: pivotBlock. showingCaret := false].
+			self reverseFrom: startBlock to: stopBlock.
+			startBlock := stopBlock] ].
+	place := Sensor buttonEdgePoint.
+	(place notNil and: [clippingRectangle containsPoint: place]) ifTrue: [
+		stopBlock := self characterBlockAtPoint: place.
+		stopBlock = startBlock ifFalse: [
+			showingCaret ifTrue: [
+				self displayCaretForBlock: pivotBlock. showingCaret := false].
+			self reverseFrom: startBlock to: stopBlock.
+			startBlock := stopBlock]].
+	(showingCaret not and: [pivotBlock = stopBlock])
+		ifTrue: [self displayCaretForBlock: pivotBlock].
+	scrollDelay disable.
+	(previousStartBlock = previousStopBlock and:
+		[pivotBlock = stopBlock and: [stopBlock = previousStopBlock]])
+		ifTrue:  "select a word or bracketed range"
+			[word := self selectWord: pivotBlock stringIndex.
+			word first = word last ifFalse:
+				[self displayCaretForBlock: pivotBlock.
+				pivotBlock := self characterBlockForIndex: word first.
+				stopBlock := self characterBlockForIndex: word last.
+				self reverseFrom: pivotBlock to: stopBlock]].
+	stopBlock < pivotBlock
+		ifTrue: [^Array with: stopBlock with: pivotBlock]
+		ifFalse: [^Array with: pivotBlock with: stopBlock]
 ]
