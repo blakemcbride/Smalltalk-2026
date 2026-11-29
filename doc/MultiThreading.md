@@ -513,6 +513,18 @@ bottom of the block `newProcess` made -- ends that process when its report
 returns rather than letting the block return off the bottom of its stack, which
 stopped the worker and with it the pool.
 
+A worker refilling its magazine takes at most half of what is on the free
+chain divided among the workers, so a long chain is taken 256 entries at a time
+as ever and the last few dozen near the ceiling are shared. Taking them all left
+the other worker a dry chain and a whole-table collection for the handful its
+own churn had made, after which whoever refilled first took everything again:
+two workers serving within a hundred entries of the ceiling made up to 1,514
+collections in a minute, 771 of them reclaiming fewer than ten entries (Bugs10
+SIDE-39). A process holding a lift grows the table into it before it collects:
+the lift is its room, and a holder that waited for a dry chain to grow ran its
+handler in the few hundred entries left below the ceiling, a whole-table
+collection for each few hundred allocations of its own churn.
+
 Near the ceiling is a slack of a 1,024th of it, never under 1,024 entries. The
 first process whose collection leaves less free than that is told at once,
 rather than after the twenty collections that each gave back what its own churn

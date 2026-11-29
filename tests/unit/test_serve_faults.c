@@ -438,6 +438,28 @@ om_collections_logged(const char *out)
 }
 
 /*
+ *  How many of those collections reclaimed fewer than `under' objects:
+ *  "  gc #N reclaimed R; ..." (Bugs10 SIDE-39).
+ */
+static unsigned
+om_collections_reclaiming_under(const char *out, unsigned long under)
+{
+    unsigned    n = 0;
+    const char *p = out;
+
+    while ((p = strstr(p, "  gc #")) != NULL) {
+        const char *r = strstr(p, " reclaimed ");
+        const char *eol = strchr(p, '\n');
+
+        p += 6;
+        if (r && (!eol || r < eol)
+         && strtoul(r + 11, NULL, 10) < under)
+            ++n;
+    }
+    return n;
+}
+
+/*
  *  Bugs5 low findings, om.  Each of these needs a pool, a class of its own
  *  or a second run of a saved image, which is why they are here and not in
  *  test_image.
@@ -10448,6 +10470,28 @@ bugs10_side8_serve(void)
     expect(out, "==> (true () )",
            "Bugs10 SIDE-8 a connection told OutOfMemory gives its place in "
            "the server's count back");
+    /*
+     *  Bugs10 SIDE-39: the run is two workers within a hundred entries of
+     *  the ceiling, and a magazine refill took the whole of the chain's
+     *  last few dozen entries, so the other worker found it dry and
+     *  collected the whole table for the handful its own churn had made:
+     *  60 to 771 collections that reclaimed fewer than ten entries in eight
+     *  runs, 399 to 1,514 collections in all, and now and then more than
+     *  the minute the server is given.  A refill takes its share of a
+     *  short chain now: 5 to 17 such collections in six runs, 377 to 542
+     *  in all, 18 to 25 s.  Forty is far from both, and the count does
+     *  not depend on where in the run the collections fall.
+     */
+    {
+        unsigned    tiny = om_collections_reclaiming_under(out, 10);
+
+        ++st_test_checks;
+        if (tiny >= 40) {
+            ++st_test_failures;
+            printf("  FAIL Bugs10 SIDE-39: %u collections reclaimed fewer"
+                   " than ten entries, want fewer than 40\n", tiny);
+        }
+    }
     expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-8 serve: the pool carried on");
 }
 

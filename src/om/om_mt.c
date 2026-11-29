@@ -172,6 +172,12 @@ static void         rebuild_free_chain(uint32_t limit);
  */
 static uint32_t     lifted_head;        /*  free entries past the ceiling  */
 static uint32_t     ceiling_index;      /*  what the reserve is lifted from  */
+static uint32_t     free_count;         /*  entries on free_head's chain  */
+/*
+ *  free_count is kept so that a magazine takes its share of a short
+ *  chain and not all of it (Bugs10 SIDE-39; see the refill in
+ *  instantiate_entry).
+ */
 
 /*  Onto the chain its index belongs on.  Under the table lock, or where
  *  nothing else is touching the table.  */
@@ -184,6 +190,7 @@ chain_push(uint32_t index, om_header *head)
     } else {
         head->class_oop = free_head;
         free_head       = index;
+        ++free_count;
     }
 }
 
@@ -917,6 +924,7 @@ table_take_free_locked(void)
         return 0;
     index = free_head;
     free_head = (uint32_t) OM_table_get(index)->class_oop;
+    --free_count;
     return index;
 }
 
@@ -987,6 +995,7 @@ OM_init(void)
     ST_store_seq(&st_om_table_limit, 1);
     free_head         = FREE_END;
     lifted_head       = FREE_END;
+    free_count        = 0;
     ceiling_index     = st_om_table_max;
     gc_threshold      = GC_THRESHOLD_FLOOR;
     ST_store_relaxed(&bytes_grown, 0);
@@ -1023,6 +1032,7 @@ OM_shutdown(void)
     ST_store_seq(&st_om_table_limit, 0);
     free_head         = FREE_END;
     lifted_head       = FREE_END;
+    free_count        = 0;
     memset(magazines, 0, sizeof magazines);
     live_objects      = 0;
     live_bytes        = 0;
@@ -2387,6 +2397,7 @@ table_alloc_locked(void)
         index = free_head;
         /*  The free chain threads through the unused class field.  */
         free_head = (uint32_t) OM_table_get(index)->class_oop;
+        --free_count;
         free(OM_table_get(index));
         OM_table_set(index, NULL);
         return index;
@@ -2735,9 +2746,39 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
         if (mag) {
             if (!mag->n) {
                 uint32_t    got = 0;
+                uint32_t    want = MAGAZINE_REFILL;
 
                 ST_mutex_lock(&table_lock);
-                while (got < MAGAZINE_REFILL) {
+                /*
+                 *  A share of a short chain, not the whole of it (Bugs10
+                 *  SIDE-39).  A refill took up to MAGAZINE_REFILL entries
+                 *  whatever was left, and near the ceiling what is left is
+                 *  a few dozen: the first worker to refill took every one,
+                 *  the next found the chain dry and collected the whole
+                 *  table, the collection put the first one's unused
+                 *  entries back with the little it reclaimed, and whoever
+                 *  refilled first took them all again.  SIDE-8's serving
+                 *  check, two workers serving connections within a
+                 *  hundred entries of the ceiling, made 399 to 1,514
+                 *  collections in 20 to 58 s of its 60, 62 to 771 of them
+                 *  reclaiming fewer than ten entries -- each a stop of the
+                 *  world while the room sat in the other worker's
+                 *  magazine.  So a refill takes at most half the chain
+                 *  divided among the workers, and at least one entry: a
+                 *  long chain, the common case, is taken MAGAZINE_REFILL
+                 *  at a time as before, and the last few are shared.
+                 */
+                {
+                    uint32_t    workers = (uint32_t) WORKER_count();
+                    uint64_t    share;
+
+                    if (workers < 1)
+                        workers = 1;
+                    share = (uint64_t) free_count / (2u * workers);
+                    if (share < want)
+                        want = share ? (uint32_t) share : 1u;
+                }
+                while (got < want) {
                     uint32_t    i = table_take_free_locked();
 
                     if (!i)
@@ -2769,6 +2810,38 @@ instantiate_entry(st_oop class_pointer, uint32_t size, uint32_t format,
      */
     ST_mutex_lock(&table_lock);
     index = table_alloc_locked();
+    /*
+     *  A process holding a lift grows the table into it before it collects
+     *  (Bugs10 SIDE-39).  The lift is its room, and the table is not grown
+     *  to it when the lift is made: it was grown only by the loop below,
+     *  which a process reaches once a collection has left nothing on the
+     *  chain.  Bugs08 OM-1's runaway, told at a table full to its ceiling,
+     *  ran its handler's 20,000 printStrings in the 258 entries the
+     *  collection before had left below the ceiling, collected when they
+     *  were spent, found its own churn back on the chain, took it, and
+     *  collected again: 600-odd whole-table collections of 257 entries
+     *  each, its 225 ms of work taking 28 s, and the probe's count far
+     *  past its bound of 120.  What used to break the round was another
+     *  worker's refill taking the whole chain just after a collection, so
+     *  that the runaway found it dry and grew; since a refill takes only a
+     *  share of a short chain (SIDE-39's fix, below) it nearly never did,
+     *  and the probe stalled in twelve runs of thirteen on one image, and
+     *  in none of thirteen on the VMs before.  A collection here would turn
+     *  over the holder's own churn and nothing else; growth is one
+     *  safepoint, and then the room past the ceiling is the holder's, as
+     *  OM_release_table_reserve says it is.
+     */
+    if (index == 0 && st_om_table_size < st_om_table_max
+     && reserve_held_here()) {
+        int     grown;
+
+        ST_mutex_unlock(&table_lock);
+        grown = OM_grow_table_to(st_om_table_size + 1u);
+        ST_mutex_lock(&table_lock);
+        if (grown && gc_threshold < st_om_table_size)
+            gc_threshold = st_om_table_size;
+        index = table_alloc_locked();
+    }
     if (index == 0) {
         /*
          *  The table is full, which is a reason to collect and was not
@@ -5023,6 +5096,7 @@ rebuild_free_chain(uint32_t limit)
 
     free_head   = FREE_END;
     lifted_head = FREE_END;
+    free_count  = 0;
     for (i = limit; i-- > 1; ) {
         om_header  *head = OM_table_get(i);
 
