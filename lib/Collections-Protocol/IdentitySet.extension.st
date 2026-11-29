@@ -97,3 +97,16 @@ IdentitySet >> findElementOrNil: anObject [
 					pass > 2 ifTrue: [^self grow findElementOrNil: anObject]]].
 	^index
 ]
+
+{ #category : '*Collections-Protocol' }
+IdentitySet >> bucketOf: anElement length: length [
+	"The slot findElementOrNil: starts its probe for anElement at: the
+	 mixed identity hash of what it stands for, a CollectionElement by the
+	 nil it encloses (Bugs10 SIDE-19, Set>>closeGapAt:values:)."
+	| hash |
+	hash := (anElement class == CollectionElement
+		ifTrue: [anElement enclosedElement]
+		ifFalse: [anElement]) identityHash.
+	^(((hash + (hash bitShift: -30) bitAnd: 16r3FFFFFFF) * 16r9E3779B1)
+		bitShift: -16) \\ length + 1
+]

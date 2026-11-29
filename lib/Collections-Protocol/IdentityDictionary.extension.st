@@ -184,12 +184,24 @@ IdentityDictionary >> removeKey: key ifAbsent: aBlock [
 	 made here, since an IdentityDictionary keeps keys and values in two
 	 arrays and holds none.  Pharo's shape goes to super, as at the top
 	 of this file: under pharo-collections this answered 1983's way for
-	 Pharo's class and left the key in it."
-	| value |
+	 Pharo's class and left the key in it.
+
+	 The association is made BEFORE the key is taken out, and the key is
+	 taken out by Set>>closeGapAt:values:, which moves the values beside
+	 the keys and changes nothing until it can no longer be stopped
+	 (Bugs10 SIDE-19).  Made after, an OutOfMemory at its allocation, or a
+	 RecursionDepthExceeded at its send, left the key gone and its value
+	 with it, the answer that held them never handed back.  The one probe
+	 finds both the value and the slot, where at:ifAbsent: and then
+	 removeDangerouslyKey:ifAbsent: probed twice, so the removal costs
+	 what it did before."
+	| location answer |
 	self basicSize = 0 ifTrue: [^super removeKey: key ifAbsent: aBlock].
-	value := self at: key ifAbsent: [^aBlock value].
-	self removeDangerouslyKey: key ifAbsent: [^aBlock value].
-	^Association key: key value: value
+	location := self findKeyOrNil: key.
+	(self basicAt: location) == nil ifTrue: [^aBlock value].
+	answer := Association key: key value: ((self instVarAt: 2) at: location).
+	self closeGapAt: location values: (self instVarAt: 2).
+	^answer
 ]
 
 { #category : '*Collections-Protocol' }
@@ -219,4 +231,35 @@ IdentityDictionary >> removeAssociation: anAssociation ifAbsent: aBlock [
 	(self includesAssociation: anAssociation) ifFalse: [^aBlock value].
 	self removeKey: anAssociation key ifAbsent: [^aBlock value].
 	^anAssociation
+]
+
+{ #category : '*Collections-Protocol' }
+IdentityDictionary >> removeDangerouslyKey: key ifAbsent: errorBlock [
+	"Take key and its value out, or answer errorBlock's value if key is
+	 not here.  1983's, closing the gap with Set>>closeGapAt:values:,
+	 which moves the values beside the keys (Bugs10 SIDE-19).  1983's
+	 cleared the two slots and then re-probed every key of the cluster
+	 after them with findKeyOrNil:, moving each with swap:with:, which
+	 swaps the keys and then, a send later, the values -- an error at the
+	 re-probe left keys unfindable, and one between the two swaps a key
+	 beside another key's value.  A MethodDictionary comes here on the
+	 copy its removeKey: makes and becomes, so its own entries never were
+	 at risk; the copy now is not either.  Pharo's IdentityDictionary, under
+	 pharo-collections, has no method of this name, and one of its shape is
+	 handed to its removeKey:ifAbsent:."
+	| location |
+	self basicSize = 0 ifTrue: [self removeKey: key ifAbsent: [^errorBlock value]. ^self].
+	location := self findKeyOrNil: key.
+	(self basicAt: location) == nil ifTrue: [^errorBlock value].
+	self closeGapAt: location values: (self instVarAt: 2)
+]
+
+{ #category : '*Collections-Protocol' }
+IdentityDictionary >> bucketOf: aKey length: length [
+	"The slot findKeyOrNil: starts its probe for aKey at: its identity
+	 hash, mixed (Bugs10 SIDE-19, Set>>closeGapAt:values:)."
+	| hash |
+	hash := aKey identityHash.
+	^(((hash + (hash bitShift: -30) bitAnd: 16r3FFFFFFF) * 16r9E3779B1)
+		bitShift: -16) \\ length + 1
 ]

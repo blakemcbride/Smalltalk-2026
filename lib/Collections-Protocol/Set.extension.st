@@ -200,3 +200,149 @@ Set >> select: aBlock [
 	self do: [:each | (aBlock value: each) ifTrue: [newCollection add: each]].
 	^newCollection
 ]
+
+{ #category : '*Collections-Protocol' }
+Set >> remove: oldObject ifAbsent: aBlock [
+	"1983's, closing the gap with closeGapAt:values: where it cleared the
+	 slot and sent fixCollisionsFrom: (Bugs10 SIDE-19).  No receiver of
+	 Pharo's shape comes here: Pharo's Set has a remove:ifAbsent: of its
+	 own, which is the one its class keeps under pharo-collections."
+	| index |
+	index := self find: oldObject ifAbsent: [^aBlock value].
+	self closeGapAt: index values: nil.
+	^oldObject
+]
+
+{ #category : '*Collections-Protocol' }
+Set >> closeGapAt: index values: anArrayOrNil [
+	"Take my element at index out -- and anArrayOrNil's slot index with
+	 it, the values an IdentityDictionary keeps beside its keys -- and
+	 close the gap as 1983's fixCollisionsFrom: did, so that every element
+	 is found again from where its probe starts.
+
+	 This is the common case, a slot with an empty one after it, which no
+	 probe crosses, and so nothing moves; the rest goes to
+	 closeClusterAt:values:, whose many temporaries take a large context,
+	 and a large context on every removal made Set>>remove: 7% slower
+	 (Bugs10 SIDE-19).  The send to it is made before anything changes,
+	 so a refusal there leaves me as I was."
+	| length |
+	length := self basicSize.
+	(self basicAt: index \\ length + 1) == nil
+		ifFalse: [^self closeClusterAt: index values: anArrayOrNil].
+	self basicAt: index put: nil.
+	anArrayOrNil == nil ifFalse: [anArrayOrNil at: index put: nil].
+	tally := tally - 1
+]
+
+{ #category : '*Collections-Protocol' }
+Set >> closeClusterAt: index values: anArrayOrNil [
+	"Take my element at index out, and anArrayOrNil's slot index with it,
+	 and move back each element of the cluster after it that a probe
+	 would no longer reach once the slot is empty -- Knuth's Algorithm R,
+	 which puts each element where 1983's fixCollisionsFrom: put it, the
+	 first slot from its home that is empty or its own.
+
+	 Every send is made before the first store, and after it none is
+	 (Bugs10 SIDE-19).  1983's remove: cleared the slot and counted the
+	 element gone, and then fixCollisionsFrom: re-probed each element of
+	 the cluster after it with findElementOrNil: -- a hash and an = for
+	 every slot it passed, sends the VM raises OutOfMemory and
+	 RecursionDepthExceeded at -- and moved it a store at a time.  An error
+	 there left the cluster cut by the empty slot, and every element
+	 behind the cut that its probe reaches only across the cut unfindable:
+	 in a Dictionary, its key no longer there for at:, its value lost,
+	 and a second at:put: of the key making a second entry; in a Set, the
+	 element not includes:d and added again.  The re-probe goes deeper than
+	 the find that came before it -- an Association's hash and = are its
+	 key's one frame further down, a String's hash deeper than a
+	 SmallInteger's -- so at the bottom of a recursion it was the re-probe
+	 that crossed the ceiling: removeKey: on a Dictionary of twenty and
+	 remove: on a Set of ten numbers and their printStrings left an entry
+	 unfindable at five of 91 depths around a ceiling of 2000.
+	 IdentityDictionary's removal did the same with findKeyOrNil: and
+	 swap:with:, which moves the key and then, a send later, the value.
+
+	 Now the cluster is counted and, for each of its elements, its home
+	 found first -- by bucketOf:length:, the slot findElementOrNil: or
+	 findKeyOrNil: starts its probe for it at -- as a distance past the
+	 cleared slot, nought for a home at or before it.  The distances are
+	 kept four bits each in a SmallInteger for a cluster of up to fifteen,
+	 which is nearly every one, and in an Array made before anything
+	 changes for a longer one.  Then the slot is cleared and the cluster
+	 walked once: an element whose home is at or before the gap is not
+	 reached across it and moves into it, and its slot becomes the gap;
+	 one whose home is past the gap is reached as it was, and stays.  The
+	 walk is basicAt:, basicAt:put:, at:put: on the values Array,
+	 bitShift:, bitAnd: and arithmetic the interpreter makes without a
+	 send, in whileTrue: loops, which are jumps -- none of which
+	 allocates, activates or can be refused.  An error before the first
+	 store leaves me as I was, the element still mine.  It asks nothing of
+	 an element but its home, so one that is not equal to itself (a NaN)
+	 is moved as any other, where 1983's re-probe, whose = never met it,
+	 carried it on to the next empty slot -- past the end of the cluster
+	 when its home was past the gap -- and left a second gap behind it."
+	| length count slot starts packed n old p next start gap shift |
+	length := self basicSize.
+	packed := 0.
+	shift := 0.
+	n := 0.
+	slot := index \\ length + 1.
+	[slot = index or: [(next := self basicAt: slot) == nil]]
+		whileFalse: [
+			n := n + 1.
+			n <= 15 ifTrue: [
+				start := (self bucketOf: next length: length) - index \\ length.
+				start > n ifTrue: [start := 0].
+				packed := packed + (start bitShift: shift).
+				shift := shift + 4].
+			slot := slot \\ length + 1].
+	count := n.
+	count > 15 ifTrue: [
+		starts := Array new: count.
+		slot := index.
+		n := 0.
+		[n < count] whileTrue: [
+			slot := slot \\ length + 1.
+			n := n + 1.
+			start := (self bucketOf: (self basicAt: slot) length: length) - index \\ length.
+			start > n ifTrue: [start := 0].
+			starts at: n put: start]].
+	"From here on nothing allocates, activates or can be refused."
+	self basicAt: index put: nil.
+	anArrayOrNil == nil ifFalse: [anArrayOrNil at: index put: nil].
+	tally := tally - 1.
+	gap := 0.
+	p := index.
+	n := 0.
+	[n < count] whileTrue: [
+		n := n + 1.
+		starts == nil
+			ifTrue: [
+				start := packed bitAnd: 15.
+				packed := packed bitShift: -4]
+			ifFalse: [start := starts at: n].
+		start <= gap ifTrue: [
+			old := index + n - 1 \\ length + 1.
+			self basicAt: p put: (self basicAt: old).
+			self basicAt: old put: nil.
+			anArrayOrNil == nil ifFalse: [
+				anArrayOrNil at: p put: (anArrayOrNil at: old).
+				anArrayOrNil at: old put: nil].
+			p := old.
+			gap := n]]
+]
+
+{ #category : '*Collections-Protocol' }
+Set >> bucketOf: anElement length: length [
+	"The slot findElementOrNil: starts its probe for anElement at, in a
+	 table of length slots: its hash, mixed (Bugs10 SIDE-19, closeGapAt:
+	 values:).  It must make findElementOrNil:'s arithmetic, and a class
+	 that probes another way says so here too.  A Dictionary's element is
+	 an Association, which hashes as its key, so its findKeyOrNil: starts
+	 where this does."
+	| hash |
+	hash := anElement hash.
+	^(((hash + (hash bitShift: -30) bitAnd: 16r3FFFFFFF) * 16r9E3779B1)
+		bitShift: -16) \\ length + 1
+]

@@ -435,3 +435,20 @@ Dictionary >> errorValueNotFound [
 	 words.  See errorKeyNotFound (Bugs10 KERNA-13)."
 	^NotFound new collection: self; signal: 'value not found'
 ]
+
+{ #category : '*Collections-Protocol' }
+Dictionary >> removeKey: key ifAbsent: aBlock [
+	"Remove key from the receiver and answer the association it was in,
+	 or aBlock's value if it is not here.  1983's, closing the gap with
+	 Set>>closeGapAt:values: where it cleared the slot and sent
+	 fixCollisionsFrom:, whose re-probes, raised in, left the entries
+	 behind the cleared slot unfindable (Bugs10 SIDE-19).  No receiver of
+	 Pharo's shape comes here: Pharo's Dictionary has a removeKey:ifAbsent:
+	 of its own, which is the one its class keeps under pharo-collections,
+	 and SystemDictionary and LiteralDictionary inherit it there."
+	| index element |
+	index := self findKey: key ifAbsent: [^aBlock value].
+	element := self basicAt: index.
+	self closeGapAt: index values: nil.
+	^element
+]

@@ -30,3 +30,11 @@ MethodDictionary >> findKeyOrNil: key [
 					pass > 2 ifTrue: [^self grow findKeyOrNil: key]]].
 	^index
 ]
+
+{ #category : '*Collections-Protocol' }
+MethodDictionary >> bucketOf: aKey length: length [
+	"The slot findKeyOrNil: starts its probe for aKey at: 1983's,
+	 unmixed, as the interpreter's own lookup probes in C (Bugs10 SIDE-19,
+	 Set>>closeGapAt:values:)."
+	^aKey asOop \\ length + 1
+]

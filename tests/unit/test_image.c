@@ -1567,8 +1567,16 @@
  *  3962 -> 3963 with Bugs10 SIDE-18: OrderedCollection>>removeAccepted:,
  *  the end of a removeAllSuchThat: whose block moved the elements, which
  *  takes what it accepted out by identity.
+ *
+ *  3963 -> 3972 with Bugs10 SIDE-19: Set>>remove:ifAbsent: and
+ *  Dictionary>>removeKey:ifAbsent: over 1983's, Set>>closeGapAt:values:
+ *  and closeClusterAt:values:, which close the gap with every send made
+ *  before the first store, IdentityDictionary>>removeDangerouslyKey:
+ *  ifAbsent: over 1983's, and bucketOf:length: in Set, IdentitySet,
+ *  IdentityDictionary and MethodDictionary, the slot each one's probe
+ *  starts at.
  */
-#define LIB_METHODS             3963
+#define LIB_METHODS             3972
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5024,8 +5032,14 @@ test_browsing(void)
      *  Socket class>>connectTo:port:timeout: corrected: a to:do: block's
      *  temporaries are its activation's own, so the store of nil into
      *  `answer' at every address said nothing and is gone.
+     *
+     *  3776521 -> 3786387 with Bugs10 SIDE-19: Set>>remove:ifAbsent:,
+     *  closeGapAt:values:, closeClusterAt:values: and bucketOf:length:,
+     *  Dictionary>>removeKey:ifAbsent:, IdentityDictionary's removal and
+     *  the bucketOf:length:s of the classes that probe their own way, and
+     *  the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3776521);
+    check_integer("(SourceFiles at: 1) contents size", 3786387);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28656,6 +28670,97 @@ test_bugs10_medium(void)
                      "((1 2 3 4 5 ) () true ) ((30 60 90 ) 97 false ) ) )");
         ST_interp_set_max_call_depth(depth);
     }
+
+    /*
+     *  Bugs10 SIDE-19: Set>>remove: and Dictionary>>removeKey: cleared
+     *  the slot and then re-probed the cluster after it with sends, so an
+     *  error the VM raised at one -- deeper than the find before it, an
+     *  Association's = and a String's hash a frame down -- left every
+     *  entry behind the cleared slot that its probe reaches only across
+     *  it unfindable.  Two removals of each kind at the bottom of a
+     *  recursion for every depth from twenty inside the ceiling, found by
+     *  halving, to eleven inside it, where every one is cut short, on a
+     *  Dictionary and an IdentityDictionary of twenty and a Set and an
+     *  IdentitySet of ten numbers, their printStrings and nil, each of
+     *  which must be whole after it, less at most the one removed.  The
+     *  sweep is that narrow, and not from twenty inside to past the
+     *  ceiling, to stay inside the 20 million bytecodes a check is given:
+     *  a removal cut short pays for the search for its handler down the
+     *  whole stack.  Before (under -serve, the ceiling at 1983):
+     *  `((Set->3->1965 Set->7->1965 ... Set->3->1969 Dictionary->1->1970
+     *  Dictionary->3->1970 Set->3->1970 ) true true )', twelve removals at
+     *  six depths leaving an entry unfindable.  The cluster's homes are
+     *  all found before anything changes now, and the gap closes with
+     *  nothing that can be stopped halfway.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| rec bad deep ok whole trial lo hi |"
+                     " bad := OrderedCollection new. deep := 0. ok := 0. rec := nil."
+                     " rec := [:i :blk | i = 0 ifTrue: [blk value]"
+                     "  ifFalse: [rec value: i - 1 value: blk]]."
+                     " whole := [:c :n :found | | live | live := 0."
+                     "  1 to: c basicSize do: [:k | (c basicAt: k) isNil ifFalse: [live := live + 1]]."
+                     "  live = c size and: [live >= (n - 1) and: [found value]]]."
+                     " trial := [:d :blk :check :tag | | q |"
+                     "  q := [rec value: d value: blk. #ok]"
+                     "   on: RecursionDepthExceeded do: [:e | e return: #deep]."
+                     "  q == #deep ifTrue: [deep := deep + 1] ifFalse: [ok := ok + 1]."
+                     "  check value ifFalse: [bad add: tag -> d]]."
+                     " lo := 1000. hi := 3000."
+                     " [hi - lo > 1] whileTrue: [| mid | mid := lo + hi // 2."
+                     "  ([rec value: mid value: [nil]. false]"
+                     "    on: RecursionDepthExceeded do: [:e | e return: true])"
+                     "   ifTrue: [hi := mid] ifFalse: [lo := mid]]."
+                     " hi - 20 to: hi - 11 do: [:d |"
+                     "  #(1 3) do: [:j |"
+                     "   {Dictionary. IdentityDictionary} do: [:cls | | c |"
+                     "    c := cls new. 1 to: 20 do: [:k | c at: k put: k printString]."
+                     "    trial value: d value: [c removeKey: j]"
+                     "     value: [whole value: c value: 20 value: [c keys allSatisfy: [:k |"
+                     "      (c at: k ifAbsent: [#gone]) = k printString]]]"
+                     "     value: cls name -> j]]."
+                     "  #(3 7) do: [:j |"
+                     "   {Set. IdentitySet} do: [:cls | | c |"
+                     "    c := cls new. 1 to: 10 do: [:k | c add: k. c add: k printString]."
+                     "    c add: nil."
+                     "    trial value: d value: [c remove: j]"
+                     "     value: [whole value: c value: 21 value: [c allSatisfy: [:x | c includes: x]]]"
+                     "     value: cls name -> j]]]."
+                     " ^{bad asArray. deep > 0. ok > 0} printString",
+                     "(() true true )");
+        ST_interp_set_max_call_depth(depth);
+    }
+
+    /*
+     *  Bugs10 SIDE-19, the new removal's other paths: a Set with a cluster
+     *  of forty, every Association of key 7 hashing alike, which keeps its
+     *  homes in an Array and not in the bits of a SmallInteger, and an
+     *  IdentityDictionary and a MethodDictionary of two hundred, whose
+     *  values move beside their keys.  Each removes in an order of its
+     *  own and must find exactly what it kept.
+     */
+    check_string("| s gone syms id md |"
+                 " s := Set new. 1 to: 40 do: [:i | s add: 7 -> i. s add: i]."
+                 " gone := #(1 40 20 2 39 21 5)."
+                 " gone do: [:i | s remove: 7 -> i]."
+                 " 1 to: 40 by: 3 do: [:i | s remove: i]."
+                 " syms := (1 to: 200) collect: [:i | ('side19k', i printString) asSymbol]."
+                 " id := IdentityDictionary new. syms doWithIndex: [:k :i | id at: k put: i]."
+                 " 1 to: 200 by: 2 do: [:i | id removeKey: (syms at: i)]."
+                 " md := MethodDictionary new. syms doWithIndex: [:k :i | md at: k put: i]."
+                 " 1 to: 200 by: 3 do: [:i | md removeKey: (syms at: i)]."
+                 " ^{s size."
+                 "  (1 to: 40) allSatisfy: [:i | (s includes: 7 -> i) = (gone includes: i) not]."
+                 "  (1 to: 40) allSatisfy: [:i | (s includes: i) = (i - 1 \\\\ 3 ~= 0)]."
+                 "  id size."
+                 "  (1 to: 200) allSatisfy: [:i | (id at: (syms at: i) ifAbsent: [nil])"
+                 "   = (i odd ifTrue: [nil] ifFalse: [i])]."
+                 "  md size."
+                 "  (1 to: 200) allSatisfy: [:i | (md at: (syms at: i) ifAbsent: [nil])"
+                 "   = (i - 1 \\\\ 3 = 0 ifTrue: [nil] ifFalse: [i])]} printString",
+                 "(59 true true 100 true 133 true )");
 
     /*
      *  SCHED-8.  The number of priority levels is fixed: a shrink under

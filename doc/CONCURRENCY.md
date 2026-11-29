@@ -930,6 +930,20 @@ accepted. Its walk only marks and gathers the answer now, and the kept
 elements close up after it in `whileTrue:` loops of `basicAt:` and
 `basicAt:put:` -- `to:do:` is a send and its block an activation, where the
 VM can raise -- and one store into `lastIndex`.
+A hashed collection's removal finds every home before it empties a slot
+(Bugs10 SIDE-19): `Set>>remove:` and `Dictionary>>removeKey:` cleared the
+slot and then re-probed each element of the cluster after it, a hash and
+an `=` a slot, and an error at one of those sends -- deeper than the find
+before it, so the first to cross a recursion's ceiling -- left the cluster
+cut, and every entry behind the cut that its probe reaches only across it
+unfindable, a key gone from `at:` and its value with it.
+`Set>>closeGapAt:values:` finds each element's home first with
+`bucketOf:length:`, the slot its class's probe starts at, and then moves
+back the elements a probe would no longer reach, with `basicAt:put:` and
+nothing that can refuse. `IdentityDictionary` removes the same way, its
+values moving beside its keys, and makes the Association it answers before
+it takes the key out. A class that probes from another slot than its
+superclass answers its own `bucketOf:length:`.
 A change that waiters are told of is made after they are woken, never
 before (Bugs10 SIDE-13): `Promise>>fulfill:`, `signalError:` and
 `breakIfUnsettled:` set `settled` and then sent `signalAll`, and
