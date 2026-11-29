@@ -26825,6 +26825,23 @@ test_bugs9_low(void)
  *  file the command prints after `name: '.  Each menu opens the second
  *  time on the item chosen the first, so there the button goes up where
  *  it went down.  Answers whether the output holds `want'.
+ *
+ *  The first menu's release is followed by thirty slices before `between'
+ *  (Bugs10 SIDE-37).  GUI-2's `between' opens with a move, and the script
+ *  posts everything up to its next wait at once: the release went into the
+ *  input ring and the pointer to 300@200 in the same instant.  A menu reads
+ *  the pointer live, through primitive 90, and the buttons from what the
+ *  input process has drained, so whenever the desktop's process came to
+ *  its cursorPoint before the input process had taken the release, the
+ *  menu, its button still down, moved its mark from `do it' to `copy',
+ *  under 300@200, and was let go there.  The first do-it was a copy, and
+ *  the second menu, opening on the item chosen the first time, was let go
+ *  on `copy' too: gui2.txt was never written and the run went on to its
+ *  bytecode limit.  Which of the two came first is decided inside one
+ *  slice, by where the desktop's loop stood when the slice ended, and so
+ *  by the image's layout: an image of fab8c2e failed every time and one
+ *  with an unrelated method added passed, and three full runs of
+ *  test_image failed it where every run alone passed.
  */
 static int
 bugs10_lib_desktop(const char *dir, const char *name, const char *first,
@@ -26844,7 +26861,7 @@ bugs10_lib_desktop(const char *dir, const char *name, const char *first,
                                " k %d; w 3;", (unsigned char) *c);
     n += (size_t) snprintf(inject + n, sizeof inject - n,
         " w 20; m 104 126; w 10; d 130; w 10; m 490 290; w 20; u 130;"
-        " w 30; m 300 140; w 10; d 129; w 30; m 300 270; w 30; u 129;%s"
+        " w 30; m 300 140; w 10; d 129; w 30; m 300 270; w 30; u 129; w 30;%s"
         " m 900 60; w 60; d 129; w 30; u 129;"
         " w 60; m 100 480; w 20; d 130; w 20; m 500 740; w 30; u 130;"
         " w 80; m 300 560; w 10; d 130; w 10; u 130; w 30;", between);
@@ -27823,7 +27840,7 @@ test_bugs10_high(void)
                       " w 30; m 300 200; w 10; d 129; w 30; m 300 330; w 30; u 129;"
                       " w 300; d 138; w 5; k 99; w 5; u 138; w 400;"
                     : " w 20; m 104 506; w 10; d 130; w 10; m 490 730; w 20; u 130;"
-                      " w 30; m 300 560; w 10; d 129; w 30; u 129;"
+                      " w 30; m 300 560; w 10; d 129; w 30; u 129; w 30;"
                       " m 512 400; w 60; d 129; w 30; u 129; w 6000; x;");
             }
             snprintf(command, sizeof command,
@@ -27847,7 +27864,13 @@ test_bugs10_high(void)
                  *  again, and this check has failed twice in full runs on a
                  *  loaded machine -- once in a worker's, once in a gate --
                  *  and passed every time alone, at a tenth of a CPU too, so
-                 *  only the failing run's own output can say why.
+                 *  only the failing run's own output can say why.  The
+                 *  second do-it's release and the move to 512@400 were
+                 *  posted in one instant then, which is the race GUI-2's
+                 *  failures came from (Bugs10 SIDE-37, at
+                 *  bugs10_lib_desktop): the menu could read the new pointer,
+                 *  outside it, before the release, and let go on nothing.
+                 *  There are thirty slices between them now.
                  */
                 snprintf(from, sizeof from, "%s/out.txt", dir);
                 snprintf(to, sizeof to, "%s/out-gui8.txt", dir);

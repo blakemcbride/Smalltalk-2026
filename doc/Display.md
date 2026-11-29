@@ -395,4 +395,8 @@ Scripted, the whole gesture is:
 types a key, and `w N` waits N bytecode slices so the image has time to respond.
 The menu's items are 26 pixels apart and `browser` is the fifth; a menu opened
 before opens with its last choice under the pointer, so a script that opens one
-twice has to allow for where the first choice left it.
+twice has to allow for where the first choice left it. Everything up to the
+next `w` is posted at once, and a menu reads the pointer as it is but the
+buttons as the input process has drained them, so a release with a move after
+it and no `w` between can be taken where the pointer went: wait after letting
+a menu go (Bugs10 SIDE-37).

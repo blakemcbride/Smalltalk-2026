@@ -447,4 +447,7 @@ posts a window-exposed event. That script opens the desktop menu, chooses \ct{br
 window, and screenshots the result. The menu's items are 26 pixels apart,
 and \ct{browser} is the fifth; a menu that has been opened before opens with
 its last choice under the pointer, so a script that opens one twice has to
-allow for where the first choice left it.
+allow for where the first choice left it. Everything up to the next \ct{w} is
+posted at once, and a menu reads the pointer as it is but the buttons as the
+image has taken them in, so a release followed by a move with no \ct{w}
+between can be taken where the pointer went: wait after letting a menu go.
