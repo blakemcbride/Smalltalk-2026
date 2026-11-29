@@ -254,12 +254,18 @@ st_test_remove_tree_(const char *path)
     return unlink(path);
 }
 
+/*
+ *  The same in any directory, for the entries named `<prefix><pid>-...':
+ *  test_image's scratch directories in /tmp are `st2026-<pid>-...'
+ *  (Bugs10 SIDE-44; see bugs_tmp_dir there).  /tmp is everybody's, so an
+ *  entry is taken only when it is this user's.
+ */
 ST_TEST_UNUSED static int
-st_test_sweep_dead_runs(void)
+st_test_sweep_dead_runs_in(const char *dir, const char *prefix)
 {
-    const char     *dir = st_test_dir();
     DIR            *d = opendir(dir);
     struct dirent  *e;
+    size_t          plen = strlen(prefix);
     int             swept = 0;
 
     if (!d)
@@ -269,7 +275,11 @@ st_test_sweep_dead_runs(void)
         long        pid = 0;
         size_t      n;
         char       *path;
+        struct stat st;
 
+        if (strncmp(p, prefix, plen) != 0)
+            continue;
+        p += plen;
         if (*p < '1' || *p > '9')
             continue;
         while (*p >= '0' && *p <= '9' && pid < 100000000L)
@@ -283,14 +293,29 @@ st_test_sweep_dead_runs(void)
         if (!path)
             continue;
         snprintf(path, n, "%s/%s", dir, e->d_name);
-        if (st_test_remove_tree_(path) == 0)
+        if (lstat(path, &st) == 0 && st.st_uid == getuid()
+         && st_test_remove_tree_(path) == 0)
             ++swept;
         free(path);
     }
     closedir(d);
     return swept;
 }
+
+ST_TEST_UNUSED static int
+st_test_sweep_dead_runs(void)
+{
+    return st_test_sweep_dead_runs_in(st_test_dir(), "");
+}
 #else
+ST_TEST_UNUSED static int
+st_test_sweep_dead_runs_in(const char *dir, const char *prefix)
+{
+    (void) dir;
+    (void) prefix;
+    return 0;
+}
+
 ST_TEST_UNUSED static int
 st_test_sweep_dead_runs(void)
 {

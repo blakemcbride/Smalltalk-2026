@@ -48,6 +48,45 @@
 #include <SDL3/SDL_keycode.h>     /*  the keycodes test_bugs7d_gui sends  */
 #endif
 
+/*
+ *  A scratch directory of this run's in /tmp, `/tmp/st2026-<pid>-<tag>-
+ *  XXXXXX', made as mkdtemp makes one; answers dir, or NULL.  dir has room
+ *  for sixty-three characters.
+ *
+ *  Forty-nine checks made theirs as `/tmp/st2026-<tag>-XXXXXX' and removed
+ *  it as they ended -- when they reached their end, and seven of them only
+ *  when they had passed, keeping the directory so that its output could be
+ *  read.  Nothing else ever took one: the sweep of dead runs' fixtures
+ *  looks in the build's test directory and only at names that begin with
+ *  a pid (Bugs10 TESTS-1), so each run killed in the middle of a check --
+ *  a Ctrl-C, the Makefile's limit -- and each failure of the seven left a
+ *  directory, often with a 6 MB image in it, in /tmp for good; three were
+ *  there from three days of one worker's runs (Bugs10 SIDE-44).  The pid in
+ *  the name is what lets the next run's st_test_sweep_dead_runs_in take
+ *  what a killed run left, and the seven give theirs up on every outcome
+ *  with bugs_run_dir_give_up, which prints what a failed one wrote first.
+ *  Each name is kept so that test_bugs10_side44 can say, at the end of the
+ *  run, that none is left.
+ */
+static char bugs_tmp_dirs[128][64];
+static int  bugs_tmp_dirs_made;
+
+static char *
+bugs_tmp_dir(char *dir, size_t size, const char *tag)
+{
+    if ((size_t) snprintf(dir, size, "/tmp/st2026-%ld-%s-XXXXXX",
+                          st_test_pid(), tag) >= size
+     || !mkdtemp(dir))
+        return NULL;
+    if (bugs_tmp_dirs_made < (int) (sizeof bugs_tmp_dirs
+                                    / sizeof bugs_tmp_dirs[0]))
+        snprintf(bugs_tmp_dirs[bugs_tmp_dirs_made++], sizeof bugs_tmp_dirs[0],
+                 "%s", dir);
+    return dir;
+}
+
+static void bugs_run_dir_give_up(const char *dir, int failed);
+
 
 /*
  *  The image these tests build is the 1983 library plus the one package
@@ -8322,7 +8361,7 @@ check_changes_file_survives_a_restart(void)
     static const char *const startup =
         "Compiler evaluate: (Smalltalk arguments isEmpty"
         " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])";
-    char        dir[] = "/tmp/st2026-bugs3-b20-XXXXXX";
+    char        dir[64];
     char        image[256];
     char        changes[256];
     char        unsaved[300];
@@ -8343,7 +8382,7 @@ check_changes_file_survives_a_restart(void)
             printf("  (skipping the changes-file restart check: no st2026)\n");
         return;
     }
-    if (!mkdtemp(dir)) {
+    if (!bugs_tmp_dir(dir, sizeof dir, "bugs3-b20")) {
         ++st_test_failures;
         printf("  FAIL cannot make a scratch directory for the restart check\n");
         return;
@@ -8655,9 +8694,9 @@ test_bugs3_collections(void)
      *  page number, which is the mechanism the restart fix relies on.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs3-b20i-XXXXXX";
+        char    dir[64];
 
-        if (mkdtemp(dir)) {
+        if (bugs_tmp_dir(dir, sizeof dir, "bugs3-b20i")) {
             char    expression[512];
 
             snprintf(expression, sizeof expression,
@@ -10101,7 +10140,7 @@ test_bugs4_files(void)
         static const char *const startup =
             "Compiler evaluate: (Smalltalk arguments isEmpty"
             " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])";
-        char        dir[] = "/tmp/st2026-bugs4-files-XXXXXX";
+        char        dir[64];
         char        image[320];
         char        copy[320];
         char        command[4096];
@@ -10138,7 +10177,7 @@ test_bugs4_files(void)
             printf("  FAIL -version should still exit 0\n");
         }
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs4-files")) {
             ++st_test_failures;
             printf("  FAIL cannot make a scratch directory for the Bugs4"
                    " file checks\n");
@@ -11173,7 +11212,7 @@ test_bugs4_docs(void)
 static void
 test_bugs5_om(void)
 {
-    char    dir[] = "/tmp/st_bugs5_om_XXXXXX";
+    char    dir[64];
     char    tmp[256];
     char    expression[1024];
 
@@ -11186,7 +11225,7 @@ test_bugs5_om(void)
      *  -- left it held, and the next Delay waited on it for ever.  Both the
      *  lock's count and a Delay that has to get through it are asked.
      */
-    if (!mkdtemp(dir)) {
+    if (!bugs_tmp_dir(dir, sizeof dir, "bugs5-om")) {
         ++st_test_checks;
         ++st_test_failures;
         printf("  FAIL OM-7: cannot make a scratch directory\n");
@@ -11558,7 +11597,7 @@ bugs5_sys_output_has(const char *dir, const char *command, const char *want)
 static void
 test_bugs5_sys(void)
 {
-    char        dir[] = "/tmp/st2026-bugs5-sys-XXXXXX";
+    char        dir[64];
     char        path[512];
     char        expression[2048];
     char       *command;
@@ -11566,7 +11605,7 @@ test_bugs5_sys(void)
     FILE       *f;
     int         i;
 
-    if (!mkdtemp(dir)) {
+    if (!bugs_tmp_dir(dir, sizeof dir, "bugs5-sys")) {
         ++st_test_checks;
         ++st_test_failures;
         printf("  FAIL cannot make a scratch directory for the Bugs5 sys"
@@ -11915,7 +11954,7 @@ test_bugs5_low_kern(void)
 static void
 test_bugs5_low_comp(void)
 {
-    char        dir[] = "/tmp/st2026-bugs5-comp-XXXXXX";
+    char        dir[64];
     char        path[512];
     char        command[2048];
     FILE       *f;
@@ -11961,7 +12000,7 @@ test_bugs5_low_comp(void)
                   "inject: true into: [:ok :p | ok and: [[(p key decompile: p value) "
                   "decompileString size > 0] on: Error do: [:e | false]]]", 1);
 
-    if (!mkdtemp(dir)) {
+    if (!bugs_tmp_dir(dir, sizeof dir, "bugs5-comp")) {
         ++st_test_checks;
         ++st_test_failures;
         printf("  FAIL cannot make a scratch directory for the Bugs5 comp"
@@ -16535,14 +16574,14 @@ test_bugs8c_comp(void)
      *  a Space class)'.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8c-XXXXXX";
+        char    dir[64];
         char    path[600];
         char    cwd[400];
         char    command[2048];
         char    text[16384];
         FILE   *f;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8c")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-17: no temporary directory\n");
@@ -16715,11 +16754,11 @@ test_bugs8c_comp(void)
      *  `finalizationRegistry (sent to a WeakAnnouncementSubscription)'.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8c-XXXXXX";
+        char    dir[64];
         char    command[2048];
         char    text[16384];
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8c")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL BB-1: no temporary directory\n");
@@ -16804,11 +16843,11 @@ test_bugs8c_comp(void)
      *  SortedCollection)' and `protocolNames (sent to a Dictionary class)'.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8c-XXXXXX";
+        char    dir[64];
         char    command[4096];
         char    text[16384];
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8c")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL KERNB-3: no temporary directory\n");
@@ -16883,11 +16922,11 @@ test_bugs8l_3a(void)
      *  and status 0, so a mistyped path passed a build script's gate.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char    dir[64];
         char    command[4096];
         char    text[16384];
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-3: no temporary directory\n");
@@ -16944,14 +16983,14 @@ test_bugs8l_3a(void)
      *  apostrophe, and Big3 was built in category Chk.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char        dir[64];
         char        command[4096];
         char        path[512];
         char        text[16384];
         FILE       *f;
         unsigned    i;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-12: no temporary directory\n");
@@ -17033,11 +17072,11 @@ test_bugs8l_3a(void)
      *  notimg.im.changes pre.im.changes s1.im.changes'.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char    dir[64];
         char    command[4096];
         char    text[16384];
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-4: no temporary directory\n");
@@ -17096,14 +17135,14 @@ test_bugs8l_3a(void)
             { "#superclass : 'Bugs8lB', #colour : 'red', #instVars : [ 'y' ]",
               "Bugs8lC: #colour is not a key a Tonel class header has, and is ignored" }
         };
-        char        dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char        dir[64];
         char        command[4096];
         char        path[512];
         char        text[16384];
         FILE       *f;
         unsigned    i;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-13: no temporary directory\n");
@@ -17192,11 +17231,11 @@ test_bugs8l_3a(void)
      *  16r10, each then described as if asked for.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-XXXXXX";
+        char    dir[64];
         char    command[4096];
         char    text[16384];
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-16: no temporary directory\n");
@@ -17399,12 +17438,12 @@ test_bugs8l_4a(void)
      *  write-back of the file would have put them back in it.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l29-XXXXXX";
+        char    dir[64];
         char    path[600];
         char    expression[2048];
         FILE   *f;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l29")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-29: no temporary directory\n");
@@ -17500,7 +17539,7 @@ test_bugs8l_4a(void)
      *  COMP-26, COMP-27/31, COMP-24 and KERNB-17, from the binary.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l4a-XXXXXX";
+        char    dir[64];
         char    path[600];
         char    cwd[400];
         char    command[2048];
@@ -17509,7 +17548,7 @@ test_bugs8l_4a(void)
 
         if (!getcwd(cwd, sizeof cwd))
             cwd[0] = '\0';
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l4a")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL bugs8l 4a: no temporary directory\n");
@@ -17876,11 +17915,11 @@ test_bugs8l_1a(void)
      *  finalization process first drains, and an -eval runs before it has.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-om9-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-om9")) {
             ++st_test_failures;
             printf("  FAIL OM-9: cannot make a scratch directory\n");
         } else {
@@ -17933,11 +17972,11 @@ test_bugs8l_1a(void)
         static const char *const startup =
             "Compiler evaluate: (Smalltalk arguments isEmpty"
             " ifTrue: ['nil'] ifFalse: [Smalltalk arguments first])";
-        char    dir[] = "/tmp/st2026-bugs8l-om11-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-om11")) {
             ++st_test_failures;
             printf("  FAIL OM-11: cannot make a scratch directory\n");
         } else {
@@ -17980,11 +18019,11 @@ test_bugs8l_1a(void)
      *  child, because the old behaviour never ends.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-sched13-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-sched13")) {
             ++st_test_failures;
             printf("  FAIL SCHED-13: cannot make a scratch directory\n");
         } else {
@@ -18264,11 +18303,11 @@ test_bugs8l_2a(void)
      *  on.  In a child, because the old behaviour never ends.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-interp2-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-interp2")) {
             ++st_test_failures;
             printf("  FAIL INTERP-2: cannot make a scratch directory\n");
         } else {
@@ -18755,11 +18794,11 @@ test_bugs8l_6a(void)
      *  back after the power, ten seconds, and after the numeral, two.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8-fixes1-XXXXXX";
+        char    dir[64];
         char    command[4096];
         char    text[16384];
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8-fixes1")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL FIXES-1: no temporary directory\n");
@@ -18808,7 +18847,7 @@ test_bugs8l_6a(void)
      *  `display 640x480 at 1x in a 1x10 window'.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs8-gui7-XXXXXX";
+        char        dir[64];
         char        command[2048];
         static const char *const runs[3][2] = {
             {"16385x1",
@@ -18824,7 +18863,7 @@ test_bugs8l_6a(void)
         };
         int         i;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8-gui7")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL GUI-7: cannot make a scratch directory\n");
@@ -18846,14 +18885,11 @@ test_bugs8l_6a(void)
                     printf("  FAIL GUI-7: ST_DISPLAY_WINDOW=%s should give"
                            " `%s' (output in %s)\n", runs[i][0], runs[i][1],
                            dir);
-                    dir[0] = '\0';
                     break;
                 }
             }
-            if (dir[0]) {
-                snprintf(command, sizeof command, "rm -rf %s", dir);
-                (void) system(command);
-            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, i < 3);
         }
     }
 #endif
@@ -19047,11 +19083,11 @@ test_bugs8_lib(void)
      *  shorter file and raised.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs8-condense-XXXXXX";
+        char        dir[64];
         char        command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8-condense")) {
             ++st_test_failures;
             printf("  FAIL FILES-14: cannot make a scratch directory\n");
         } else {
@@ -19278,11 +19314,11 @@ bugs8l_4b_profile_check(const char *id, const char *profile,
                         const char *expression, const char *want,
                         const char *why)
 {
-    char        dir[] = "/tmp/st2026-bugs8l-4b-XXXXXX";
+    char        dir[64];
     char        command[4096];
 
     ++st_test_checks;
-    if (!mkdtemp(dir)) {
+    if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-4b")) {
         ++st_test_failures;
         printf("  FAIL %s: cannot make a scratch directory\n", id);
         return;
@@ -19660,11 +19696,11 @@ test_bugs8l_3b(void)
      *  numbers still hash alike.  Before: `expression did not finish'.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-k9-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-k9")) {
             ++st_test_failures;
             printf("  FAIL KERNA-9: cannot make a scratch directory\n");
         } else {
@@ -19841,11 +19877,11 @@ test_bugs8l_3b(void)
      *  and none of the BC ones read back.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-k4-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-k4")) {
             ++st_test_failures;
             printf("  FAIL KERNA-4: cannot make a scratch directory\n");
         } else {
@@ -19885,11 +19921,11 @@ test_bugs8l_3b(void)
      *  seven more methods in the list.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-k5-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-k5")) {
             ++st_test_failures;
             printf("  FAIL KERNA-5: cannot make a scratch directory\n");
         } else {
@@ -19938,11 +19974,11 @@ test_bugs8l_3b(void)
      *  -4800-03-01, and 428 of the 1,368 in the sweep.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-k6-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-k6")) {
             ++st_test_failures;
             printf("  FAIL KERNA-6: cannot make a scratch directory\n");
         } else {
@@ -20085,11 +20121,11 @@ test_bugs8l_3b(void)
      *  was a doesNotUnderstand.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-k13s-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-k13s")) {
             ++st_test_failures;
             printf("  FAIL KERNA-13: cannot make a scratch directory\n");
         } else {
@@ -20891,11 +20927,11 @@ test_bugs8l_7(void)
      *  '5 March -016', '31 December -001'.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-k26-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-k26")) {
             ++st_test_failures;
             printf("  FAIL KERNA-26: cannot make a scratch directory\n");
         } else {
@@ -21001,11 +21037,11 @@ test_bugs8l_7(void)
      *  both sends were accepted.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-om18-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-om18")) {
             ++st_test_failures;
             printf("  FAIL OM-18: cannot make a scratch directory\n");
         } else {
@@ -21036,11 +21072,11 @@ test_bugs8l_7(void)
      *  x.im.changes, and the new image appended after it.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs8l-files25-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-files25")) {
             ++st_test_failures;
             printf("  FAIL FILES-25: cannot make a scratch directory\n");
         } else {
@@ -21252,7 +21288,7 @@ test_bugs8n_lib(void)
      *  five.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs8-files15-XXXXXX";
+        char        dir[64];
         char        command[4096];
         const char *want = "('m0 ^30' 'm1 ^26' 'm2 ^27' 'm3 ^28' 'm4 ^29' )";
         /*  What a saved image runs when it is started: the startup does not
@@ -21266,7 +21302,7 @@ test_bugs8n_lib(void)
         int         ok;
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8-files15")) {
             ++st_test_failures;
             printf("  FAIL FILES-15: cannot make a scratch directory\n");
         } else {
@@ -21314,10 +21350,8 @@ test_bugs8n_lib(void)
                 ++st_test_failures;
                 printf("  FAIL FILES-15: an image saved before condenseChanges"
                        " should get its changes file back (output in %s)\n", dir);
-            } else {
-                snprintf(command, sizeof command, "rm -rf %s", dir);
-                (void) system(command);
             }
+            bugs_run_dir_give_up(dir, !ok);     /*  Bugs10 SIDE-44  */
         }
     }
 
@@ -21432,7 +21466,7 @@ test_bugs8n_lib(void)
      *  directory' for the image alone.
      */
     if (geteuid() != 0) {
-        char        dir[] = "/tmp/st2026-bugs8-files11-XXXXXX";
+        char        dir[64];
         char        command[4096];
         char        path[512];
         char        run[1024];
@@ -21458,7 +21492,7 @@ test_bugs8n_lib(void)
         int         ok;
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8-files11")) {
             ++st_test_failures;
             printf("  FAIL FILES-11: cannot make a scratch directory\n");
         } else {
@@ -21523,10 +21557,10 @@ test_bugs8n_lib(void)
                 ++st_test_failures;
                 printf("  FAIL FILES-11: an image whose changes file cannot be"
                        " written should compile into memory (output in %s)\n", dir);
-            } else {
-                snprintf(command, sizeof command, "rm -rf %s", dir);
-                (void) system(command);
             }
+            /*  The probes give each directory they made read-only back its
+             *  write permission as they end, so it can be taken.  */
+            bugs_run_dir_give_up(dir, !ok);     /*  Bugs10 SIDE-44  */
         }
     } else
         printf("  skipped FILES-11: running as root\n");
@@ -21636,11 +21670,12 @@ test_bugs8n_lib(void)
      *  Before: `cursor shape changed, hot spot 14,14', then `7,7'.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs8-gui4-XXXXXX";
+        char        dir[64];
         char        command[2048];
+        int         ok;
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8-gui4")) {
             ++st_test_failures;
             printf("  FAIL GUI-4: cannot make a scratch directory\n");
         } else {
@@ -21654,16 +21689,15 @@ test_bugs8n_lib(void)
                 " -o %s/cursor.im >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
                 " ST_DISPLAY_TRACE=1 " ST_TEST_TIMEOUT " 60 \"$ST2026\" -run"
                 " %s/cursor.im 50000000", dir, dir);
-            if (!bugs5_sys_output_has(dir, command,
+            ok = bugs5_sys_output_has(dir, command,
                     "st2026: cursor shape changed, offset -14@-14, SDL hot spot 0,0\n"
-                    "st2026: cursor shape changed, offset -7@-7, SDL hot spot 0,0\n")) {
+                    "st2026: cursor shape changed, offset -7@-7, SDL hot spot 0,0\n");
+            if (!ok) {
                 ++st_test_failures;
                 printf("  FAIL GUI-4: SDL should be given a cursor's top left"
                        " as its hot spot (output in %s)\n", dir);
-            } else {
-                snprintf(command, sizeof command, "rm -rf %s", dir);
-                (void) system(command);
             }
+            bugs_run_dir_give_up(dir, !ok);     /*  Bugs10 SIDE-44  */
         }
     }
 #endif
@@ -23420,7 +23454,7 @@ bugs8l_5a_forked_failures_fail_the_run(void)
         "Streams-Protocol", "Strings-Protocol", "System", "Concurrency",
         "SUnit"
     };
-    char        dir[] = "/tmp/st2026-bugs8l-5a-XXXXXX";
+    char        dir[64];
     char        root[1024];
     char        path[1400];
     char        command[4096];
@@ -23431,7 +23465,7 @@ bugs8l_5a_forked_failures_fail_the_run(void)
     int         status;
     int         ok = 0;
 
-    if (!mkdtemp(dir))
+    if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-5a"))
         return 0;
     if (!getcwd(root, sizeof root))
         goto done;
@@ -24393,10 +24427,10 @@ test_bugs7f_gui(void)
      *  which is where a collection hurts.  Before: `refused false'.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs7f-gui-XXXXXX";
+        char    dir[64];
         char    command[4096];
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs7f-gui")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL cannot make a scratch directory for FIXES-5\n");
@@ -24596,11 +24630,11 @@ test_bugs7f_kernb(void)
      *  test_serve_faults, bugs7f_kernb.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs7f-x28-XXXXXX";
+        char    dir[64];
         char    expression[2048];
         char    path[256];
 
-        if (mkdtemp(dir)) {
+        if (bugs_tmp_dir(dir, sizeof dir, "bugs7f-x28")) {
             snprintf(expression, sizeof expression,
                      "| dir name | name := '%s/x28.txt'. "
                      "PosixFileDirectory subclass: #Bugs7fX28Dir instanceVariableNames: '' "
@@ -24630,11 +24664,11 @@ test_bugs7f_kernb(void)
 static void
 test_bugs7f_vm(void)
 {
-    char        dir[] = "/tmp/st2026-bugs7f-vm-XXXXXX";
+    char        dir[64];
     char        command[2048];
     static char text[65536];
 
-    if (!mkdtemp(dir)) {
+    if (!bugs_tmp_dir(dir, sizeof dir, "bugs7f-vm")) {
         ++st_test_checks;
         ++st_test_failures;
         printf("  FAIL cannot make a scratch directory for the Bugs7f vm"
@@ -25189,7 +25223,7 @@ test_bugs8l_6b(void)
      *  runs `no OutOfMemory at 1500000 objects', nothing said for any.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs8l-6b-XXXXXX";
+        char        dir[64];
         char        command[4096];
         char        path[512];
         FILE       *f;
@@ -25211,7 +25245,7 @@ test_bugs8l_6b(void)
         };
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-6b")) {
             ++st_test_failures;
             printf("  FAIL DOCS-4: cannot make a scratch directory\n");
             return;
@@ -25317,7 +25351,7 @@ test_bugs8l_6b(void)
      *  read', and `Bytecode <32> ...' before the 7.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs8l-6b-XXXXXX";
+        char        dir[64];
         char        command[4096];
         unsigned    i;
         static const char *const lines[][4] = {
@@ -25333,7 +25367,7 @@ test_bugs8l_6b(void)
         };
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs8l-6b")) {
             ++st_test_failures;
             printf("  FAIL DOCS-8: cannot make a scratch directory\n");
             return;
@@ -25543,10 +25577,9 @@ test_bugs9_high(void)
             printf("  FAIL COMP-4: a method of a class sharing a Pharo pool,"
                    " recompiled from its own source, should still read the"
                    " pool (output in %s)\n", dir);
-        } else {
-            snprintf(command, sizeof command, "rm -rf %s", dir);
-            (void) system(command);
-        }
+            bugs_run_dir_give_up(dir, 1);       /*  Bugs10 SIDE-44  */
+        } else
+            bugs_run_dir_give_up(dir, 0);
     }
 }
 
@@ -25642,6 +25675,68 @@ test_bugs10_side41(void)
                    access(dirs[i], F_OK) == 0 ? "it is still there"
                                               : "it is gone");
         }
+    }
+}
+
+/*
+ *  Bugs10 SIDE-44: no scratch directory this run made in /tmp is there at
+ *  its end, whatever its check answered; and one a run that is no longer
+ *  running left there is taken by the sweep main makes at the start.
+ *  Before: the seven checks that kept theirs on failure left one with
+ *  every failure, and a directory of a killed run's stayed for good --
+ *  three were in /tmp, two of them GUI-6's, from runs days old -- since
+ *  the names carried no pid and nothing looked in /tmp.  The dead run is
+ *  a child that has been reaped, whose pid nobody has until the system
+ *  gives it out again; a leftover of this run's is named and taken.
+ */
+static void
+test_bugs10_side44(void)
+{
+    char        dir[64];
+    char        path[128];
+    FILE       *f;
+    pid_t       dead;
+    int         i;
+    int         left = 0;
+
+    for (i = 0; i < bugs_tmp_dirs_made; ++i)
+        if (access(bugs_tmp_dirs[i], F_OK) == 0) {
+            ++left;
+            printf("  FAIL SIDE-44: %s is still there at the end of the"
+                   " run\n", bugs_tmp_dirs[i]);
+            bugs_run_dir_give_up(bugs_tmp_dirs[i], 1);
+        }
+    ++st_test_checks;
+    if (left || bugs_tmp_dirs_made == 0) {
+        ++st_test_failures;
+        if (!left)
+            printf("  FAIL SIDE-44: no check made a scratch directory in /tmp"
+                   " through bugs_tmp_dir\n");
+    }
+
+    ++st_test_checks;
+    dead = fork();
+    if (dead == 0)
+        _exit(0);
+    if (dead < 0 || waitpid(dead, NULL, 0) != dead
+     || (size_t) snprintf(dir, sizeof dir, "/tmp/st2026-%ld-side44-XXXXXX",
+                          (long) dead) >= sizeof dir
+     || !mkdtemp(dir)) {
+        ++st_test_failures;
+        printf("  FAIL SIDE-44: cannot make a dead run's directory\n");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/out.txt", dir);
+    if ((f = fopen(path, "w")) != NULL) {
+        fputs("left by a run that is not running\n", f);
+        fclose(f);
+    }
+    (void) st_test_sweep_dead_runs_in("/tmp", "st2026-");
+    if (access(dir, F_OK) == 0) {
+        ++st_test_failures;
+        printf("  FAIL SIDE-44: %s, a dead run's, should be taken by the"
+               " sweep of /tmp\n", dir);
+        (void) st_test_remove_tree_(dir);
     }
 }
 
@@ -26750,11 +26845,11 @@ test_bugs9_low(void)
      *  the P1 bitmap the run announced.  Before: `\0\0' and no .cov.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs9-gui4-XXXXXX";
+        char    dir[64];
         char    command[2048];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs9-gui4")) {
             ++st_test_failures;
             printf("  FAIL cannot make a scratch directory for GUI-4\n");
         } else {
@@ -26787,11 +26882,11 @@ test_bugs9_low(void)
      *  windows of 19200x14400 and 128000x96000 and nothing said.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs9-gui6-XXXXXX";
+        char    dir[64];
         char    command[2048];
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs9-gui6")) {
             ++st_test_failures;
             printf("  FAIL cannot make a scratch directory for GUI-6\n");
         } else {
@@ -26829,7 +26924,7 @@ test_bugs9_low(void)
      *  Before: `4500@100 404@100'.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs9-gui2-XXXXXX";
+        char        dir[64];
         char        command[4096];
         const char *startup =
             "Display beDisplay. ScheduledControllers restore."
@@ -26843,7 +26938,7 @@ test_bugs9_low(void)
             " searchForActiveController]";
 
         ++st_test_checks;
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs9-gui2")) {
             ++st_test_failures;
             printf("  FAIL cannot make a scratch directory for GUI-2\n");
         } else {
@@ -27336,14 +27431,14 @@ test_bugs10_lib(void)
             "#superclass : 'Object', #type : 'bytes', #instVars : [ 'tag' ]",
             "#superclass : 'String', #instVars : [ 'tag' ]"
         };
-        char        dir[] = "/tmp/st2026-bugs10k10-XXXXXX";
+        char        dir[64];
         char        command[4096];
         char        path[512];
         char        text[16384];
         FILE       *f;
         unsigned    i;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs10k10")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL KERNB-10 (Bugs10): no temporary directory\n");
@@ -27452,13 +27547,13 @@ test_bugs10_lib(void)
      *  'hello worl' 'hello wor' ).
      */
     {
-        char        dir[] = "/tmp/st2026-bugs10g5-XXXXXX";
+        char        dir[64];
         char        command[4096];
         char        path[512];
         char        text[16384];
         FILE       *f;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs10g5")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL GUI-5 (Bugs10): no temporary directory\n");
@@ -27541,14 +27636,14 @@ test_bugs10_lib(void)
      *  one does, is TonelReaderTest>>testAKeyIsReadAsTheBootstrapReadsIt.
      */
     {
-        char        dir[] = "/tmp/st2026-bugs10c10-XXXXXX";
+        char        dir[64];
         char        command[4096];
         char        path[512];
         char        want[1024];
         char        text[16384];
         FILE       *f;
 
-        if (!mkdtemp(dir)) {
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs10c10")) {
             ++st_test_checks;
             ++st_test_failures;
             printf("  FAIL COMP-10 (Bugs10): no temporary directory\n");
@@ -29977,12 +30072,15 @@ test_bugs10_side(void)
      *  HashedCollection>>closeGapAt: finds every home first.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs10-s26-XXXXXX";
-        char   *command;
+        char    dir[64];
+        char   *command = NULL;
         size_t  size = 8192;
+        int     made;
+        int     failed = 1;
 
         ++st_test_checks;
-        if (!mkdtemp(dir) || (command = malloc(size)) == NULL) {
+        made = bugs_tmp_dir(dir, sizeof dir, "bugs10-s26") != NULL;
+        if (!made || (command = malloc(size)) == NULL) {
             ++st_test_failures;
             printf("  FAIL SIDE-26 (Bugs10): cannot make a scratch directory\n");
         } else {
@@ -30025,17 +30123,18 @@ test_bugs10_side(void)
                 "        ifFalse: [bad add: kind]]]]. "
                 "^{(bad asBag sortedCounts collect: [:a | a value -> a key]) asArray. deep > 0. ok > 0} printString "
                 "\"");
-            if (!bugs5_sys_output_has(dir, command, "(() true true )")) {
+            failed = !bugs5_sys_output_has(dir, command, "(() true true )");
+            if (failed) {
                 ++st_test_failures;
                 printf("  FAIL SIDE-26 (Bugs10): a removal from Pharo's hashed"
                        " collections stopped by the VM should leave every other"
                        " element findable (output in %s/out.txt)\n", dir);
-            } else {
-                snprintf(command, size, "rm -rf %s", dir);
-                (void) system(command);
             }
             free(command);
         }
+        /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+        if (made)
+            bugs_run_dir_give_up(dir, failed);
     }
     /*
      *  SIDE-34: what SIDE-26 left -- WeakSet>>remove:ifAbsent: and
@@ -30053,12 +30152,15 @@ test_bugs10_side(void)
      *  and vacate:in: find every home first.
      */
     {
-        char    dir[] = "/tmp/st2026-bugs10-s34-XXXXXX";
-        char   *command;
+        char    dir[64];
+        char   *command = NULL;
         size_t  size = 8192;
+        int     made;
+        int     failed = 1;
 
         ++st_test_checks;
-        if (!mkdtemp(dir) || (command = malloc(size)) == NULL) {
+        made = bugs_tmp_dir(dir, sizeof dir, "bugs10-s34") != NULL;
+        if (!made || (command = malloc(size)) == NULL) {
             ++st_test_failures;
             printf("  FAIL SIDE-34 (Bugs10): cannot make a scratch directory\n");
         } else {
@@ -30100,17 +30202,18 @@ test_bugs10_side(void)
                 "        ifFalse: [bad add: kind]]]]. "
                 "^{(bad asBag sortedCounts collect: [:a | a value -> a key]) asArray. deep > 0. ok > 0} printString "
                 "\"");
-            if (!bugs5_sys_output_has(dir, command, "(() true true )")) {
+            failed = !bugs5_sys_output_has(dir, command, "(() true true )");
+            if (failed) {
                 ++st_test_failures;
                 printf("  FAIL SIDE-34 (Bugs10): a removal from Pharo's weak"
                        " collections stopped by the VM should leave every other"
                        " element findable (output in %s/out.txt)\n", dir);
-            } else {
-                snprintf(command, size, "rm -rf %s", dir);
-                (void) system(command);
             }
             free(command);
         }
+        /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+        if (made)
+            bugs_run_dir_give_up(dir, failed);
     }
 
 #ifdef ST_HAVE_SDL3
@@ -30257,6 +30360,14 @@ main(void)
         if (swept)
             printf("  took away %d entr%s left by runs that are not"
                    " running\n", swept, swept == 1 ? "y" : "ies");
+        /*
+         *  And the scratch directories such runs left in /tmp,
+         *  `st2026-<pid>-...' (Bugs10 SIDE-44; see bugs_tmp_dir).
+         */
+        swept = st_test_sweep_dead_runs_in("/tmp", "st2026-");
+        if (swept)
+            printf("  took away %d director%s in /tmp left by runs that are"
+                   " not running\n", swept, swept == 1 ? "y" : "ies");
     }
     /*
      *  The checks that run the binary say "$ST2026" in their shell
@@ -30455,6 +30566,7 @@ main(void)
     test_bugs10_side();
     bugs9_cleanup();
     test_bugs10_side41();
+    test_bugs10_side44();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();
