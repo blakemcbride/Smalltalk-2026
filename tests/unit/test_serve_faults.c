@@ -10748,6 +10748,80 @@ bugs10_side15(void)
 }
 
 /*
+ *  Bugs10 SIDE-30: HttpServer>>start forked `[self acceptOn: socket]',
+ *  and acceptOn: made its Delay and its blocks and entered the on:do:
+ *  that covers its loop in the new process, where an OutOfMemory or
+ *  RecursionDepthExceeded the VM raised was the process's own and ended
+ *  it with the server running and nothing accepting; and what start did
+ *  after setting running -- the fork, the lines in the log, the
+ *  descriptors' limit -- was where the VM's error left start raising
+ *  with the server running and listening, a start its caller was told
+ *  had failed.  Eighty starts, each after the table is filled until it
+ *  is told and given back as many entries as the trial's number: a start
+ *  that answers must have a running server whose accept process is
+ *  waiting, and one that raises must leave the server not running and
+ *  no socket open; either way, after stop, no socket is open.  Before:
+ *  48 of the 49 starts that raised left the server running and its
+ *  listener open.  The accept process is made whole by start now, its
+ *  first frame the loop's on:do:, and the rest of start is inside a
+ *  protection that gives back what start took.
+ */
+static void
+bugs10_side30(void)
+{
+    static char out[1048576];   /*  the collector's log of eighty trials  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side30.st",
+        "| keep extra n0 srv s0 j bad oks errs |\n"
+        "s0 := Socket openCount.\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new. oks := 0. errs := 0.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 3000 do: [:i | keep at: i put: (Array new: 1)].\n"
+        "0 to: 79 do: [:pad | | r t0 p |\n"
+        "  srv := HttpServer new port: 0; bindAddress: '127.0.0.1'; name: 'side30'; yourself.\n"
+        "  extra := Array new: 40000. j := 0.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  [[extra at: (j := j + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "  j - pad to: j do: [:k | extra at: k put: nil].\n"
+        "  Smalltalk garbageCollect.\n"
+        "  r := [srv start. #ok] on: Error do: [:e | e return: e class name].\n"
+        "  extra := nil.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  t0 := Time millisecondClockValue.\n"
+        "  [Time millisecondClockValue - t0 < 40] whileTrue: [Processor yield].\n"
+        "  p := srv instVarAt: 4.\n"
+        "  r == #ok\n"
+        "    ifTrue: [oks := oks + 1.\n"
+        "      (srv isRunning and: [p notNil and: [p suspendedContext notNil]])\n"
+        "        ifFalse: [bad add: pad -> #deadLoop]]\n"
+        "    ifFalse: [errs := errs + 1.\n"
+        "      srv isRunning ifTrue: [bad add: pad -> #running].\n"
+        "      Socket openCount = s0 ifFalse: [bad add: pad -> #open]].\n"
+        "  srv stop.\n"
+        "  t0 := Time millisecondClockValue.\n"
+        "  [Time millisecondClockValue - t0 < 20] whileTrue: [Processor yield].\n"
+        "  Socket openCount = s0 ifFalse: [bad add: pad -> (Socket openCount - s0)]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{bad asArray. oks > 0. errs > 0}\n"
+        , 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-30: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (() true true )",
+           "Bugs10 SIDE-30 a start told OutOfMemory either starts whole or "
+           "leaves nothing running or open");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-30 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11739,6 +11813,7 @@ main(void)
     bugs10_side17();
     bugs10_side13();
     bugs10_side15();
+    bugs10_side30();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

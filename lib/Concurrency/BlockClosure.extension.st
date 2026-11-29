@@ -105,13 +105,27 @@ BlockClosure >> newProcessInside: aSelector with: aBlock [
 	 context's stack, one slot above what its block itself uses, which
 	 every frame has room for.  Error>>isOnForkedProcess knows that
 	 context by this method, as it knows newProcess's."
+	^self newProcessInside: aSelector withArguments: (Array with: aBlock)
+]
+
+{ #category : '*Concurrency' }
+BlockClosure >> newProcessInside: aSelector withArguments: anArray [
+	"As newProcessInside:with:, for a method of BlockClosure of any number
+	 of arguments: the Process whose first frame is an activation of
+	 aSelector with this closure for its receiver and anArray for its
+	 arguments, made here.  HttpServer>>acceptProcessOn: makes its accept
+	 loop's process with on:do: as its first frame, so that the loop's
+	 handler is in place from the process's first bytecode (Bugs10
+	 SIDE-30); see newProcessInside:with: for the frame, which this builds
+	 for both, and Error>>isOnForkedProcess, which knows the bottom
+	 context by this method."
 	| bottom frame |
 	bottom := [Processor terminateActive] asContext.
 	frame := MethodContext
 		sender: bottom
 		receiver: self
 		method: (BlockClosure compiledMethodAt: aSelector)
-		arguments: (Array with: aBlock).
+		arguments: anArray.
 	^Process forContext: frame priority: Processor activePriority
 ]
 

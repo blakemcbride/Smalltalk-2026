@@ -1575,8 +1575,14 @@
  *  ifAbsent: over 1983's, and bucketOf:length: in Set, IdentitySet,
  *  IdentityDictionary and MethodDictionary, the slot each one's probe
  *  starts at.
+ *
+ *  3972 -> 3975 with Bugs10 SIDE-30: HttpServer>>acceptLoopOn:, the loop
+ *  and its handler made by the process that asks for them, and
+ *  acceptProcessOn:, the accept process start makes whole, its first frame
+ *  the loop's on:do:, built by the new BlockClosure>>newProcessInside:
+ *  withArguments:.
  */
-#define LIB_METHODS             3972
+#define LIB_METHODS             3975
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5096,8 +5102,14 @@ test_browsing(void)
      *  3788511 -> 3789589 with Bugs10 SIDE-28:
      *  HttpServerTest>>testAFileOutsideTheDocumentRootIsRefused writing the files
      *  it tests in the directory it runs from, and saying why.
+     *
+     *  3789589 -> 3794173 with Bugs10 SIDE-30: HttpServer>>start making the
+     *  accept process whole inside a protection that gives back what it took,
+     *  acceptLoopOn:, acceptOn: and acceptProcessOn:,
+     *  BlockClosure>>newProcessInside:withArguments:, Error>>isOnForkedProcess
+     *  knowing it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3789589);
+    check_integer("(SourceFiles at: 1) contents size", 3794173);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

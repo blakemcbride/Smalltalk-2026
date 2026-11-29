@@ -48,7 +48,11 @@ lock stop looks at them under: see requestBegun:.  A NetError from an accept who
 listener is still open is NOT the end -- it is one connection lost, logged,
 and the loop goes round again after a back-off -- and nor is any other Error
 raised in accepting a connection or handing it to its process, an
-OutOfMemory among them (Bugs10 SIDE-15).  See acceptOn:.
+OutOfMemory among them (Bugs10 SIDE-15).  See acceptLoopOn:.  And start
+makes the accept process whole before the server is running, its first
+frame the loop's own on:do:, and gives back what it took if it is cut
+short, so a start either answers with a server running and accepting or
+raises with nothing running or open (Bugs10 SIDE-30).
 
 A request is IN FLIGHT from its first byte until its connection either goes
 back to waiting for the next one or closes, and the server counts them:
@@ -300,22 +304,56 @@ HttpServer >> start [
 	 A server whose listener is gone without a stop -- one saved running
 	 and resumed, whose listener the resumed run closed (Bugs08 NET-14) --
 	 is not running, and starts again here; the accept loop it had ends
-	 on its own, as its listener is not this one.  See acceptOn:."
-	| limit socket |
+	 on its own, as its listener is not this one.  See acceptLoopOn:.
+
+	 THE ACCEPT PROCESS IS MADE HERE, WHOLE, BEFORE THE SERVER IS RUNNING
+	 (Bugs10 SIDE-30).  It was forked on `[self acceptOn: socket]', and
+	 acceptOn: made its Delay and its blocks and entered the on:do: that
+	 covers the loop in the new process, after start had returned: an
+	 OutOfMemory or RecursionDepthExceeded the VM raised at any of those
+	 sends -- the process's first allocations, beside a table another
+	 process had filled -- was the process's own and nobody's to handle,
+	 and ended it (Bugs10 SIDE-16), and the server was left running with
+	 its listener open and nothing accepting: isRunning said yes, the
+	 kernel's backlog took every connection, and none was ever read.  Now
+	 acceptProcessOn: makes the loop's pieces in this process and builds
+	 the new one with the on:do: as its first frame, so that its first
+	 bytecode runs with the loop's handler in place; an error in making
+	 any of it is raised here, before running is set, and the listener
+	 just made is closed on the way out (ServerSocket class>>listenOn:
+	 closes its own handle if it is cut short; Bugs10 SIDE-14), so a start
+	 that fails tells its caller and leaves nothing open or half running.
+
+	 And the rest of start is inside the same protection, the lines in
+	 the log and the descriptors' limit after the server is running among
+	 it: an error the VM raised there was raised out of start with the
+	 server running, so that a caller told start had failed found it
+	 listening -- under an OutOfMemory sweep of eighty starts, 48 of the
+	 49 that raised left it so.  A start cut short anywhere gives back
+	 what it took, the server not running and its listener closed, which
+	 also ends an accept process already resumed: its accept is told the
+	 listener is gone, and the listener is not the server's."
+	| limit socket process |
 	self isRunning ifTrue: [^self].
-	socket := ServerSocket listenOn: port address: bindAddress backlog: 128.
-	listener := socket.
-	running := true.
-	acceptProcess := [self acceptOn: socket] fork.
-	self log: 'listening on port ', self port printString.
-	"A maxConnections: the descriptors cannot hold is said once, here,
-	 rather than discovered as `Too many open files' in somebody's request
-	 (Bugs07 NET-3)."
-	limit := Socket descriptorLimit.
-	(limit notNil and: [maxConnections >= limit]) ifTrue: [
+	[socket := ServerSocket listenOn: port address: bindAddress backlog: 128.
+	 process := self acceptProcessOn: socket.
+	 listener := socket.
+	 running := true.
+	 acceptProcess := process.
+	 process resume.
+	 self log: 'listening on port ', self port printString.
+	 "A maxConnections: the descriptors cannot hold is said once, here,
+	  rather than discovered as `Too many open files' in somebody's request
+	  (Bugs07 NET-3)."
+	 limit := Socket descriptorLimit.
+	 (limit notNil and: [maxConnections >= limit]) ifTrue: [
 		self log: 'maxConnections ', maxConnections printString,
 			' is more than the ', limit printString,
-			' descriptors this process may open; past them a connection is answered 503']
+			' descriptors this process may open; past them a connection is answered 503']]
+		ifCurtailed: [
+			socket == nil ifFalse: [
+				listener == socket ifTrue: [running := false. listener := nil].
+				socket close]]
 ]
 
 { #category : 'starting and stopping' }
@@ -372,9 +410,12 @@ HttpServer >> waitForRequestsAtMost: milliseconds [
 ]
 
 { #category : 'private' }
-HttpServer >> acceptOn: aListener [
-	"Accept on aListener until it is closed, which accept reports as
-	 NetError, or until it is not this server's listener any more.
+HttpServer >> acceptLoopOn: aListener [
+	"The loop that accepts on aListener until it is closed, which accept
+	 reports as NetError, or until it is not this server's listener any
+	 more, and the handler around it: `{loop. handler}', for
+	 acceptProcessOn: and acceptOn: to run as `loop on: Error do:
+	 handler'.
 
 	 ONE FAILED ACCEPT IS NOT THE END OF THE LOOP, and it used to be.  The
 	 whole loop sat inside `on: NetError do: [:e | running := false]', so
@@ -418,10 +459,15 @@ HttpServer >> acceptOn: aListener [
 	 pass, its blocks being made once, before the loop -- is caught by the
 	 handler around the whole loop, which pauses ten milliseconds, so that
 	 a failure that recurs is not a worker spinning, and runs the loop
-	 again, the failure to be logged first.  What is not covered is what
-	 this frame makes before that handler is in place, a Delay and four
-	 blocks: the accept process's first allocations, made as the server
-	 starts, where an error is the process's and ends it as it begins.
+	 again, the failure to be logged first.  And what this method makes
+	 before that handler is in place, a Delay and the blocks, is made by
+	 the process that asks for the loop and not by the loop's own (Bugs10
+	 SIDE-30): this answers the loop and its handler, `{loop. handler}',
+	 and acceptProcessOn: makes a process whose first frame is `loop on:
+	 Error do: handler', or acceptOn: runs that where it is sent.  It was
+	 all made in the accept process, the process's first allocations as
+	 the server started, where an error was the process's own, unhandled,
+	 and ended it with the server running and nothing accepting.
 	 The loop still ends only as it always did: a listener gone, or a
 	 server stopped or started again.  What is lost is what HttpConnection
 	 loses to such an error, which is also a line in the log (`connection:
@@ -480,10 +526,37 @@ HttpServer >> acceptOn: aListener [
 					backoff := 0]].
 		nil].
 	caught := [:e | e].
-	[[running and: [listener == aListener]] whileTrue: [
-		failure := pass on: Error do: caught]]
-		on: Error
-		do: [:e | failure := e. pause wait. e retry]
+	^Array
+		with: [[running and: [listener == aListener]] whileTrue: [
+			failure := pass on: Error do: caught]]
+		with: [:e | failure := e. pause wait. e retry]
+]
+
+{ #category : 'private' }
+HttpServer >> acceptOn: aListener [
+	"Accept on aListener in the active process until it is closed or is
+	 not this server's listener any more.  The loop is acceptLoopOn:'s,
+	 where the comment says what it does; a server's own accept process
+	 runs the same loop from a frame acceptProcessOn: builds for it."
+	| loop |
+	loop := self acceptLoopOn: aListener.
+	^(loop at: 1) on: Error do: (loop at: 2)
+]
+
+{ #category : 'private' }
+HttpServer >> acceptProcessOn: aListener [
+	"The process that accepts on aListener, made and not resumed: its
+	 first frame an activation of on:do: whose receiver is the loop
+	 acceptLoopOn: makes and whose handler is the loop's own, built here
+	 by BlockClosure>>newProcessInside:withArguments:, so that nothing the
+	 process does is outside that handler, and everything it needs is
+	 made here, where an error is the caller's (Bugs10 SIDE-30; see
+	 start)."
+	| loop |
+	loop := self acceptLoopOn: aListener.
+	^(loop at: 1)
+		newProcessInside: #on:do:
+		withArguments: (Array with: Error with: (loop at: 2))
 ]
 
 { #category : 'private' }

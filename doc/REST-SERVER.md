@@ -462,6 +462,16 @@ connection is served. It caught only the accept's `NetError`, and an
 still open: the server said it was running, the kernel's backlog took every
 connection after it, and nothing ever read one.
 
+**A start either starts whole or leaves nothing behind** (Bugs10 SIDE-30).
+`start` makes the accept process itself, its first frame the loop's own
+`on: Error do:`, so that the loop's handler is in place from the process's
+first bytecode; the loop's `Delay` and blocks are made by `start`, where an
+error is `start`'s. They were made in the new process, where an `OutOfMemory`
+was nobody's to handle and ended it with the server running and nothing
+accepting. And everything `start` does is inside a protection that gives back
+what it took: an error after the server was running, at a line in the log,
+left `start` raising with the server listening.
+
 ### Another port is another origin
 
 Kiss's development layout serves the front end from its own static server on

@@ -166,7 +166,9 @@ Error >> isOnForkedProcess [
 	"Whether the stack this runs on is a forked process's: one whose
 	 bottom frame is the context newProcess (or newProcessWith:, or
 	 newProcessInside:with:, which newProcessEnsuring: and
-	 newProcessIfCurtailed: send) wraps the block in, the one that ends
+	 newProcessIfCurtailed: send, or newProcessInside:withArguments:,
+	 which it sends and HttpServer's accept process is made by -- Bugs10
+	 SIDE-30) wraps the block in, the one that ends
 	 the process when the block is done.  A doIt, a doctest, the startup
 	 expression and a test harness's bare context all bottom out
 	 elsewhere.
@@ -190,7 +192,8 @@ Error >> isOnForkedProcess [
 	 doesNotUnderstand of its own would come straight back here."
 	wrappers := OrderedCollection new.
 	(Array with: BlockClosure with: BlockContext) do: [:class |
-		#(#newProcess #newProcessWith: #newProcessInside:with:) do: [:each |
+		#(#newProcess #newProcessWith: #newProcessInside:with:
+		  #newProcessInside:withArguments:) do: [:each |
 			(class includesSelector: each)
 				ifTrue: [wrappers add: (class compiledMethodAt: each)]]].
 	^bottom notNil and: [bottom method notNil and: [wrappers includes: bottom method]]
