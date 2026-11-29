@@ -207,6 +207,44 @@ fixtures_remove_on_signal(int sig)
     raise(sig);
 }
 
+/*
+ *  After fixtures_remove at the end of a run: nothing in the test
+ *  directory may still carry this run's pid.  What a check's system under
+ *  test writes beside a fixture is a name the table never held, and
+ *  fixtures_remove cannot know it; st_test_sweep_dead_runs takes such a
+ *  leftover only at the start of the next run, so a suite that left one
+ *  every time passed every time and nobody looked -- SQLite's hot journal
+ *  beside FILES-9's database stayed after every run until it was seen by
+ *  hand (Bugs10 SIDE-43).  Each one is named in a failure and then
+ *  removed, so that a run that fails here leaves nothing either.
+ */
+static void
+fixtures_left(void)
+{
+    const char     *dir = st_test_dir();
+    DIR            *d = opendir(dir);
+    struct dirent  *e;
+    char            prefix[32];
+    char            path[1024];
+    int             left = 0;
+
+    if (!d)
+        return;
+    snprintf(prefix, sizeof prefix, "%ld-", st_test_pid());
+    while ((e = readdir(d)) != NULL) {
+        if (strncmp(e->d_name, prefix, strlen(prefix)) != 0)
+            continue;
+        ++left;
+        printf("  FAIL Bugs10 SIDE-43 the run left %s/%s\n", dir, e->d_name);
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        (void) st_test_remove_tree_(path);
+    }
+    closedir(d);
+    ++st_test_checks;
+    if (left)
+        ++st_test_failures;
+}
+
 static const char *
 find_binary(void)
 {
@@ -8715,6 +8753,16 @@ bugs10_files4(void)
  *  worker still in a native call.  Before: the server ended a minute
  *  after the probe began, killed here at twenty seconds.  Skipped where
  *  there is no SQLITE3 driver.
+ *
+ *  The server is stopped with the first connection's insert uncommitted,
+ *  which is the point of the probe, and the stop does not wait for the
+ *  worker in the driver -- so nothing rolls that transaction back, and
+ *  SQLite leaves its rollback journal beside the database as a hot
+ *  journal for the next opener to roll back, as it does after any crash.
+ *  The check removed the database and not the journal, and every run of
+ *  the suite left `<pid>-bugs10-files9.db-journal' in the test directory
+ *  (Bugs10 SIDE-43).  It goes with the database now, and fixtures_left
+ *  fails a run that leaves anything else.
  */
 static void
 bugs10_files9(void)
@@ -8722,6 +8770,7 @@ bugs10_files9(void)
     const char *probe = fixture("bugs10-files9.st");
     const char *db    = fixture("bugs10-files9.db");
     const char *log   = fixture("bugs10-files9.log");
+    char        journal[1024];
     char        text[4096];
     char        batch[512];
     const char *args[] = { "-serve", IMAGE, "-workers", "2", batch, NULL };
@@ -8730,7 +8779,9 @@ bugs10_files9(void)
     int         status;
     pid_t       pid;
 
+    snprintf(journal, sizeof journal, "%s-journal", db);
     unlink(db);
+    unlink(journal);
     snprintf(text, sizeof text,
         "| a b |\n"
         "a := [DbConnection open: 'DRIVER=SQLITE3;Database=%s;Timeout=60000;']"
@@ -8769,6 +8820,7 @@ bugs10_files9(void)
             net_check(0, "Bugs10 FILES-9 the probe reached its wait", log);
         unlink(probe);
         unlink(db);
+        unlink(journal);
         return;
     }
     net_sleep_ms(500);              /*  into the driver's wait  */
@@ -8783,6 +8835,7 @@ bugs10_files9(void)
                (long long) took, status < 0 ? " (killed)" : "");
     unlink(probe);
     unlink(db);
+    unlink(journal);
 }
 
 /*
@@ -12129,6 +12182,7 @@ main(void)
     unlink(RACE);
     unlink(SHARED);
     fixtures_remove();
+    fixtures_left();
     return ST_TEST_END();
 }
 
