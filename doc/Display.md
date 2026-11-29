@@ -31,8 +31,10 @@ Past 4,095 pixels the input stream says the edge. The Blue Book's event words ca
 coordinate in twelve bits, and `InputState>>run` takes `word bitAnd: 4095` as it, so on a
 Form grown wider or taller than that a position has no word that holds it; the VM puts 4,095
 there rather than the low twelve bits, which put a click at 4500@100 at 404@100. Nothing that
-acts on the pointer reads those words: `Sensor mousePoint` is primitive 90, which answers the
-whole position.
+tracks the pointer reads those words: `Sensor mousePoint` is primitive 90, which answers the
+whole position. A menu's choice does read them, because it is made where the button changed
+and the words queued ahead of each button's edge are that place (`InputSensor>>buttonEdgePoint`,
+Bugs10 SIDE-42); a coordinate at 4,095 there is taken from the pointer as it is.
 
 And it fills the window at **1:1**. A bigger window is more desktop, not the same desktop
 under a magnifier — the two are alternatives, and doing both means dividing the window by a
@@ -396,7 +398,12 @@ types a key, and `w N` waits N bytecode slices so the image has time to respond.
 The menu's items are 26 pixels apart and `browser` is the fifth; a menu opened
 before opens with its last choice under the pointer, so a script that opens one
 twice has to allow for where the first choice left it. Everything up to the
-next `w` is posted at once, and a menu reads the pointer as it is but the
-buttons as the input process has drained them, so a release with a move after
-it and no `w` between can be taken where the pointer went: wait after letting
-a menu go (Bugs10 SIDE-37).
+next `w` is posted at once. A menu chooses the item under the place where its
+button was let go, wherever the pointer has gone since: it tracks the pointer
+live and the buttons as the input process has drained them, and a release with
+a move after it and no `w` between used to be taken where the pointer went
+(Bugs10 SIDE-37); once its loop sees the button change, it marks the item under
+the place the input stream gives for that change and chooses that (Bugs10
+SIDE-42; `EdgeInputState`, `PopUpMenu>>markAtButtonEdge`). Other gestures —
+framing a window, `Sensor waitNoButton` — take the pointer as it is when the
+image comes to the release, so a script still waits after letting a button go.

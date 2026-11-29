@@ -228,8 +228,13 @@
  *  lib/Kernel-Exceptions, the guard of an on:do: that takes an Error and
  *  a failed assertion alike, for terminate's unwind blocks, a
  *  forkParallel: task and the Finalizer.
+ *
+ *  164 -> 165 with Bugs10 SIDE-42: EdgeInputState in lib/Graphics-Fixes,
+ *  the InputState that notes where the pointer was when a mouse button
+ *  changed, so that a menu chooses where it was let go.  Its category is
+ *  InputState's, System-Support, so LIB_CATEGORIES does not move.
  */
-#define LIB_CLASSES             164
+#define LIB_CLASSES             165
 /*
  *  This number is a ratchet and is meant to move: lib/ is where every
  *  divergence from the frozen 1983 sources lives, so it grows whenever a
@@ -1604,8 +1609,14 @@
  *  3984 -> 3983 with Bugs10 SIDE-33: RestConnectionPool>>replace: and
  *  putBack: gone, release: and discard: handing back through the new
  *  takeBack:alive:, a place for a broken connection always.
+ *
+ *  3983 -> 3993 with Bugs10 SIDE-42: EdgeInputState>>keyAt:put: and
+ *  buttonEdgePoint, and the `new ^super new initialize' the bootstrap
+ *  gives a package's class; InputState>>buttonEdgePoint,
+ *  InputSensor>>buttonEdgePoint and InputSensor class>>install; and
+ *  PopUpMenu>>markAtButtonEdge and the three startUps restated to send it.
  */
-#define LIB_METHODS             3983
+#define LIB_METHODS             3993
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -1848,8 +1859,14 @@ build_once(void)
      *  79 -> 80 with AnyFailure (Bugs10 KERNB-13, termination guard), a
      *  subclass of Object that does not define one; it is never made, its
      *  class being the guard.
+     *
+     *  80 -> 81 with EdgeInputState (Bugs10 SIDE-42), a subclass of the
+     *  1983 InputState, whose new is Object's, that does not define one
+     *  either; InputSensor class>>install makes the one there is, and the
+     *  initialize it is sent is Object's, which does nothing -- InputState
+     *  sets itself up in install.
      */
-    CHECK_EQ_INT(res.news_synthesized, 80);
+    CHECK_EQ_INT(res.news_synthesized, 81);
     built = 1;
     return 1;
 }
@@ -5169,8 +5186,14 @@ test_browsing(void)
      *  3821770 -> 3822988 with Bugs10 SIDE-22: ContextPart>>runUnwindBlock
      *  not asking hasReturnedFromCurtailedReceiver of a frame that sends
      *  it to itself, ensure:'s normal path, and the comment that says why.
+     *
+     *  3822988 -> 3830240 with Bugs10 SIDE-42: EdgeInputState, the place
+     *  of each mouse button's edge, InputSensor>>buttonEdgePoint and the
+     *  install that makes one, PopUpMenu's three startUps choosing where
+     *  the button changed through markAtButtonEdge, and the comments that
+     *  say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3822988);
+    check_integer("(SourceFiles at: 1) contents size", 3830240);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30089,6 +30112,67 @@ test_bugs10_side(void)
             free(command);
         }
     }
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  SIDE-42: a menu chose the item under the pointer as it was when the
+     *  desktop's process came to look, not where the button was let go.
+     *  It reads the pointer live and the buttons from what the input
+     *  process has taken in, and asks about the button first and the
+     *  pointer after; a release and a move posted in one instant are taken
+     *  in at the start of the next slice, so whenever the slice before
+     *  ended with the desktop between the two questions the menu read the
+     *  pointer's new place, marked the item there or none, and chose that.
+     *  Where a slice ends is fixed by the bytecodes run before it, so each
+     *  menu here is opened after a different amount of work -- `1 to: i *
+     *  7 do: []' -- and let go after a different number of slices, so that
+     *  the eighty releases fall at many places in the menu's loop: a do-it
+     *  opens eighty menus of one item at 400@300, the script presses on
+     *  the item, lets go there and moves to 900@700, off the menu, in the
+     *  same instant, and the second workspace writes what each menu
+     *  answered.  Before: eight of the eighty answered 0, the same eight
+     *  every run (two of twenty-four in a shorter run, one of forty in
+     *  another).  The menu marks the item under the place the button
+     *  changed once its loop has seen the change now
+     *  (PopUpMenu>>markAtButtonEdge, EdgeInputState).
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char between[4096];
+            static char second[512];
+            static char want[256];
+            size_t      n = 0;
+            size_t      w;
+            int         i;
+
+            for (i = 0; i < 80; ++i)
+                n += (size_t) snprintf(between + n, sizeof between - n,
+                                       " d 130; w %d; u 130; m 900 700; w 12;",
+                                       3 + (i * 5) % 11);
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed:'%s/side42.txt')nextPutAll:"
+                "(Smalltalk at:#Side42);close", dir);
+            w = (size_t) snprintf(want, sizeof want, "side42: (");
+            for (i = 0; i < 80; ++i)
+                w += (size_t) snprintf(want + w, sizeof want - w, "1 ");
+            snprintf(want + w, sizeof want - w, ")");
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "side42",
+                    "|r|r:=OrderedCollection new.1 to:80 do:[:i|1 to:i*7 do:[:j|]."
+                    "Sensor cursorPoint:400@300. r add:(PopUpMenu labels:'a')startUp]."
+                    "Smalltalk at:#Side42 put:r asArray printString",
+                    between, second, want)) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL SIDE-42 (Bugs10): a menu let go on its item in the"
+                       " same instant as a move off it should choose the item"
+                       " (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+#endif
     test_dialect = saved;
 }
 

@@ -448,6 +448,7 @@ window, and screenshots the result. The menu's items are 26 pixels apart,
 and \ct{browser} is the fifth; a menu that has been opened before opens with
 its last choice under the pointer, so a script that opens one twice has to
 allow for where the first choice left it. Everything up to the next \ct{w} is
-posted at once, and a menu reads the pointer as it is but the buttons as the
-image has taken them in, so a release followed by a move with no \ct{w}
-between can be taken where the pointer went: wait after letting a menu go.
+posted at once. A menu chooses the item under the place where its button is
+let go, wherever the pointer moves after; other gestures, such as framing a
+window, take the pointer as it is when the image comes to the release, so a
+script waits after letting a button go.
