@@ -216,7 +216,6 @@ Socket class >> connectTo: hostString port: portInteger timeout: millisecondsOrN
 		ifFalse: [Time millisecondClockValue + millisecondsOrNil].
 	0 to: count - 1 do: [:i | | socket made answer |
 		socket := self new.
-		answer := nil.
 		"A CONNECT CUT SHORT CLOSES ITS SOCKET (Bugs08 NET-2).  The socket
 		 being connected belongs to this activation and to nobody else
 		 until it is answered, so a process terminated here -- a
@@ -243,8 +242,8 @@ Socket class >> connectTo: hostString port: portInteger timeout: millisecondsOrN
 		 Semaphores, whose close raised MessageNotUnderstood at nil in this
 		 unwind block.  `answer' is stored as the primitive returns, with
 		 no send between, and closeHandedOver: closes the number when the
-		 socket never held it (answer is reset at every address, as
-		 to:do:'s block temporaries are one variable for every turn)."
+		 socket never held it; a to:do: block's temporaries are its own
+		 activation's, so `answer' is nil at every address until then."
 		made := [[answer := self primCommand: 11 with: hostString with: portInteger with: i.
 			 socket setHandle: (self check: answer).
 			 [socket connectResult] whileFalse: [

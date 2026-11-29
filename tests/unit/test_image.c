@@ -5019,8 +5019,13 @@ test_browsing(void)
      *  3773489 -> 3776533 with Bugs10 SIDE-18: OrderedCollection>>
      *  removeAllSuchThat: marking in its walk and closing up after it,
      *  removeAccepted: (new), and the comments that say why.
+     *
+     *  3776533 -> 3776521 with Bugs10 SIDE-14, the comment in
+     *  Socket class>>connectTo:port:timeout: corrected: a to:do: block's
+     *  temporaries are its activation's own, so the store of nil into
+     *  `answer' at every address said nothing and is gone.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3776533);
+    check_integer("(SourceFiles at: 1) contents size", 3776521);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
