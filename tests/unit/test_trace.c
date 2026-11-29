@@ -311,8 +311,9 @@ test_the_image_leaves_room_for_closures(void)
     CHECK(contexts > 0);
     CHECK_EQ_INT((int) used_field_4, 0);
     /*
-     *  198 and 199 are free to mean "unwind" and "handler", and 196 the
-     *  timer queue's section (Bugs10 SIDE-11).
+     *  198 and 199 are free to mean "unwind" and "handler", and 196 a
+     *  section of a library lock -- the timer queue's (Bugs10 SIDE-11),
+     *  LibraryLocks' (Bugs10 SIDE-20).
      */
     CHECK(methods > 1000);
     CHECK_EQ_INT((int) marker_primitives, 0);

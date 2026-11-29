@@ -10391,9 +10391,9 @@ static const primitive_entry primitive_table[] = {
     { 184, ST_PRIM_PRESENT,  "Object setPinnedInMemory: -- false only" },
     { 188, ST_PRIM_PRESENT,  "Object withArgs:executeMethod: -- Pharo's number" },
     { 195, ST_PRIM_PRESENT,  "ContextPart findNextUnwindContextUpTo:" },
-    { 196, ST_PRIM_TAG,      "timer queue mark -- Delay's AccessProtect "
-                             "section, read by a walk up the sender chain "
-                             "-- ours"                          },
+    { 196, ST_PRIM_TAG,      "library lock mark -- Delay's AccessProtect "
+                             "section and LibraryLocks', read by a walk up "
+                             "the sender chain -- ours"         },
     { 197, ST_PRIM_PRESENT,  "ContextPart findNextHandlerContext"     },
     { 198, ST_PRIM_TAG,      "unwind mark -- ensure:/ifCurtailed:, read by "
                              "a walk up the sender chain"       },

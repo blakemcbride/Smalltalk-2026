@@ -5161,8 +5161,12 @@ test_browsing(void)
      *  3816372 -> 3818439 with Bugs10 SIDE-33: RestConnectionPool>>open closing a
      *  connection cut short on its way into the queue, release: and discard:
      *  handing back whole through takeBack:alive:, and the comments that say why.
+     *
+     *  3818439 -> 3821770 with Bugs10 SIDE-20: LibraryLocks' nine
+     *  holding...: methods marked 196, so that the VM puts its own errors
+     *  off to the end of their sections, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3818439);
+    check_integer("(SourceFiles at: 1) contents size", 3821770);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -28501,6 +28505,28 @@ test_bugs10_medium(void)
                  " (Delay forMilliseconds: 1) wait; yourself."
                  " Delay holdingAccessProtect: [#inside]} printString",
                  "(196 196 a Delay inside )");
+
+    /*
+     *  Bugs10 SIDE-20: and inside LibraryLocks' nine sections, whose
+     *  holding...: methods carry the same mark, so that a handler of an
+     *  error the VM would have raised there does not find the lock held by
+     *  its own process -- where a handler that interned a Symbol or wrote a
+     *  global took the Mutex again and was refused as a re-entry.  Every
+     *  one is marked and still runs its block; readingGlobals: needs no
+     *  mark of its own (see its comment).  test_serve_faults' bugs10_side20
+     *  sweeps the depth ceiling and the table's ceiling across the Symbol
+     *  and globals sections.  Before: `((0 ) inside g true )'.
+     */
+    check_string("{(#(#holdingTranscript: #holdingMethods: #holdingSymbols:"
+                 "   #holdingGlobals: #holdingDependents: #holdingFiles:"
+                 "   #holdingSources: #holdingClasses: #holdingMourning:)"
+                 "  collect: [:s | (LibraryLocks class compiledMethodAt: s)"
+                 "   primitive]) asSet asArray."
+                 " LibraryLocks holdingSymbols: [#inside]."
+                 " LibraryLocks holdingGlobals: [#g]."
+                 " LibraryLocks readingGlobals: [Smalltalk includesKey:"
+                 "  #Smalltalk]} printString",
+                 "((196 ) inside g true )");
 
     /*
      *  Bugs10 SIDE-11, the refusal raised outside the section: what a

@@ -68,9 +68,10 @@ test_the_four_answers(void)
     CHECK_EQ_INT(ST_primitive_status_of(198, NULL), ST_PRIM_TAG);
     CHECK_EQ_INT(ST_primitive_status_of(199, NULL), ST_PRIM_TAG);
     /*
-     *  And 196, Delay's timer-queue section, which put_off_frame in
-     *  src/interp/interp.c reads to put off the VM's own errors there
-     *  (Bugs10 SIDE-11): answered, the section would no longer say so.
+     *  And 196, Delay's timer-queue section (Bugs10 SIDE-11) and
+     *  LibraryLocks' sections (Bugs10 SIDE-20), which put_off_frame in
+     *  src/interp/interp.c reads to put off the VM's own errors there:
+     *  answered, the section would no longer say so.
      */
     CHECK_EQ_INT(ST_primitive_status_of(196, NULL), ST_PRIM_TAG);
 

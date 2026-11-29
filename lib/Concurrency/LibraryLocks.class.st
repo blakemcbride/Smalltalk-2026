@@ -65,6 +65,47 @@ lib/Concurrency/Behavior.extension.st.  And a weak dictionary, which its
 owner shares with the Finalizer, is read whole by the owner because the
 Finalizer puts its rebuilt table in place with one store; see
 holdingMourning:.
+
+And the VM puts off its own two errors, OutOfMemory and
+RecursionDepthExceeded, while a process is inside one of these sections
+(Bugs10 SIDE-20), as it puts them off inside Delay's AccessProtect section
+(Bugs10 SIDE-11) and in an unwind block.  Each holding...: method is marked
+with primitive 196, a mark that always fails, so that the VM can tell a
+process inside a section by a frame on its stack (put_off_frame in
+src/interp/interp.c).  An error due there is raised at the first refusal
+or activation over the ceiling after the section has returned, with the
+lock given back; the section finishes on the room the VM gives such a
+frame, which is bounded -- one reserve of the object table, half the depth
+allowance -- so a section that runs away inside it is told after all.
+
+Raised inside, the error reached its handler with the lock still held, and
+a handler runs on top of the stack it was raised on, before anything
+unwinds.  A handler that did what any code does without a thought for
+locks -- asSymbol on a new name, Smalltalk at:put:, Transcript show: --
+took the same lock again, and a Mutex refuses re-entry: `Mutex is already
+held by this process', raised inside the handler, where its own on:do: no
+longer guards, so the error the handler was written for was lost under
+another.  A recursion that interned a new Symbol at its bottom under `on:
+RecursionDepthExceeded do:', the handler interning one more, was refused
+so at 3 or 4 depths of 91 around a ceiling of 2000, told inside the
+Symbol lock's section; the same with Smalltalk at:put: at 2 to 4; and with
+the table filled to within 600 entries of its ceiling, a loop interning a
+Symbol a turn, the handler interning one more, at 3 trials of 40, and one
+writing a global, the handler writing another, at 9 or 10 (seen first in
+Bugs10 SIDE-17's sweeps).  The three Monitors let such a handler in
+instead, into a section half done: an organizer with one of its three
+arrays replaced, a weak dictionary half grown.
+
+These nine and AccessProtect, and no other lock, because these are the
+locks code takes without asking for one: interning, a global, the
+Transcript, a compile, a weak dictionary's at:put:.  A lock that belongs
+to an object the program holds -- a SharedQueue's, a Promise's, a Mutex of
+its own -- is one it takes by name, and a runaway inside its critical: is
+told where it is, as it always was; so is one in a lock of a subsystem's
+own (the Finalizer's, the REST loader's, TonelSource's), taken only by
+that subsystem's own sends.  The mark costs a failed primitive per
+section, and the frame is looked for only when an error is about to be
+raised.
 "
 Class {
 	#name : 'LibraryLocks',
@@ -100,24 +141,33 @@ LibraryLocks class >> initialize [
 { #category : 'holding' }
 LibraryLocks class >> holdingTranscript: aBlock [
 	"Evaluate aBlock holding the lock on the Transcript's entry stream."
+	<primitive: 196>
 	^Transcript isNil ifTrue: [aBlock value] ifFalse: [Transcript critical: aBlock]
 ]
 
 { #category : 'holding' }
 LibraryLocks class >> holdingMethods: aBlock [
 	"Evaluate aBlock holding the lock on every method dictionary."
+	<primitive: 196>
 	^Methods isNil ifTrue: [aBlock value] ifFalse: [Methods critical: aBlock]
 ]
 
 { #category : 'holding' }
 LibraryLocks class >> holdingSymbols: aBlock [
-	"Evaluate aBlock holding the lock on the Symbol table."
+	"Evaluate aBlock holding the lock on the Symbol table.
+
+	 Marked 196, as every holding...: method here is, so that the VM puts
+	 its own errors off to the end of the section (Bugs10 SIDE-20; see the
+	 class comment): told inside, a handler that interned a Symbol was
+	 refused by this lock as a re-entry."
+	<primitive: 196>
 	^Symbols isNil ifTrue: [aBlock value] ifFalse: [Symbols critical: aBlock]
 ]
 
 { #category : 'holding' }
 LibraryLocks class >> holdingGlobals: aBlock [
 	"Evaluate aBlock holding the lock on Smalltalk's entries."
+	<primitive: 196>
 	^Globals isNil ifTrue: [aBlock value] ifFalse: [Globals critical: aBlock]
 ]
 
@@ -139,7 +189,12 @@ LibraryLocks class >> readingGlobals: aBlock [
 	 Asking the Mutex for its owner is safe for this one question even
 	 though the answer to it can be stale in general: no process but
 	 this one ever makes this process the owner or stops it being one,
-	 so `owner == me' is true exactly while this process holds it."
+	 so `owner == me' is true exactly while this process holds it.
+
+	 Not marked 196 as the holding...: methods are (Bugs10 SIDE-20): a
+	 process that holds the lock runs the block inside the frame of the
+	 holdingGlobals: that took it, which is marked, and one that does not
+	 takes it through holdingGlobals:; before that it holds nothing."
 	| me |
 	me := Processor activeProcess.
 	(me notNil and: [Globals notNil and: [Globals owner == me]])
@@ -150,12 +205,14 @@ LibraryLocks class >> readingGlobals: aBlock [
 { #category : 'holding' }
 LibraryLocks class >> holdingDependents: aBlock [
 	"Evaluate aBlock holding the lock on the dependents table."
+	<primitive: 196>
 	^Dependents isNil ifTrue: [aBlock value] ifFalse: [Dependents critical: aBlock]
 ]
 
 { #category : 'holding' }
 LibraryLocks class >> holdingFiles: aBlock [
 	"Evaluate aBlock holding the lock on the open-directory list."
+	<primitive: 196>
 	^Files isNil ifTrue: [aBlock value] ifFalse: [Files critical: aBlock]
 ]
 
@@ -175,6 +232,7 @@ LibraryLocks class >> holdingSources: aBlock [
 	 A Monitor, not a Mutex, because condenseChanges holds it while it
 	 reads and writes every changed method; reentrant for any scheduled
 	 process, which is everything that runs it."
+	<primitive: 196>
 	^Sources isNil ifTrue: [aBlock value] ifFalse: [Sources critical: aBlock]
 ]
 
@@ -216,6 +274,7 @@ LibraryLocks class >> holdingClasses: aBlock [
 	 it holds itself.  With no process there is nobody else either, which
 	 is the same argument as the nil lock above; and nothing runs without
 	 a process once the image is up."
+	<primitive: 196>
 	^(Classes isNil or: [Processor activeProcess isNil])
 		ifTrue: [aBlock value]
 		ifFalse: [Classes critical: aBlock]
@@ -260,6 +319,7 @@ LibraryLocks class >> holdingMourning: aBlock [
 	 Finalizer, in one rebuild; removing them one at a time, each walking
 	 its cluster, stalled the owner's writes for minutes on eight workers
 	 (Bugs07 FIXES-2)."
+	<primitive: 196>
 	^(Mourning isNil or: [Processor activeProcess isNil])
 		ifTrue: [aBlock value]
 		ifFalse: [Mourning critical: aBlock]

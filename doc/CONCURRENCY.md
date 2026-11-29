@@ -811,6 +811,22 @@ primitive 196 for the VM to find (Bugs10 SIDE-11, the owner's decision):
 told there, a process reached its handler with `AccessProtect` held, and a
 handler that waited on a Delay -- a retry's pause, a timeout -- waited for
 good on a lock its own process held, and every Delay in the image with it.
+So is a process inside a section of one of `LibraryLocks`' nine locks --
+the Symbol table, Smalltalk's entries, the method dictionaries, the
+Transcript, the dependents table, the open directories, the source files,
+class definition, the weak dictionaries -- whose `holding...:` methods are
+marked 196 too (Bugs10 SIDE-20): told inside, a handler that did what any
+code does without asking for a lock, `asSymbol` on a new name or
+`Smalltalk at:put:`, took the same Mutex again and was refused as a
+re-entry, `Mutex is already held by this process`, raised inside the
+handler where its `on:do:` no longer guards (3 or 4 depths of 91 around a
+ceiling of 2000, and 3 and 9 or 10 trials of 40 of sweeps near the table's
+ceiling); the three that are Monitors let it into a section half done. A
+lock that belongs to an object the program holds -- a `SharedQueue`'s, a
+`Promise`'s, a `Mutex` of its own -- or to a subsystem that takes it only
+in its own explicit sends (the Finalizer's, the REST loader's,
+`TonelSource`'s) is not marked: a runaway inside the program's own
+`critical:` is told where it is.
 And no section raises an error of its own (Bugs10 SIDE-11, the refusal
 raised outside the section): a second wait on a Delay already waiting, or
 a wait on a Delay with neither a duration nor a time, is decided inside

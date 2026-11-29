@@ -1706,7 +1706,7 @@ process_frames(st_oop process, om_frame_visitor visit, void *arg)
 
 /*
  *  The innermost frame of the running stack that is running an unwind
- *  block or a section of the timer queue, or nil: the one question the
+ *  block or a section of a library lock, or nil: the one question the
  *  VM asks before it raises one of its own errors in place of a send --
  *  OutOfMemory at an allocation (cleanup_lift_locked in src/om/om_mt.c)
  *  and RecursionDepthExceeded at an activation (depth_stops_activation)
@@ -1781,6 +1781,25 @@ process_frames(st_oop process, om_frame_visitor visit, void *arg)
  *  decided inside and raised once the lock is given back (Delay>>
  *  scheduleMarking:), so nothing but what is put off here could reach a
  *  handler with the lock held.
+ *
+ *  And the same mark on LibraryLocks' nine holding...: methods (Bugs10
+ *  SIDE-20), inside which the process holds the lock on the Symbol
+ *  table, Smalltalk's entries, the method dictionaries, the Transcript,
+ *  the dependents table, the open directories, the source files, what a
+ *  class definition writes, or the weak dictionaries.  These are the
+ *  locks code takes without asking for one -- asSymbol, Smalltalk
+ *  at:put:, Transcript show: -- and a handler is code of that kind: told
+ *  inside the section, a handler that interned a Symbol or wrote a global
+ *  took the same Mutex again and was refused as a re-entry, `Mutex is
+ *  already held by this process' raised inside the handler, where its
+ *  on:do: no longer guards (3 or 4 depths of 91 around a ceiling of 2000
+ *  for the Symbol lock and 2 to 4 for the globals lock; 3 and 9 or 10
+ *  trials of 40 of sweeps near the table's ceiling); the three that are
+ *  Monitors let it in instead, into a section half done.  Put off, the
+ *  section finishes in the same bounded room and the error is raised once
+ *  the lock is given back.  No lock that belongs to an object the program
+ *  holds is marked -- a SharedQueue's, a Promise's, a Mutex of its own --
+ *  so a runaway inside the program's own critical: is told where it is.
  *
  *  Bounded, as every walk down a chain is (Bugs08 INTERP-2).
  */
@@ -2776,7 +2795,10 @@ static void abandon_active_process(const char *why);
  *  The walk to the frame is made only over the ceiling, untold.  And
  *  inside a section of the timer queue, for the same reason and in the
  *  same way: told there, a handler that waited on a Delay waited for the
- *  lock its own process held (Bugs10 SIDE-11; see put_off_frame).
+ *  lock its own process held (Bugs10 SIDE-11; see put_off_frame); and
+ *  inside a section of one of LibraryLocks' locks, where a handler that
+ *  interned a Symbol was refused by the Symbol lock as a re-entry (Bugs10
+ *  SIDE-20).
  */
 static int
 depth_stops_activation(uint32_t argc)

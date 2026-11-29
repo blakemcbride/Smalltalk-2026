@@ -282,7 +282,13 @@ limit, is given what it needs to finish, within a bound, and the error is
 raised after it if it is still due, so the lock or the file such a block
 gives back is given back. Nor is either raised while a \ct{Delay} is being
 put into or taken out of the timer's queue, so a handler for either that
-waits on a \ct{Delay} does not find the queue's lock held by its own process. \ct{CorruptMethod} is raised in place of
+waits on a \ct{Delay} does not find the queue's lock held by its own process.
+Nor is either raised while a process holds one of the locks the library
+takes on its behalf---interning a \ct{Symbol}, reading or writing a global,
+writing to the \ct{Transcript}, compiling, a weak dictionary's
+\ct{at:put:}---so a handler for either can do any of those things itself.
+A program's own \ct{critical:} is not covered: an error inside it is raised
+where it happens. \ct{CorruptMethod} is raised in place of
 running a method the interpreter cannot execute---a literal past its frame,
 an instruction pointer past its end---and is not resumable either: the
 activation is already gone.

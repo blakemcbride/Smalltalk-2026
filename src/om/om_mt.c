@@ -1263,9 +1263,9 @@ reserve_tables(void)
 
 /*
  *  `silent' is a lift given without telling (see cleanup_lift_locked): the
- *  process was running an unwind block or a section of Delay's timer
- *  queue, `context' is the frame running it, and nobody has told it
- *  anything, so its rope is not spent.
+ *  process was running an unwind block or a section of a library lock --
+ *  Delay's timer queue, LibraryLocks' -- `context' is the frame running
+ *  it, and nobody has told it anything, so its rope is not spent.
  */
 typedef struct {
     st_oop      process;
@@ -2103,7 +2103,12 @@ OM_release_table_reserve(st_oop process, st_oop context)
  *  loop that kept an object a turn, the table filled to within 600
  *  entries of its ceiling, was told inside the section at 9 to 16
  *  trials of 40.  The frame put_off_frame in src/interp/interp.c answers is that
- *  one, and the lift is held, and let go, as for an unwind block.
+ *  one, and the lift is held, and let go, as for an unwind block.  And
+ *  inside a section of LibraryLocks' locks, whose holding...: methods are
+ *  marked 196 too (Bugs10 SIDE-20): told there, a handler that interned
+ *  a Symbol or wrote a global took the same Mutex again and was refused
+ *  as a re-entry -- 3 and 9 or 10 trials of 40 of sweeps that filled the
+ *  table to within 600 entries of its ceiling.
  *
  *  So an unwind block is not told; it is given room, as a told process
  *  is, from a reserve held for as long as the frame running it is on the

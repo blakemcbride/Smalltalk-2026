@@ -628,6 +628,15 @@ refusal -- `This Delay is already waiting` -- is decided inside and raised
 once the lock is given back, and an `Error` the snapshot raises inside its
 hold is raised again after it (`doc/CONCURRENCY.md`).
 
+Nor is a process inside a section of one of `LibraryLocks`' nine locks
+(Bugs10 SIDE-20): its `holding...:` methods carry the same mark. Told
+inside, a handler that interned a Symbol or wrote a global took the same
+`Mutex` again and was refused as a re-entry -- with the table filled to
+within 600 entries of its ceiling, a loop interning a Symbol a turn whose
+handler interned one more at 3 trials of 40, and one writing a global
+whose handler wrote another at 9 or 10. The room is the same bounded room,
+and the error is raised once the lock is given back.
+
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000
 frames down and caught at the top takes 82 ms, and a million frames down 853 ms.
@@ -649,7 +658,11 @@ unsignalled, at eight of the depths around a ceiling of 300. Inside Delay's
 timer-queue section too (Bugs10 SIDE-11): a recursion that waited on a Delay
 at its bottom, its handler pausing a millisecond on another, was told inside
 `armTimer` at four depths of 91 around a ceiling of 2000, and the image
-stopped with every process blocked.
+stopped with every process blocked. And inside `LibraryLocks`' sections
+(Bugs10 SIDE-20): a recursion that interned a new Symbol at its bottom,
+its handler interning another, was refused by the Symbol lock as a
+re-entry at three or four depths of 91 around a ceiling of 2000, and one
+that wrote a global at two to four.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).

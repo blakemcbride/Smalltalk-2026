@@ -10906,6 +10906,185 @@ bugs10_side31(void)
 }
 
 /*
+ *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
+ *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
+ *  on top of the stack the error was raised on, before anything unwinds
+ *  -- and a handler that took the same lock again, as anything that
+ *  interns a Symbol or writes a global does, was refused by the Mutex as
+ *  a re-entry: `Mutex is already held by this process', raised inside the
+ *  handler, where its on:do: no longer guards.  The VM puts its own
+ *  errors off inside those sections now, as it does inside Delay's
+ *  AccessProtect section (SIDE-11): each holding...: method is marked
+ *  196, and put_off_frame in src/interp/interp.c answers the frame.
+ *
+ *  The depth sweep interns a new Symbol, and then writes a global, at the
+ *  bottom of a recursion at 91 depths around a ceiling of 2000, the
+ *  handler interning another or writing another, inside an `on: Error
+ *  do:' that answers a refusal's text; after each trial the lock must be
+ *  free.  Before: `((1969->'Mutex is already held by this process'
+ *  -1969->... 1970->... -1970->... 1971->... -1971->... -1972->... ) true
+ *  true )', the Symbol lock refused at three depths and the globals lock,
+ *  the negated ones, at four.  The table sweeps are
+ *  SIDE-12's: the table filled to within 600 entries of where a first run
+ *  was told, forty trials keeping one entry more each, a loop writing a
+ *  global and keeping an Array a turn, then one interning a Symbol a turn
+ *  under a name of the trial's own, each handler taking the same lock
+ *  again.  Before: `(40 30 (0->'Mutex is already held by this process'
+ *  ... ) )' and `(40 31 ...)' in two runs, ten trials of forty and nine,
+ *  and `(40 (0->'Mutex is already held by this process' 23->... 24->...
+ *  ) )', three.  The names are the trial's own because a
+ *  Symbol is kept by the table for good: under names the trials shared,
+ *  each trial walked every Symbol the trials before it had made, keeping
+ *  nothing new and so not told while it did, and forty trials took 9146
+ *  whole-table collections, the last of them 559 (Bugs10 SIDE-21, which
+ *  that is).
+ */
+static void
+bugs10_side20(void)
+{
+    static char out[1048576];   /*  the collector's log of forty trials  */
+    const char *probe = fixture("bugs10-side20.st");
+    char        batch[1024];
+    char        command[2048];
+    int         status;
+
+    if (write_file(probe,
+        "| rec r bad deep ok sym glob |\n"
+        "bad := OrderedCollection new. deep := 0. ok := 0. rec := nil.\n"
+        "sym := LibraryLocks classPool at: #Symbols.\n"
+        "glob := LibraryLocks classPool at: #Globals.\n"
+        "Smalltalk at: #Side20G put: 0. Smalltalk at: #Side20H put: 0.\n"
+        "rec := [:i :blk | i = 0 ifTrue: [blk value]\n"
+        "  ifFalse: [rec value: i - 1 value: blk]].\n"
+        "1920 to: 2010 do: [:d |\n"
+        "  r := [[rec value: d value: [('side20x', d printString) asSymbol].\n"
+        "     #ok]\n"
+        "    on: RecursionDepthExceeded do: [:e |\n"
+        "      e return: ('side20h', d printString) asSymbol]]\n"
+        "    on: Error do: [:e | e messageText].\n"
+        "  r == #ok ifTrue: [ok := ok + 1] ifFalse: [\n"
+        "    r isSymbol ifTrue: [deep := deep + 1]\n"
+        "      ifFalse: [bad add: d -> r]].\n"
+        "  r := [[rec value: d value: [Smalltalk at: #Side20G put: d]. #ok]\n"
+        "    on: RecursionDepthExceeded do: [:e |\n"
+        "      e return: (Smalltalk at: #Side20H put: d)]]\n"
+        "    on: Error do: [:e | e messageText].\n"
+        "  (r == #ok or: [r = d]) ifFalse: [bad add: d negated -> r].\n"
+        "  (sym isHeld or: [glob isHeld]) ifTrue: [bad add: d]].\n"
+        "Smalltalk removeKey: #Side20G. Smalltalk removeKey: #Side20H.\n"
+        "^{bad asArray. deep > 0. ok > 0} printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-20: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n3 + 4\n", probe);
+    if (write_file(BATCH, batch) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-20: could not write the batch\n");
+        unlink(probe);
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_MAX_CALL_DEPTH=2000 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 1 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-20: could not run the server\n");
+    } else {
+        expect(out, "==> '(() true true )'",
+               "Bugs10 SIDE-20 RecursionDepthExceeded is not raised inside "
+               "the Symbol lock's or the globals lock's section");
+        expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-20 the pool carried on");
+    }
+    unlink(probe);
+
+    status = bugs8_om1_run("bugs10-side20-om.st",
+        "| keep extra pads n0 bad told hits lock |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. hits := 0. pads := Array new: 100.\n"
+        "lock := LibraryLocks classPool at: #Globals.\n"
+        "Smalltalk at: #Side20G put: 0. Smalltalk at: #Side20H put: 0.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 39 do: [:pad | | r |\n"
+        "  pads at: pad + 1 put: (Array new: 1).\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  r := [[ | i | i := 0.\n"
+        "    [Smalltalk at: #Side20G put: i.\n"
+        "     extra at: (i := i + 1) put: (Array new: 1)] repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1.\n"
+        "        e return: (Smalltalk at: #Side20H put: pad)]]\n"
+        "    on: Error do: [:e | e return: e messageText].\n"
+        "  extra := nil.\n"
+        "  r = pad ifTrue: [hits := hits + 1].\n"
+        "  (r = pad and: [lock isHeld not]) ifFalse: [bad add: pad -> r]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "Smalltalk removeKey: #Side20G. Smalltalk removeKey: #Side20H.\n"
+        "^{told. hits. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-20: could not run the globals sweep\n");
+        return;
+    }
+    expect(out, "==> (40 40 () )",
+           "Bugs10 SIDE-20 a handler of an OutOfMemory told beside a write "
+           "of a global writes another");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-20 the pool carried on after "
+           "the globals sweep");
+
+    status = bugs8_om1_run("bugs10-side20-om.st",
+        "| keep extra pads n0 bad told lock |\n"
+        "keep := Array new: 1100000. n0 := 0. bad := OrderedCollection new.\n"
+        "told := 0. pads := Array new: 100.\n"
+        "lock := LibraryLocks classPool at: #Symbols.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "0 to: 39 do: [:pad | | r |\n"
+        "  pads at: pad + 1 put: (Array new: 1).\n"
+        "  extra := Array new: 4000.\n"
+        "  Smalltalk garbageCollect.\n"
+        "  r := [[ | i | i := 0.\n"
+        "    [extra at: (i := i + 1) put:\n"
+        "       ('side20s', pad printString, '-', i printString) asSymbol]\n"
+        "       repeat]\n"
+        "      on: OutOfMemory do: [:e | told := told + 1.\n"
+        "        e return: ('side20t', pad printString) asSymbol]]\n"
+        "    on: Error do: [:e | e return: e messageText].\n"
+        "  extra := nil.\n"
+        "  (r isSymbol and: [lock isHeld not]) ifFalse: [bad add: pad -> r]].\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "^{told. bad asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-20: could not run the Symbol sweep\n");
+        return;
+    }
+    expect(out, "==> (40 () )",
+           "Bugs10 SIDE-20 a handler of an OutOfMemory told beside an "
+           "intern interns another");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-20 the pool carried on after "
+           "the Symbol sweep");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11900,6 +12079,7 @@ main(void)
     bugs10_side30();
     bugs10_side31();
     bugs10_side27();
+    bugs10_side20();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
