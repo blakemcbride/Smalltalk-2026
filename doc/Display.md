@@ -446,6 +446,12 @@ all. From then on the questions read the pointer as 1983's did, so what a
 held button does is unchanged: a switch the hand leaves before letting go
 gives up, a bit editor paints where the pointer goes, and a press on a label
 or on the desktop, dragged into a pane, is taken there as a press of its own.
+A press that comes while a controller's activity runs, after its pass has
+asked those questions, is taken only where it was made as well: a text
+selects (`ParagraphEditor>>processMouseButtons`) and a bit editor paints
+(`BitEditor>>controlActivity`, Bugs10 SIDE-59) only for a press in its view,
+and the next pass sends one made elsewhere where it belongs; a bit editor used
+to paint such a press, made in another window, at the cell under the pointer.
 A press in a scroll bar is read the same way (Bugs10 SIDE-56):
 `ScrollController>>scroll` reads whether a button is down and then the zone
 from `controlPoint`, and the `scrollAmount` of `ScrollController`,

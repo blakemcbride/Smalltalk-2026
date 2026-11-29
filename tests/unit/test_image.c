@@ -1692,8 +1692,11 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  scrollAmount, ListController>>scrollAmount and ParagraphEditor>>
  *  scrollAmount restated to read the zone and the distance from the place
  *  of the press.
+ *
+ *  4023 -> 4024 with Bugs10 SIDE-59: BitEditor>>controlActivity restated
+ *  to paint only for a press made in the editor's view.
  */
-#define LIB_METHODS             4023
+#define LIB_METHODS             4024
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5312,8 +5315,12 @@ test_browsing(void)
      *  noting the cursor point of an edge with the offset of the cursor
      *  shown as it is taken, InputSensor>>buttonEdgePoint answering a copy
      *  of it, and their comments.
+     *
+     *  3864765 -> 3865657 with Bugs10 SIDE-59: BitEditor>>controlActivity
+     *  painting only for a press made in the editor's view, and its
+     *  comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3864765);
+    check_integer("(SourceFiles at: 1) contents size", 3865657);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31152,6 +31159,85 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-58 (Bugs10): the place of a button's edge"
                        " should be the cursor point of the cursor shown when"
                        " the button changed (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-59: a bit editor painted for a red button that went down
+     *  outside its view.  1983's BitEditor>>controlActivity paints for as
+     *  long as it sees red held, relying on the question at the top of
+     *  the pass, and a press that comes after Controller>>controlLoop has
+     *  asked about the presses pending -- the input process takes it at
+     *  any point of a pass -- was painted wherever it was made, at the
+     *  place the pointer had moved to.  No script can make a press come
+     *  at that point of a pass, so a process stands in for the pass that
+     *  meets it: with no desktop running, so that nothing takes the press,
+     *  it waits for a press at 40@300 that comes with a move to 140@140,
+     *  inside an editor of an 8x8 Form at 100@100 scaled by 8, and sends
+     *  the editor controlActivity, as a pass would once the press had come
+     *  after its questions; then, for a press at 120@120 inside the view,
+     *  the same; and writes the cells black after each.  Before: `P1 (5@5
+     *  ) P2 (2@2 5@5 )' -- the first press, made outside, painted the cell
+     *  under the pointer.  The red button is taken only for a press whose
+     *  place is in the view now; a press in it paints as before.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed;
+        FILE       *f;
+        static const char *probe =
+            "| top v ed r cells |\n"
+            "top := BitEditor bitEdit: (Form extent: 8@8) at: 100@100 scale:"
+            " 8@8 remoteView: nil.\n"
+            "v := top subViews first.\n"
+            "ed := v controller.\n"
+            "cells := [| s | s := OrderedCollection new.\n"
+            " 0 to: 7 do: [:y | 0 to: 7 do: [:x | (v workingForm valueAt:"
+            " x@y) = 1 ifTrue: [s add: x@y]]].\n"
+            " s asArray printString].\n"
+            "r := WriteStream on: String new.\n"
+            "[Sensor redButtonPressed and: [Sensor cursorPoint = (140@140)]]"
+            " whileFalse: [Processor yield].\n"
+            "ed controlActivity.\n"
+            "r nextPutAll: 'P1 '; nextPutAll: cells value.\n"
+            "[Sensor anyButtonPressed] whileTrue: [Processor yield].\n"
+            "[Sensor redButtonPressed] whileFalse: [Processor yield].\n"
+            "ed controlActivity.\n"
+            "r nextPutAll: ' P2 '; nextPutAll: cells value.\n"
+            "r contents displayNl\n";
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side59")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-59\n");
+        } else {
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [Processor yield]\" >/dev/null 2>&1"
+                " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 20; m 40 300;"
+                " d 130; m 140 140; w 40; u 130; w 20; m 120 120; w 10;"
+                " d 130; w 40; u 130; w 40' -run %s/s.im 40000000 2>&1)",
+                dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command, "P1 () P2 (2@2 )");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-59 (Bugs10): a bit editor should paint for"
+                       " a press made in its view and not for one made"
+                       " elsewhere (output in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

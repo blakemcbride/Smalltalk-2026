@@ -3,8 +3,55 @@ BitEditor class>>locateMagnifiedView:scale:, which lets go of the click
 that places the editor before the editor starts, and places it where that
 click went down (Bugs10 SIDE-50), and which refuses with a sentence where
 there is no desktop to click with (Bugs10 SIDE-53).
+
+controlActivity, which paints only for a press made in the editor's view
+(Bugs10 SIDE-59).  1983's paints for as long as it sees the red button
+held, relying on the question at the top of the control loop's pass,
+isControlActive, having found the pointer in the view.  A press that
+comes after that question -- the input process takes it whenever it
+outranks the desktop's, which is at any point of a pass, and a press
+noted as the pass began is the only one Controller>>controlLoop asks
+about (Bugs10 SIDE-55) -- was painted by the editor in control wherever
+it had been made, at the place the pointer had moved to: a press in
+another window with a move into the editor in the same instant blackened
+the cell under the pointer, in the Form the editor accepts.  A probe that
+gave an editor at 100@100 such a press, made at 40@300 with the pointer
+gone on to 140@140, had cell 5@5 painted.  SIDE-55 closed the same gap in
+ParagraphEditor>>processMouseButtons and left this one.  The press is
+taken only when viewHasCursor finds its place in the view, asked after
+the button as MouseMenuController>>controlActivity asks about the others,
+so that a press that comes between the two is asked about by its own
+place; the next pass's isControlActive sends one made elsewhere where it
+belongs.  What a held button does once taken is 1983's: the cells painted
+follow the pointer.
 "
 Extension { #name : 'BitEditor' }
+
+{ #category : '*Graphics-Fixes' }
+BitEditor >> controlActivity [
+	"Offer the button menus as MouseMenuController does, then paint the
+	 cell under the pointer in the chosen color for as long as the red
+	 button is held.
+
+	 1983's, but the red button is taken only when the press is in the
+	 view (Bugs10 SIDE-59; the comment above)."
+
+	| absoluteScreenPoint formPoint displayPoint |
+	super controlActivity.
+	(sensor redButtonPressed and: [self viewHasCursor]) ifFalse: [^self].
+	[sensor redButtonPressed]
+		whileTrue:
+			[absoluteScreenPoint := sensor cursorPoint.
+			formPoint := (view inverseDisplayTransform: absoluteScreenPoint - (scale // 2)) rounded.
+			displayPoint := view displayTransform: formPoint.
+			squareForm
+				displayOn: Display
+				at: displayPoint
+				clippingBox: view insetDisplayBox
+				rule: Form over
+				mask: (Form perform: color).
+			view changeValueAt: formPoint put: (#(white black gray) indexOf: color) - 1]
+]
 
 { #category : '*Graphics-Fixes' }
 BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
