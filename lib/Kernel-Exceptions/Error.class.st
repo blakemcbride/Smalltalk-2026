@@ -103,6 +103,23 @@ Error >> unhandledErrorDefaultAction [
 	 evaluators are not, and the bare contexts the test harnesses and the
 	 bootstrap run on have no process to end at all.
 
+	 An error that leaves nothing to carry on with ends a forked process
+	 whether or not anything was torn down (Bugs10 SIDE-16): an
+	 OutOfMemory, which the VM raises in place of a send it found no
+	 room for -- the method never entered, the object never made.  Its
+	 nil is not the answer of anything, as a doesNotUnderstand's nil is
+	 the answer 1983's notifier gave on proceed, and a process at the
+	 ceiling that went on with it failed again at once: a task of
+	 forkParallel: told inside the terminate it ends with went on to
+	 `nil primitive', a fork with no unwind block took the nil for the
+	 Array it had asked for, and each such failure was reported and
+	 counted as another error nobody handled, until the VM ended the
+	 process anyway when its reserve was spent -- with whatever it had
+	 stored from the nil in between.  So it ends at the first, reported,
+	 tell (see carriesOnWhenUnhandled).  A top-level evaluator still
+	 answers, for the reason above: ending the -serve run's own process
+	 ends the pool.
+
 	 THE REPORT IS ITSELF PROTECTED, because reporting runs image code and
 	 image code can fail.  reportAsText builds its line with `,', which is
 	 SequenceableCollection>>copyEmpty:, which sends #species -- so
@@ -127,9 +144,21 @@ Error >> unhandledErrorDefaultAction [
 		do: [:inner | self reportOnStandardError:
 				'an error was raised that could not describe itself'].
 	self canOpenNotifier ifTrue: [^self openNotifier].
-	(self unwindTo: nil) > 0 ifTrue: [
+	((self unwindTo: nil) > 0 or: [self carriesOnWhenUnhandled not]) ifTrue: [
 		self isOnForkedProcess ifTrue: [^Processor terminateActive]].
 	^nil
+]
+
+{ #category : 'handling' }
+Error >> carriesOnWhenUnhandled [
+	"Whether a forked process that raised me, with nobody handling me and
+	 nothing torn down on the way, goes on from the failed send with nil
+	 for its answer -- 1983's proceed, which an unhandled error in such a
+	 process has always meant and which the probes and tests that fork a
+	 failing block rely on.  OutOfMemory says no (Bugs10 SIDE-16; see
+	 unhandledErrorDefaultAction).  Asked after the unwinding, so an
+	 answer of true costs a send and nothing else."
+	^true
 ]
 
 { #category : 'private' }

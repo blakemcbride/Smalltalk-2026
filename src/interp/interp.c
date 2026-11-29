@@ -2934,8 +2934,12 @@ activate_method_from(st_oop spread)
          *  that could not be made.  A handler unwinds and the program
          *  carries on; an unhandled Error reports, resumes, allocates again,
          *  and arrives here with the reserve already spent, which is where
-         *  the process stops.  See send_out_of_memory for what `shallow
-         *  enough' means and why there is a limit at all.
+         *  the process stops -- a top-level evaluator, that is: a forked
+         *  process ends at the report, its unwind blocks run, since a nil
+         *  from a send that was never made is nothing to go on with (Bugs10
+         *  SIDE-16, OutOfMemory>>carriesOnWhenUnhandled).  See
+         *  send_out_of_memory for what `shallow enough' means and why there
+         *  is a limit at all.
          *
          *  The send replaces the one that failed, so its answer is what that
          *  send answers.  Nothing else could be true: the method is exactly

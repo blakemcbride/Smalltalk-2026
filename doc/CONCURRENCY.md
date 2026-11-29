@@ -936,6 +936,18 @@ way or the other: a task ended before it was inside its `ensure:` left the
 promise unsettled and its asker waiting for good. `Error>>isOnForkedProcess` counts the
 wrapper as a fork's, so such a process that raises and is not handled ends
 once its unwind blocks have run, as a forked one does.
+And a forked process that does not handle an `OutOfMemory` ends at it
+whether or not anything was torn down (Bugs10 SIDE-16,
+`OutOfMemory>>carriesOnWhenUnhandled`): the VM raises it in place of a send
+there was no room for, so the `nil` an unhandled error answers is the answer
+of nothing, and a process at the ceiling that went on with it failed again
+at once -- `nil primitive` from the terminate a `forkParallel:` task ends
+with, told in its walk for unwind blocks, `nil is not a Boolean` -- each one
+more error reported and counted, until the VM ended it anyway with its
+reserve spent. Any other unhandled error in a fork that tore nothing down
+still carries on from the failed send, and a top-level evaluator still
+answers, `OutOfMemory` included: the `-serve` run's own process ending is
+the pool ending.
 
 The desktop's interrupt key is a stop of this kind too (Bugs10 GUI-8).
 1983's `ControlManager>>interruptName:` suspended the desktop's process

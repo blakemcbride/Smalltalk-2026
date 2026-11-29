@@ -256,7 +256,10 @@ out, until that data is let go. Entering a handler
 takes room too, so a process that may run beside a runaway sets its handler up
 before the table fills. A handler that returns gives the reserve back, and so
 does a collection that finds the table no longer full, so a server whose
-requests run out one after another tells every one of them. What stops, when
+requests run out one after another tells every one of them. A forked process
+that does not handle it ends at the report, once its unwind blocks have run;
+the process evaluating a top-level expression gets \ct{nil} from the send
+that was refused, as for any unhandled error. What stops, when
 a process allocates on regardless, is that process alone: the interpreter ends
 it with a line on the standard error, and every other process, and the server,
 goes on. The depth of the stack does not change

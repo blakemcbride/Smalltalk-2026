@@ -1550,8 +1550,12 @@
  *  3956 -> 3958 with Bugs10 SIDE-9: BlockClosure>>newProcessIfCurtailed:,
  *  the frame forkParallel:'s task is born inside, and
  *  newProcessInside:with:, which builds it and newProcessEnsuring:'s.
+ *
+ *  3958 -> 3960 with Bugs10 SIDE-16: Error>>carriesOnWhenUnhandled and
+ *  OutOfMemory's, which says no, so that a forked process that does not
+ *  handle an OutOfMemory ends at it rather than going on with nil.
  */
-#define LIB_METHODS             3958
+#define LIB_METHODS             3960
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4970,8 +4974,14 @@ test_browsing(void)
      *  >>addAll: and sortBlock: sorting into an Array before they change the
      *  collection, reSort putting it back in one primitive, and the comments
      *  that say why.
+     *
+     *  3755583 -> 3758678 with Bugs10 SIDE-16: Error>>unhandledError-
+     *  DefaultAction ending a forked process told OutOfMemory whether or
+     *  not anything was torn down, Error>>carriesOnWhenUnhandled and
+     *  OutOfMemory's (new), OutOfMemory's class comment, and the comments
+     *  that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3755583);
+    check_integer("(SourceFiles at: 1) contents size", 3758678);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

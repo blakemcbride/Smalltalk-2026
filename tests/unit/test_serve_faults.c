@@ -10446,6 +10446,66 @@ bugs10_side12(void)
 }
 
 /*
+ *  Bugs10 SIDE-16: a forked process told OutOfMemory, with no handler and
+ *  no unwind block, went on from the failed send with nil for its answer
+ *  -- the rule for an unhandled Error in a fork that tore nothing down --
+ *  and at the ceiling failed again at once: SIDE-8's and SIDE-9's sweeps
+ *  were full of `nil primitive' from the terminate a forkParallel: task
+ *  ends with, told in its walk for unwind blocks, and of `nil is not a
+ *  Boolean', each one more error reported and counted unhandled.  An
+ *  unhandled OutOfMemory ends a forked process now, once its report is out
+ *  and its unwind blocks have run, whether or not anything was torn down.
+ *  The table filled to within 600 entries of where a first run was told,
+ *  and three processes: a runaway with nothing around it, which logs
+ *  #carriedOn if the Array it asked for comes back nil; the same runaway
+ *  inside an ensure:, which ended before as well and whose unwind block
+ *  must still run; and, with the table let go, `nil foo' in a fork, which
+ *  still carries on, as an unhandled doesNotUnderstand always has.
+ *  Before: `(true true true (carriedOn unwound afterMNU ) )'.
+ */
+static void
+bugs10_side16(void)
+{
+    static char out[1048576];   /*  the collector's log  */
+    int         status;
+
+    status = bugs8_om1_run("bugs10-side16.st",
+        "| keep n0 log runaway p p2 q |\n"
+        "keep := Array new: 1100000. n0 := 0. log := OrderedCollection new.\n"
+        "[[keep at: (n0 := n0 + 1) put: (Array new: 1)] repeat]\n"
+        "    on: OutOfMemory do: [:e | e return: nil].\n"
+        "keep := nil. Smalltalk garbageCollect. Smalltalk garbageCollect.\n"
+        "keep := Array new: n0.\n"
+        "1 to: n0 - 600 do: [:j | keep at: j put: (Array new: 1)].\n"
+        "runaway := [ | a i x stop | a := Array new: 4000. i := 0. stop := false.\n"
+        "  [stop] whileFalse: [x := Array new: 1.\n"
+        "    x isNil ifTrue: [log add: #carriedOn. stop := true]\n"
+        "      ifFalse: [a at: (i := i + 1) put: x]]].\n"
+        "Smalltalk garbageCollect.\n"
+        "p := runaway newProcess. p resume.\n"
+        "(Delay forMilliseconds: 1000) wait.\n"
+        "Smalltalk garbageCollect.\n"
+        "p2 := [runaway ensure: [log add: #unwound]] newProcess. p2 resume.\n"
+        "(Delay forMilliseconds: 1000) wait.\n"
+        "keep := nil. Smalltalk garbageCollect.\n"
+        "q := [nil foo. log add: #afterMNU] newProcess. q resume.\n"
+        "(Delay forMilliseconds: 100) wait.\n"
+        "^{p suspendedContext isNil. p2 suspendedContext isNil.\n"
+        "  q suspendedContext isNil. log asArray}\n",
+        1, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-16: could not run the server\n");
+        return;
+    }
+    expect(out, "==> (true true true (unwound afterMNU ) )",
+           "Bugs10 SIDE-16 a forked process that does not handle "
+           "OutOfMemory ends at it");
+    expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-16 the pool carried on");
+}
+
+/*
  *  Bugs09 KERNB-2: lib/Probe's Unwind fixture on eight workers.  Its
  *  class variable Trace was an OrderedCollection every case added to with
  *  no lock, and a caller that read nil stored a fresh one over it: eight
@@ -11433,6 +11493,7 @@ main(void)
     bugs10_side8_pool();
     bugs10_side8_serve();
     bugs10_side12();
+    bugs10_side16();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();
