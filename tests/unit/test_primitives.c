@@ -122,6 +122,19 @@ test_the_four_answers(void)
     CHECK(name != NULL && strstr(name, "yield") != NULL);
 
     /*
+     *  215 answers the whole coordinates of the last location words the
+     *  image took, which a word carries only up to 4095 (Bugs10 SIDE-51).
+     *  Its fallback is `^x @ y', the twelve-bit place, and that is right
+     *  on every display narrower and shorter than 4096 -- so, as with 223,
+     *  a silent absence would pass everything but a click at the far side
+     *  of a larger desktop, which test_image's SIDE-51 check makes.
+     */
+    name = NULL;
+    CHECK_EQ_INT(ST_primitive_status_of(215, &name), ST_PRIM_PRESENT);
+    CHECK(name != NULL && strstr(name, "LocationTaken") != NULL);
+    CHECK_EQ_INT(ST_primitive_arity(215), 0);
+
+    /*
      *  Every number the table claims is one the compiler will accept, so a
      *  typo'd entry cannot sit there describing a primitive no source could
      *  ever ask for.

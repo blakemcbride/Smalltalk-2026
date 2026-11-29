@@ -32,9 +32,13 @@ coordinate in twelve bits, and `InputState>>run` takes `word bitAnd: 4095` as it
 Form grown wider or taller than that a position has no word that holds it; the VM puts 4,095
 there rather than the low twelve bits, which put a click at 4500@100 at 404@100. Nothing that
 tracks the pointer reads those words: `Sensor mousePoint` is primitive 90, which answers the
-whole position. A menu's choice does read them, because it is made where the button changed
-and the words queued ahead of each button's edge are that place (`InputSensor>>buttonEdgePoint`,
-Bugs10 SIDE-42); a coordinate at 4,095 there is taken from the pointer as it is.
+whole position. What acts where a button changed — a menu's choice, a window's frame,
+`Sensor waitButton` — needs the place in the words queued ahead of each button's edge
+(`InputSensor>>buttonEdgePoint`, Bugs10 SIDE-42 and SIDE-50), so the VM keeps the whole
+coordinate beside each location word and notes it as the image takes the word, and primitive
+215 answers the last one taken; `EdgeInputState` notes that as it takes an edge. A coordinate
+at 4,095 used to be taken from the pointer as it was by then, which put a menu let go at
+4500@150 with a move after it where the pointer had gone (Bugs10 SIDE-51).
 
 And it fills the window at **1:1**. A bigger window is more desktop, not the same desktop
 under a magnifier — the two are alternatives, and doing both means dividing the window by a

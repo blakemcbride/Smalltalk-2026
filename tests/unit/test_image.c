@@ -1665,8 +1665,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  the place where the button changed.  waitButton, waitNoButton,
  *  Rectangle class>>fromUser: and BitEditor class>>locateMagnifiedView:
  *  scale: were restated already and move nothing.
+ *
+ *  3998 -> 3999 with Bugs10 SIDE-51: EdgeInputState>>primLocationTaken,
+ *  primitive 215, the whole coordinates of the location words taken last,
+ *  which a word carries only up to 4095.
  */
-#define LIB_METHODS             3998
+#define LIB_METHODS             3999
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5252,8 +5256,13 @@ test_browsing(void)
      *  StandardSystemController>>move and BitEditor class>>
      *  locateMagnifiedView:scale: taking the place where the button
      *  changed, and the comments that say why.
+     *
+     *  3839468 -> 3840379 with Bugs10 SIDE-51: EdgeInputState noting
+     *  primLocationTaken, the method, and InputSensor>>buttonEdgePoint
+     *  without its fallback to the pointer at 4095, and the comments that
+     *  say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3839468);
+    check_integer("(SourceFiles at: 1) contents size", 3840379);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30430,6 +30439,64 @@ test_bugs10_side(void)
                        " after it in one instant should be taken where the"
                        " button changed (output in %s/out.txt)\n", dir);
             }
+        }
+    }
+
+    /*
+     *  SIDE-51: past coordinate 4095 the place of a button's edge was not
+     *  known.  A location word carries twelve bits, so InputState's x and
+     *  y stop at 4095 and EdgeInputState noted a click at the far side of
+     *  a larger display there; InputSensor>>buttonEdgePoint took such a
+     *  coordinate from the pointer as it was, which had moved on, and
+     *  everything SIDE-42 and SIDE-50 made act where the button changed
+     *  acted where the pointer had gone.  On a 4600x4400 desktop a process
+     *  beside the desktop's asks Sensor waitButton and waitNoButton, the
+     *  script pressing at 4500@4200 and letting go at 4520@4210, each with
+     *  a jump to 1000@700 in the same instant, and then opens a one-item
+     *  menu at 4500@4200, which the script presses on and lets go of in the
+     *  same instant as a jump.  Before: (1000@700 1000@700 0 ), every run.
+     *  The VM keeps each location word's whole coordinate beside it and
+     *  primitive 215 answers the last one the image took, which
+     *  EdgeInputState notes now.
+     */
+    {
+        char        dir[64];
+        char        command[4096];
+        const char *startup =
+            "Display beDisplay. ScheduledControllers restore."
+            " [| r | r := OrderedCollection new."
+            " r add: Sensor waitButton; add: Sensor waitNoButton."
+            " Sensor cursorPoint: 4500@4200."
+            " r add: (PopUpMenu labels: 'a') startUp."
+            " r asArray printString displayNl] fork."
+            " [true] whileTrue: [ScheduledControllers"
+            " searchForActiveController]";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side51")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-51\n");
+        } else {
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"%s\" >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=4600x4400 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject 'w 20; m 4500 4200; d 130; m 1000 700;"
+                " w 10; m 4520 4210; u 130; m 1000 700; w 20; m 4500 4200;"
+                " w 5; d 130; w 10; u 130; m 1000 700; w 40'"
+                " -run %s/s.im 40000000 2>&1)",
+                dir, startup, dir);
+            if (!bugs5_sys_output_has(dir, command, "(4500@4200 4520@4210 1 )")) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-51 (Bugs10): a press and a release at"
+                       " 4500@4200 and 4520@4210 with a jump after each, and a"
+                       " menu let go there, should be taken at those places"
+                       " (output in %s/out.txt)\n", dir);
+                snprintf(command, sizeof command, "cat %s/out.txt", dir);
+                (void) system(command);
+            }
+            snprintf(command, sizeof command, "rm -rf %s", dir);
+            (void) system(command);
         }
     }
 #endif

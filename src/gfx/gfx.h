@@ -233,6 +233,12 @@ int     GFX_next_event_word(uint16_t *word);
  */
 int     GFX_peek_event_word(unsigned i, uint16_t *word);
 void    GFX_mouse_point(int *x, int *y);
+/*
+ *  The whole x and y of the last location words primitive 95 has handed
+ *  the image, which a word itself carries only up to 4,095 (primitive 215;
+ *  Bugs10 SIDE-51).
+ */
+void    GFX_taken_location(int *x, int *y);
 int     GFX_button_state(void);
 
 /*

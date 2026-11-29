@@ -177,6 +177,32 @@ GFX_damage_all(void)
 static uint16_t event_queue[EVENT_QUEUE_SIZE];
 static unsigned event_head;
 static unsigned event_tail;
+/*
+ *  Beside each word, the whole coordinate a location word stands for; and
+ *  the whole x and y of the last location words the image has taken.
+ *
+ *  A location word carries twelve bits, so past 4,095 it says the edge
+ *  (location_word_value, below), and InputState's x and y, which come from
+ *  those words, stop there.  That did not matter while nothing read them,
+ *  but a menu, a window's frame and Sensor waitButton act at the place a
+ *  button changed, which only the stream knows -- the pointer has moved on
+ *  by the time the image looks -- and EdgeInputState notes x and y as it
+ *  takes each button's edge.  On a display wider or taller than 4,096 a
+ *  click at the far side was noted at 4,095, and InputSensor>>
+ *  buttonEdgePoint could only take such a coordinate from the pointer as it
+ *  is: a menu let go at 4500@150 in the same instant as a move to 1000@700
+ *  was let go at 1000@150, outside it, and chose nothing (Bugs10 SIDE-51).
+ *  A wider word, or a new type of word to carry the rest, would reach an
+ *  image built from sources/ alone as `Bad event type' in the one process
+ *  that reads input, so the words stay as they are and the whole
+ *  coordinate travels beside the word instead.  GFX_next_event_word notes
+ *  it as the image takes the word, so taken_x and taken_y always agree with
+ *  the words the image has had -- what InputState's x and y would say if a
+ *  word could hold them -- and primitive 215 answers them.
+ */
+static int      event_whole[EVENT_QUEUE_SIZE];
+static int      taken_x;
+static int      taken_y;
 static int      mouse_x;
 static int      mouse_y;
 static int      button_state;
@@ -257,9 +283,13 @@ static int      pending_motion;
 static int      pending_x;
 static int      pending_y;
 
-/*  Put a word in the ring.  Under input_lock; answers how many it queued.  */
+/*
+ *  Put a word in the ring, with the whole coordinate it stands for if it is
+ *  a location word (see event_whole).  Under input_lock; answers how many it
+ *  queued.
+ */
 static int
-queue_word_locked(unsigned type, unsigned value)
+queue_word_locked(unsigned type, unsigned value, int whole)
 {
     unsigned    next = (event_tail + 1) % EVENT_QUEUE_SIZE;
 
@@ -275,6 +305,7 @@ queue_word_locked(unsigned type, unsigned value)
         return 0;               /*  full: drop, never overwrite  */
     event_queue[event_tail] =
         (uint16_t) ((type << ST_EVENT_TYPE_SHIFT) | (value & ST_EVENT_VALUE_MASK));
+    event_whole[event_tail] = whole;
     event_tail = next;
     return 1;
 }
@@ -305,11 +336,12 @@ signal_input(int words)
  *  (Bugs09 GUI-2).  Nothing better fits in the word: 1983's InputState>>run
  *  takes `word bitAnd: 4095' as the coordinate, and an escape that carried
  *  the rest would be `Bad event type' to every image built from sources/
- *  alone.  So past the edge the word says the edge.  What reads the
- *  position -- Sensor mousePoint, menus, every click -- has it from
- *  primitive 90, which answers mouse_x and mouse_y whole; InputState's x
- *  and y are read only by primMousePt's fallback, if primitive 90 cannot
- *  allocate its Point.
+ *  alone.  So past the edge the word says the edge.  What tracks the
+ *  position -- Sensor mousePoint, every click -- has it from primitive 90,
+ *  which answers mouse_x and mouse_y whole; what needs the place a button
+ *  changed has it from primitive 215, which answers the whole coordinates
+ *  of the last location words the image took (see event_whole); and
+ *  InputState's x and y are read only by the two primitives' fallbacks.
  */
 static unsigned
 location_word_value(int v)
@@ -334,9 +366,9 @@ flush_motion_locked(void)
         return 0;
     pending_motion = 0;
     queued  = queue_word_locked(ST_EVENT_XLOCATION,
-                                location_word_value(pending_x));
+                                location_word_value(pending_x), pending_x);
     queued += queue_word_locked(ST_EVENT_YLOCATION,
-                                location_word_value(pending_y));
+                                location_word_value(pending_y), pending_y);
     return queued;
 }
 
@@ -370,7 +402,7 @@ queue_transition(unsigned type, unsigned value)
 
     input_enter();
     queued  = flush_motion_locked();
-    queued += queue_word_locked(type, value);
+    queued += queue_word_locked(type, value, (int) value);
     input_leave();
     signal_input(queued);
 }
@@ -449,6 +481,11 @@ GFX_next_event_word(uint16_t *word)
         return 0;
     }
     *word = event_queue[event_head];
+    switch (*word >> ST_EVENT_TYPE_SHIFT) {
+    case ST_EVENT_XLOCATION:    taken_x = event_whole[event_head];  break;
+    case ST_EVENT_YLOCATION:    taken_y = event_whole[event_head];  break;
+    default:                    break;
+    }
     event_head = (event_head + 1) % EVENT_QUEUE_SIZE;
     input_leave();
     signal_input(queued);
@@ -477,6 +514,20 @@ GFX_peek_event_word(unsigned i, uint16_t *word)
     input_leave();
     signal_input(queued);
     return there;
+}
+
+/*
+ *  The whole x and y of the last location words the image has taken from
+ *  the ring -- where InputState's x and y would be if a word could carry a
+ *  coordinate past 4,095 (see event_whole; Bugs10 SIDE-51).
+ */
+void
+GFX_taken_location(int *x, int *y)
+{
+    input_enter();
+    *x = taken_x;
+    *y = taken_y;
+    input_leave();
 }
 
 void

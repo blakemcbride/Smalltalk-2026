@@ -68,17 +68,15 @@ InputSensor >> buttonEdgePoint [
 	 the pointer has gone since -- or nil if no button has changed, or the
 	 installed InputState keeps no such place (Bugs10 SIDE-42).
 
-	 A location word carries a coordinate of at most 4095, so a place
-	 beyond that on a larger display is noted at 4095; such a coordinate
-	 is taken from the pointer as it is, which is the best there is."
+	 The place is whole on a display of any size.  A location word carries
+	 a coordinate of at most 4095, and this used to take a coordinate
+	 noted at 4095 from the pointer as it was, which had moved on by the
+	 time anyone asked; EdgeInputState notes the whole coordinates the VM
+	 keeps beside the words instead (Bugs10 SIDE-51)."
 
-	| place now |
+	| place |
 	place := CurrentInputState buttonEdgePoint.
 	place isNil ifTrue: [^nil].
-	(place x >= 4095 or: [place y >= 4095]) ifTrue: [
-		now := self mousePoint.
-		place x >= 4095 ifTrue: [place := now x @ place y].
-		place y >= 4095 ifTrue: [place := place x @ now y]].
 	^place - CurrentCursor offset
 ]
 

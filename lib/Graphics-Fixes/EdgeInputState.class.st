@@ -44,11 +44,19 @@ Only my own process writes edgePoint, and it writes it whole: a new Point
 each time, never one changed in place, so a reader on another process has
 the old place or the new one and never half of each.
 
-A location word carries a coordinate of at most 4095 (the comment above
-location_word_value in src/gfx/display.c says why), so on a display wider
-or taller than that a place at the far side is noted at the limit;
-InputSensor>>buttonEdgePoint takes such a coordinate from the pointer as
-it is.
+The place noted is not x @ y but primLocationTaken, primitive 215: the
+whole coordinates of the location words x and y were taken from (Bugs10
+SIDE-51).  A location word carries a coordinate of at most 4095 (the
+comment above location_word_value in src/gfx/display.c says why), so on a
+display wider or taller than that x and y stop at the edge, and a place at
+the far side was noted at 4095; InputSensor>>buttonEdgePoint took such a
+coordinate from the pointer as it was, which had moved on by then, and a
+menu let go at 4500@150 in the same instant as a move to 1000@700 was let
+go at 1000@150, outside it, and chose nothing.  The VM keeps the whole
+coordinate beside each word and notes it as the word is taken, so the
+primitive's answer agrees with x and y wherever they can say it and goes
+on where they cannot.  Where it fails -- a VM without it, or no room for
+the Point -- its body answers x @ y, which is what was noted before.
 
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
@@ -75,6 +83,17 @@ EdgeInputState >> keyAt: index put: value [
 	 to BitMax, the codes whose edges are bits of bitState.  Noted before
 	 bitState changes: see the class comment."
 
-	(index >= BitMin and: [index <= BitMax]) ifTrue: [edgePoint := x @ y].
+	(index >= BitMin and: [index <= BitMax]) ifTrue: [edgePoint := self primLocationTaken].
 	^super keyAt: index put: value
+]
+
+{ #category : 'private' }
+EdgeInputState >> primLocationTaken [
+	"Answer where the location words I have taken last put the pointer,
+	 whole: x @ y, but past 4095 too, which a word cannot carry (Bugs10
+	 SIDE-51; see the class comment).  Fails, and answers x @ y, where the
+	 VM has no such primitive or no room for the Point."
+
+	<primitive: 215>
+	^x @ y
 ]

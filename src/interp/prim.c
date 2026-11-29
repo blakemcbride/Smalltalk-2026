@@ -5105,14 +5105,12 @@ primitive_native_line_end(void)
 
 /*  ----------  Input and display, primitives 90 to 95, 101, 102  ----------  */
 
+/*  x@y in place of the receiver, or a failure if there is no room for it.  */
 static int
-primitive_mouse_point(void)
+answer_point(int x, int y)
 {
     st_oop  point;
-    int     x;
-    int     y;
 
-    GFX_mouse_point(&x, &y);
     point = OM_instantiate_pointers(ST_CLASS_POINT, 2);
     if (!OM_is_object(point))
         return 0;
@@ -5121,6 +5119,40 @@ primitive_mouse_point(void)
     ST_pop_n(1);
     ST_push(point);
     return 1;
+}
+
+static int
+primitive_mouse_point(void)
+{
+    int     x;
+    int     y;
+
+    GFX_mouse_point(&x, &y);
+    return answer_point(x, y);
+}
+
+/*
+ *  primitive 215 -- InputState>>primLocationTaken, this system's own
+ *
+ *  Where the last location words the image has taken from the input
+ *  queue put the pointer, whole: what InputState's x and y would be if a
+ *  word could carry a coordinate past 4,095.  EdgeInputState notes it as
+ *  it takes a mouse button's edge, so that a menu, a window's frame and
+ *  Sensor waitButton act at the place the button changed on a display of
+ *  any size (Bugs10 SIDE-51; event_whole in src/gfx/display.c has why the
+ *  words themselves cannot say it).  Not primitive 90: that is where the
+ *  pointer is now, and the place of an edge is where it was when the
+ *  words ahead of the edge were queued.  The method's own body, `^x @
+ *  y', is the answer where there is no room for the Point.
+ */
+static int
+primitive_location_taken(void)
+{
+    int     x;
+    int     y;
+
+    GFX_taken_location(&x, &y);
+    return answer_point(x, y);
 }
 
 /*
@@ -10109,6 +10141,7 @@ ST_primitive_dispatch(unsigned index)
     case 188: return primitive_execute_method();
     case 230: return primitive_relinquish_processor();
     case 242: return primitive_wheel_delta();
+    case 215: return primitive_location_taken();
     case 210: return primitive_clipboard();
     case 219: return primitive_local_utc_offset();
     case 240: return primitive_utc_microsecond_clock();
@@ -10179,11 +10212,11 @@ static const unsigned char primitive_takes[256] = {
     [115] = TAKES(0), [128] = TAKES(0), [135] = TAKES(0), [148] = TAKES(0),
     [159] = TAKES(0), [163] = TAKES(0), [167] = TAKES(0), [171] = TAKES(0),
     [183] = TAKES(0), [197] = TAKES(0), [201] = TAKES(0), [207] = TAKES(0),
-    [219] = TAKES(0), [221] = TAKES(0), [224] = TAKES(0), [225] = TAKES(0),
-    [226] = TAKES(0), [227] = TAKES(0), [232] = TAKES(0), [233] = TAKES(0),
-    [239] = TAKES(0), [240] = TAKES(0), [241] = TAKES(0), [242] = TAKES(0),
-    [243] = TAKES(0), [244] = TAKES(0), [250] = TAKES(0), [251] = TAKES(0),
-    [254] = TAKES(0), [255] = TAKES(0),
+    [215] = TAKES(0), [219] = TAKES(0), [221] = TAKES(0), [224] = TAKES(0),
+    [225] = TAKES(0), [226] = TAKES(0), [227] = TAKES(0), [232] = TAKES(0),
+    [233] = TAKES(0), [239] = TAKES(0), [240] = TAKES(0), [241] = TAKES(0),
+    [242] = TAKES(0), [243] = TAKES(0), [244] = TAKES(0), [250] = TAKES(0),
+    [251] = TAKES(0), [254] = TAKES(0), [255] = TAKES(0),
     [ST_PRIMITIVE_STRING_HASH] = TAKES(0),
 
     /*  One.  */
@@ -10414,6 +10447,7 @@ static const primitive_entry primitive_table[] = {
     { 240, ST_PRIM_PRESENT,  "UTC microsecond clock"            },
     { 241, ST_PRIM_PRESENT,  "Processor activeProcess -- this worker's" },
     { 242, ST_PRIM_PRESENT,  "InputSensor wheelDelta -- this system's own" },
+    { 215, ST_PRIM_PRESENT,  "InputState primLocationTaken -- ours" },
     { 210, ST_PRIM_PRESENT,  "Clipboard -- the system's, this system's own" },
     { 243, ST_PRIM_PRESENT,  "Processor activeWorkerIndex -- our own"    },
     { 244, ST_PRIM_PRESENT,  "Processor workerCount -- our own"          },
