@@ -148,20 +148,33 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	 was killed, holding a core; and 1983's never yields, which holds one
 	 where there is a screen too.  It raises an Error with a sentence where
 	 no desktop could press the button, as Rectangle class>>fromUser: and
-	 Sensor waitButton do, and yields while it waits."
+	 Sensor waitButton do, and yields while it waits.
 
-	| tempExtent tempRect place |
+	 And the first loop ends for a click made while it waits -- a press
+	 and its release in one instant, which it never sees held -- as
+	 originFromUser:grid:'s does, the editor going where the click went
+	 down and the click taken here (Bugs10 SIDE-64; InputSensor's comment
+	 in this package).  A click lost here left the outline following the
+	 pointer until a press was made slowly."
+
+	| tempExtent tempRect place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: a BitEditor would wait forever for a place nobody can click'].
 	tempExtent := aForm extent * scaleFactor + (0 @ 50).
 	tempRect := Sensor cursorPoint extent: tempExtent.
-	[Sensor redButtonPressed] whileFalse: [
-		Processor yield.
-		Display reverse: tempRect.
-		Display reverse: tempRect.
-		tempRect := (Sensor cursorPoint grid: scaleFactor) extent: tempExtent].
-	place := Sensor buttonEdgePoint.
+	start := Sensor pendingClick: #redButton.
+	[Sensor redButtonPressed
+		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
+			Processor yield.
+			Display reverse: tempRect.
+			Display reverse: tempRect.
+			tempRect := (Sensor cursorPoint grid: scaleFactor) extent: tempExtent].
+	click isNil
+		ifTrue: [place := Sensor buttonEdgePoint]
+		ifFalse: [
+			Sensor pressTaken: click.
+			place := click key copy].
 	place isNil ifFalse: [tempRect := (place grid: scaleFactor asPoint) extent: tempExtent].
 	[Sensor anyButtonPressed] whileTrue: [Processor yield].
 	^tempRect

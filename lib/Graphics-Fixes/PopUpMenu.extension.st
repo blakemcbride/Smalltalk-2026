@@ -37,6 +37,19 @@ menu is centred on the place the input stream gives for it
 (InputSensor>>buttonEdgePoint); when it is not, as for a menu a program
 starts up and waits on, it opens where the pointer is, as it did.
 startUpAndWaitForSelectionAt: is told where to open.
+
+And a menu waiting for its button to go down takes a click made while it
+waits as a press and a release (Bugs10 SIDE-64; InputSensor's comment in
+this package).  A menu a program starts up and waits on -- a correction
+the compiler offers, ActionMenu class>>confirm, and the like -- spins
+until it sees its button held, and a click -- a press and its release in
+one instant, which nothing sees held -- holds none when it looks, so a
+quick click on an item chose nothing and left the menu up until a press
+was made slowly.  The three loops end for a click of the menu's button
+made since the menu was asked for, marked taken there, and the choice is
+the item under the place where it came up, as for a press; for
+startUpAndWaitForSelectionAt:, which waits for a press inside the menu, a
+click outside it is passed by as such a press is.
 "
 Extension { #name : 'PopUpMenu' }
 
@@ -61,12 +74,19 @@ PopUpMenu >> startUp: aSymbol [
 	 denoted by the symbol, aSymbol, is pressed.  Answer the item under the
 	 place where the button changed, or 0 for none (see the comment above).
 	 Opened where the button went down if it is down already, the press
-	 that opened the menu (Bugs10 SIDE-52; the comment above)."
+	 that opened the menu (Bugs10 SIDE-52; the comment above).  A click
+	 made while it waits for the button is a press and a release (Bugs10
+	 SIDE-64; the comment above)."
 
+	| start click |
+	start := Sensor pendingClick: aSymbol.
 	self displayAt: (self openingPointFor: aSymbol)
 		during: [Sensor cursorPoint: marker center.
-				[self buttonPressed: aSymbol] whileFalse: [].
+				[(self buttonPressed: aSymbol)
+					or: [(click := Sensor newClick: aSymbol since: start) notNil]]
+						whileFalse: [].
 				[self buttonPressed: aSymbol] whileTrue: [self manageMarker].
+				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection
 ]
@@ -77,14 +97,20 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 	 denoted by the symbol, aSymbol, is pressed.  Answer the item under the
 	 place where the button changed, or 0 for none (see the comment above).
 	 Opened where the button went down if it is down already, the press
-	 that opened the menu (Bugs10 SIDE-52; the comment above)."
+	 that opened the menu (Bugs10 SIDE-52; the comment above).  A click
+	 made while it waits for the button is a press and a release (Bugs10
+	 SIDE-64; the comment above)."
 
+	| start click |
+	start := Sensor pendingClick: aSymbol.
 	self displayAt: (self openingPointFor: aSymbol) withHeading: aText
 		during: [Sensor cursorPoint: marker center.
-				[self buttonPressed: aSymbol]
-					whileFalse: [(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
+				[(self buttonPressed: aSymbol)
+					or: [(click := Sensor newClick: aSymbol since: start) notNil]]
+						whileFalse: [(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
 				[self buttonPressed: aSymbol]
 					whileTrue: [self manageMarker].
+				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection
 ]
@@ -93,13 +119,21 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 	"Display the receiver at aPoint, wait for a button to be pressed inside
 	 it, and make a selection as long as one is.  Answer the item under the
-	 place where the button changed, or 0 for none (see the comment above)."
+	 place where the button changed, or 0 for none (see the comment above).
+	 A click made inside it while it waits is a press and a release there,
+	 and one outside it is passed by (Bugs10 SIDE-64; the comment above)."
 
+	| start click |
+	start := Sensor pendingClick: #anyButton.
 	self displayAt: aPoint
-		during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])]
+		during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])
+					or: [(click := Sensor newClick: #anyButton since: start) notNil
+						and: [frame inside containsPoint: click key]]]
 					whileFalse: [].
 				[self buttonPressed: #anyButton]
 					whileTrue: [self manageMarker].
+				(click notNil and: [frame inside containsPoint: click key])
+					ifTrue: [Sensor pressTaken: click].
 				self markAtButtonEdge].
 	^selection
 ]

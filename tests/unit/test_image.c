@@ -1719,8 +1719,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  makeButtonForms new, which draw the pictures of the form editor's
  *  buttons that 1983 read from Xerox files, and FormMenuView>>
  *  makeFormEditorMenu restated to make them first.
+ *
+ *  4041 -> 4043 with Bugs10 SIDE-64: InputSensor>>pendingClick: and
+ *  newClick:since: new, which the modal waits for a button ask for a
+ *  click made since they began.  The waits they change -- waitButton,
+ *  StandardSystemController>>move, Rectangle class>>fromUser: and
+ *  originFromUser:grid:, and PopUpMenu's three startUps -- were restated
+ *  already and move nothing.
  */
-#define LIB_METHODS             4041
+#define LIB_METHODS             4043
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5369,8 +5376,14 @@ test_browsing(void)
      *  pictures drawn in FormMenuView class>>buttonForm: and kept by
      *  makeButtonForms, makeFormEditorMenu making them first, and their
      *  comments.
+     *
+     *  3885769 -> 3889884 with Bugs10 SIDE-64: the modal waits for a
+     *  button -- waitButton, a moved window's follow loop, fromUser:,
+     *  originFromUser:grid:, a bit editor's placing and a menu waiting
+     *  for its button -- ending for a click made since they began,
+     *  InputSensor>>pendingClick: and newClick:since:, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3885769);
+    check_integer("(SourceFiles at: 1) contents size", 3889884);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31802,6 +31815,72 @@ test_bugs10_side(void)
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-64: a click -- a press and its release in one instant, which
+     *  nothing sees held -- was lost in every modal wait that spins until
+     *  it sees a button held: Sensor waitButton, Rectangle class>>fromUser:
+     *  and originFromUser:grid:, fromUserAspectRatio: (through
+     *  waitButton), BitEditor class>>locateMagnifiedView:scale:, a menu a
+     *  program starts up and waits on, and the loop
+     *  StandardSystemController>>move follows the pointer with.  A do-it
+     *  in the first workspace runs the first six in turn, each given a
+     *  click in one instant with a move away after it, and keeps what they
+     *  answer -- the menu opens where the bit editor's click left the
+     *  pointer, 500@300, and is clicked on its second item, and waitButton
+     *  comes last, after a waitNoButton, because it answers as the button
+     *  goes down; the script then moves that workspace through its window
+     *  menu and puts it down with such a click at 640@420, and the second
+     *  workspace writes the answers and the windows' label origins.  The
+     *  same script with every one of those clicks made slow, ten slices
+     *  between the press and the release, answers what this wants, on the
+     *  tree before and now.  Before: nothing was written -- the do-it's
+     *  first wait took the first press made slowly afterwards, the one
+     *  that frames the second workspace, and the run never got that far.
+     *  Each wait ends for a click made since it began now, at the place
+     *  where it went down, and takes it (InputSensor>>newClick:since:).
+     *  The do-it is a brace array so that it fits the workspace: text that
+     *  runs past its last line is scrolled, and the drag that selects it
+     *  misses the part above.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char second[512];
+
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed:'%s/side64.txt')nextPutAll:"
+                "(Smalltalk at:#S64)printString,"
+                "((ScheduledControllers scheduledControllers select:[:c|c view"
+                " isKindOf:StandardSystemView])collect:[:c|c view"
+                " labelDisplayBox origin])printString;close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "side64",
+                    "Smalltalk at:#S64 put:{Rectangle fromUser.Rectangle"
+                    " fromUserAspectRatio:2@1.BitEditor locateMagnifiedView:(Form"
+                    " extent:4@4)scale:4@4.(PopUpMenu labels:'a\\b' withCRs)startUp."
+                    "Rectangle originFromUser:40@30.Sensor waitNoButton;waitButton}",
+                    " m 200 400; d 130; u 130; m 1000 700; w 20;"
+                    " m 620 420; d 130; u 130; m 1000 700; w 20;"
+                    " m 300 500; d 130; u 130; m 500 300; w 30;"
+                    " m 500 316; d 130; u 130; m 1000 700; w 30;"
+                    " m 150 420; d 130; u 130; m 1000 700; w 20;"
+                    " m 700 300; d 130; u 130; m 1000 700; w 20;"
+                    " m 300 200; w 10; d 128; w 30; m 300 226; w 30; u 128; w 60;"
+                    " m 640 420; d 130; u 130; m 1000 700; w 30;",
+                    second,
+                    "side64: (202@402 corner: 203@403 622@422 corner: 624@423"
+                    " 300@500 corner: 316@566 2 150@420 corner: 190@450 700@300"
+                    " )an OrderedCollection(102@462 642@422 )")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL SIDE-64 (Bugs10): a click made in one instant"
+                       " should end a modal wait for a button as a slow one"
+                       " does (output in %s/out.txt)\n", dir);
+            }
         }
     }
 #endif

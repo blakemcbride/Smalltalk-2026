@@ -484,6 +484,16 @@ press, so a controller that came to control later with the click in its view
 took it then: a bit editor opened over the place of a click on the bare
 desktop painted it. A click on a place that nothing acts on is taken by the
 pass that knew of it, and `FormEditor>>dragForm` ends for one as for a press.
+A modal wait for a button ends for a click made while it waits as for a press
+at its place, and takes it (Bugs10 SIDE-64): `Sensor waitButton`, the loop a
+moved window follows the pointer with (`StandardSystemController>>move`),
+`Rectangle class>>fromUser:` and `originFromUser:grid:`, the place a bit editor
+is put (`BitEditor class>>locateMagnifiedView:scale:`), and a menu a program
+starts up and waits on (`PopUpMenu>>startUp:`, `startUp:withHeading:`,
+`startUpAndWaitForSelectionAt:`), each noting the click pending as it begins
+and asking `InputSensor>>newClick:since:` for another. They spun until they
+saw a button held and lost a click altogether, taking the next press made
+slowly; a click made before a wait began is not an answer to it.
 A press in a scroll bar is read the same way (Bugs10 SIDE-56):
 `ScrollController>>scroll` reads whether a button is down and then the zone
 from `controlPoint`, and the `scrollAmount` of `ScrollController`,

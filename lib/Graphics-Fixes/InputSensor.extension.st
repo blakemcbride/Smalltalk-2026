@@ -148,6 +148,30 @@ a press.  And a press that anything saw held -- a controller, a modal
 wait such as waitButton, a do-it that asks buttons -- is not a click when
 it comes up, so that nothing but a click is acted on afterwards as one
 (EdgeInputState>>mouseButtons and its class comment).
+
+And a modal wait for a button takes a click made while it waits as a
+press and a release at its place (Bugs10 SIDE-64).  waitButton, the
+loop StandardSystemController>>move follows the pointer with, Rectangle
+class>>fromUser: and originFromUser:grid:, BitEditor class>>
+locateMagnifiedView:scale:, where `aForm bitEdit' is placed, and a menu
+waiting for its button to go down (PopUpMenu>>startUp: and the two
+beside it) each spin until they see a button held, and a click -- a
+press and its release in one instant, which nothing sees held -- holds
+none when they look: a probe that clicked so at 300@200 while a process
+waited in waitButton and then pressed slowly at 500@400 had 500@400 from
+it, and a do-it that ran fromUser, fromUserAspectRatio: 2@1, a bit
+editor's placing, a menu, originFromUser: 40@30 and waitButton one after
+another, each given a click in one instant, and then moved its own
+window and put it down with one, never finished, the first wait taking
+the first press made slowly afterwards and the moved window following
+the pointer for good.  Each of them notes as it begins the
+click pending then, if any, and ends for a click of its button that is
+not that one -- newClick:since:, with pendingClick: saying which button
+a click was made with -- as for a press: the place is where the click
+went down, its release is where it came up, and the wait marks it taken
+so that no controller acts on it afterwards.  A click made before the
+wait began is not an answer to it, as a press made and let go before it
+began is not: that one is left to the controllers, who drop it.
 "
 Extension { #name : 'InputSensor' }
 
@@ -231,6 +255,33 @@ InputSensor >> pendingClick [
 ]
 
 { #category : '*Graphics-Fixes' }
+InputSensor >> pendingClick: aSymbol [
+	"Answer the click no controller has taken that the button aSymbol
+	 names made -- #redButton, #yellowButton, #blueButton or #anyButton,
+	 as PopUpMenu>>buttonPressed: takes them -- or nil (Bugs10 SIDE-64;
+	 the comment above).  Only the red button's clicks are kept
+	 (EdgeInputState's class comment), so a click of any button is the
+	 red button's and the others have none."
+
+	^(aSymbol == #redButton or: [aSymbol == #anyButton])
+		ifTrue: [self pendingClick]
+		ifFalse: [nil]
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> newClick: aSymbol since: aClick [
+	"Answer the click of the button aSymbol names that no controller has
+	 taken, if it is not aClick, which a modal wait noted with
+	 pendingClick: as it began; nil otherwise (Bugs10 SIDE-64; the comment
+	 above).  Every press makes a new object, so a click that is not
+	 aClick was made since."
+
+	| current |
+	current := self pendingClick: aSymbol.
+	^current == aClick ifTrue: [nil] ifFalse: [current]
+]
+
+{ #category : '*Graphics-Fixes' }
 InputSensor >> pressTaken: aPress [
 	"Note that a controller has taken aPress, which pendingPress answered,
 	 so that controlPoint answers the cursor as it is again.  A press that
@@ -261,14 +312,25 @@ InputSensor >> waitButton [
 	 is if no button went down while this waited -- one was held already
 	 -- or that place is not known (Bugs10 SIDE-54).  See the comment
 	 above for why that place and not the cursor as it is, and for what
-	 happens when there is no user."
+	 happens when there is no user.  A click made while this waits -- a
+	 press and its release in one instant -- ends it as a press does, at
+	 the place where it went down (Bugs10 SIDE-64)."
 
-	| last place |
+	| last place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: waitButton would wait forever for a mouse button nothing can press'].
 	last := CurrentInputState buttonEdgePoint.
-	[self anyButtonPressed] whileFalse: [Processor yield].
+	start := self pendingClick: #anyButton.
+	[self anyButtonPressed
+		or: [(click := self newClick: #anyButton since: start) notNil]]
+			whileFalse: [Processor yield].
+	"A click made while this waited is a press at its own place, and is
+	 taken here so that no controller acts on it after (Bugs10 SIDE-64;
+	 the comment above)."
+	click isNil ifFalse: [
+		self pressTaken: click.
+		^click key copy].
 	place := CurrentInputState buttonEdgePoint == last
 		ifTrue: [nil]
 		ifFalse: [self buttonEdgePoint].

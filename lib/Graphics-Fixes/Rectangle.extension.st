@@ -38,6 +38,16 @@ gives for that change (InputSensor>>buttonEdgePoint, EdgeInputState's
 class comment), and the tracking while the button is held is 1983's.  A
 release where the pointer last was, which is every ordinary drag, gives
 the corner the loop had already drawn.
+
+And fromUser: and originFromUser:grid: take a click made while they wait
+for the red button as a press and a release at its place (Bugs10
+SIDE-64; InputSensor's comment in this package).  Their first loops wait
+to see red held, and a click -- a press and its release in one instant
+-- holds none when they look, so the click was lost and the next press
+made slowly was taken instead.  fromUserAspectRatio: waits with Sensor
+waitButton, which takes a click the same way, and its second loop, like
+fromUser:'s, finds the release made already and puts the corner where
+the click came up.
 "
 Extension { #name : 'Rectangle' }
 
@@ -56,7 +66,8 @@ Rectangle class >> fromUser: gridPoint [
 	 The 1983 body is below with two statements added, each after a loop:
 	 the origin and the corner are put at the place the button changed,
 	 not where the pointer was when the image came to look (Bugs10
-	 SIDE-50; the comment above).
+	 SIDE-50; the comment above).  The first loop also ends for a click
+	 made while it waits (Bugs10 SIDE-64).
 
 	 What is new before them is the first line.  Its two loops wait on
 	 `Sensor redButtonPressed', and headless that is a button nothing can
@@ -69,18 +80,27 @@ Rectangle class >> fromUser: gridPoint [
 	 InputSensor>>waitButton in this package carries the reasoning for
 	 raising an Error rather than resuming with something invented."
 
-	| originPoint newSelf minCorner oldCursor place |
+	| originPoint newSelf minCorner oldCursor place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: fromUser would wait forever for a rectangle nobody can drag out'].
 	oldCursor := Sensor currentCursor.
 	Cursor cursorLink: false.
 	originPoint := Sensor cursorPoint grid: gridPoint.
-	[Sensor redButtonPressed] whileFalse: [
-		Processor yield.
-		Cursor origin showGridded: gridPoint.
-		originPoint := Sensor cursorPoint grid: gridPoint].
-	place := Sensor buttonEdgePoint.
+	start := Sensor pendingClick: #redButton.
+	[Sensor redButtonPressed
+		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
+			Processor yield.
+			Cursor origin showGridded: gridPoint.
+			originPoint := Sensor cursorPoint grid: gridPoint].
+	"A click is a press at its own place and a release where it came up,
+	 which the second loop then finds already made (Bugs10 SIDE-64; the
+	 comment above)."
+	click isNil
+		ifTrue: [place := Sensor buttonEdgePoint]
+		ifFalse: [
+			Sensor pressTaken: click.
+			place := click key copy].
 	place isNil ifFalse: [originPoint := place grid: gridPoint].
 	newSelf := self new origin: originPoint.
 	minCorner := originPoint + gridPoint.
@@ -142,7 +162,8 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 
 	 1983's, with one statement after the loop: the origin is put at the
 	 place where the button went down, not where the pointer was when the
-	 loop last read it (Bugs10 SIDE-50; the comment above).
+	 loop last read it (Bugs10 SIDE-50; the comment above), and the loop
+	 ends for a click made while it waits (Bugs10 SIDE-64).
 
 	 And with the first line and the yield, for fromUser:'s reason (Bugs10
 	 SIDE-53).  The loop waits on `Sensor redButtonPressed' and has no
@@ -157,17 +178,25 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 	 held at full speed for as long as the person takes to click even
 	 where there is a screen; it yields as fromUser:'s loops do."
 
-	| tempRect place |
+	| tempRect place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: originFromUser would wait forever for a place nobody can click'].
 	tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
-	[Sensor redButtonPressed] whileFalse:
-		[Processor yield.
-		Display reverse: tempRect.
-		Display reverse: tempRect.
-		tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint].
-	place := Sensor buttonEdgePoint.
+	start := Sensor pendingClick: #redButton.
+	[Sensor redButtonPressed
+		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse:
+			[Processor yield.
+			Display reverse: tempRect.
+			Display reverse: tempRect.
+			tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint].
+	"A click is a press at its own place (Bugs10 SIDE-64; the comment
+	 above)."
+	click isNil
+		ifTrue: [place := Sensor buttonEdgePoint]
+		ifFalse: [
+			Sensor pressTaken: click.
+			place := click key copy].
 	place isNil ifFalse: [tempRect := (place grid: scaleFactor) extent: extentPoint].
 	^tempRect
 ]

@@ -33,6 +33,16 @@ text with window A in control left A on top and B's text untouched.  A
 click not yet taken counts as a button held here, at its place, so the
 dispatch gives the window where it went down control, and that window
 hands it to its pane (MouseMenuController>>controlActivity).
+
+And a window that is moved is put down by a click as by a press (Bugs10
+SIDE-64; InputSensor's comment in this package).  move's loop follows
+the pointer while no button is held, and a click -- a press and its
+release in one instant -- holds none when it looks, so a window put down
+with one went on following the pointer until a press was made slowly: a
+probe that moved a window through its menu and clicked so at 640@420
+left it following the pointer for good.  The loop ends for a click made
+since it began, the window goes down where the click went down, and the
+click is taken there so that nothing acts on it again.
 "
 Extension { #name : 'StandardSystemController' }
 
@@ -61,16 +71,22 @@ StandardSystemController >> move [
 
 	 1983's, but aligned with the place of the press rather than the
 	 pointer as it is once the press has been seen (see the comment
-	 above)."
+	 above), and put down by a click as by a press (Bugs10 SIDE-64)."
 
-	| form place |
+	| form place start click |
 	Sensor cursorPoint: view labelDisplayBox origin.
 	view deEmphasize.
 	form := Form fromDisplay: (view labelDisplayBox).
 	view erase.
+	start := sensor pendingClick: #anyButton.
 	Cursor origin showWhile:
-		[form follow: [Sensor cursorPoint] while: [Sensor noButtonPressed]].
-	place := sensor buttonEdgePoint.
+		[form follow: [Sensor cursorPoint] while: [Sensor noButtonPressed
+			and: [(click := sensor newClick: #anyButton since: start) isNil]]].
+	click isNil
+		ifTrue: [place := sensor buttonEdgePoint]
+		ifFalse: [
+			sensor pressTaken: click.
+			place := click key copy].
 	view align: view labelDisplayBox origin
 		with: (place isNil ifTrue: [sensor cursorPoint] ifFalse: [place]).
 	view displayEmphasized
