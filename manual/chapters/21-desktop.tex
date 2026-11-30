@@ -462,11 +462,13 @@ A press and a release of the left button posted in one instant are a click,
 which does what a press and a release at that place do: it gives the window
 it lands in control, places the caret in a text or, the second time,
 selects the word, selects a list item, fires a switch, scrolls a scroll
-bar, and paints a bit editor's cell; a click on a place where nothing acts
-on it is dropped. A click made while a program waits for a button---in
-\ct{Sensor waitButton}, \ct{Rectangle fromUser}, a menu it opens, or a
-window being moved---ends the wait as a press and a release at its place
-do; a click made before the wait begins is not an answer to it. A press belongs to the window and the pane where its
+bar, and paints a bit editor's cell; a list that refuses a new selection
+flashes for it once, as it flashes while a button is held; a click on a
+place where nothing acts on it is dropped. A click made while a program
+waits for a button---in \ct{Sensor waitButton}, \ct{Rectangle fromUser}, a
+menu it opens, or a window being moved---ends the wait as a press and a
+release at its place do; a click made before the wait begins is not an
+answer to it. A press belongs to the window and the pane where its
 button goes down, wherever the pointer moves after it, and a press in a
 scroll bar scrolls by the zone and the height where it goes down; a move
 after a press, with a wait between or not, is a drag, so a script need not

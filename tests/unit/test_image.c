@@ -1726,8 +1726,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  StandardSystemController>>move, Rectangle class>>fromUser: and
  *  originFromUser:grid:, and PopUpMenu's three startUps -- were restated
  *  already and move nothing.
+ *
+ *  4043 -> 4045 with Bugs10 SIDE-65: LockedListController>>
+ *  controlActivity and feedbackResponseTest restated, so that a locked
+ *  list flashes for a click and takes it.
  */
-#define LIB_METHODS             4043
+#define LIB_METHODS             4045
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5382,8 +5386,12 @@ test_browsing(void)
      *  originFromUser:grid:, a bit editor's placing and a menu waiting
      *  for its button -- ending for a click made since they began,
      *  InputSensor>>pendingClick: and newClick:since:, and their comments.
+     *
+     *  3889884 -> 3890800 with Bugs10 SIDE-65: a locked list flashing for
+     *  a click and taking it (LockedListController>>controlActivity and
+     *  feedbackResponseTest), and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3889884);
+    check_integer("(SourceFiles at: 1) contents size", 3890800);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31881,6 +31889,112 @@ test_bugs10_side(void)
                        " should end a modal wait for a button as a slow one"
                        " does (output in %s/out.txt)\n", dir);
             }
+        }
+    }
+
+    /*
+     *  SIDE-65: a locked list flashed for a press, held, and for nothing
+     *  else, so a click -- a press and its release in one instant, which
+     *  nothing sees held -- on a list whose model was locked did nothing
+     *  and said nothing.  A desktop made by the start-up of one window, a
+     *  list of four items on a model whose isUnlocked answers false, with
+     *  a LockedListController and a view whose flash the model logs; and
+     *  a process beside the desktop's that empties the log when the
+     *  pointer is at 100@5 and writes it at 200@5 and 300@5.  The pointer
+     *  goes into the list, which gives its window and the list control;
+     *  a click on `alpha', the first item; then a press and release on it
+     *  with ten slices between.  Before: `F () S (flash )true' -- the slow click
+     *  flashed, the quick one not at all.  LockedListController>>
+     *  feedbackResponseTest answers true for a click in the view no
+     *  controller has taken now, and controlActivity, having flashed,
+     *  takes it, so it flashes once; neither selects.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed;
+        int         i;
+        FILE       *f;
+        static const char *files[2][2] = {
+            { "w.st",
+              "| cls vcls m t lv |\n"
+              "cls := Object subclass: #S65Model instanceVariableNames: 'log'"
+              " classVariableNames: '' poolDictionaries: '' category: 'S65'.\n"
+              "cls compile: 'log ^log isNil ifTrue: [log := OrderedCollection"
+              " new] ifFalse: [log]' classified: 'x'.\n"
+              "cls compile: 'items ^#(''alpha'' ''beta'' ''gamma'' ''delta'')'"
+              " classified: 'x'.\n"
+              "cls compile: 'item ^nil' classified: 'x'.\n"
+              "cls compile: 'item: x self log add: x' classified: 'x'.\n"
+              "cls compile: 'isUnlocked ^false' classified: 'x'.\n"
+              "vcls := SelectionInListView subclass: #S65View"
+              " instanceVariableNames: '' classVariableNames: ''"
+              " poolDictionaries: '' category: 'S65'.\n"
+              "vcls compile: 'flash model log add: #flash. super flash'"
+              " classified: 'x'.\n"
+              "m := cls new.\n"
+              "t := StandardSystemView new. t label: 'L'. t borderWidth: 1."
+              " t model: m.\n"
+              "lv := vcls on: m printItems: false oneItem: false aspect: #item"
+              " change: #item: list: #items menu: nil initialSelection: #item.\n"
+              "lv controller: LockedListController new.\n"
+              "t addSubView: lv.\n"
+              "t window: (0@0 extent: 300@180) viewport: (40@230 extent:"
+              " 300@180).\n"
+              "Smalltalk at: #S65M put: m.\n"
+              "ScheduledControllers schedulePassive: t controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| m r at |\n"
+              "m := Smalltalk at: #S65M.\n"
+              "r := WriteStream on: String new.\n"
+              "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs <"
+              " (10@10)] whileFalse: [Processor yield]].\n"
+              "at value: 1. m log removeAll: m log copy.\n"
+              "at value: 2. r nextPutAll: 'F '; print: m log asArray. m log"
+              " removeAll: m log copy.\n"
+              "at value: 3. r nextPutAll: ' S '; print: m log asSet asArray;"
+              " print: m log size > 0.\n"
+              "r contents displayNl\n" } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side65")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-65\n");
+        } else {
+            for (i = 0; i < 2; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/w.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [ScheduledControllers"
+                " searchForActiveController]\" >/dev/null 2>&1 &&"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 40; m 900 600;"
+                " w 20; m 100 5; w 30; m 100 262; w 30; d 130; u 130; w 30;"
+                " m 200 5; w 30; m 100 278; w 30; d 130; w 10; u 130; w 30;"
+                " m 300 5; w 60' -run %s/s.im 40000000 2>&1)",
+                dir, dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                                           "F (flash ) S (flash )true");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-65 (Bugs10): a locked list should flash for"
+                       " a click made in one instant as for a slow one (output"
+                       " in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
         }
     }
 #endif

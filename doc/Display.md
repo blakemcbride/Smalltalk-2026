@@ -474,7 +474,10 @@ isControlActive`), the window where it did hands it to its pane
 (`ParagraphEditor>>processMouseButtons`, pivoting where it went down), a
 switch fires (`SwitchController>>isControlWanted` and `controlTerminate`), a
 scroll bar scrolls (`ScrollController>>scroll`, `scrollDown`, `scrollUp`,
-`scrollAbsolute`), and a bit editor paints. A press that anything sees held --
+`scrollAbsolute`), a bit editor paints, and a list whose model is locked
+flashes, as it does while a button is held, and takes the click so that it
+flashes once (`LockedListController>>feedbackResponseTest` and
+`controlActivity`, Bugs10 SIDE-65). A press that anything sees held --
 a controller, a modal wait such as `Sensor waitButton`, a do-it asking `Sensor
 buttons` -- is not a click when it comes up (`EdgeInputState>>mouseButtons`),
 and each controller marks the press or the click it acts on as it does, so
