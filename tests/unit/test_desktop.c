@@ -1717,6 +1717,81 @@ check_echoes_below_scale_one(int width, int height)
 
     GFX_close();
 }
+
+/*
+ *  Bugs10 SIDE-96: below a scale of 1, a report of the pointer where a warp
+ *  left it, a pump after the warp's echo, is no move, and a press there is
+ *  read at the warp's place.  A Wayland compositor's motion comes at its
+ *  24.8 fixed point, which can stand a 256th of a pixel short of the place
+ *  SDL posted: worked back to the display, that is a pixel short of the
+ *  warp's place.  Before: a press there, and the compositor's motion after
+ *  another warp to the place, each left the pointer at 301,202.
+ */
+static int
+warp_and_keep_the_echo(int x, int y, SDL_Event *echo)
+{
+    int taken;
+
+    GFX_warp_pointer(x, y);
+    taken = take_out_newest_motion(echo);
+    if (taken)
+        (void) SDL_PushEvent(echo);         /*  SDL's echo, kept  */
+    (void) GFX_pump();
+    echo->motion.x -= 1.0f / 256.0f;        /*  the compositor's place  */
+    echo->motion.y -= 1.0f / 256.0f;
+    return taken;
+}
+
+static void
+check_a_warp_rests_below_scale_one(int width, int height)
+{
+    SDL_Event   echo;
+    SDL_Event   press;
+    int         taken;
+    int         x, y;
+
+    printf("---- the pointer reported where a warp left it is no move ----\n");
+    if (!open_below_scale_one(width, height))
+        return;
+    GFX_inject_mouse(50, 50);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+
+    taken = warp_and_keep_the_echo(302, 203, &echo);
+    CHECK_EQ_INT(taken, 1);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 302);
+    CHECK_EQ_INT(y, 203);
+    SDL_zero(press);
+    press.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    press.button.windowID = echo.motion.windowID;
+    press.button.button = SDL_BUTTON_LEFT;
+    press.button.down = true;
+    press.button.clicks = 1;
+    press.button.x = echo.motion.x;
+    press.button.y = echo.motion.y;
+    (void) SDL_PushEvent(&press);
+    press.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    press.button.down = false;
+    (void) SDL_PushEvent(&press);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 302);
+    CHECK_EQ_INT(y, 203);
+    last_queued_position(&x, &y);
+
+    taken = warp_and_keep_the_echo(302, 203, &echo);
+    CHECK_EQ_INT(taken, 1);
+    last_queued_position(&x, &y);
+    if (taken)
+        (void) SDL_PushEvent(&echo);        /*  a pump after the echo  */
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 302);
+    CHECK_EQ_INT(y, 203);
+
+    GFX_close();
+}
 #endif
 
 static void
@@ -2229,6 +2304,57 @@ test_a_scripted_move_outlasts_a_warp(void)
         CHECK_EQ_INT(y, 120);
     }
 
+    /*
+     *  Bugs10 SIDE-96: a motion less than a pixel of the window from where
+     *  the newest warp left the pointer, while nothing has been seen to take
+     *  the pointer from there, is no move.  A Wayland compositor may send a
+     *  motion of its own at the warp's place after SDL's echo, later than
+     *  the wait for the echo lasts: before, after a scripted move to
+     *  100,120, it put the pointer back on 300,200.  The hand's motion away
+     *  and back to the place is the hand's, and so is a motion there after
+     *  the pointer has left the window and come back into it.
+     */
+    {
+        GFX_inject_mouse(50, 50);
+        (void) GFX_pump();
+        GFX_warp_pointer(300, 200);
+        (void) GFX_pump();                      /*  SDL's echo  */
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 300);
+        CHECK_EQ_INT(y, 200);
+        GFX_inject_mouse(100, 120);
+        (void) GFX_pump();
+        last_queued_position(&x, &y);
+        post_motion(300, 200);                  /*  the compositor's  */
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 100);
+        CHECK_EQ_INT(y, 120);
+        last_queued_position(&x, &y);
+        CHECK_EQ_INT(x, -1);                    /*  nothing queued  */
+        CHECK_EQ_INT(y, -1);
+
+        post_motion(150, 160);                  /*  the hand's  */
+        post_motion(300, 200);                  /*  and back  */
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 300);
+        CHECK_EQ_INT(y, 200);
+
+        GFX_warp_pointer(310, 210);
+        (void) GFX_pump();
+        GFX_inject_mouse(100, 120);
+        (void) GFX_pump();
+        last_queued_position(&x, &y);
+        post_window_event(SDL_EVENT_WINDOW_MOUSE_LEAVE);
+        post_window_event(SDL_EVENT_WINDOW_MOUSE_ENTER);
+        post_motion(310, 210);                  /*  back in, there  */
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 310);
+        CHECK_EQ_INT(y, 210);
+    }
+
     check_a_warp_and_a_move_at_once();
 
     /*
@@ -2265,6 +2391,7 @@ test_a_scripted_move_outlasts_a_warp(void)
 
     GFX_close();
     check_echoes_below_scale_one(form.width, form.height);
+    check_a_warp_rests_below_scale_one(form.width, form.height);
     SCHED_set_input_semaphore(semaphore);
     OM_decrease_ref(semaphore);
 #endif

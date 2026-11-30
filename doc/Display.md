@@ -484,7 +484,29 @@ echoed at 300,201 and one to 3,3 at 1,1, each taken for the hand's, and after
 a scripted move undoing it. Where a display pixel is a pixel of the window, as
 on the desktop fitted to its window, the test is the warp's own pixel, where it
 was that pixel and the eight around it, so a hand's motion a pixel from a
-warp's place is no longer taken for its echo.
+warp's place is no longer taken for its echo. And a motion less than a pixel
+of the window from where the newest warp left the pointer, while nothing has
+been seen to take the pointer from there, is no move (Bugs10 SIDE-96): a
+Wayland compositor's own motion after a warp, and Windows' `WM_MOUSEMOVE` at
+the pixel it rounds a warp to when SDL lets it through, come later than the
+wait for the echo lasts and were taken for the hand's, undoing a scripted move
+made after the echo and, below a scale of 1, moving the pointer off the
+warp's place. A motion standing after the warp elsewhere, a press elsewhere,
+the pointer leaving or entering the window, and the window moving, being
+resized, minimized, hidden or closed or showing the display at another scale
+end that; the warp's own echo starts it again; and a press there is read at
+the warp's place unless a scripted move has come since. What it costs: a warp
+the window system did not make (Wayland's off the window, Windows' during a
+click on the title bar or one that brings the window forward, macOS's while it
+puts the warp off) leaves it standing for a place the pointer is not, so the
+first event after it, if it lands within that pixel, is read as no move; and
+a hand's motion within that one pixel, where the window system reports
+fractions of one, is not seen until it leaves the pixel. A warp macOS puts off
+during a move of the window it makes when the move ends, at the warp's place
+on the screen, short of its place in the window by the window's travel; its
+echo is where the pointer is and is taken for the hand's, so a scripted move
+made during the window's move is undone by it, as by any motion the window
+system delivers after a move.
 `fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended

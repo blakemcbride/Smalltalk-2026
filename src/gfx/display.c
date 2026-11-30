@@ -792,7 +792,9 @@ GFX_button_state(void)
  *  ends; and a Wayland compositor's own motion after a warp, which SDL
  *  drops as no change unless the compositor's fixed-point place differs
  *  from the one SDL posted.  test_desktop takes echoes out of SDL's queue
- *  and sends them late, as X11 does, or not at all.
+ *  and sends them late, as X11 does, or not at all.  (The second of those
+ *  is no move now, and the first the pointer's true place: Bugs10
+ *  SIDE-96, below.)
  *
  *  And a scripted move reads in what the window system has delivered
  *  before it throws the queued motion away (Bugs10 SIDE-94; the note on
@@ -841,6 +843,52 @@ GFX_button_state(void)
  *  640x480 display in a 400x300 window and sends a warp's echo back as
  *  X11 would: before, the pointer was left at 300,201, after a scripted
  *  move as well.
+ *
+ *  And a motion less than a pixel of the window from where the newest warp
+ *  left the pointer, while nothing has been seen to take the pointer from
+ *  there, is no move (Bugs10 SIDE-96; warp_rest).  Such a motion is the
+ *  window system saying again where the pointer is, and it came later
+ *  than the wait for an echo lasts and was taken for the hand's: a Wayland
+ *  compositor's own motion after a warp, which SDL does not drop as no
+ *  change when the compositor's 24.8 fixed point differs from the place SDL
+ *  posted, and Windows' WM_MOUSEMOVE at the pixel SetCursorPos rounded the
+ *  warp to, after SDL's own echo at the place, which SDL lets through when
+ *  it is stamped more than a tick after the warp (SDL_windowsevents.c
+ *  drops those up to a tick after it); each undid a scripted move made
+ *  between the warp's echo and it, and below a scale of 1 moved the
+ *  pointer off the place the image had put it at.  The rest is kept with the
+ *  newest warp (warp_rest), the place SDL was given and the count of
+ *  motion ahead of it in SDL's queue, which is older than the warp and
+ *  says nothing of it.  A motion standing after the warp a pixel of the
+ *  window or more from the place, a press anywhere else, the pointer
+ *  leaving or entering the window, the window moving, being resized,
+ *  minimized, hidden or closed, or a display pixel standing for something
+ *  else in the window, takes the rest away; the newest warp's echo, which
+ *  says the pointer is there after whatever came before it, puts it back.
+ *  A scripted move reads the motion it throws away the same way, oldest
+ *  first.  A press at the place after the wait is answered with the warp's
+ *  place, as within it, unless a scripted move has been made since.  What
+ *  it costs: a warp the window system did not make -- Wayland's with the
+ *  pointer off the window, Windows' during a click on the title bar or a
+ *  click that brings the window forward, macOS's while it puts the warp
+ *  off -- leaves a rest where the pointer is not, and the first event
+ *  after it, if it comes less than a pixel of the window from the place
+ *  with nothing between, is taken for no move, which leaves the pointer
+ *  at the warp's place, or at a scripted move's made since; and the hand's
+ *  own motion within that one pixel of the window, where the window system
+ *  reports fractions of one, is not seen until it leaves the pixel.  What
+ *  this does not touch, and is closed rather than mended: macOS makes a
+ *  warp it put off during a move of the window at the end of the move, at
+ *  the place on the screen the warp asked for (Cocoa_WarpMouseGlobal keeps
+ *  window->x + x as the warp is made, and SDL_cocoawindow.m's
+ *  onMovingOrFocusClickPendingStateCleared makes it), so the pointer lands
+ *  short of the warp's place in the window by the window's travel, and
+ *  the echo SDL posts there is where the pointer is, taken for the hand's
+ *  as it should be; a scripted move made during the window's move is
+ *  undone by it, as by any motion the window system delivers after a move
+ *  (Bugs10 SIDE-94).  test_desktop sends a compositor's motion at the
+ *  warp's place a pump after its echo, after a scripted move and below a
+ *  scale of 1, and the hand's motion away and back.
  */
 #define WARP_ECHOES_AWAITED 64
 
@@ -873,6 +921,32 @@ static awaited_echo  warp_echoes_awaited[WARP_ECHOES_AWAITED];
 static int           warp_echoes_count;
 static int           warp_echo_superseded;
 static unsigned long warp_echo_seq;
+
+/*
+ *  Where the newest warp left the pointer, for as long as nothing has been
+ *  seen to take it from there (Bugs10 SIDE-96; the note above
+ *  WARP_ECHOES_AWAITED).  `behind' counts the motion events that were in
+ *  SDL's queue when the warp was made, less those that have left it since,
+ *  as an awaited echo's does: they are older than the warp and say nothing
+ *  of where it left the pointer.  `rests' is cleared by a motion or a press
+ *  a pixel of the window or more from the place, and set again by the
+ *  newest warp's echo, which says the pointer is there after anything that
+ *  came before it; `moved' says a scripted move has been made since, which
+ *  a press at the place is not answered over.  Under input_lock.
+ */
+typedef struct {
+    int     x;          /*  the place, on the display, as the warp stored it */
+    int     y;
+    float   wx;         /*  and in the window's pixels, as SDL was told it  */
+    float   wy;
+    int     placed;     /*  wx and wy are known  */
+    unsigned long seq;  /*  which warp this is  */
+    int     behind;     /*  motion events ahead of the warp in SDL's queue  */
+    int     rests;      /*  nothing has been seen to take the pointer away  */
+    int     moved;      /*  a scripted move has been made since the warp  */
+} warp_rest_place;
+
+static warp_rest_place  warp_rest;
 
 /*  Forget the oldest awaited warps, up to and with the one at `last'.  */
 static void
@@ -909,7 +983,27 @@ note_warp_echo_locked(int x, int y, int behind)
     e->behind = behind;
     e->pumped = 0;
     warp_echo_superseded = 0;
+    warp_rest.x      = x;
+    warp_rest.y      = y;
+    warp_rest.wx     = 0.0f;
+    warp_rest.wy     = 0.0f;
+    warp_rest.placed = 0;
+    warp_rest.seq    = e->seq;
+    warp_rest.behind = behind;
+    warp_rest.rests  = 1;
+    warp_rest.moved  = 0;
     return e->seq;
+}
+
+/*
+ *  The window's pointer is no longer where the newest warp left it, or its
+ *  place there no longer stands for the same place on the display (Bugs10
+ *  SIDE-96; the note above WARP_ECHOES_AWAITED).
+ */
+static void
+forget_warp_rest_locked(void)
+{
+    warp_rest.rests = 0;
 }
 
 /*
@@ -934,13 +1028,54 @@ is_echo_of_locked(const awaited_echo *e, float x, float y)
 }
 
 /*
+ *  What the motion a scripted move threw away says of where the newest warp
+ *  left the pointer, taken oldest first (Bugs10 SIDE-96): as the pump would
+ *  have taken it, a motion standing after the warp a pixel of the window or
+ *  more from its place takes the pointer away, and the warp's echo, while
+ *  it is awaited, puts it back.  The places not kept, the oldest, are not
+ *  known, so if any of them stood after the warp the pointer is taken to
+ *  have left.  Called before the move forgets the echoes it threw away.
+ */
+static void
+rest_after_thrown_locked(const float *xs, const float *ys, const int *at,
+                         int kept, int thrown)
+{
+    int echo = warp_echoes_count > 0
+            && warp_echoes_awaited[warp_echoes_count - 1].seq == warp_rest.seq;
+    int start = 0;
+    int i;
+    int j;
+
+    if (thrown - kept > warp_rest.behind)
+        warp_rest.rests = 0;
+    for (i = 1; i < kept; ++i)
+        if (at[i] < at[start])
+            start = i;
+    for (j = 0; j < kept; ++j) {
+        i = (start + j) % kept;
+        if (at[i] < warp_rest.behind)
+            continue;
+        if (!warp_rest.placed
+         || !within_a_window_pixel(xs[i], ys[i], warp_rest.wx, warp_rest.wy))
+            warp_rest.rests = 0;
+        else if (echo) {
+            warp_rest.rests = 1;
+            echo = 0;
+        }
+    }
+    warp_rest.behind = 0;
+    warp_rest.moved  = 1;
+}
+
+/*
  *  How many places of the motion a scripted move throws away are kept for
  *  the test above, the newest: the newest echo the move throws away is the
  *  one that says the most, every older warp's being before it.
  */
 #define DROPPED_PLACES  64
 
-static int drop_queued_motion(float *xs, float *ys, int *at, int max);
+static int drop_queued_motion(float *xs, float *ys, int *at, int max,
+                              int *thrown);
 
 void
 GFX_inject_mouse(int x, int y)
@@ -950,6 +1085,7 @@ GFX_inject_mouse(int x, int y)
     float       ys[DROPPED_PLACES];
     int         at[DROPPED_PLACES];
     int         dropped;
+    int         thrown = 0;
     int         i;
     int         k;
 
@@ -963,7 +1099,7 @@ GFX_inject_mouse(int x, int y)
         if (y >= form.height)
             y = form.height - 1;
     }
-    dropped = drop_queued_motion(xs, ys, at, DROPPED_PLACES);
+    dropped = drop_queued_motion(xs, ys, at, DROPPED_PLACES, &thrown);
     input_enter();
     /*
      *  Thrown away, an echo is forgotten, and with it every older warp's;
@@ -973,8 +1109,11 @@ GFX_inject_mouse(int x, int y)
      *  notes above WARP_ECHOES_AWAITED).  What the window system had
      *  delivered was read into the queue before it was thrown away (Bugs10
      *  SIDE-94), X11's echoes with it.  The places are the window's
-     *  (Bugs10 SIDE-95).
+     *  (Bugs10 SIDE-95).  The motion thrown away still says whether the
+     *  pointer is where the newest warp left it, and the move is marked
+     *  (Bugs10 SIDE-96).
      */
+    rest_after_thrown_locked(xs, ys, at, dropped, thrown);
     for (k = warp_echoes_count - 1; k >= 0; --k) {
         for (i = 0; i < dropped; ++i)
             if (at[i] >= warp_echoes_awaited[k].behind
@@ -1106,6 +1245,8 @@ GFX_move_pointer_by(int dx, int dy)
     queue_motion_locked(x, y);
     if (moved && echoes)
         seq = note_warp_echo_locked(x, y, behind);
+    else if (moved)
+        forget_warp_rest_locked();      /*  Bugs10 SIDE-96  */
     input_leave();
     trace_move("moved", x, y, moved);
     if (moved && echoes)
@@ -1194,6 +1335,8 @@ GFX_grid_pointer(int gx, int gy, int ox, int oy)
     queue_motion_locked(tx, ty);
     if (moved && echoes)
         seq = note_warp_echo_locked(tx, ty, behind);
+    else if (moved)
+        forget_warp_rest_locked();      /*  Bugs10 SIDE-96  */
     input_leave();
     if (moved) {
         trace_move("gridded", tx, ty, moved);
@@ -1255,6 +1398,8 @@ GFX_warp_pointer(int x, int y)
     queue_motion_locked(x, y);
     if (echoes)
         seq = note_warp_echo_locked(x, y, behind);
+    else
+        forget_warp_rest_locked();      /*  Bugs10 SIDE-96  */
     input_leave();
     trace_move("warped", x, y, moved);
     if (echoes)
@@ -1393,8 +1538,10 @@ static int  warp_echoes(void) { return 0; }
 void    GFX_present_if_undoing(const gfx_blit *b) { (void) b; }
 
 /*  No window, so no warp is echoed and no motion is queued but ours.  */
-static int  drop_queued_motion(float *xs, float *ys, int *at, int max)
-            { (void) xs; (void) ys; (void) at; (void) max; return 0; }
+static int  drop_queued_motion(float *xs, float *ys, int *at, int max,
+                               int *thrown)
+            { (void) xs; (void) ys; (void) at; (void) max;
+              *thrown = 0; return 0; }
 static int  motion_queued(void) { return 0; }
 char   *GFX_clipboard_text(void) { return NULL; }
 int     GFX_clipboard_set(const char *text) { (void) text; return -1; }
@@ -1823,6 +1970,8 @@ choose_presentation(int width, int height)
     return SDL_LOGICAL_PRESENTATION_INTEGER_SCALE;
 }
 
+static void forget_warp_rest(void);
+
 /*
  *  Make the window and the image's own idea of the screen agree with the
  *  display Form as it now is.  Called when the Form is replaced or resized,
@@ -1852,6 +2001,7 @@ adopt_display_extent(void)
     SDL_SetRenderLogicalPresentation(renderer, form.width, form.height,
                                      choose_presentation(form.width,
                                                          form.height));
+    forget_warp_rest();                 /*  Bugs10 SIDE-96  */
     coverage_resize(form.width, form.height);
     if (screen_hook)
         screen_hook(form.width, form.height);
@@ -2011,6 +2161,7 @@ resize_display(int width, int height)
     texture_h = height;
     SDL_SetRenderLogicalPresentation(renderer, width, height,
                                      choose_presentation(width, height));
+    forget_warp_rest();                 /*  Bugs10 SIDE-96  */
     coverage_resize(width, height);
     GFX_damage_all();
     return 1;
@@ -2236,13 +2387,31 @@ GFX_open(const char *title, int width, int height, char *errbuf, size_t errlen)
 /*
  *  Forget every awaited warp's echo: SDL threw them away, or they are not
  *  coming (Bugs10 SIDE-79 and SIDE-82; every warp's since SIDE-87; the
- *  note above WARP_ECHOES_AWAITED).
+ *  note above WARP_ECHOES_AWAITED).  And where the newest warp left the
+ *  pointer, which says nothing once the window is closed or gone from the
+ *  screen (Bugs10 SIDE-96).
  */
 static void
 forget_warp_echoes(void)
 {
     input_enter();
     forget_warp_echoes_locked(warp_echoes_count - 1);
+    forget_warp_rest_locked();
+    input_leave();
+}
+
+/*
+ *  Forget where the newest warp left the pointer, on the thread that
+ *  pumps, outside input_lock: the pointer has left the window or come into
+ *  it, or the window has moved under it, or a pixel of the window no
+ *  longer shows the same place on the display (Bugs10 SIDE-96; the note
+ *  above WARP_ECHOES_AWAITED).
+ */
+static void
+forget_warp_rest(void)
+{
+    input_enter();
+    forget_warp_rest_locked();
     input_leave();
 }
 
@@ -2468,6 +2637,11 @@ place_warp_echo_locked(unsigned long seq, float wx, float wy)
 {
     int k;
 
+    if (warp_rest.seq == seq) {
+        warp_rest.wx     = wx;
+        warp_rest.wy     = wy;
+        warp_rest.placed = 1;
+    }
     for (k = warp_echoes_count - 1; k >= 0; --k)
         if (warp_echoes_awaited[k].seq == seq) {
             warp_echoes_awaited[k].wx     = wx;
@@ -2572,10 +2746,13 @@ event_window_place(const SDL_Event *e, float *px, float *py)
  *  unread and no place is kept.  With each place, in at, it says where
  *  its motion stood among the motion in the queue, from 0 at the front,
  *  so that a motion that was there before the warp is not taken for its
- *  echo (Bugs10 SIDE-81; the note above WARP_ECHOES_AWAITED).
+ *  echo (Bugs10 SIDE-81; the note above WARP_ECHOES_AWAITED).  And in
+ *  thrown it says how many it threw away, kept or not, so that a move
+ *  knows whether motion it did not keep stood after the newest warp
+ *  (Bugs10 SIDE-96).
  */
 static int
-drop_queued_motion(float *xs, float *ys, int *at, int max)
+drop_queued_motion(float *xs, float *ys, int *at, int max, int *thrown)
 {
     SDL_Event   events[16];
     int         n;
@@ -2583,11 +2760,13 @@ drop_queued_motion(float *xs, float *ys, int *at, int max)
     int         kept = 0;
     int         stood = 0;
 
+    *thrown = 0;
     if (!window)
         return 0;
     if (SDL_IsMainThread())
         SDL_PumpEvents();               /*  Bugs10 SIDE-94, above  */
     if (!renderer || !SDL_IsMainThread() || max <= 0) {
+        *thrown = motion_queued();
         SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
         return 0;
     }
@@ -2604,6 +2783,7 @@ drop_queued_motion(float *xs, float *ys, int *at, int max)
             ++kept;
         }
     }
+    *thrown = kept;
     return kept < max ? kept : max;
 }
 
@@ -3217,6 +3397,19 @@ awaited_echo_at_locked(float px, float py)
 }
 
 /*
+ *  Whether an event the pump has taken, at px,py in the window's pixels,
+ *  finds the pointer where the newest warp left it, with nothing seen to
+ *  take it from there: less than a pixel of the window from the place SDL
+ *  was given (Bugs10 SIDE-96; the note above WARP_ECHOES_AWAITED).
+ */
+static int
+at_warp_rest_locked(float px, float py)
+{
+    return warp_rest.rests && warp_rest.placed
+        && within_a_window_pixel(px, py, warp_rest.wx, warp_rest.wy);
+}
+
+/*
  *  A motion event the pump has taken from the front of SDL's queue, at x,y
  *  on the display and px,py in the window's pixels: the echo of the oldest
  *  awaited warp it does not stand ahead of, if it is less than a pixel of
@@ -3227,6 +3420,14 @@ awaited_echo_at_locked(float px, float py)
  *  warp's is dropped, the pointer being where a later warp, or a move
  *  after one, has put it.  Every awaited echo has one motion fewer ahead of
  *  it in the queue after this, whatever this is (Bugs10 SIDE-81).
+ *
+ *  A motion that is no echo, standing after the newest warp, and less than
+ *  a pixel of the window from where that warp left the pointer, while
+ *  nothing has been seen to take the pointer from there, is no move, and
+ *  is not queued: the window system saying again that the pointer is where
+ *  the image put it, later than the wait for an echo lasts (Bugs10
+ *  SIDE-96).  Anything else of the hand's says the pointer has left it.
+ *  The newest warp's echo says it is there.
  */
 static void
 handle_mouse_motion(float x, float y, float px, float py)
@@ -3236,6 +3437,7 @@ handle_mouse_motion(float x, float y, float px, float py)
     int         placed = display_place(x, y, &nx, &ny);
     int         k = -1;
     int         answer = 0;
+    int         still = 0;
     int         i;
 
     input_enter();
@@ -3243,15 +3445,23 @@ handle_mouse_motion(float x, float y, float px, float py)
         k = awaited_echo_at_locked(px, py);
     if (k >= 0) {
         answer = k == warp_echoes_count - 1 && !warp_echo_superseded;
+        if (warp_echoes_awaited[k].seq == warp_rest.seq)
+            warp_rest.rests = 1;
         nx = warp_echoes_awaited[k].x;
         ny = warp_echoes_awaited[k].y;
         forget_warp_echoes_locked(k);
+    } else if (placed && warp_rest.behind == 0) {
+        still = at_warp_rest_locked(px, py);
+        if (!still)
+            warp_rest.rests = 0;
     }
     for (i = 0; i < warp_echoes_count; ++i)
         if (warp_echoes_awaited[i].behind > 0)
             --warp_echoes_awaited[i].behind;
+    if (warp_rest.behind > 0)
+        --warp_rest.behind;
     input_leave();
-    if (placed && (k < 0 || answer))
+    if (placed && !still && (k < 0 || answer))
         queue_motion(nx, ny);
 }
 
@@ -3266,7 +3476,11 @@ handle_mouse_motion(float x, float y, float px, float py)
  *  scripted move's place (Bugs10 SIDE-87; the note above
  *  WARP_ECHOES_AWAITED).  A button event is not a motion event, and the
  *  count of motion ahead of each echo is left alone.  `Within a pixel' is
- *  of the window, as for an echo (Bugs10 SIDE-95).
+ *  of the window, as for an echo (Bugs10 SIDE-95).  A press where the
+ *  newest warp left the pointer, after its wait has ended, is answered
+ *  with the warp's place as well, unless a scripted move has been made
+ *  since, and a press anywhere else says the pointer has left that place
+ *  (Bugs10 SIDE-96).
  */
 static void
 handle_button_place(float x, float y, float px, float py)
@@ -3282,7 +3496,13 @@ handle_button_place(float x, float y, float px, float py)
     if (k >= 0 && k == warp_echoes_count - 1 && !warp_echo_superseded) {
         nx = warp_echoes_awaited[k].x;
         ny = warp_echoes_awaited[k].y;
-    }
+    } else if (at_warp_rest_locked(px, py)) {
+        if (!warp_rest.moved) {
+            nx = warp_rest.x;
+            ny = warp_rest.y;
+        }
+    } else
+        warp_rest.rests = 0;
     input_leave();
     queue_motion(nx, ny);
 }
@@ -3582,7 +3802,24 @@ GFX_pump(void)
          */
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            forget_warp_rest();         /*  Bugs10 SIDE-96  */
             fit_display_to_window();
+            break;
+
+        /*
+         *  The pointer is no longer where the newest warp left it in the
+         *  window, or that pixel of the window is somewhere else on the
+         *  screen, or a pixel of it is no longer what it was (Bugs10
+         *  SIDE-96; the note above WARP_ECHOES_AWAITED).  The echo of a
+         *  warp into the window from outside comes after the entry, under
+         *  X11, and says the pointer is there again.
+         */
+        case SDL_EVENT_WINDOW_MOUSE_ENTER:
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        case SDL_EVENT_WINDOW_MOVED:
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+            forget_warp_rest();
             break;
 
         /*
