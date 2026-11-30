@@ -633,7 +633,15 @@ entries written since the last are found under the lock -- `hash` the
 owner's own `at:put:` asked under the same lock a moment before -- and
 the table is put in place only if the process still holds the lock and
 the table is as it was, so a halt there that is proceeded loses nothing
-either.
+either. Nobody else writes the table while the rebuild holds the lock,
+so a table changed under that asking, the lock still held, was changed
+by the hashes just asked: a key whose own `hash` puts a new key of its
+kind into the dictionary each time it is asked gave every look a new key
+to ask, and the rebuild looked for ever, the finalization process held
+in it (Bugs10 SIDE-108). The rebuild gives up then, leaving the dead
+entries marked for the dictionary's next rebuild and saying so on
+standard error; a grown table is asked under the lock from the fourth
+look on too, its hashes being the ones the grow asked under it.
 
 Two things the audit left alone, on purpose. The GUI's globals — the
 `ParagraphEditor` clipboard, the lazily-built menus, `Cursor`, `Project` — are

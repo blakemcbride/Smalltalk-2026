@@ -21,7 +21,9 @@ rebuild asks the live keys for their hashes outside the lock, and takes
 the lock only to put its table in place if nothing it found a home for
 has moved, looking again if something has; and a key whose hash fails is
 kept where it stands instead of ending the rebuild with every dead entry
-still in the table (finishMourning, Bugs10 SIDE-103 and SIDE-105).
+still in the table (finishMourning, Bugs10 SIDE-103 and SIDE-105); a key
+whose hash writes the dictionary each time it is asked makes the rebuild
+give up until the next, rather than look for ever (Bugs10 SIDE-108).
 
 And its readers have to be safe from it, which no lock the owner could
 take would make them (Bugs07 FIXES-4).  Pharo removes an entry by nilling
@@ -219,9 +221,35 @@ WeakKeyDictionary >> finishMourning [
 	 question asked there, a wait and not a stop, holds the lock until it
 	 is answered (SIDE-104 says why).
 
+	 And a key whose own hash writes this dictionary each time it is
+	 asked is not looked at for ever (Bugs10 SIDE-108).  Every look asks
+	 the entries it has no home for yet, and a key whose hash, from the
+	 second time it is asked, puts a new key of its own kind -- whose
+	 hash at:put: asks once, harmlessly -- puts one at every look: the
+	 next look has the new key to ask, which puts another, and the
+	 rebuild looked for ever, the finalization process held in it and
+	 the dictionary growing a key a look; a probe whose keys stopped
+	 after three hundred puts had all three hundred made by one rebuild.
+	 (A key whose hash puts a key of another kind is asked once per
+	 table, and the look after has only the new key to ask.)  Nobody but
+	 this process writes the table while it holds the lock, so from the
+	 fourth look on a table that has changed under the asking while the
+	 lock is still this process's was changed by the hashes just asked,
+	 and no number of looks would end it: the rebuild gives up, leaving
+	 the dead entries where they are, as marked, for this dictionary's
+	 next rebuild -- the next drain that mourns one of its keys -- and
+	 says so on standard error.  It does not ask to be finished again
+	 at the end of this drain, which would be the same loop one level
+	 up (Finalizer class>>finishMourning takes what is waiting until
+	 nothing is).  A table of another size is asked again under the lock
+	 from the fourth look on as well, its hashes being the ones the grow
+	 asked under the same lock a moment before: a grow at every look --
+	 the hashes of keys like these, each putting a key whenever the
+	 table is asked again -- would otherwise never reach the question.
+
 	 WeakIdentityKeyDictionary's needs none of this: its homes come from
 	 identityHash, which is the VM's and neither fails nor stops."
-	| taken homes failure failedClass home ask looks done failed |
+	| taken homes failure failedClass home ask looks done failed written |
 	home := [:assoc :size | | slot |
 		slot := [self homeOf: assoc key in: size]
 			on: AnyFailure
@@ -252,19 +280,28 @@ WeakKeyDictionary >> finishMourning [
 				homes at: index put: (home value: each value: size).
 				taken at: index put: each]]].
 	looks := 0.
+	written := false.
 	[ask value: array.
 	 looks := looks + 1.
 	 done := LibraryLocks holdingMourning: [ | table known |
 		table := array.
 		known := taken size = table size and: [self homesOf: table stillIn: taken].
-		(known not and: [looks > 3 and: [taken size = table size]]) ifTrue: [
+		(known not and: [looks > 3]) ifTrue: [
 			ask value: table.
 			known := LibraryLocks isHoldingMourning
 				and: [array == table
-				and: [self homesOf: table stillIn: taken]]].
+				and: [self homesOf: table stillIn: taken]].
+			"Changed while the lock is still mine: by the hashes just asked
+			 (Bugs10 SIDE-108; the comment above)."
+			written := known not and: [LibraryLocks isHoldingMourning]].
 		known ifTrue: [failed := self rebuild: table from: homes].
-		known].
+		known or: [written]].
 	 done] whileFalse.
+	written ifTrue: [
+		^self reportOnStandardError:
+			'st2026: the hash of a key of a WeakKeyDictionary wrote the dictionary',
+			' each time its dead entries were to be taken out; they are kept',
+			' until its next rebuild'].
 	failed > 0 ifTrue: [
 		self reportOnStandardError:
 			'st2026: ',

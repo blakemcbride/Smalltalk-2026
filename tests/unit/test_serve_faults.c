@@ -4384,6 +4384,69 @@ bugs7c_sched(void)
         4, "==> '1 6 6 3 1 (8 8 8 8 )'",
         "Bugs10 SIDE-105 a rebuild beside an owner that writes between"
         " every look keeps what it wrote");
+
+    /*
+     *  Bugs10 SIDE-108: a key whose own hash, from the second time it is
+     *  asked, puts a new key of its kind into its dictionary -- the first
+     *  asking, at:put:'s, puts nothing -- gave every look of the rebuild
+     *  a new key to ask, which put another, and the rebuild looked for
+     *  ever, the finalization process held in it and the dictionary
+     *  growing a key a look.  From the fourth look on, a table changed
+     *  while the rebuild still holds the lock was changed by the hashes
+     *  it has just asked, and the rebuild gives up, keeping the dead
+     *  entries, marked, for the dictionary's next rebuild.  Here the keys
+     *  stop putting after three hundred, so that the tree before ends:
+     *  whether fewer were put, how many dead entries the rebuild left,
+     *  whether another dictionary's dead key was mourned after it, and,
+     *  the keys stopped and one more of the dictionary's keys killed, how
+     *  many dead entries are left and how many entries the dictionary has
+     *  beyond the live keys.  Before: `false 0 0 0 0', the three hundred
+     *  all put by the one rebuild.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side108.st",
+        "| cls d d2 r dead |\n"
+        "cls := Object subclass: #Bugs10Side108Key instanceVariableNames: "
+        "'h calls dict'\n"
+        "\tclassVariableNames: 'Puts Keep' poolDictionaries: '' "
+        "category: 'Probe'.\n"
+        "cls class compile: 'reset Puts := 0. Keep := OrderedCollection new'"
+        " classified: 'x'.\n"
+        "cls class compile: 'stop Puts := 300' classified: 'x'.\n"
+        "cls class compile: 'puts ^Puts' classified: 'x'.\n"
+        "cls class compile: 'keepSize ^Keep size' classified: 'x'.\n"
+        "cls class compile: 'keep: o ^Keep add: o' classified: 'x'.\n"
+        "cls compile: 'h: x in: aDict h := x. calls := 0. dict := aDict' "
+        "classified: 'x'.\n"
+        "cls compile: 'hash calls := calls + 1. (calls > 1 and: "
+        "[Puts < 300]) ifTrue: [Puts := Puts + 1. dict at: (Keep add: "
+        "(self class new h: h + 1000 in: dict)) put: 0]. ^h' "
+        "classified: 'x'.\n"
+        "r := WriteStream on: String new.\n"
+        "dead := [(d instVarAt: (d class allInstVarNames indexOf: "
+        "'array'))\n"
+        "\tcount: [:a | a notNil and: [a container ~~ d]]].\n"
+        "[cls reset.\n"
+        " d := WeakKeyDictionary new: 64.\n"
+        " d at: (cls keep: (cls new h: 7 in: d)) put: 1.\n"
+        " 5 timesRepeat: [d at: Object new put: 2].\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 500) wait.\n"
+        " r print: cls puts < 300; space; print: dead value; space.\n"
+        " d2 := WeakKeyDictionary new.\n"
+        " d2 at: Object new put: 3.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 500) wait.\n"
+        " r print: d2 size; space.\n"
+        " cls stop.\n"
+        " d at: Object new put: 4.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 500) wait.\n"
+        " r print: dead value; space; print: d size - cls keepSize]\n"
+        "\tensure: [cls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> 'true 5 0 0 0'",
+        "Bugs10 SIDE-108 a key whose hash writes its own dictionary at"
+        " every asking does not keep the rebuild looking");
     unlink(wimg);
 
     /*
