@@ -17,10 +17,11 @@ weak dictionary in the image, so nothing is done under it that takes
 longer than one walk of one table: a mourn marks its entry, and the
 entries one drain of the Finalizer marked are taken out together when it
 ends, by one rebuild of the table (removeMourned:, Bugs07 FIXES-2).  The
-rebuild asks the live keys for their hashes before it takes the lock, and
-a key whose hash fails is kept where it stands instead of ending the
-rebuild with every dead entry still in the table (finishMourning, Bugs10
-SIDE-103).
+rebuild asks the live keys for their hashes outside the lock, and takes
+the lock only to put its table in place if nothing it found a home for
+has moved, looking again if something has; and a key whose hash fails is
+kept where it stands instead of ending the rebuild with every dead entry
+still in the table (finishMourning, Bugs10 SIDE-103 and SIDE-105).
 
 And its readers have to be safe from it, which no lock the owner could
 take would make them (Bugs07 FIXES-4).  Pharo removes an entry by nilling
@@ -177,79 +178,149 @@ WeakKeyDictionary >> finishMourning [
 	 before, and stands in no other key's way, since every other entry is
 	 placed after it, probing from its own home.  Should the hash answer
 	 again later, the entry is found from that home only if nothing has
-	 moved between the two; rehash puts it right.  Said once per rebuild
-	 on standard error, as the Finalizer says a failure of its own, with
-	 how many keys failed and the class of the first.
+	 moved between the two; rehash puts it right.  A hash that answers
+	 no slot of the table once divided -- a Float, a nil -- is taken as
+	 one that fails, so that nothing done under the lock below can.  Said
+	 once per rebuild on standard error, as the Finalizer says a failure
+	 of its own, with how many keys failed and the class of the first.
 
-	 And the hashes are asked for before the lock is taken (Bugs10
-	 SIDE-102).  The lock is every weak dictionary's in the image, and a
+	 And the hashes are asked for outside the lock (Bugs10 SIDE-103 and
+	 SIDE-105).  The lock is every weak dictionary's in the image, and a
 	 hash is the program's code: a slow one held every weak dictionary's
 	 writers for as long as it took, and a halt in one stopped the
-	 Finalizer in a notifier with the lock given back and the rebuild
-	 half done, to be finished without the lock if proceeded -- over a
-	 table the owner may have written meanwhile, whose writes the rebuild's
-	 store would then throw away.  So the table is read once and every
-	 live key's home in it found outside the lock, beside a copy of what
-	 stood in each slot; under the lock a slot that still holds what the
-	 copy says takes the home found for it, and only an entry put in place
-	 or moved since -- by the owner's at:put: or removeKey:, or a table
-	 replaced by a grow -- has its home found there, guarded the same way.
+	 Finalizer in a notifier with the lock given back (SIDE-97) and the
+	 rebuild half done, to be finished without the lock if proceeded --
+	 over a table the owner may have written meanwhile, whose writes the
+	 rebuild's store then threw away.  SIDE-103 found the homes before it
+	 took the lock, beside a copy of what stood in each slot, but found
+	 them again under the lock for an entry put in place or moved since,
+	 by the owner's at:put: or removeKey: or a grow's new table: a key
+	 the owner put between the two, whose hash halted there, stopped the
+	 Finalizer inside the lock as before, and a key put while the
+	 notifier was open, in a slot the rebuild had passed, was lost when
+	 it was proceeded (SIDE-105).  So the lock is taken only to look: if
+	 every live entry still stands where a home was found for it, in a
+	 table of the size it was found for, the new table is built from
+	 those homes and put in place with nothing of the program's run
+	 (homesOf:stillIn:, rebuild:from:); if not, the lock is let go, the
+	 homes of what has changed are found outside it, and the rebuild
+	 looks again.
+
+	 An owner that writes all the time can change the table between
+	 every look and the next, so after three looks that found it
+	 changed, the fourth and any after it find under the lock the homes
+	 of what changed since the last -- the entries written in that short
+	 gap, whose hashes the owner's at:put: asked under the same lock a
+	 moment before -- and then ask whether this process holds the lock
+	 still, and whether the table is as it was.  A halt there gives the
+	 lock back before its notifier opens, and a proceeded one goes on
+	 without it; it finds the lock not its own, puts nothing in place and
+	 looks again, so nothing written meanwhile is thrown away.  A
+	 question asked there, a wait and not a stop, holds the lock until it
+	 is answered (SIDE-104 says why).
 
 	 WeakIdentityKeyDictionary's needs none of this: its homes come from
 	 identityHash, which is the VM's and neither fails nor stops."
-	| old taken homes failed failure failedClass home |
-	failed := 0.
-	home := [:assoc :size |
-		[self homeOf: assoc key in: size]
+	| taken homes failure failedClass home ask looks done failed |
+	home := [:assoc :size | | slot |
+		slot := [self homeOf: assoc key in: size]
 			on: AnyFailure
 			do: [:e |
 				failure isNil ifTrue: [
 					failure := e.
 					failedClass := assoc key class].
-				failed := failed + 1.
+				0].
+		(slot class == SmallInteger and: [slot >= 0 and: [slot <= size]])
+			ifTrue: [slot]
+			ifFalse: [
+				failure isNil ifTrue: [
+					failure := slot class.
+					failedClass := assoc key class].
 				0]].
-	old := array.
-	taken := old copy.
-	homes := Array new: taken size.
-	1 to: taken size do: [:index | | each |
-		each := taken at: index.
-		(each notNil and: [each container == self]) ifTrue: [
-			homes at: index put: (home value: each value: taken size)]].
-	LibraryLocks holdingMourning: [ | table size fresh kept |
-		table := array.
+	"A home for every live entry of table that has none yet for the slot
+	 it stands in: taken holds what stood in each slot when its home was
+	 found, homes the home, for a table of taken's size."
+	taken := homes := #().
+	ask := [:table | | size |
 		size := table size.
-		table == old ifFalse: [
+		taken size = size ifFalse: [
 			taken := Array new: size.
 			homes := Array new: size].
 		1 to: size do: [:index | | each |
 			each := table at: index.
-			(each notNil and: [each container == self])
-				ifTrue: [
-					((taken at: index) == each and: [(homes at: index) notNil])
-						ifFalse: [homes at: index put: (home value: each value: size)]]
-				ifFalse: [homes at: index put: nil]].
-		fresh := Array new: size.
-		kept := 0.
-		"First the entries whose key's hash failed, each in the slot it
-		 held; then the rest, each from its home."
-		1 to: size do: [:index |
-			(homes at: index) = 0 ifTrue: [
-				fresh at: index put: (table at: index).
-				kept := kept + 1]].
-		1 to: size do: [:index | | from |
-			from := homes at: index.
-			(from notNil and: [from > 0]) ifTrue: [
-				fresh at: (self emptySlotFrom: from in: fresh) put: (table at: index).
-				kept := kept + 1]].
-		array := fresh.
-		tally := kept].
-	failure isNil ifFalse: [
+			(each notNil and: [each container == self and: [(taken at: index) ~~ each]]) ifTrue: [
+				homes at: index put: (home value: each value: size).
+				taken at: index put: each]]].
+	looks := 0.
+	[ask value: array.
+	 looks := looks + 1.
+	 done := LibraryLocks holdingMourning: [ | table known |
+		table := array.
+		known := taken size = table size and: [self homesOf: table stillIn: taken].
+		(known not and: [looks > 3 and: [taken size = table size]]) ifTrue: [
+			ask value: table.
+			known := LibraryLocks isHoldingMourning
+				and: [array == table
+				and: [self homesOf: table stillIn: taken]]].
+		known ifTrue: [failed := self rebuild: table from: homes].
+		known].
+	 done] whileFalse.
+	failed > 0 ifTrue: [
 		self reportOnStandardError:
-			'st2026: ', failure class name, ' in the hash of ', failed printString,
+			'st2026: ',
+			(failure isBehavior
+				ifTrue: ['a hash answering a ', failure name]
+				ifFalse: [failure class name]),
+			' in the hash of ', failed printString,
 			' key(s) of a WeakKeyDictionary, a ', failedClass name,
 			' first, as its dead entries were taken out: ',
-			(failure messageText ifNil: ['<no message>']),
+			(failure isBehavior
+				ifTrue: ['no slot of its table']
+				ifFalse: [failure messageText ifNil: ['<no message>']]),
 			'; each such entry is kept in the slot it held']
+]
+
+{ #category : '*Collections-Weak-Compat' }
+WeakKeyDictionary >> homesOf: table stillIn: taken [
+	"Whether every live entry of table stands in the slot taken has it
+	 in: whether finishMourning has found a home for each where it
+	 stands.  Under the lock, and nothing of the program's is run (Bugs10
+	 SIDE-105)."
+	1 to: table size do: [:index | | each |
+		each := table at: index.
+		(each notNil and: [each container == self and: [(taken at: index) ~~ each]])
+			ifTrue: [^false]].
+	^true
+]
+
+{ #category : '*Collections-Weak-Compat' }
+WeakKeyDictionary >> rebuild: table from: homes [
+	"Put in place a new table holding table's live entries, and answer
+	 how many of them had no home: first those, each in the slot it held,
+	 the entries whose key's hash failed (home 0); then the rest, each
+	 from the home homes has for its slot.  For finishMourning, under the
+	 lock; nothing of the program's is run, and nothing here can fail,
+	 every home being a slot of the table (Bugs10 SIDE-105)."
+	| size fresh kept failed |
+	size := table size.
+	fresh := Array new: size.
+	kept := 0.
+	failed := 0.
+	1 to: size do: [:index | | each |
+		each := table at: index.
+		(each notNil and: [each container == self and: [(homes at: index) = 0]]) ifTrue: [
+			fresh at: index put: each.
+			failed := failed + 1]].
+	1 to: size do: [:index | | each from |
+		each := table at: index.
+		(each notNil and: [each container == self]) ifTrue: [
+			from := homes at: index.
+			from > 0 ifTrue: [
+				fresh at: (self emptySlotFrom: from in: fresh) put: each.
+				kept := kept + 1]]].
+	array := fresh.
+	tally := kept + failed.
+	^failed
 ]
 
 { #category : '*Collections-Weak-Compat' }

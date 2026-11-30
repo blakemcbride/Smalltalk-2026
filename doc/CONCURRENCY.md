@@ -596,15 +596,30 @@ weak key's `hash` or `=` in an `at:put:`, say -- still holds that lock's
 other users, the new finalization process among them, until it is
 answered. A `#finalize` that waits for something else -- a `Delay`, a
 socket, a `Semaphore` -- holds the finalization process for as long as
-it waits; that is the finalizer's own to avoid, by forking the wait. And a weak dictionary's
-rebuild at the end of a drain asks its live keys for their `hash` before it
-takes the weak dictionaries' lock (Bugs10 SIDE-103): a halt there stops
-the process outside the lock, so a proceeded rebuild still puts its table
-in place under it and keeps what the owner wrote meanwhile, where it threw
-that away; and a key whose `hash` fails is kept in the slot it held, said
-on standard error, while the dead entries are taken out, where the first
-such key ended the rebuild and every dead entry stayed in the table,
-holding its key, for as long as the key's `hash` failed.
+it waits; that is the finalizer's own to avoid, by forking the wait.
+
+And a weak dictionary's rebuild at the end of a drain asks its live keys
+for their `hash` outside the weak dictionaries' lock (Bugs10 SIDE-103 and
+SIDE-105): a halt there stops the process outside the lock, so a proceeded
+rebuild still puts its table in place under it and keeps what the owner
+wrote meanwhile, where it threw that away; and a key whose `hash` fails is
+kept in the slot it held, said on standard error, while the dead entries
+are taken out, where the first such key ended the rebuild and every dead
+entry stayed in the table, holding its key, for as long as the key's
+`hash` failed. SIDE-103 asked again under the lock for a key the owner put
+or moved after the first asking, and a halt in that one stopped the
+process inside the lock as before, a key put while its notifier was open
+being lost when it was proceeded. The lock is taken only to look now: if
+every live entry stands where a home was found for it, the table is built
+and put in place with none of the program's code run; if not, the lock is
+let go, the new entries' homes are found outside it, and the rebuild looks
+again. An owner that writes without pause could change the table between
+every look and the next, so from the fourth look on the homes of the
+entries written since the last are found under the lock -- `hash` the
+owner's own `at:put:` asked under the same lock a moment before -- and
+the table is put in place only if the process still holds the lock and
+the table is as it was, so a halt there that is proceeded loses nothing
+either.
 
 Two things the audit left alone, on purpose. The GUI's globals — the
 `ParagraphEditor` clipboard, the lazily-built menus, `Cursor`, `Project` — are

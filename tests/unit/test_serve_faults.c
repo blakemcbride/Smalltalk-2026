@@ -4257,6 +4257,133 @@ bugs7c_sched(void)
         4, "==> 'confirm 1 true true true true 1 menu true true none 1'",
         "Bugs10 SIDE-104 a question asked by a finalizer does not hold"
         " the finalization process");
+
+    /*
+     *  Bugs10 SIDE-105: SIDE-103's rebuild asked for the hashes before
+     *  it took the lock, and asked again under it for an entry put in
+     *  place since: a key the owner put between the two, whose hash
+     *  halted there, stopped the finalization process inside the lock,
+     *  which its notifier gives back (SIDE-97), and a proceed finished
+     *  the rebuild without it -- a key put while the notifier was open,
+     *  in a slot the rebuild had passed, was lost.  The lock is taken
+     *  only to look now, and the hashes of what changed are asked for
+     *  outside it.  A desktop as for SIDE-97; a live key whose hash, the
+     *  first time the rebuild asks it, puts a second key, whose hash
+     *  halts the next time it is asked.  The notifier's count, the size
+     *  after the proceed, and the values of the key put meanwhile, the
+     *  first key and the second.  Before: `1 2 lost 1 7'.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side105.st",
+        "| i cls d k b z fin r notes |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "cls := Object subclass: #Bugs10Side105Key instanceVariableNames: "
+        "'how h other dict' classVariableNames: '' poolDictionaries: '' "
+        "category: 'Probe'.\n"
+        "cls compile: 'how: x how := x' classified: 'x'.\n"
+        "cls compile: 'h: x h := x' classified: 'x'.\n"
+        "cls compile: 'put: o in: d other := o. dict := d' classified: 'x'.\n"
+        "cls compile: 'hash how == #halt ifTrue: [how := #none. self halt]. "
+        "how == #put ifTrue: [how := #none. dict at: other put: 7. "
+        "other how: #halt]. ^h' classified: 'x'.\n"
+        "r := WriteStream on: String new.\n"
+        "[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " fin := Finalizer process.\n"
+        " d := WeakKeyDictionary new: 64.\n"
+        " k := (cls new h: 1) how: #none.\n"
+        " b := (cls new h: 40) how: #none.\n"
+        " d at: k put: 1.\n"
+        " d at: ((cls new h: 20) how: #none) put: 2.\n"
+        " k put: b in: d; how: #put.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " notes := ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController].\n"
+        " r print: notes size; space.\n"
+        " z := (cls new h: 0) how: #none.\n"
+        " d at: z put: 3.\n"
+        " notes do: [:c | ScheduledControllers unschedule: c].\n"
+        " [fin resume] on: Error do: [:e | nil].\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r print: d size; space; print: (d at: z ifAbsent: [#lost]); "
+        "space; print: (d at: k ifAbsent: [#lost]); space; "
+        "print: (d at: b ifAbsent: [#lost])]\n"
+        "\tensure: [(ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController])\n"
+        "\t\t\tdo: [:c | ScheduledControllers unschedule: c].\n"
+        "\t\tScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tcls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> '1 3 3 1 7'",
+        "Bugs10 SIDE-105 a key put between the rebuild's two looks does"
+        " not have its hash asked under the lock");
+
+    /*
+     *  And an owner that writes between every look and the next: from
+     *  the fourth look on, the rebuild asks under the lock for the homes
+     *  of what was written since the last, and then puts its table in
+     *  place only if it holds the lock still and the table is as it was
+     *  (Bugs10 SIDE-105).  Here each key's hash, the second time it is
+     *  asked, puts the next key, in a slot before its own, which the look
+     *  has passed, so that four looks find the table changed, and the
+     *  last key's halts, under the lock, at the fourth.  The notifier's
+     *  count and the size while it is open; the size after the proceed,
+     *  and the values of the key put meanwhile, of the first key and of
+     *  the four it chained.  Before, the rebuild asked the first chained
+     *  key's hash under the lock, and put its table in place without the
+     *  key that hash put there, in a slot the walk had passed, so the
+     *  chain went no further: `0 2 3 3 1 (8 lost lost lost )'.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side105-looks.st",
+        "| i cls d k bs z fin r notes hs |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "cls := Object subclass: #Bugs10Side105Key instanceVariableNames: "
+        "'how h calls next dict' classVariableNames: '' poolDictionaries: '' "
+        "category: 'Probe'.\n"
+        "cls compile: 'h: x how: y h := x. how := y. calls := 0' "
+        "classified: 'x'.\n"
+        "cls compile: 'next: o in: d next := o. dict := d' classified: 'x'.\n"
+        "cls compile: 'quiet how := #none' classified: 'x'.\n"
+        "cls compile: 'hash calls := calls + 1. calls = 2 ifTrue: "
+        "[how == #chain ifTrue: [dict at: next put: 8]. "
+        "how == #halt ifTrue: [self halt]]. ^h' classified: 'x'.\n"
+        "r := WriteStream on: String new.\n"
+        "hs := #(29 19 9 4 39 50).\n"
+        "[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " fin := Finalizer process.\n"
+        " d := WeakKeyDictionary new: 64.\n"
+        " bs := (hs copyFrom: 1 to: 3) collect: [:n | cls new h: n how: "
+        "#chain].\n"
+        " bs := bs copyWith: (cls new h: (hs at: 4) how: #halt).\n"
+        " k := cls new h: (hs at: 5) how: #chain.\n"
+        " k next: (bs at: 1) in: d.\n"
+        " 1 to: 3 do: [:j | (bs at: j) next: (bs at: j + 1) in: d].\n"
+        " d at: k put: 1.\n"
+        " d at: (cls new h: hs last how: #none) put: 2.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " notes := ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController].\n"
+        " r print: notes size; space; print: d size; space.\n"
+        " z := cls new h: 0 how: #none.\n"
+        " d at: z put: 3.\n"
+        " notes do: [:c | ScheduledControllers unschedule: c].\n"
+        " [fin resume] on: Error do: [:e | nil].\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " k quiet. bs do: [:b | b quiet].\n"
+        " r print: d size; space; print: (d at: z ifAbsent: [#lost]); "
+        "space; print: (d at: k ifAbsent: [#lost]); space;\n"
+        "\tprint: (bs collect: [:b | d at: b ifAbsent: [#lost]])]\n"
+        "\tensure: [(ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController])\n"
+        "\t\t\tdo: [:c | ScheduledControllers unschedule: c].\n"
+        "\t\tScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tcls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> '1 6 6 3 1 (8 8 8 8 )'",
+        "Bugs10 SIDE-105 a rebuild beside an owner that writes between"
+        " every look keeps what it wrote");
     unlink(wimg);
 
     /*

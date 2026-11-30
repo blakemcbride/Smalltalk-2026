@@ -457,3 +457,21 @@ LibraryLocks class >> holdingMourning: aBlock [
 		ifTrue: [aBlock value]
 		ifFalse: [Mourning critical: aBlock]
 ]
+
+{ #category : 'holding' }
+LibraryLocks class >> isHoldingMourning [
+	"Whether the active process holds the weak dictionaries' lock, or
+	 runs where holdingMourning: takes none: the bootstrap, a bare
+	 context.
+
+	 For WeakKeyDictionary>>finishMourning, which runs the program's code
+	 inside holdingMourning: only when its owner will not stop writing,
+	 and asks after it whether a halt in that code gave the lock back
+	 (releaseHeldBeforeWaiting) and a proceed went on without it, before
+	 it puts a table in place that a write made meanwhile would be lost
+	 from (Bugs10 SIDE-105).  Exact for the asker, as Monitor>>
+	 isHeldByActiveProcess says."
+	^Mourning isNil
+		or: [Processor activeProcess isNil
+		or: [Mourning isHeldByActiveProcess]]
+]

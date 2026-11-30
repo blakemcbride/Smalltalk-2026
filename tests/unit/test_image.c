@@ -1831,8 +1831,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  waitNoButton, Rectangle class>>fromUser: and originFromUser:grid: and
  *  BitEditor class>>locateMagnifiedView:scale:, which do the same, were
  *  restated already.
+ *
+ *  4102 -> 4103 with Bugs10 SIDE-105: LibraryLocks class>>
+ *  isHoldingMourning, new, which WeakKeyDictionary>>finishMourning asks
+ *  before it puts a table in place, after running the program's hash
+ *  under the lock, whether a halt there gave the lock back.
+ *  WeakKeyDictionary>>homesOf:stillIn: and rebuild:from:, new as well,
+ *  are the pharo-weak profile's and not counted here.
  */
-#define LIB_METHODS             4102
+#define LIB_METHODS             4103
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5601,8 +5608,11 @@ test_browsing(void)
      *  finalization process's work on as they begin to wait for the
      *  person, and the comments that tell of it, Finalizer's class
      *  comment's and handOverBeforeWaiting's among them.
+     *
+     *  3946463 -> 3947158 with Bugs10 SIDE-105: LibraryLocks class>>
+     *  isHoldingMourning and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3946463);
+    check_integer("(SourceFiles at: 1) contents size", 3947158);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
