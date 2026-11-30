@@ -414,7 +414,12 @@ scripted move marks an outstanding echo superseded and stores its place in
 one hold, so a warp and a move made at once by two threads leave the pointer
 where the later of the two put it (Bugs10 SIDE-76): with two holds each, a
 thread warping while another moved had the move undone by the warp's echo in
-some 800 of 20,000 trials (`test_desktop`). `fromUser` was that
+some 800 of 20,000 trials (`test_desktop`). A move that throws the last warp's
+echo away forgets it, and marks it superseded only while it is still to come,
+from a window system that echoes later than the warp; closing the window
+forgets it too (Bugs10 SIDE-79): left outstanding, the hand's next motion
+within a pixel of the warp's place was dropped as the echo, and a press there
+read at the scripted move's place. `fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended
 between its read of the pointer and its warp put the pointer back where it

@@ -47,6 +47,9 @@
 #include "st_sched.h"
 #include "st_port.h"
 #include "st_atomic.h"
+#ifdef ST_HAVE_SDL3
+#include <SDL3/SDL.h>       /*  motion from the window system (SIDE-79)  */
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -1321,8 +1324,10 @@ test_the_input_ring_takes_two_threads(void)
  *  in the position primitive 90 reads and in the last position queued.  A
  *  warp with nothing after it still lands where it was asked to.  Last of
  *  the desktop's tests, because the window it opens is closed again but
- *  SDL is not shut down.
+ *  SDL is not shut down.  Under SDL3 only, as every check that reads
+ *  the ring's positions is.
  */
+#ifdef ST_HAVE_SDL3
 static void
 last_queued_position(int *x, int *y)
 {
@@ -1338,6 +1343,64 @@ last_queued_position(int *x, int *y)
             *y = (int) (word & ST_EVENT_VALUE_MASK);
     }
 }
+
+/*
+ *  Motion and a press from the window system, as the hand makes them: an
+ *  event in SDL's queue for the pump to read, not a move from -inject.
+ *  They name no window, so SDL_ConvertEventToRenderCoordinates leaves
+ *  their place alone and it is the display's own, whatever scale the
+ *  dummy window was opened at (Bugs10 SIDE-79).
+ */
+static void
+post_motion(int x, int y)
+{
+    SDL_Event   e;
+
+    SDL_zero(e);
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.x = (float) x;
+    e.motion.y = (float) y;
+    (void) SDL_PushEvent(&e);
+}
+
+static void
+post_button(int x, int y, int down)
+{
+    SDL_Event   e;
+
+    SDL_zero(e);
+    e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.down = down ? true : false;
+    e.button.clicks = 1;
+    e.button.x = (float) x;
+    e.button.y = (float) y;
+    (void) SDL_PushEvent(&e);
+}
+
+/*  The place the ring says the pointer was at when the button went down.  */
+static void
+pressed_position(int *x, int *y)
+{
+    uint16_t    word;
+    int         at_x = -1, at_y = -1, pressed = 0;
+
+    *x = *y = -1;
+    while (GFX_next_event_word(&word)) {
+        unsigned    type = (unsigned) (word >> ST_EVENT_TYPE_SHIFT);
+
+        if (type == ST_EVENT_XLOCATION)
+            at_x = (int) (word & ST_EVENT_VALUE_MASK);
+        else if (type == ST_EVENT_YLOCATION)
+            at_y = (int) (word & ST_EVENT_VALUE_MASK);
+        else if (type == ST_EVENT_BISTATE_ON && !pressed) {
+            *x = at_x;
+            *y = at_y;
+            pressed = 1;
+        }
+    }
+}
+#endif
 
 /*
  *  Bugs10 SIDE-76: GFX_warp_pointer, primitive 91, stored the place and
@@ -1608,7 +1671,103 @@ test_a_scripted_move_outlasts_a_warp(void)
     CHECK_EQ_INT(x, -1);
     CHECK_EQ_INT(y, -1);
 
+    /*
+     *  Bugs10 SIDE-79: a scripted move that throws a warp's echo away
+     *  forgets the echo with it.  GFX_inject_mouse threw the echo out of
+     *  SDL's queue (drop_queued_motion, SIDE-68) and marked it superseded,
+     *  but left it outstanding, so the hand's next motion within a pixel of
+     *  the warp's place was taken for it and dropped, and a press there,
+     *  whose place goes through the same handler, was taken at the move's
+     *  place: before, the motion to 301,199 left the pointer at 100,120
+     *  with nothing queued, and the press at 300,201 was read at 100,120.
+     *  An echo that was not in the queue to be thrown away -- one a window
+     *  system sends later than the warp -- is still to come, and still
+     *  dropped when it comes: the test takes the echo out of the queue
+     *  itself before the move, as such a driver would not yet have put it
+     *  there, and sends it after.
+     */
+    GFX_inject_mouse(50, 50);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    GFX_warp_pointer(300, 200);
+    GFX_inject_mouse(100, 120);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    post_motion(301, 199);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 199);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 199);
+
+    GFX_warp_pointer(300, 200);
+    GFX_inject_mouse(100, 120);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    post_button(300, 201, 1);
+    post_button(300, 201, 0);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 300);
+    CHECK_EQ_INT(y, 201);
+    pressed_position(&x, &y);
+    CHECK_EQ_INT(x, 300);
+    CHECK_EQ_INT(y, 201);
+
+    GFX_warp_pointer(300, 200);
+    SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);     /*  not sent yet  */
+    GFX_inject_mouse(100, 120);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    post_motion(300, 200);                      /*  sent late  */
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 100);
+    CHECK_EQ_INT(y, 120);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, -1);
+    CHECK_EQ_INT(y, -1);
+    post_motion(301, 199);                      /*  and the hand after it  */
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 199);
+
     check_a_warp_and_a_move_at_once();
+
+    /*
+     *  Bugs10 SIDE-79: and closing the window forgets an echo still to
+     *  come, which SDL_Quit throws away with the rest of SDL's queue.  A
+     *  warp made just before the close left its echo outstanding, and the
+     *  first motion within a pixel of it in a window opened after was taken
+     *  for it: before, the motion to 301,201 was snapped to 300,200.
+     */
+    GFX_inject_mouse(50, 50);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    GFX_warp_pointer(300, 200);
+    GFX_close();
+    if (GFX_open("test_desktop", form.width, form.height, err, sizeof err)
+            != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL cannot open the dummy window again (%s)\n", err);
+        SCHED_set_input_semaphore(semaphore);
+        OM_decrease_ref(semaphore);
+        return;
+    }
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    post_motion(301, 201);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 201);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 201);
 
     GFX_close();
     SCHED_set_input_semaphore(semaphore);
