@@ -39,7 +39,7 @@ caret and trace2 is untouched.
 mouseSelect:to: is here for an unrelated reason: a text selection runs
 from where the red button went down to where it came up, which 1983 read
 from the pointer as it was when the image came to look (Bugs10 SIDE-52).
-Its own comment has the fault.
+Its own comment has the fault, and the pivot of a click (Bugs10 SIDE-62).
 "
 Extension { #name : 'Paragraph' }
 
@@ -94,10 +94,18 @@ Paragraph >> mouseSelect: previousStartBlock to: previousStopBlock [
 	 the pointer was dragged in with the button held -- and starts where
 	 the pointer is, as it did; and a release outside it leaves the end
 	 where the loop's scrolling left it.  An ordinary press and release,
-	 where the pointer is when the image looks, come out as before."
+	 where the pointer is when the image looks, come out as before.
 
-	| pivotBlock startBlock stopBlock showingCaret dy pt okToScroll scrollDelay word place |
-	place := Sensor buttonEdgePoint.
+	 A click -- a press and its release in one instant, which the text's
+	 editor acts on as on a press (Bugs10 SIDE-62; ParagraphEditor's
+	 comment) -- has come up before this begins, so the last edge is its
+	 release; the pivot is put where it went down, which the click keeps
+	 (InputSensor>>pendingClick), and the end where it came up, by the
+	 statement after the loop, which does not run."
+
+	| pivotBlock startBlock stopBlock showingCaret dy pt okToScroll scrollDelay word place click |
+	click := Sensor pendingClick.
+	place := click isNil ifTrue: [Sensor buttonEdgePoint] ifFalse: [click key].
 	(place notNil and: [clippingRectangle containsPoint: place])
 		ifFalse: [place := Sensor cursorPoint].
 	startBlock := stopBlock := pivotBlock := self characterBlockAtPoint: place.

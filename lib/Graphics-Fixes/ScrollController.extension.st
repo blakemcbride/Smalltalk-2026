@@ -47,6 +47,26 @@ controlPoint too, here and in ListController and ParagraphEditor, which
 restate it.  A press in the middle zone is a drag of the marker, which
 follows the pointer as it is (scrollAbsolute, above).
 
+A click in the bar scrolls as a press and a release there do (Bugs10
+SIDE-62; InputSensor's comment in this package).  The scroll loop and the
+three zones' actions asked whether a button was down, and a click -- a
+press of red and its release in one instant, which nothing sees held --
+holds none, so a quick click in a zone scrolled nothing: a probe that
+clicked so in the zone that scrolls toward the end of a text of sixty
+lines left it where it was, where a slow click scrolls it five lines.
+A click not yet taken is a button down for scroll, scrollDown, scrollUp
+and scrollAbsolute, at the place where it went down, which controlPoint
+and so scrollAmount answer; the press or the click a pass of the loop has
+scrolled for is marked taken once it has, so that the next pass does not
+scroll for it again -- a press let go inside scrollDown's wait is a click
+from then on, the same object.  The press or click is read once, after
+the button and before the place, and that one is what the pass acts on
+and marks: read again for the mark, a click that came between the reads
+was scrolled for and left pending, and the next pass scrolled for it a
+second time (a probe had a text scroll ten lines for one click).  And while a click is not yet taken, the place the loop's own
+question asks about is the click's, so a loop that did not take it would
+never end.
+
 The Scroll-Wheel package extends this class too; its methods are the
 wheel's and the controlActivity that asks about it, which this does not
 touch.
@@ -72,15 +92,19 @@ ScrollController >> scroll [
 
 	 1983's, but the zone is read from the place a press is decided by,
 	 after the button, and a pass that saw no button down only shows the
-	 zone's cursor (Bugs10 SIDE-56; the comment above)."
+	 zone's cursor (Bugs10 SIDE-56); a click in the bar is a button down
+	 there, and the press or the click a pass has scrolled for is marked
+	 taken (Bugs10 SIDE-62); the comment above has both."
 
-	| savedCursor regionPercent pressed place |
+	| savedCursor regionPercent pressed place press |
 	savedCursor := sensor currentCursor.
 	[self scrollBarContainsCursor]
 		whileTrue:
 			[Processor yield.
 			pressed := sensor anyButtonPressed.
-			place := sensor controlPoint.
+			press := sensor controlPress.
+			pressed := pressed or: [press notNil].
+			place := press isNil ifTrue: [sensor controlPoint] ifFalse: [press key].
 			(scrollBar containsPoint: place) ifTrue:
 				[regionPercent := 100 * (place x - scrollBar left) // scrollBar width.
 				pressed
@@ -89,7 +113,8 @@ ScrollController >> scroll [
 							ifTrue: [self scrollDown]
 							ifFalse: [regionPercent >= 60
 										ifTrue: [self scrollUp]
-										ifFalse: [self scrollAbsolute]]]
+										ifFalse: [self scrollAbsolute]].
+						sensor pressTaken: press]
 					ifFalse:
 						[self changeCursor: (regionPercent <= 40
 							ifTrue: [Cursor down]
@@ -120,7 +145,8 @@ ScrollController >> scrollAbsolute [
 	 1983's, with its marker move taken into a block so that it can be made
 	 once more after the loop, to the height of the release rather than of
 	 wherever the loop last read the pointer (Bugs10 SIDE-52; the comment
-	 above)."
+	 above), and a click in the bar taken as a button down, let go where
+	 it came up (Bugs10 SIDE-62)."
 
 	| oldMarker moveTo place |
 	self changeCursor: Cursor marker.
@@ -131,11 +157,47 @@ ScrollController >> scrollAbsolute [
 				scrollBar inside bottom - marker bottom) max: scrollBar inside top - marker top).
 		(oldMarker areasOutside: marker), (marker areasOutside: oldMarker) do:
 			[:region | Display fill: region rule: Form reverse mask: Form gray]].
-	self canScroll & sensor anyButtonPressed ifTrue:
+	self canScroll & (sensor anyButtonPressed or: [sensor pendingClick notNil]) ifTrue:
 		[[sensor anyButtonPressed] whileTrue: [moveTo value: sensor cursorPoint y].
 		place := sensor buttonEdgePoint.
 		place isNil ifFalse: [moveTo value: place y].
 		self scrollView.
 		scrollBar display.
 		self moveMarker]
+]
+
+{ #category : '*Graphics-Fixes' }
+ScrollController >> scrollDown [
+	"Show the cursor of the zone that scrolls toward the beginning and,
+	 for a button down or a click, scroll that way by scrollAmount; then
+	 wait for the button to come up.
+
+	 1983's, with a click taken as a button down (Bugs10 SIDE-62; the
+	 comment above)."
+
+	self changeCursor: Cursor down.
+	(sensor anyButtonPressed or: [sensor pendingClick notNil])
+		ifTrue: [self canScroll
+					ifTrue:
+						[self scrollViewDown.
+						self moveMarker]].
+	sensor waitNoButton
+]
+
+{ #category : '*Graphics-Fixes' }
+ScrollController >> scrollUp [
+	"Show the cursor of the zone that scrolls toward the end and, for a
+	 button down or a click, scroll that way by scrollAmount; then wait for
+	 the button to come up.
+
+	 1983's, with a click taken as a button down (Bugs10 SIDE-62; the
+	 comment above)."
+
+	self changeCursor: Cursor up.
+	(sensor anyButtonPressed or: [sensor pendingClick notNil])
+		ifTrue: [self canScroll
+					ifTrue:
+						[self scrollViewUp.
+						self moveMarker]].
+	sensor waitNoButton
 ]

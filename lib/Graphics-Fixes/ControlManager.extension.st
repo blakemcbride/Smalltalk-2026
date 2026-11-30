@@ -14,6 +14,13 @@ that finds nobody wanting a press marks it taken, as a controller does
 once it has had a pass with one, and goes on asking about the pointer as
 it is, as 1983's did.  The Concurrency package extends this class too,
 with the interrupt key; this does not touch it.
+
+A click no controller has taken is asked about and marked the same way
+(Bugs10 SIDE-62; InputSensor's comment in this package): the window where
+it went down is given control for it, and one on the bare desktop is
+dropped rather than kept for a window opened over the place later, which
+took it then -- a bit editor opened there after the click, with the
+pointer moved into it, painted the cell under the old click.
 "
 Extension { #name : 'ControlManager' }
 
@@ -24,13 +31,13 @@ ControlManager >> searchForActiveController [
 	 requested.
 
 	 1983's, with a press that no controller wants marked taken (Bugs10
-	 SIDE-55; the comment above)."
+	 SIDE-55), and a click (Bugs10 SIDE-62); the comment above has both."
 
 	| aController press |
 	activeController := nil.
 	activeControllerProcess := Processor activeProcess.
 	[Processor yield.
-	 press := Sensor pendingPress.
+	 press := Sensor controlPress.
 	 aController := scheduledControllers
 		detect: [:each | each isControlWanted and: [each ~~ screenController]]
 		ifNone: [screenController isControlWanted

@@ -16,6 +16,25 @@ so that a press that comes between the two is asked about by its own
 place; MouseMenuController>>controlActivity has always asked both.  The
 next pass's isControlActive sends a press made elsewhere where it belongs.
 
+processMouseButtons acts on a click in the text as on a press and a
+release of red there (Bugs10 SIDE-62; InputSensor's comment in this
+package).  1983's acts only on a button it sees held, and a click -- a
+press of red and its release in one instant, which nothing sees held --
+placed no caret and selected no word: a probe that clicked so twice on a
+word of a text, with time between, had nothing selected, where two slow
+clicks select the word.  processRedButton is sent for the click, as for a
+press, and Paragraph>>mouseSelect:to: pivots where the click went down
+and ends where it came up; the click is marked taken once that has run,
+so that the next pass does not take it again.  And a red press is marked
+taken once processRedButton has run for it, which lets it go: a press
+that comes up untaken is a click, and the click check that follows would
+otherwise take the press just selected with for a second click on the
+same place, which selects the word -- every slow click a double click.
+A press that anything saw held is not a click when it comes up
+(EdgeInputState>>mouseButtons), which closes that too; the mark stays for
+a press whose sighting is noted too late, on another worker, as its
+release is taken.
+
 How far a press in the top or the bottom zone of the scroll bar scrolls is
 read from the place of the press, not the pointer as it is (Bugs10
 SIDE-56; ScrollController's comment in this package), and this class has
@@ -40,12 +59,20 @@ ParagraphEditor >> processMouseButtons [
 	 each possible button, determine what actions to take.
 
 	 1983's, with each button taken only when the press is in the view
-	 (Bugs10 SIDE-55; the comment above)."
+	 (Bugs10 SIDE-55), and a click in the view taken as red (Bugs10
+	 SIDE-62); the comment above has both."
 
-	(sensor redButtonPressed and: [self viewHasCursor])
-		ifTrue: [self processRedButton].
+	| press click |
+	(sensor redButtonPressed and: [self viewHasCursor]) ifTrue: [
+		press := sensor controlPress.
+		self processRedButton.
+		sensor pressTaken: press].
 	(sensor yellowButtonPressed and: [self viewHasCursor])
 		ifTrue: [self processYellowButton].
 	(sensor blueButtonPressed and: [self viewHasCursor])
-		ifTrue: [self processBlueButton]
+		ifTrue: [self processBlueButton].
+	click := sensor pendingClick.
+	(click notNil and: [view containsPoint: click key]) ifTrue: [
+		self processRedButton.
+		sensor pressTaken: click]
 ]

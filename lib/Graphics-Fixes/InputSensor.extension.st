@@ -117,6 +117,37 @@ controller had taken it, which is to say before any saw it held (Bugs10
 SIDE-61): a press and its release in one instant.  A bit editor paints
 the cell where such a click went down; EdgeInputState's class comment
 says how long one is kept.
+
+And a click is a press for the questions too, until a controller has
+taken it (Bugs10 SIDE-62).  SIDE-61 made the bit editor alone read it,
+and every other controller passed it by, as 1983's do: a quick click --
+a hand that clicks before the image has looked, or a script that posts
+the press and the release at once -- placed no caret in a text, selected
+no item in a list, fired no switch, scrolled no scroll bar, and gave no
+window control, for the window in control keeps it while no button is
+held.  A probe that clicked so on a word of an inactive text, on an item
+of a list and on a switch, each in another window, and in a text's scroll
+bar, had none of them act and the first window keep control throughout.
+And a click no controller took was kept until the next press, so a
+controller that came to control later without a press, with the click
+in its view, took it then: a click on the bare desktop, with a bit editor
+opened over the place afterwards and the pointer moved into it, painted
+the cell under the old click.  controlPress answers the press pending
+while its button is held, as before, and otherwise the click pending, and
+controlPoint answers its place; Controller>>controlLoop notes controlPress
+as a pass begins and marks it taken once the pass has run, and
+ControlManager>>searchForActiveController marks it taken when no
+controller wants it, so that a click is asked about where it was made by
+the controllers that would have been asked about a press held there, is
+taken by the one it belongs to, and is dropped by the dispatch if it
+belongs to none.  The controllers that act on a press act on a click as
+on a press and a release at once (Controller's comment in this package
+says which); one that keeps control with no button held,
+StandardSystemController, gives it up for a click outside its view as for
+a press.  And a press that anything saw held -- a controller, a modal
+wait such as waitButton, a do-it that asks buttons -- is not a click when
+it comes up, so that nothing but a click is acted on afterwards as one
+(EdgeInputState>>mouseButtons and its class comment).
 "
 Extension { #name : 'InputSensor' }
 
@@ -151,15 +182,32 @@ InputSensor >> buttonEdgePoint [
 InputSensor >> controlPoint [
 	"Answer the place the controllers ask about when they decide which of
 	 them a press belongs to: where the button went down while that press
-	 is held and no controller has taken it, the cursor as it is otherwise
-	 (Bugs10 SIDE-55; the comment above).  The place is the cursor point
-	 of the cursor that was shown when the button went down."
+	 is held and no controller has taken it (Bugs10 SIDE-55), or where a
+	 click went down while no controller has taken it and no button is
+	 held (Bugs10 SIDE-62), the cursor as it is otherwise; the comment
+	 above has both.  The place is the cursor point of the cursor that was
+	 shown when the button went down."
+
+	| current |
+	current := self controlPress.
+	^current isNil
+		ifTrue: [self cursorPoint]
+		ifFalse: [current key]
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> controlPress [
+	"Answer the press whose place controlPoint answers, or nil: the press
+	 now held that no controller has taken yet, or, while none is, the
+	 click the red button last made that no controller has taken (Bugs10
+	 SIDE-62; the comment above).  An object to hand back to pressTaken:
+	 once a controller has had a pass with it, and nothing else.  A press
+	 puts the click before it away, so the two are never pending at once."
 
 	| current |
 	current := CurrentInputState pendingPress.
-	^(current notNil and: [self anyButtonPressed])
-		ifTrue: [current key]
-		ifFalse: [self cursorPoint]
+	(current notNil and: [self anyButtonPressed]) ifTrue: [^current].
+	^CurrentInputState pendingClick
 ]
 
 { #category : '*Graphics-Fixes' }

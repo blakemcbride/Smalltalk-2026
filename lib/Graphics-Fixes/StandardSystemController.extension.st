@@ -22,20 +22,33 @@ pending was made, not where the pointer has gone (Bugs10 SIDE-55;
 Controller's comment in this package has the fault and the fix).
 isControlActive is the only question of this class that reads the
 pointer; isControlWanted is Controller's, which asks viewHasCursor.
+
+And a window gives up control for a click outside its view as for a
+press there (Bugs10 SIDE-62; InputSensor's comment in this package).
+1983's keeps control for as long as no button is held, whatever happens
+elsewhere, and a click -- a press of red and its release in one instant,
+which nothing sees held -- holds none, so a quick click on another window
+gave that window nothing: a probe that clicked so on a word of window B's
+text with window A in control left A on top and B's text untouched.  A
+click not yet taken counts as a button held here, at its place, so the
+dispatch gives the window where it went down control, and that window
+hands it to its pane (MouseMenuController>>controlActivity).
 "
 Extension { #name : 'StandardSystemController' }
 
 { #category : '*Graphics-Fixes' }
 StandardSystemController >> isControlActive [
 	"Answer whether the receiver keeps control: while it is active and no
-	 button is down outside its view.
+	 button is down, and no click is waiting, outside its view.
 
 	 1983's, but a button that is down is placed by controlPoint, where it
 	 went down while no controller has taken the press, rather than by the
-	 pointer as it is (Bugs10 SIDE-55; Controller's comment)."
+	 pointer as it is (Bugs10 SIDE-55; Controller's comment), and a click
+	 no controller has taken counts as a button down at its place (Bugs10
+	 SIDE-62; the comment above)."
 
 	^status == #active
-		and: [sensor anyButtonPressed
+		and: [(sensor anyButtonPressed or: [sensor pendingClick notNil])
 				ifTrue: [view containsPoint: sensor controlPoint]
 				ifFalse: [true]]
 ]

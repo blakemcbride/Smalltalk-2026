@@ -121,10 +121,33 @@ release leaves the press, as it was, in click, and the next press of any
 button puts nil there, so a click is never older than the last press.
 InputSensor>>pendingClick answers it while no controller has taken it,
 and a controller that acts on it marks it taken with pressTaken:, as it
-would a press.  Only BitEditor>>controlActivity asks, so a click goes on
-meaning nothing everywhere else, as in 1983; and a press a controller has
-taken before it comes up -- the bit editor marks its own as it paints the
-first cell -- leaves no click.
+would a press; and a press a controller has taken before it comes up --
+the bit editor marks its own as it paints the first cell -- leaves no
+click.  The click is the press itself, the same Association, so marking
+either marks both.  The controllers ask about a click where it went down,
+as about a press, and those that act on a red press act on it as on a
+press and a release at once (Bugs10 SIDE-62; InputSensor's comment has
+the fault and Controller's says which); one that no controller acts on is
+taken by the pass that knew of it or dropped by the dispatch, and is not
+kept for a controller that comes to control later.
+
+And a press that anything has seen held is not a click when it comes up
+(Bugs10 SIDE-62).  Every question about the buttons comes to
+mouseButtons, which notes the press pending, in seen, whenever it answers
+with red down.  A click is what nothing saw held, and those are what the
+controllers act on; but a press that comes up untaken was also every
+press that something other than a controller waited for and let go --
+Sensor waitButton in a do-it, StandardSystemController>>move's wait for
+the press that puts a window down, a test that asks Sensor buttons with
+no desktop running -- and kept as a click it was acted on afterwards, at
+the place it went down, by whatever came to control: test_image's check
+that a window under the pointer wants control answered false, the click
+of the check before it, which had asked Sensor buttons about the press,
+pinning the place every controller asks about.  seen is written by
+whichever process asks and read here, by the input process; one that
+asks just as the release is taken may note the press too late, and the
+press is kept as a click a controller that saw it held has acted on --
+which is why those that act on a red press still mark it taken.
 
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
@@ -132,7 +155,7 @@ InputState, and it is what the bootstrap and every image after it run.
 Class {
 	#name : 'EdgeInputState',
 	#superclass : 'InputState',
-	#instVars : [ 'edgePoint', 'press', 'click' ],
+	#instVars : [ 'edgePoint', 'press', 'click', 'seen' ],
 	#category : 'System-Support'
 }
 
@@ -170,12 +193,28 @@ EdgeInputState >> keyAt: index put: value [
 					"The red button -- the third code, bit 4 -- coming up
 					 on a press no controller has taken, with neither of
 					 the others held, leaves that press as a click (Bugs10
-					 SIDE-61; see the class comment)."
+					 SIDE-61), unless something saw it held (Bugs10
+					 SIDE-62); see the class comment."
 					(index = (BitMin + 2) and: [press notNil
-						and: [press value not and: [(bitState bitAnd: 3) = 0]]])
+						and: [press value not and: [press ~~ seen
+						and: [(bitState bitAnd: 3) = 0]]]])
 							ifTrue: [click := press].
 					press := nil]]].
 	^super keyAt: index put: value
+]
+
+{ #category : 'mouse' }
+EdgeInputState >> mouseButtons [
+	"Answer the status of the mouse buttons, an Integer between 0 and 7,
+	 as InputState does, noting the press pending as seen held when the
+	 red button is down, so that it is not a click when it comes up
+	 (Bugs10 SIDE-62; see the class comment)."
+
+	| buttons current |
+	buttons := bitState bitAnd: 7.
+	current := press.
+	((buttons bitAnd: 4) ~= 0 and: [current notNil]) ifTrue: [seen := current].
+	^buttons
 ]
 
 { #category : 'mouse' }

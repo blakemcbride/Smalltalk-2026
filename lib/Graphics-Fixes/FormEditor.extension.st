@@ -22,6 +22,20 @@ sends one made elsewhere where it belongs.  dragForm, which moves the
 brush with the pointer while no button is down, is sent as before when
 the place is in the view, and it ends at once for a press that comes
 after that question, leaving the press to the next pass.
+
+isControlActive and dragForm take a click not yet taken -- a press of red
+and its release in one instant, which nothing sees held -- as a button
+down (Bugs10 SIDE-62; InputSensor's comment in this package).  The place
+the questions ask about is the click's until a controller has taken it,
+and dragForm moves the brush until a button goes down or that place
+leaves the view, so a click in the view while it ran pinned the place in
+the view and the drag never ended, however far the pointer went, until
+the next press or key; it ends for a click as for a press now, and the
+pass that follows takes the click.  And 1983's isControlActive keeps
+control for as long as no button is down, wherever the pointer is, so a
+click on another window was taken by the editor's pass and the window
+clicked never had control; a click counts as a button down there, so
+the editor gives control up for one outside its view and its tool menu.
 "
 Extension { #name : 'FormEditor' }
 
@@ -43,4 +57,46 @@ FormEditor >> controlActivity [
 	(sensor blueButtonPressed and: [self viewHasCursor])
 		ifTrue: [^self blueButtonActivity].
 	self viewHasCursor ifTrue: [self dragForm]
+]
+
+{ #category : '*Graphics-Fixes' }
+FormEditor >> dragForm [
+	"Move the brush with the pointer, or for the block tool only follow
+	 it, until a button goes down, a key is typed or the place a press is
+	 decided by leaves the view; answer the cursor point it was left at.
+
+	 1983's, with a click taken as a button down (Bugs10 SIDE-62; the
+	 comment above)."
+
+	tool = #block
+		ifTrue:
+			[Cursor origin showWhile:
+			[[sensor anyButtonPressed
+				or: [sensor pendingClick notNil
+				or: [sensor keyboardPressed
+				or: [self viewHasCursor not]]]]
+				whileFalse: []].
+			^ self cursorPoint]
+		ifFalse:
+			[^Cursor blank showWhile:
+			[self trackFormUntil:
+				[sensor anyButtonPressed
+					or: [sensor pendingClick notNil
+					or: [sensor keyboardPressed
+					or: [self viewHasCursor not]]]]]]
+]
+
+{ #category : '*Graphics-Fixes' }
+FormEditor >> isControlActive [
+	"Answer whether the receiver keeps control: while its tool menu wants
+	 control, while no button is down and no click is waiting, or while
+	 the place a press is decided by is in the view and the blue button
+	 is not down.
+
+	 1983's, with a click taken as a button down (Bugs10 SIDE-62; the
+	 comment above)."
+
+	^(toolMenu notNil "Galley compatibility" and: [toolMenu isControlWanted])
+		or: [(sensor noButtonPressed and: [sensor pendingClick isNil])
+			or: [sensor blueButtonPressed not and: [self viewHasCursor]]]
 ]

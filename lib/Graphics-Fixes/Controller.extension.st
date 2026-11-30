@@ -45,6 +45,28 @@ controlActivity always has, and so does BitEditor>>controlActivity, which
 painted for any red button held (Bugs10 SIDE-59); FormEditor>>
 controlActivity, which asked viewHasCursor before it read the buttons,
 reads them first (Bugs10 SIDE-60).
+
+A click -- a press of red and its release in one instant, which no
+controller sees held -- is asked about as a press is, at its own place,
+until a controller has had a pass with it (Bugs10 SIDE-62; InputSensor's
+comment has the fault).  The controllers that act on a red press act on
+a click as on a press and a release at that place, each marking it taken
+as it acts so that no later pass acts on it again: a text places the
+caret or selects (ParagraphEditor>>processMouseButtons, with Paragraph>>
+mouseSelect:to: pivoting where the click went down), a list selects
+(MouseMenuController>>controlActivity sends redButtonActivity, which is
+also how a window hands a click down to its panes), a switch fires
+(SwitchController>>isControlWanted and controlTerminate), a scroll bar
+scrolls (ScrollController>>scroll, scrollDown, scrollUp and
+scrollAbsolute), and a bit editor paints (BitEditor>>controlActivity,
+Bugs10 SIDE-61).  StandardSystemController>>isControlActive gives control
+up for a click outside the window as for a press there, so that the
+dispatch gives the window clicked control, and so does FormEditor's, the
+other that keeps control while no button is held; FormEditor>>dragForm
+ends for a click as for a press.  A click on a place that no controller
+acts on is taken by the pass that knew of it, here, or dropped by
+ControlManager>>searchForActiveController if no window wants it, and is
+never kept for a controller that comes to control later.
 "
 Extension { #name : 'Controller' }
 
@@ -59,13 +81,16 @@ Controller >> controlLoop [
 	 pass asked isControlActive, or while it yielded, was not asked about
 	 by that question, and is left for the next pass to ask; one that came
 	 while the activity ran is marked by the pass after, which asks about
-	 it from the beginning."
+	 it from the beginning.  What is noted is controlPress, so a click no
+	 controller has taken is noted, asked about and marked the same way
+	 (Bugs10 SIDE-62): the pass that knew of it from the beginning is the
+	 last it is kept for."
 
 	| press current |
-	[press := sensor pendingPress.
+	[press := sensor controlPress.
 	 self isControlActive] whileTrue: [
 		Processor yield.
-		current := sensor pendingPress.
+		current := sensor controlPress.
 		(current isNil or: [current == press]) ifTrue: [
 			self controlActivity.
 			sensor pressTaken: press]]

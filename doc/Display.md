@@ -460,8 +460,30 @@ follows the pointer (Bugs10 SIDE-61); it painted only where the pointer was
 when it looked, so a press with a move after it in one instant never painted
 the cell pressed. A press of red and its release in one instant, which no
 controller sees held, is kept as a click (`InputSensor>>pendingClick`,
-`EdgeInputState`) until the next press, and a bit editor paints the cell of a
-click in its view; every other controller passes a click by, as 1983's do.
+`EdgeInputState`) until a controller has taken it or the next press, and it
+is a press for the questions above until then (`InputSensor>>controlPress`,
+Bugs10 SIDE-62): `controlPoint` answers its place, `Controller>>controlLoop`
+marks it taken once a pass that knew of it has run, and
+`ControlManager>>searchForActiveController` drops it when no window wants it.
+The controllers that act on a red press act on a click as on a press and a
+release there: a window that is not where it went down gives control up
+(`StandardSystemController>>isControlActive`, and `FormEditor>>
+isControlActive`), the window where it did hands it to its pane
+(`MouseMenuController>>controlActivity`, which also sends a list's
+`redButtonActivity`), a text places the caret or selects
+(`ParagraphEditor>>processMouseButtons`, pivoting where it went down), a
+switch fires (`SwitchController>>isControlWanted` and `controlTerminate`), a
+scroll bar scrolls (`ScrollController>>scroll`, `scrollDown`, `scrollUp`,
+`scrollAbsolute`), and a bit editor paints. A press that anything sees held --
+a controller, a modal wait such as `Sensor waitButton`, a do-it asking `Sensor
+buttons` -- is not a click when it comes up (`EdgeInputState>>mouseButtons`),
+and each controller marks the press or the click it acts on as it does, so
+neither is acted on a second time. These used to pass
+a click by, as 1983's do, and a click no controller took stayed until the next
+press, so a controller that came to control later with the click in its view
+took it then: a bit editor opened over the place of a click on the bare
+desktop painted it. A click on a place that nothing acts on is taken by the
+pass that knew of it, and `FormEditor>>dragForm` ends for one as for a press.
 A press in a scroll bar is read the same way (Bugs10 SIDE-56):
 `ScrollController>>scroll` reads whether a button is down and then the zone
 from `controlPoint`, and the `scrollAmount` of `ScrollController`,

@@ -31,8 +31,8 @@ InputState >> pendingPress [
 InputState >> pendingClick [
 	"Answer the click the red button made that no controller has taken,
 	 or nil if none is known, which for a plain InputState none ever is,
-	 so that a click means nothing, as in 1983 (Bugs10 SIDE-61;
-	 EdgeInputState's class comment)."
+	 so that a click means nothing, as in 1983 (Bugs10 SIDE-61 and
+	 SIDE-62; EdgeInputState's class comment)."
 
 	^nil
 ]

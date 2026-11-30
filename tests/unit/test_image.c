@@ -1705,8 +1705,17 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  paintAt:, the body of the painting loop taken out so that the place of
  *  a press and of a click can be painted.  EdgeInputState>>keyAt:put: and
  *  BitEditor>>controlActivity were restated already and move nothing.
+ *
+ *  4029 -> 4038 with Bugs10 SIDE-62: InputSensor>>controlPress new, the
+ *  press or the click the controllers ask about, EdgeInputState>>
+ *  mouseButtons, which notes a press seen held so that it is not kept as
+ *  a click, and seven 1983 methods restated so that a click is a press to
+ *  them -- MouseMenuController>>controlActivity, SwitchController>>
+ *  isControlWanted and controlTerminate, ScrollController>>scrollDown and
+ *  scrollUp, and FormEditor>>isControlActive and dragForm.  The others it
+ *  changes were restated already and move nothing.
  */
-#define LIB_METHODS             4029
+#define LIB_METHODS             4038
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5343,8 +5352,15 @@ test_browsing(void)
      *  red press that came up untaken as a click, the three pendingClicks,
      *  and BitEditor>>controlActivity painting the press's place first and
      *  a click in its view, with paintAt:, and their comments.
+     *
+     *  3871731 -> 3880731 with Bugs10 SIDE-62: a click asked about as a
+     *  press until a controller has taken it -- InputSensor>>controlPress,
+     *  controlLoop and searchForActiveController noting it -- a press seen
+     *  held never kept as one (EdgeInputState>>mouseButtons), and the
+     *  controllers of windows, texts, lists, switches, scroll bars, bit
+     *  editors and form editors taking it as a press, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3871731);
+    check_integer("(SourceFiles at: 1) contents size", 3880731);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31442,6 +31458,232 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-61 (Bugs10): a bit editor should paint the"
                        " cell a press went down on and a click made in one"
                        " instant (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-62: a press and a release of red in one instant -- a click,
+     *  which no controller sees held -- was passed by everywhere but in a
+     *  bit editor, and a click nothing took was kept for whatever came to
+     *  control later.  A desktop made by the start-up: texts A and B side
+     *  by side, a list L of six items, a switch S, a text C of sixty
+     *  lines, and a window F holding a form editor with no tool menu;
+     *  and a process beside the desktop's that writes, at each of the
+     *  script's sentinels (the pointer near 200@5 to 1000@5), which
+     *  window has control and what the step changed.  With A's text in
+     *  control: two clicks, with time between, on `two' in B's text; a
+     *  click on L's third item; a click on S; a press and release with
+     *  time between in C's text, to show its scroll bar, and a click in
+     *  the zone of the bar that scrolls toward the end; a press and
+     *  release with time between on the bare desktop, so that no window
+     *  has control, and a click on the desktop at 745@545, over which the
+     *  process then opens a bit editor at 700@500, and the pointer goes
+     *  back there; a press on `three' in B's text with a move to `four'
+     *  and the release in one instant; a press and release with time
+     *  between on the desktop, the pointer into F, whose editor then
+     *  drags its brush, a click in F's view and the pointer out of it to
+     *  a sentinel; and a click in B's text.  The script with the clicks
+     *  of the first four steps and the drag in B made slow, press and
+     *  release with time between, answers those steps as this answers
+     *  them, on the tree before and now.  Before: `T 'A' '' L 'A' (nil ) S 'A'
+     *  false C 'C' 0 O 'none'  E 'Bit Editor' (5@5 ) D 'Bit Editor' ''
+     *  F 'F'  G 'F'' -- no click did anything, A kept control throughout,
+     *  the bit editor painted the cell under the old click on the
+     *  desktop, and the form editor kept control from B; and with the
+     *  click taken as a press but FormEditor>>dragForm as it was, the
+     *  click in F's view held the place the drag asks about in the view
+     *  and the drag never ended, the desktop's process never yielding, so
+     *  that nothing was written at all.  A click is asked about where it
+     *  went down until a controller has taken it now, the controllers that
+     *  act on a red press act on it, and the dispatch drops one no window
+     *  wants.  A press that anything saw held is not a click when it comes
+     *  up -- test_input's check that a window under the pointer wants
+     *  control otherwise answered false, the click left by the check
+     *  before it, which asks Sensor buttons about a press, pinning the
+     *  place controllers ask about -- and a bit editor acts on a click
+     *  itself rather than through MouseMenuController's activity, which
+     *  took a click that came while the editor's ran and painted nothing:
+     *  SIDE-61's check, above, lost its click so in a full run.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[8192];
+        int         failed;
+        int         i;
+        FILE       *f;
+        static const char *files[6][2] = {
+            { "m.st",
+              "| cls |\n"
+              "cls := Object subclass: #S62Model instanceVariableNames: 'log"
+              " sel' classVariableNames: '' poolDictionaries: '' category:"
+              " 'S62'.\n"
+              "cls compile: 'log ^log isNil ifTrue: [log := OrderedCollection"
+              " new] ifFalse: [log]' classified: 'x'.\n"
+              "cls compile: 'items ^#(''alpha'' ''beta'' ''gamma'' ''delta''"
+              " ''epsilon'' ''zeta'')' classified: 'x'.\n"
+              "cls compile: 'item ^sel' classified: 'x'.\n"
+              "cls compile: 'item: x sel := x. self log add: x' classified:"
+              " 'x'.\n"
+              "Smalltalk at: #S62M put: cls new.\n"
+              "^nil\n" },
+            { "w.st",
+              "| pane ta va tb vb m tl la ts sw sv tc vc text |\n"
+              "m := Smalltalk at: #S62M.\n"
+              "pane := [:s | StringHolderView container: (StringHolder new"
+              " contents: s; yourself)].\n"
+              "ta := StandardSystemView new. ta label: 'A'. ta borderWidth: 1.\n"
+              "va := pane value: 'alpha beta gamma delta epsilon zeta eta"
+              " theta'.\n"
+              "ta model: va model. ta addSubView: va.\n"
+              "ta window: (0@0 extent: 400@140) viewport: (40@40 extent:"
+              " 400@140).\n"
+              "tb := StandardSystemView new. tb label: 'B'. tb borderWidth: 1.\n"
+              "vb := pane value: 'one two three four five six seven eight"
+              " nine'.\n"
+              "tb model: vb model. tb addSubView: vb.\n"
+              "tb window: (0@0 extent: 400@140) viewport: (560@40 extent:"
+              " 400@140).\n"
+              "tl := StandardSystemView new. tl label: 'L'. tl borderWidth: 1."
+              " tl model: m.\n"
+              "la := SelectionInListView on: m printItems: false oneItem: false"
+              " aspect: #item change: #item: list: #items menu: nil"
+              " initialSelection: #item.\n"
+              "tl addSubView: la.\n"
+              "tl window: (0@0 extent: 300@180) viewport: (40@230 extent:"
+              " 300@180).\n"
+              "sw := Switch newOff.\n"
+              "ts := StandardSystemView new. ts label: 'S'. ts borderWidth: 1."
+              " ts model: sw.\n"
+              "sv := SwitchView new model: sw. sv label: 'flip'"
+              " asDisplayText.\n"
+              "ts addSubView: sv.\n"
+              "ts window: (0@0 extent: 120@60) viewport: (400@230 extent:"
+              " 120@60).\n"
+              "text := WriteStream on: String new.\n"
+              "1 to: 60 do: [:i | text nextPutAll: 'line ', i printString;"
+              " cr].\n"
+              "tc := StandardSystemView new. tc label: 'C'. tc borderWidth: 1.\n"
+              "vc := pane value: text contents.\n"
+              "tc model: vc model. tc addSubView: vc.\n"
+              "tc window: (0@0 extent: 400@240) viewport: (120@450 extent:"
+              " 400@240).\n"
+              "Smalltalk at: #S62V put: {va. vb. la. m. sv. sw. vc}.\n"
+              "ScheduledControllers schedulePassive: tc controller;"
+              " schedulePassive: ts controller; schedulePassive: tl"
+              " controller; schedulePassive: tb controller; schedulePassive:"
+              " ta controller.\n"
+              "^nil\n" },
+            { "f.st",
+              "| fv tf |\n"
+              "fv := FormHolderView new model: (Form extent: 200@120).\n"
+              "fv controller: FormEditor new.\n"
+              "tf := StandardSystemView new. tf model: fv model. tf"
+              " addSubView: fv. tf label: 'F'. tf borderWidth: 1.\n"
+              "tf window: (0@0 extent: 200@120) viewport: (600@250 extent:"
+              " 200@120).\n"
+              "ScheduledControllers schedulePassive: tf controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| v r top at para offset sel |\n"
+              "v := Smalltalk at: #S62V.\n"
+              "para := (v at: 7) controller instVarAt: ((v at: 7) controller"
+              " class allInstVarNames indexOf: 'paragraph').\n"
+              "offset := [para clippingRectangle top - para"
+              " compositionRectangle top].\n"
+              "top := [ScheduledControllers activeController isNil ifTrue:"
+              " ['none'] ifFalse: [ScheduledControllers activeController view"
+              " label]].\n"
+              "sel := [(v at: 2) controller selection asString].\n"
+              "r := WriteStream on: String new.\n"
+              "at := [:k :s | [(Sensor mousePoint - ((k * 100) @ 5)) abs <"
+              " (10@10)] whileFalse: [Processor yield].\n"
+              " r nextPutAll: s; print: top value; space].\n"
+              "Smalltalk at: #S62R put: {r. at. sel}.\n"
+              "at value: 2 value: 'T '. r print: sel value.\n"
+              "at value: 3 value: ' L '. r print: (v at: 4) log asArray.\n"
+              "at value: 4 value: ' S '. r print: (v at: 6) isOn.\n"
+              "at value: 5 value: ' C '. r print: offset value.\n"
+              "^nil\n" },
+            { "p.st",
+              "| r at e cells |\n"
+              "r := (Smalltalk at: #S62R) at: 1.\n"
+              "at := (Smalltalk at: #S62R) at: 2.\n"
+              "at value: 6 value: ' O '.\n"
+              "e := BitEditor bitEdit: (Form extent: 8@8) at: 700@500 scale:"
+              " 8@8 remoteView: nil.\n"
+              "ScheduledControllers schedulePassive: e controller.\n"
+              "e := e subViews first.\n"
+              "at value: 7 value: ' E '.\n"
+              "cells := OrderedCollection new.\n"
+              "0 to: 7 do: [:y | 0 to: 7 do: [:x | (e workingForm valueAt:"
+              " x@y) = 1 ifTrue: [cells add: x@y]]].\n"
+              "r print: cells asArray.\n"
+              "^nil\n" },
+            { "q.st",
+              "| r at sel |\n"
+              "r := (Smalltalk at: #S62R) at: 1.\n"
+              "at := (Smalltalk at: #S62R) at: 2.\n"
+              "sel := (Smalltalk at: #S62R) at: 3.\n"
+              "at value: 8 value: ' D '. r print: sel value.\n"
+              "at value: 9 value: ' F '.\n"
+              "at value: 10 value: ' G '.\n"
+              "r contents displayNl\n" } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side62")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-62\n");
+        } else {
+            for (i = 0; i < 6; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/m.st') contentsOfEntireFile. Compiler"
+                " evaluate: (FileStream oldFileNamed: '%s/w.st')"
+                " contentsOfEntireFile. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/f.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile."
+                " Compiler evaluate: (FileStream oldFileNamed: '%s/p.st')"
+                " contentsOfEntireFile. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/q.st') contentsOfEntireFile] fork. [true]"
+                " whileTrue: [ScheduledControllers searchForActiveController]\""
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 300"
+                " \"$ST2026\" -inject 'w 40; m 300 120; w 80; m 620 55; w 30;"
+                " d 130; u 130; w 30; d 130; u 130; w 30; m 200 5; w 30;"
+                " m 100 322; w 30; d 130; u 130; w 30; m 300 5; w 30;"
+                " m 416 246; w 30; d 130; u 130; w 30; m 400 5; w 30;"
+                " m 300 600; w 30; d 130; w 30; u 130; w 30; m 112 600; w 30;"
+                " d 130; u 130; w 30; m 500 5; w 30; m 900 600; w 30; d 130;"
+                " w 30; u 130; w 30; m 745 545; w 30; d 130; u 130; w 30;"
+                " m 600 5; w 30; m 745 545; w 60; m 700 5; w 60; m 642 55;"
+                " w 30; d 130; m 722 55; u 130; w 30; m 800 5; w 60;"
+                " m 900 700; w 30; d 130; w 30; u 130; w 30; m 700 300; w 60;"
+                " d 130; u 130; w 30; m 900 5; w 30; m 620 100; w 30; d 130;"
+                " u 130; w 30; m 1000 5; w 60' -run %s/s.im 140000000 2>&1)",
+                dir, dir, dir, dir, dir, dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "T 'B' 'two' L 'L' (nil 'gamma' ) S 'S' true C 'C' 130"
+                " O 'none'  E 'Bit Editor' () D 'B' 'three fou' F 'F'  G 'B'");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-62 (Bugs10): a click made in one instant"
+                       " should give its window control and act in a text, a"
+                       " list, a switch and a scroll bar as a slow click does,"
+                       " and a click nothing takes should not be kept (output"
+                       " in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

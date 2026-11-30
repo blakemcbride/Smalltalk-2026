@@ -48,28 +48,41 @@ Extension { #name : 'BitEditor' }
 
 { #category : '*Graphics-Fixes' }
 BitEditor >> controlActivity [
-	"Offer the button menus as MouseMenuController does, then paint, for as
-	 long as the red button is held, the cell where it went down and then
-	 the cell under the pointer in the chosen color; or, with no red button
-	 held, the cell of a click in the view that nothing saw held.
+	"Paint the cell of a click in the view that nothing saw held; or, for
+	 a red press in the view, paint the cell where it went down and then,
+	 for as long as it is held, the cell under the pointer, in the chosen
+	 color; or offer the menu of the yellow or the blue button pressed in
+	 the view; or pass control on.
 
-	 1983's, but the red button is taken only when the press is in the
-	 view (Bugs10 SIDE-59), and the press's own place and a click that came
-	 and went in one instant are painted (Bugs10 SIDE-61); the comment
-	 above has both."
+	 1983's sends MouseMenuController's activity and then paints for as
+	 long as it sees the red button held.  The red button is taken only
+	 when the press is in the view (Bugs10 SIDE-59), and the press's own
+	 place and a click that came and went in one instant are painted
+	 (Bugs10 SIDE-61); the comment above has both.  MouseMenuController's
+	 activity is written out here rather than sent (Bugs10 SIDE-62): it
+	 acts on a click in the view with redButtonActivity and marks it
+	 taken, and a bit editor's red button is this method, not
+	 redButtonActivity, which for an editor only passes control on to
+	 subviews it has none of -- so a click that came while this ran was
+	 taken there and never painted (test_image's SIDE-61 check, run in
+	 full, lost its click so)."
 
 	| press click |
-	super controlActivity.
+	click := sensor pendingClick.
+	(click notNil and: [view containsPoint: click key]) ifTrue: [
+		sensor pressTaken: click.
+		^self paintAt: click key].
 	(sensor redButtonPressed and: [self viewHasCursor]) ifTrue: [
 		press := sensor pendingPress.
 		self paintAt: (press isNil ifTrue: [sensor cursorPoint] ifFalse: [press key]).
 		sensor pressTaken: press.
 		[sensor redButtonPressed] whileTrue: [self paintAt: sensor cursorPoint].
 		^self].
-	click := sensor pendingClick.
-	(click notNil and: [view containsPoint: click key]) ifTrue: [
-		sensor pressTaken: click.
-		self paintAt: click key]
+	(sensor yellowButtonPressed and: [self viewHasCursor])
+		ifTrue: [^self yellowButtonActivity].
+	(sensor blueButtonPressed and: [self viewHasCursor])
+		ifTrue: [^self blueButtonActivity].
+	self controlToNextLevel
 ]
 
 { #category : '*Graphics-Fixes' }
