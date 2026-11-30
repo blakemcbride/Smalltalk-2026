@@ -1855,8 +1855,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  signalNoDesktop, new, so that with no desktop opening a window raises
  *  an Error saying so, where the window went to nobody and the process
  *  that opened it was ended.
+ *
+ *  4115 -> 4118 with Bugs10 SIDE-111: Form class>>exampleMagnify and
+ *  exampleShrink and DisplayText class>>example, 1983's restated, so
+ *  that with no desktop they raise an Error, where they waited for ever
+ *  for a button nothing can press, and so that their loops yield.
  */
-#define LIB_METHODS             4115
+#define LIB_METHODS             4118
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5646,8 +5651,13 @@ test_browsing(void)
      *  getFrame raising in place of its loops, and the comments that say
      *  why, StandardSystemController's and StandardSystemView's among
      *  them.
+     *
+     *  3957306 -> 3959374 with Bugs10 SIDE-111: Form class>>
+     *  exampleMagnify and exampleShrink and DisplayText class>>example,
+     *  restated to raise with no desktop and to yield, and the comments
+     *  that say why, DisplayText's new class comment among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3957306);
+    check_integer("(SourceFiles at: 1) contents size", 3959374);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

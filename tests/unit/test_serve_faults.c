@@ -12195,6 +12195,77 @@ bugs10_side109(void)
 }
 
 /*
+ *  Bugs10 SIDE-111: 1983's Form class>>exampleMagnify and exampleShrink
+ *  run until the red button goes down, and DisplayText class>>example
+ *  until any button does, and with no desktop nothing can press one: each
+ *  held its worker for as long as the server ran.  And each loop is a
+ *  bare backward jump, so where there is a desktop the example held its
+ *  worker from every other process at its priority.  Each raises with no
+ *  desktop now, as Sensor waitButton does, and yields each time round
+ *  (lib/Graphics-Fixes, Form's and DisplayText's comments).  Each is
+ *  tried in a process of its own given a second, its Error's text up to
+ *  the colon taken; then, on one worker with a desktop as for SIDE-107's
+ *  check (an activeControllerProcess that never runs), each runs beside
+ *  a counter at its priority, and the counter has to have run.  Before:
+ *  `SIDE-111 spin spin spin' and `SIDE-111 yields magnify starved shrink
+ *  starved text starved'.
+ */
+static void
+bugs10_side111(void)
+{
+    bugs7_probe("bugs10-side111.st",
+        "| r try |\n"
+        "r := WriteStream on: String new.\n"
+        "try := [:block | | p res |\n"
+        "\tres := nil.\n"
+        "\tp := [res := block value] fork.\n"
+        "\t1 to: 50 do: [:k | res isNil ifTrue: "
+        "[(Delay forMilliseconds: 20) wait]].\n"
+        "\tres isNil ifTrue: [\n"
+        "\t\tres := p suspendedContext isNil ifTrue: ['ended'] "
+        "ifFalse: ['spin'].\n"
+        "\t\tp terminate].\n"
+        "\tr nextPutAll: res; space].\n"
+        "try value: [[Form exampleMagnify. 'done']\n"
+        "\ton: Error do: [:e | e messageText copyUpTo: $:]].\n"
+        "try value: [[Form exampleShrink. 'done']\n"
+        "\ton: Error do: [:e | e messageText copyUpTo: $:]].\n"
+        "try value: [[DisplayText example. 'done']\n"
+        "\ton: Error do: [:e | e messageText copyUpTo: $:]].\n"
+        "^'SIDE-111 ', r contents\n",
+        4, "==> 'SIDE-111 no display no display no display '",
+        "Bugs10 SIDE-111 the examples raise with no desktop");
+
+    bugs7_probe("bugs10-side111-yields.st",
+        "| i r ex counter count done |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "r := WriteStream on: String new.\n"
+        "done := Semaphore new.\n"
+        "[[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " #(#magnify #shrink #text) do: [:how |\n"
+        "\tcount := 0.\n"
+        "\tex := [how == #magnify ifTrue: [Form exampleMagnify].\n"
+        "\t\thow == #shrink ifTrue: [Form exampleShrink].\n"
+        "\t\thow == #text ifTrue: [DisplayText example]]\n"
+        "\t\t\tforkAt: Processor userSchedulingPriority.\n"
+        "\tcounter := [[true] whileTrue: [count := count + 1. "
+        "Processor yield]]\n"
+        "\t\t\tforkAt: Processor userSchedulingPriority.\n"
+        "\t(Delay forMilliseconds: 200) wait.\n"
+        "\tr nextPutAll: how; space; nextPutAll: (count > 0 "
+        "ifTrue: ['runs'] ifFalse: ['starved']); space.\n"
+        "\tex terminate. counter terminate]]\n"
+        "\tensure: [ScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tdone signal]]\n"
+        "\t\tforkAt: Processor userInterruptPriority.\n"
+        "done wait.\n"
+        "^'SIDE-111 yields ', r contents\n",
+        1, "==> 'SIDE-111 yields magnify runs shrink runs text runs '",
+        "Bugs10 SIDE-111 the examples' loops yield to a process beside them");
+}
+
+/*
  *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
  *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
  *  on top of the stack the error was raised on, before anything unwinds
@@ -13377,6 +13448,7 @@ main(void)
     bugs10_side74();
     bugs10_side107();
     bugs10_side109();
+    bugs10_side111();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

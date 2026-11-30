@@ -62,6 +62,20 @@ the shared pixel held from the call before -- any process's.  A fresh pixel
 is white, so a point outside a Form reads 0.  valueAt:put: outside it still
 changes nothing.  OneBitForm itself is still made by 1983's initialize and
 nothing reads it now.
+
+Form class>>exampleMagnify and exampleShrink are here because 1983's ran
+until the red button went down, and with no desktop nothing can press it
+(Bugs10 SIDE-111; DisplayText class>>example in this package is the same
+loop).  `st2026 -serve img 'Form exampleMagnify'' held its worker for as
+long as the server ran, and under -eval it ran out the 200,000,000
+bytecodes; and each loop is a bare backward jump, so where there is a
+desktop the example held its worker from every other process at its
+priority for as long as it ran -- on one worker a counter beside it never
+ran.  Each asks first whether there is a desktop and with none raises an
+Error, as Sensor waitButton and Rectangle fromUser do (InputSensor's
+comment in this package), hands the finalization process's work on as
+every wait for the person does (Bugs10 SIDE-104), and yields each time
+round, as getFrame's and fromUser:'s loops do.
 "
 Extension { #name : 'Form' }
 
@@ -169,4 +183,50 @@ Form >> rotateBy: angle [
 		sourcePt := sourcePt + sourceDelta.
 		destPt := destPt + destDelta].
 	^newForm
+]
+
+{ #category : '*Graphics-Fixes' }
+Form class >> exampleMagnify [
+	"Show the 50 by 50 square under the cursor three times as big at the
+	 top left of the screen, over and over, until the red button goes
+	 down.
+
+	 1983's, raising with no desktop, handing the finalization process's
+	 work on and yielding each time round (Bugs10 SIDE-111; the comment
+	 above)."
+
+	self canOpenUserInterface ifFalse: [
+		^Error new signal:
+			'no display: exampleMagnify would run forever, waiting for a red button nothing can press'].
+	Finalizer handOverBeforeWaiting.
+	[Sensor redButtonPressed] whileFalse:
+		[((Form fromDisplay: (Sensor cursorPoint extent: 50@50))
+			magnifyBy: 3 @ 3)
+				displayAt: 0 @ 0.
+		 Processor yield]
+
+	"Form exampleMagnify."
+]
+
+{ #category : '*Graphics-Fixes' }
+Form class >> exampleShrink [
+	"Show the 150 by 150 square under the cursor a third as big at the
+	 top left of the screen, over and over, until the red button goes
+	 down.
+
+	 1983's, raising with no desktop, handing the finalization process's
+	 work on and yielding each time round (Bugs10 SIDE-111; the comment
+	 above)."
+
+	self canOpenUserInterface ifFalse: [
+		^Error new signal:
+			'no display: exampleShrink would run forever, waiting for a red button nothing can press'].
+	Finalizer handOverBeforeWaiting.
+	[Sensor redButtonPressed] whileFalse:
+		[((Form fromDisplay: (Sensor cursorPoint extent: 150@150))
+			shrinkBy: 3 @ 3)
+				displayAt: 0 @ 0.
+		 Processor yield]
+
+	"Form exampleShrink."
 ]

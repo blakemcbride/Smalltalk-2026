@@ -631,6 +631,13 @@ no answer to resume with, and what followed an open in 1983's desktop
 process never ran. A process that does not handle it goes on, or ends, as
 for any error nobody handled; nothing is terminated by the open itself.
 
+1983's `Form exampleMagnify`, `Form exampleShrink` and `DisplayText
+example` run until a mouse button goes down, and with no desktop held
+their worker for as long as the server ran; their loops were bare backward
+jumps, so on a desktop each held its worker from every other process at
+its priority while it ran. They raise an `Error` with no desktop, as
+`waitButton` does, and yield each time round (Bugs10 SIDE-111).
+
 And a weak dictionary's rebuild at the end of a drain asks its live keys
 for their `hash` outside the weak dictionaries' lock (Bugs10 SIDE-103 and
 SIDE-105): a halt there stops the process outside the lock, so a proceeded
