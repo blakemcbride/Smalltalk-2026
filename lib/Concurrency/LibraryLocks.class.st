@@ -247,8 +247,20 @@ LibraryLocks class >> releaseHeldBeforeWaiting [
 	 `owner == me' is safe to ask for the reason readingGlobals: gives; the
 	 nil locks are the bootstrap's, before the initializer has run.  One
 	 send per lock, and no collection of them made to loop over, since
-	 this runs where an error is already being reported."
-	| count |
+	 this runs where an error is already being reported.
+
+	 And the finalization process's work, which is not a lock but is held
+	 the same way, goes to a new process when the process stopping is the
+	 finalization process (Finalizer class>>handOverBeforeWaiting, Bugs10
+	 SIDE-102): a halt in a weak key's hash, met by the rebuild at the end
+	 of a drain, stopped it in a notifier, nothing was mourned anywhere
+	 while the notifier was open, and closing it ended finalization for
+	 the rest of the run.  Here because every way of stopping to wait for
+	 the person comes through here first; after the locks, because the
+	 Finalizer is looked up, Kernel-Finalization loading after this
+	 package, and the lookup takes the globals lock.  Not counted in the
+	 answer, which is the locks'."
+	| count finalizer |
 	count := 0.
 	(Transcript notNil and: [Transcript releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
 	(Mourning notNil and: [Mourning releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
@@ -259,6 +271,8 @@ LibraryLocks class >> releaseHeldBeforeWaiting [
 	(Files notNil and: [Files releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
 	(Sources notNil and: [Sources releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
 	(Classes notNil and: [Classes releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	finalizer := Smalltalk at: #Finalizer ifAbsent: [nil].
+	finalizer isNil ifFalse: [finalizer handOverBeforeWaiting].
 	^count
 ]
 

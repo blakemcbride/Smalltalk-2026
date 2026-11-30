@@ -4004,6 +4004,83 @@ bugs7c_sched(void)
         4, "==> 'hash false true true eq false true true halt false true true '",
         "Bugs10 SIDE-97 a key failing in a weak dictionary's at:put: does"
         " not hold the other writers or the Finalizer");
+
+    /*
+     *  Bugs10 SIDE-102: the rebuild at the end of a drain sends the live
+     *  keys' hash on the finalization process, and on the desktop a halt
+     *  there opened a notifier on that process and stopped it: nothing
+     *  was mourned while the notifier was open, and closing it terminated
+     *  the process, after which nothing was mourned for the rest of the
+     *  run.  A finalization process about to stop hands its work to a
+     *  new one now (Finalizer class>>handOverBeforeWaiting), and one that
+     *  ends while it is still the one is replaced (workerEnded:).  A
+     *  desktop as for SIDE-97.  Proceeded, then closed: for each, how
+     *  many notifiers opened, whether a key that died while it was open
+     *  was mourned, whether one that died after it was let go was, the
+     *  dictionary's size after (a close abandons its rebuild, which waits
+     *  for the next death in it), whether the stopped process has ended,
+     *  whether another is the finalization process, and how many
+     *  processes at its priority are alive.  Then the finalization
+     *  process terminated from outside.  Before: `proceed 1 false true 1
+     *  false false 1 close 1 false false 2 true false 0 terminated false
+     *  false 0'.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side102.st",
+        "| i cls d k fin r notes mk dead alive |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "cls := Object subclass: #Bugs10Side102Key instanceVariableNames: "
+        "'how' classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+        "cls compile: 'how: h how := h' classified: 'x'.\n"
+        "cls compile: 'hash how == #halt ifTrue: [self halt]. ^1' "
+        "classified: 'x'.\n"
+        "r := WriteStream on: String new.\n"
+        "mk := [ | w | w := WeakKeyDictionary new. w at: Object new put: 1. "
+        "w].\n"
+        "dead := [:w | Smalltalk garbageCollect. "
+        "(Delay forMilliseconds: 300) wait. w isEmpty].\n"
+        "alive := [(Process allInstances select: [:p | p suspendedContext "
+        "notNil and: [p priority = Processor userInterruptPriority]]) size].\n"
+        "[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " #(#proceed #close) do: [:how |\n"
+        "\tfin := Finalizer process.\n"
+        "\td := WeakKeyDictionary new.\n"
+        "\tk := cls new how: #none.\n"
+        "\td at: k put: 1.\n"
+        "\td at: Object new put: 2.\n"
+        "\tk how: #halt.\n"
+        "\tSmalltalk garbageCollect.\n"
+        "\t(Delay forMilliseconds: 300) wait.\n"
+        "\tnotes := ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController].\n"
+        "\tr nextPutAll: how; space; print: notes size; space; "
+        "print: (dead value: mk value); space.\n"
+        "\tk how: #none.\n"
+        "\thow == #close\n"
+        "\t\tifTrue: [notes do: [:c | c model release. "
+        "ScheduledControllers unschedule: c]]\n"
+        "\t\tifFalse: [notes do: [:c | ScheduledControllers unschedule: c]. "
+        "[fin resume] on: Error do: [:e | nil]].\n"
+        "\t(Delay forMilliseconds: 300) wait.\n"
+        "\tr print: (dead value: mk value); space; print: d size; space;\n"
+        "\t\tprint: fin suspendedContext isNil; space; "
+        "print: Finalizer process ~~ fin; space;\n"
+        "\t\tprint: alive value; space].\n"
+        " fin := Finalizer process.\n"
+        " fin terminate.\n"
+        " (Delay forMilliseconds: 100) wait.\n"
+        " r nextPutAll: 'terminated '; print: (dead value: mk value); space; "
+        "print: Finalizer process ~~ fin; space; print: alive value]\n"
+        "\tensure: [(ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController])\n"
+        "\t\t\tdo: [:c | ScheduledControllers unschedule: c].\n"
+        "\t\tScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tcls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> 'proceed 1 true true 1 true true 1 close 1 true true 2 true"
+        " true 1 terminated true true 1'",
+        "Bugs10 SIDE-102 a halt on the finalization process, closed or"
+        " proceeded, does not end finalization");
     unlink(wimg);
 
     /*

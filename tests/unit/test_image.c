@@ -1818,8 +1818,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  releaseTranscriptBeforeWaiting and gives back every library lock the
  *  process holds, the weak dictionaries' and the dependents table's
  *  among them, before its notifier is built.
+ *
+ *  4098 -> 4101 with Bugs10 SIDE-102: Finalizer class>>startWorker,
+ *  workerEnded: and handOverBeforeWaiting, new, which make a new
+ *  finalization process take over from one about to stop in a notifier
+ *  and replace one that ends while it is still the one.
  */
-#define LIB_METHODS             4098
+#define LIB_METHODS             4101
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5572,8 +5577,15 @@ test_browsing(void)
      *  dependent's update: that asks the person keeps the lock, in
      *  TextCollector's class comment and LibraryLocks class>>
      *  releaseHeldBeforeWaiting.
+     *
+     *  3936229 -> 3942485 with Bugs10 SIDE-102: Finalizer class>>
+     *  startWorker, workerEnded: and handOverBeforeWaiting, restart
+     *  through startWorker, finishMourning taking one at a time, LibraryLocks
+     *  class>>releaseHeldBeforeWaiting handing the finalization process's
+     *  work on, and the comments that tell of it, Finalizer's class
+     *  comment's among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3936229);
+    check_integer("(SourceFiles at: 1) contents size", 3942485);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

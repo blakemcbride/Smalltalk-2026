@@ -116,6 +116,14 @@ opens, so the other processes that write there, and the finalization of dead
 keys, go on while the notifier is open. \ct{proceed} carries out the rest of
 that operation without the lock.
 
+The process that finalizes dead objects runs code of the program's own: a
+weak key's \ct{hash}, an ephemeron's \ct{mourn}, a \ct{finalize}. A
+\ct{halt} or a \ct{notify:} there opens a notifier on that process, and a
+new process takes over the finalizing before the notifier opens, so dead
+keys go on being mourned while it is open and after it is closed.
+\ct{proceed} finishes what the stopped process was doing, and the process
+then ends.
+
 This is the loop the language was designed around: hit an error, fix it in
 place, continue. It repays getting comfortable with.
 

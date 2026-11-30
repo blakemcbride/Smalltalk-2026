@@ -59,6 +59,18 @@ FIXES-2).  Each removal on its own walked the rest of its cluster with the
 owner's writes waiting on the lock; thirty thousand of them at once, in a
 table whose clusters had grown thousands long, stalled the owner for
 minutes.
+
+And somebody else's code cannot end the process (Bugs10 SIDE-102).  A
+#mourn, a #finalize and a weak key's hash all run on it, and the guards
+take every failure, but on the desktop a halt or a notify: in one of them
+opens a notifier on this process and stops it there: nothing was mourned
+anywhere while the notifier was open, and closing it terminated the
+process, after which nothing was mourned for the rest of the run.  A
+finalization process about to stop to wait for the person hands its work
+to a new one first (handOverBeforeWaiting), and one that ends while it is
+still the finalization process -- terminated from outside, or by code of
+somebody's that terminates the active process -- is replaced as it ends
+(workerEnded:).  restart is the one way to end it, and it starts the next.
 "
 Class {
 	#name : 'Finalizer',
@@ -121,11 +133,100 @@ Finalizer class >> restart [
 	RestartLock isNil ifTrue: [RestartLock := Mutex new].
 	RestartLock critical: [
 		old := Worker.
-		Worker := [[true] whileTrue: [
-				self drain.
-				MournSemaphore wait]]
-			forkAt: Processor userInterruptPriority.
+		self startWorker.
 		old isNil ifFalse: [old terminate]]
+]
+
+{ #category : 'private' }
+Finalizer class >> startWorker [
+	"Make a new finalization process the one, and start it.  Sent with
+	 RestartLock held.
+
+	 The process goes round its loop for as long as it is the one, and no
+	 longer: one that has handed its work on (handOverBeforeWaiting) and
+	 is let go by the person finishes the drain it was in and ends,
+	 instead of becoming a second process waiting on MournSemaphore and
+	 taking signals meant for the first.  It looks before it waits, not
+	 only after, so that it never takes one.  So the process is stored
+	 before it runs: forked at userInterruptPriority from anything below
+	 it, it would run its first test before forkAt: had answered, find
+	 Worker still the old one, and end.
+
+	 And a process that ends while it is still the one -- terminated from
+	 outside, or by a #mourn or #finalize of somebody's that terminates
+	 the active process -- is replaced as it ends (workerEnded:), so that
+	 a running image is never left without one (Bugs10 SIDE-102).  Its
+	 ensure:
+	 runs on whoever terminates it, which is restart itself when restart
+	 does, with Worker already the new one."
+	| process |
+	process := [[[Worker == process] whileTrue: [
+				self drain.
+				Worker == process ifTrue: [MournSemaphore wait]]]
+			ensure: [self workerEnded: process]] newProcess.
+	process priority: Processor userInterruptPriority.
+	Worker := process.
+	process resume
+]
+
+{ #category : 'private' }
+Finalizer class >> workerEnded: aProcess [
+	"aProcess, a finalization process, has ended or is being ended.  If
+	 it was still the one, start another in its place (Bugs10 SIDE-102;
+	 see startWorker).
+
+	 Worker is looked at before RestartLock is taken, because restart
+	 terminates the process it replaces with the lock held, and this then
+	 runs on restart's own process, inside the lock, which a Mutex refuses
+	 as a re-entry -- by then Worker is the new process and the lock is
+	 never asked for.  Looked at again under the lock, so that two ends
+	 seen at once start one process."
+	Worker == aProcess ifFalse: [^self].
+	RestartLock critical: [
+		Worker == aProcess ifTrue: [self startWorker]]
+]
+
+{ #category : 'private' }
+Finalizer class >> handOverBeforeWaiting [
+	"If the active process is the finalization process, make a new one
+	 the finalization process, and answer whether it was.  Sent by a
+	 process about to stop and wait for the person -- in a notifier for a
+	 halt, a notify:, an error nobody handled or the interrupt key, or in
+	 primitiveError: -- through LibraryLocks class>>releaseHeldBeforeWaiting,
+	 which every one of those sends before it stops.
+
+	 Bugs10 SIDE-102.  A #mourn, a #finalize and a weak key's hash are
+	 somebody else's code run on this process, and the guards in
+	 drainSignalling: and finishMourning take every failure, but a halt is
+	 not a failure: on the desktop it opens a notifier on the process
+	 that ran it and stops it there, and so does notify:.  A halt in the
+	 hash of a weak dictionary's key, met by the rebuild at the end of a
+	 drain, stopped the finalization process in its notifier: nothing was
+	 mourned anywhere while the notifier was open, and closing it
+	 terminated the process, after which nothing was mourned again for
+	 the rest of the run -- every weak dictionary in the image kept its
+	 dead entries and every registered finalizer went untold.
+
+	 So the stopping process stops being the finalization process before
+	 its notifier is built, and a new one takes up the work: the drain
+	 left half done, since the queue is the VM's and the dictionaries
+	 waiting for finishMourning are in the shared set, and every drain
+	 after it.  The stopped one is somebody's halt from then on, like any
+	 other process in a notifier.  Closed, it ends, and nothing else does;
+	 proceeded, it finishes the #mourn or the rebuild it stopped in, and
+	 the rest of its drain beside the new process, as two drains run
+	 beside each other already, and then ends instead of going round the
+	 loop again.  The one dictionary whose rebuild a closed notifier
+	 abandons keeps its dead entries until another of its keys dies and
+	 it is rebuilt again: put back at once, it would be rebuilt at once,
+	 and a hash that halts every time would open the next notifier as
+	 the last one closed."
+	| me |
+	me := Processor activeProcess.
+	(me notNil and: [Worker == me]) ifFalse: [^false].
+	RestartLock critical: [
+		Worker == me ifTrue: [self startWorker]].
+	^true
 ]
 
 { #category : 'private' }
@@ -198,17 +299,24 @@ Finalizer class >> afterMourning: anObject [
 { #category : 'private' }
 Finalizer class >> finishMourning [
 	"Send #finishMourning to everything afterMourning: was given since the
-	 last time.  The set is taken and replaced under the lock and sent to
+	 last time.  Each is taken out of the set under the lock and sent to
 	 outside it, so that a #mourn on another drain is never kept waiting
 	 by a rebuild; an error in one is said as an error in a #mourn is,
-	 and the rest are still told."
-	| pending |
-	FinishLock critical: [
-		Unfinished isEmpty ifFalse: [
-			pending := Unfinished.
-			Unfinished := IdentitySet new]].
-	pending isNil ifTrue: [^self].
-	pending do: [:each |
+	 and the rest are still told.
+
+	 Taken one at a time, and not the whole set at once, so that a
+	 process stopped in one of them -- a halt in a weak key's hash, in a
+	 notifier, its work handed to a new process (handOverBeforeWaiting)
+	 -- holds only that one: the new process's first drain finishes the
+	 rest, where they were in a set only the stopped process could reach,
+	 and a closed notifier left every one of them with its dead entries
+	 (Bugs10 SIDE-102)."
+	| each |
+	[each := FinishLock critical: [
+		Unfinished isEmpty
+			ifTrue: [nil]
+			ifFalse: [Unfinished remove: Unfinished anyOne]].
+	 each isNil] whileFalse: [
 		[each finishMourning]
 			on: AnyFailure
 			do: [:e |

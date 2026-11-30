@@ -567,6 +567,20 @@ before the notifier is built. An abandoned process is unwound, and each
 `critical:` gives back only a lock that is still its own; a proceeded one
 goes on with the rest of its section without the lock.
 
+The finalization process's work is given back the same way (Bugs10
+SIDE-102). A `#mourn`, a `#finalize` and a weak key's `hash` run on that
+process, and on the desktop a `halt` or a `notify:` in one of them opens a
+notifier on it: nothing was mourned anywhere while the notifier was open,
+and closing it terminated the process for the rest of the run.
+`releaseHeldBeforeWaiting` sends `Finalizer class>>handOverBeforeWaiting`,
+which makes a new process the finalization process when the one stopping
+is it; the stopped one, proceeded, finishes the drain it was in and ends.
+And a finalization process that ends while it is still the one --
+terminated from outside, or by code that terminates the active process --
+starts its successor from its `ensure:` (`Finalizer class>>workerEnded:`).
+Dictionaries waiting for the end of a drain are taken one at a time, so a
+stopped process holds only the one it stopped in.
+
 Two things the audit left alone, on purpose. The GUI's globals — the
 `ParagraphEditor` clipboard, the lazily-built menus, `Cursor`, `Project` — are
 shared by design under one active controller, and a race there produces a
