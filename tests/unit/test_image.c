@@ -5565,8 +5565,15 @@ test_browsing(void)
      *  notifier is built in NotifierView class>>openContext:label:
      *  contents: and UserInterrupt>>openNotifierOn:, and the comments
      *  that tell of it, LibraryLocks' class comment's among them.
+     *
+     *  3934853 -> 3936229 with Bugs10 SIDE-98: TextCollector>>nextPutAll:
+     *  reading a collection that is not a String into one outside the
+     *  Transcript's lock, and the comments that tell of it and of why a
+     *  dependent's update: that asks the person keeps the lock, in
+     *  TextCollector's class comment and LibraryLocks class>>
+     *  releaseHeldBeforeWaiting.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3934853);
+    check_integer("(SourceFiles at: 1) contents size", 3936229);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -33318,6 +33325,45 @@ test_bugs10_side(void)
                  " hook removeFromSystem]."
                  " ^r",
                  "dep false true 1");
+
+    /*
+     *  SIDE-98: appending a collection to a TextCollector sends it do:,
+     *  the collection's own code, and it ran inside the Transcript's lock,
+     *  so a collection whose do: asked the person something -- confirm:,
+     *  request: -- held every other write to the Transcript, and the
+     *  closing of its window, until the question was answered.  A
+     *  collection that is not a String is read into one outside the lock
+     *  now.  Here a Semaphore the doIt signals stands for the person: a
+     *  confirm: asked headless polls the mouse in a loop, and would spend
+     *  the doIt's bytecodes while it waited.  Answers whether the writer
+     *  holds the lock while its do: waits, whether another process's
+     *  write got through, and what the TextCollector holds once the do:
+     *  is let go.  Before: `true false abc'.  (A dependent's update: that
+     *  asks still holds the lock until answered; TextCollector's comment
+     *  says why.)
+     */
+    check_string("| lock cls gate t writer done p r |"
+                 " lock := LibraryLocks classPool at: #Transcript."
+                 " cls := Object subclass: #Bugs10Side98Chars"
+                 " instanceVariableNames: 'gate' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Interface-Transcript'."
+                 " cls compile: 'gate: g gate := g' classified: 'x'."
+                 " cls compile: 'do: b gate wait. ''abc'' do: b' classified: 'x'."
+                 " [gate := Semaphore new."
+                 " t := TextCollector new."
+                 " writer := [t nextPutAll: (cls new gate: gate)] fork."
+                 " (Delay forMilliseconds: 100) wait."
+                 " done := false."
+                 " p := [TextCollector new nextPutAll: 'y'. done := true] fork."
+                 " (Delay forMilliseconds: 100) wait."
+                 " r := (lock owner == writer) printString, ' ', done printString."
+                 " gate signal."
+                 " (Delay forMilliseconds: 100) wait."
+                 " r := r, ' ', t nextEntry."
+                 " p terminate. writer terminate]"
+                 " ensure: [cls removeFromSystem]."
+                 " ^r",
+                 "false true abc");
     test_dialect = saved;
 }
 

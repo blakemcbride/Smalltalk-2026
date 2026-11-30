@@ -187,10 +187,11 @@ LibraryLocks class >> releaseHeldBeforeWaiting [
 	 held for as long as its notifier was open, and every process that
 	 needed the lock waited for the person.  Three of these sections run
 	 code that is not the library's own, and so fail in the ordinary way.
-	 The Transcript's runs the collection nextPutAll: is given, each
-	 dependent's update: when an entry is told, and the drawing of the
-	 entry in the Transcript's window: `Transcript show: 3', the commonest
-	 slip there is, fails inside it with `do:' not understood, and every
+	 The Transcript's runs each dependent's update: when an entry is told,
+	 and the drawing of the entry in the Transcript's window, and it ran
+	 the do: of the collection nextPutAll: is given until SIDE-98 moved
+	 that out: `Transcript show: 3', the commonest slip there is, failed
+	 inside it with `do:' not understood, and every
 	 other write to the Transcript waited, and so did the closing of the
 	 Transcript's window, whose view is released under the lock (SIDE-85);
 	 done in a workspace the failed write was the desktop's own process,
@@ -236,6 +237,12 @@ LibraryLocks class >> releaseHeldBeforeWaiting [
 	 dictionary's at:put: runs beside the Finalizer.  That is the price of
 	 a proceed through an error inside one of these sections, which is
 	 broken already; the price of holding was every other process.
+
+	 This is for a process that stops.  One that waits for the person and
+	 comes back -- a confirm: or a request: made in a Transcript
+	 dependent's update: -- goes on with its section, and keeps the lock
+	 while the question is open; TextCollector's comment says why it is
+	 not given back there (Bugs10 SIDE-98).
 
 	 `owner == me' is safe to ask for the reason readingGlobals: gives; the
 	 nil locks are the bootstrap's, before the initializer has run.  One

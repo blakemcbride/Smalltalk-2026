@@ -104,7 +104,20 @@ for each piece of shared state, choose **serialize** (lock it), **replicate**
    long as it was open, every other write waited, and so did the closing
    of the Transcript's window -- in a workspace, the desktop's own next
    write or close, after which no window answered. A write the person
-   proceeds goes on with the rest of its section without the lock.
+   proceeds goes on with the rest of its section without the lock. A
+   collection that is not a `String` is read into one before the lock is
+   taken, so its `do:` -- `Transcript show: 3`'s, or one that asks the
+   person something -- runs holding nothing (Bugs10 SIDE-98). A
+   dependent's `update:` runs inside the lock, and one that asks the person
+   something (`confirm:`, `request:`, a menu) holds every other write, and
+   the closing of the window, until the question is answered: a wait, not
+   a hang, since the question reads the mouse in the writer's own process.
+   The lock is not given back across it, because the telling goes on
+   afterwards and every view reads the entry from the one entry stream, so
+   another writer telling in the gap would tell part of the entry twice or
+   empty a stream holding someone else's untold text
+   (`lib/Concurrency/TextCollector.extension.st`). Ask from a process of
+   your own.
 
    **Headless it goes to standard error.** A `-serve` image has no
    Transcript window, so `self changed: #appendEntry` reached nobody and
@@ -540,8 +553,9 @@ interrupt key, or `primitiveError:` when the notifier itself cannot open --
 stops its process where it stands, and a stopped process runs no `ensure:`,
 so a lock it stopped inside stayed held for as long as the notifier was
 open. Three of the sections run code that is not the library's own and so
-fail in the ordinary way: the Transcript's (a collection's `do:`, a
-dependent's `update:`; Bugs10 SIDE-92), the weak dictionaries' (the keys'
+fail in the ordinary way: the Transcript's (a dependent's `update:`, and
+a collection's `do:` until SIDE-98 took it out; Bugs10 SIDE-92), the weak
+dictionaries' (the keys'
 `hash` and `=`, where a failing key held every weak dictionary's writers in
 the image and the Finalizer, so nothing was mourned; Bugs10 SIDE-97), and
 the dependents table's (the `=` of what `removeDependent:` is given, where a

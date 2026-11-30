@@ -150,7 +150,12 @@ you have only stopped looking. A process writing a line as the window closes
 does not fail, and a line that arrives once the window is closed is not drawn
 where the window was. A write that fails --- \ct{Transcript show: 3}, say ---
 opens its notifier without holding up the \ct{Transcript}: other writes, and
-the closing of its window, go on while the notifier is open.
+the closing of its window, go on while the notifier is open. An object made a
+dependent of the \ct{Transcript} is told of each line inside the
+\ct{Transcript}'s lock, so a question its \ct{update:} asks the person --- a
+\ct{confirm:} or a \ct{request:} --- holds every other write, and the closing
+of the window, until it is answered. Ask such a question from a process that
+\ct{update:} forks.
 
 \item[\ctp{system workspace}] A workspace that opens with text already in it,
 ready to select and run.

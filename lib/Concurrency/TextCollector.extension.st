@@ -29,11 +29,31 @@ update: therefore runs inside the lock, and one that showed something on
 the same TextCollector would be refused as a re-entry; endEntry's always
 was.
 
-And a write that fails inside the lock -- `Transcript show: 3', whose
-nextPutAll: sends do: to 3, or a dependent's update: that fails -- gives
-the lock back before its notifier stops it (Bugs10 SIDE-92; LibraryLocks
-class>>releaseHeldBeforeWaiting).  The notifier held it for as long
-as it was open, and every other write waited, the desktop's own included.
+And a write that fails inside the lock -- a dependent's update: that
+fails -- gives the lock back before its notifier stops it (Bugs10 SIDE-92;
+LibraryLocks class>>releaseHeldBeforeWaiting).  The notifier held it for
+as long as it was open, and every other write waited, the desktop's own
+included.  `Transcript show: 3', which failed there too, fails before the
+lock is taken: nextPutAll: reads a collection that is not a String into
+one outside the lock (Bugs10 SIDE-98).
+
+A dependent's update: that waits for the person -- a confirm:, a
+request:, a menu -- holds the lock until the person answers, and every
+other write to the Transcript, and the closing of its window, waits that
+long (Bugs10 SIDE-98).  It is a wait and not a hang: the question is asked
+in the writer's own process, which reads the mouse and the keyboard
+itself, and nothing it needs in order to be answered takes this lock; a
+desktop probe whose forked writer's dependent asked confirm: held another
+writer until the question was answered, and let it through then.  The
+lock is not given back across the question, as it is given back for a
+notifier, because the process comes back and goes on telling, and a
+telling cannot be split.  Every view takes the entry from the one entry
+stream (nextEntry), and endEntry empties that stream once all are told:
+another writer's telling in the gap would tell the views already told the
+part of this entry they had, a second time, and this telling's emptying at
+its end would throw away whatever another writer had put in the stream
+since and not yet told.  A dependent that has to ask the person something
+asks it from a process of its own.
 "
 Extension { #name : 'TextCollector' }
 
@@ -45,8 +65,29 @@ TextCollector >> nextPut: aCharacter [
 
 { #category : '*Concurrency' }
 TextCollector >> nextPutAll: aCollection [
-	"Append all the characters in aCollection to the text."
-	^LibraryLocks holdingTranscript: [entryStream nextPutAll: aCollection]
+	"Append all the characters in aCollection to the text, and answer
+	 aCollection.
+
+	 A String is appended as it is.  Any other collection is read into a
+	 String first, outside the lock, and that String appended under it
+	 (Bugs10 SIDE-98).  Appending a collection sends it do:, which is the
+	 collection's own code, and it ran inside the lock: a collection whose
+	 do: asked the person something, with confirm: or request:, held
+	 every other write to the Transcript, and the closing of the
+	 Transcript's window, for as long as the question was open -- a
+	 forked writer's did, on a desktop, until the question was answered
+	 -- and one whose do: failed, `Transcript show: 3' among them,
+	 stopped in its notifier inside the lock (SIDE-92).  The characters
+	 appended are the same; a do: that fails or waits does it holding
+	 nothing."
+	| characters stream |
+	characters := aCollection.
+	aCollection isString ifFalse: [
+		stream := WriteStream on: (String new: 64).
+		aCollection do: [:each | stream nextPut: each].
+		characters := stream contents].
+	LibraryLocks holdingTranscript: [entryStream nextPutAll: characters].
+	^aCollection
 ]
 
 { #category : '*Concurrency' }
