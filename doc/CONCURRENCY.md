@@ -89,6 +89,13 @@ for each piece of shared state, choose **serialize** (lock it), **replicate**
    (`lib/Concurrency/TextCollector.extension.st`); lines from different
    processes arrive in whatever order they were sent. Build a line in a
    `WriteStream` and `show:` it in one send if it must stay together.
+   The Transcript's windows are told of each entry under the same lock,
+   and a `TextCollectorView` is released under it, so the release of a
+   closed window waits for a line part-way through being told to it, and a
+   line told after the close goes to the `TextCollector`, not to the closed
+   or released view (Bugs10 SIDE-85,
+   `lib/Concurrency/TextCollectorView.extension.st`, which also says what
+   is left: the close's erase does not wait).
 
    **Headless it goes to standard error.** A `-serve` image has no
    Transcript window, so `self changed: #appendEntry` reached nobody and

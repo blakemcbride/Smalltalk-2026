@@ -1780,8 +1780,17 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  it); and TextView>>updateRequest restated to ask for its inset display
  *  box rather than read the variable.  insetDisplayBox,
  *  displayTransformation and getViewport were restated already.
+ *
+ *  4079 -> 4084 with Bugs10 SIDE-85: TextCollectorView>>release, which
+ *  takes the Transcript's lock so that a writer telling the view of an
+ *  entry finishes before the view is torn down, and update:, which does
+ *  nothing for a released view and draws nothing into a closed window;
+ *  LibraryLocks class>>holdingTranscriptUnlessHeld:, the lock for a view
+ *  released by the process telling it; StandardSystemController>>
+ *  isClosed, new; and TextCollector>>refresh restated, to tell its views
+ *  under the lock.  TextCollector>>clear was restated already.
  */
-#define LIB_METHODS             4079
+#define LIB_METHODS             4084
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5494,8 +5503,15 @@ test_browsing(void)
      *  (cacheAt:computing:), isLocked, isUnlocked, lock and unlock restated
      *  to take a mark for nil, TextView>>updateRequest asking for its box,
      *  and the comments that tell of them.
+     *
+     *  3915750 -> 3919318 with Bugs10 SIDE-85: TextCollectorView>>release
+     *  under the Transcript's lock and update: doing nothing for a view
+     *  released or a window closed, LibraryLocks class>>
+     *  holdingTranscriptUnlessHeld:, StandardSystemController>>isClosed,
+     *  TextCollector>>clear and refresh telling their views under the lock,
+     *  and the comments that tell of them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3915750);
+    check_integer("(SourceFiles at: 1) contents size", 3919318);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32823,6 +32839,63 @@ test_bugs10_side(void)
                  " stop := true."
                  " ^stale printString, ' ', (fresh >= 20) printString",
                  "0 true");
+
+    /*
+     *  SIDE-85: a process writing to the Transcript as the desktop closed
+     *  the Transcript's window told the window's view of its entry after
+     *  the view had been released, and 1983's TextCollectorView>>update:
+     *  sent isCollapsed to the view's top view -- the view itself, cut from
+     *  its window -- and failed, the entry lost with it.  The writer is
+     *  this doIt, showing a line on a TextCollector of its own with a
+     *  window of its own, not scheduled; the desktop is a process at
+     *  user-interrupt priority that closes the window as the desktop does,
+     *  StandardSystemController>>close and then the release its
+     *  controlTerminate sends, let go by a dependent of the TextCollector
+     *  told of the entry just before the view is.  Before, both ways: the
+     *  close in that process, and in the writer's own process from the
+     *  dependent's update: --
+     *  `Message not understood: isCollapsed (sent to a TextCollectorView)'.
+     *  The release now waits on the Transcript's lock for the telling to
+     *  finish, and the view, its window closed, draws nothing and gives
+     *  the entry to the model; released by the writer's own process, it
+     *  does nothing.  Answers the error, whether the view's paragraph got
+     *  the entry, whether the model did, and whether the view was released.
+     */
+    check_string("| cls t top v c hook go done err r |"
+                 " cls := Object subclass: #Bugs10Side85Hook"
+                 " instanceVariableNames: 'block' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Interface-Transcript'."
+                 " cls compile: 'block: b block := b' classified: 'x'."
+                 " cls compile: 'update: x x == #appendEntry ifTrue: [block value]'"
+                 " classified: 'x'."
+                 " r := WriteStream on: String new."
+                 " [#(true false) do: [:apart |"
+                 " t := TextCollector new. hook := cls new. t addDependent: hook."
+                 " top := StandardSystemView new. top label: 'T'."
+                 " top borderWidth: 1. top model: t."
+                 " v := TextCollectorView new model: t. v insideColor: Form white."
+                 " v borderWidth: 1. top addSubView: v."
+                 " top window: (0@0 extent: 300@200)"
+                 " viewport: (40@40 extent: 300@200)."
+                 " top display. c := v controller."
+                 " go := Semaphore new. done := Semaphore new."
+                 " apart"
+                 " ifTrue: [[go wait. top controller close. top release."
+                 " done signal] forkAt: Processor userInterruptPriority."
+                 " hook block: [go signal]]"
+                 " ifFalse: [hook block: [top controller close. top release."
+                 " done signal]]."
+                 " err := nil."
+                 " [t show: 'x'] on: Error do: [:e | err := e messageText]."
+                 " done wait."
+                 " r print: err; space;"
+                 " print: ((c instVarAt: (c class allInstVarNames indexOf:"
+                 " 'paragraph')) text string includes: $x); space;"
+                 " print: (t contents string includes: $x); space;"
+                 " print: v model isNil; space]]"
+                 " ensure: [cls removeFromSystem]."
+                 " ^r contents",
+                 "nil false true true nil false false true ");
     test_dialect = saved;
 }
 

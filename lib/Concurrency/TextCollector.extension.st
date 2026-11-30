@@ -18,6 +18,16 @@ print: prints outside the lock and appends inside it, because printOn: is
 the receiver's own code and may show something itself; the lock is not
 re-entrant.  show: is 1983's -- nextPutAll: then endEntry -- and takes the
 lock twice, once for each.
+
+The lock also keeps a TextCollector's views (Bugs10 SIDE-85).  Every
+telling of them -- endEntry's #appendEntry, clear's #update, refresh's
+#refresh -- is made under it, and TextCollectorView>>release takes it,
+so the desktop closing a Transcript window waits for a writer that is
+part-way through telling the window's view of an entry, and a writer that
+comes after finds the view gone from the dependents.  A dependent's
+update: therefore runs inside the lock, and one that showed something on
+the same TextCollector would be refused as a re-entry; endEntry's always
+was.
 "
 Extension { #name : 'TextCollector' }
 
@@ -120,9 +130,26 @@ TextCollector >> endEntry [
 
 { #category : '*Concurrency' }
 TextCollector >> clear [
-	"Re-initialize the text to contain no characters."
+	"Re-initialize the text to contain no characters, and tell my views.
+
+	 The telling is under the lock, as endEntry's is (Bugs10 SIDE-85): a
+	 TextCollectorView is released under it, so a view a writer tells
+	 is not torn down by the desktop closing its window halfway through
+	 the telling.  It was sent after the lock was given back, and a view
+	 released meanwhile went on to its controller, which release had
+	 thrown away; see TextCollectorView>>release."
 	LibraryLocks holdingTranscript: [
 		contents := Text new.
-		entryStream := WriteStream on: (String new: 200)].
-	self changed: #update
+		entryStream := WriteStream on: (String new: 200).
+		self changed: #update]
+]
+
+{ #category : '*Concurrency' }
+TextCollector >> refresh [
+	"Bring my views to the front of the screen.
+
+	 1983's, telling them under the lock, as clear and endEntry do (Bugs10
+	 SIDE-85; see clear).  FileStream>>fileIn and Class>>fileOut send it,
+	 from whatever process files in or out."
+	LibraryLocks holdingTranscript: [self changed: #refresh]
 ]

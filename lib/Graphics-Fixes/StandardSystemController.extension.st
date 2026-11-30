@@ -94,3 +94,16 @@ StandardSystemController >> move [
 		with: (place isNil ifTrue: [sensor cursorPoint] ifFalse: [place]).
 	view displayEmphasized
 ]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> isClosed [
+	"Answer whether the receiver's window has been closed: close and
+	 closeAndUnschedule set it so before they erase the window, and the
+	 view is released after.
+
+	 New (Bugs10 SIDE-85), for TextCollectorView>>update:, which a
+	 process writing to the Transcript sends and which must not draw into
+	 a window the desktop has closed and not yet released."
+
+	^status == #closed
+]

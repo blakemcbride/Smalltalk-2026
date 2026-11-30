@@ -146,6 +146,27 @@ LibraryLocks class >> holdingTranscript: aBlock [
 ]
 
 { #category : 'holding' }
+LibraryLocks class >> holdingTranscriptUnlessHeld: aBlock [
+	"Evaluate aBlock holding the lock on the Transcript, or without taking
+	 it when the active process holds it already.
+
+	 For TextCollectorView>>release, which takes the lock so that a view
+	 is not torn down while a writer is telling it of an entry (Bugs10
+	 SIDE-85; see that method).  A view released from inside such a
+	 telling, by a dependent of the same TextCollector told before it, is
+	 released by the process that holds the lock, which a Mutex would
+	 refuse; nothing is lost by going on, since only that process can be
+	 telling the view anything, and the view, told after, finds itself
+	 released.  `owner == me' is safe to ask for the reason readingGlobals:
+	 gives.  Not marked 196, for the reason it gives too."
+	| me |
+	me := Processor activeProcess.
+	(me notNil and: [Transcript notNil and: [Transcript owner == me]])
+		ifTrue: [^aBlock value].
+	^self holdingTranscript: aBlock
+]
+
+{ #category : 'holding' }
 LibraryLocks class >> holdingMethods: aBlock [
 	"Evaluate aBlock holding the lock on every method dictionary."
 	<primitive: 196>

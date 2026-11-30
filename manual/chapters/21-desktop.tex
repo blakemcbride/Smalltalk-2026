@@ -146,7 +146,9 @@ the same text.
 Everything the system says out loud arrives here --- your own
 \ct{Transcript show:}, and the timestamp \ct{save} writes when it takes a
 snapshot. Close it and the \ct{Transcript} still exists and still collects;
-you have only stopped looking.
+you have only stopped looking. A process writing a line as the window closes
+does not fail, and a line that arrives once the window is closed is not drawn
+where the window was.
 
 \item[\ctp{system workspace}] A workspace that opens with text already in it,
 ready to select and run.
