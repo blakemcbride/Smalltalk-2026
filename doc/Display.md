@@ -447,6 +447,25 @@ minimized, so no echo is awaited for a warp made then, and an echo still
 awaited when the window is minimized or hidden is forgotten (Bugs10
 SIDE-82): awaited, the hand's first motion within a pixel of the warp's place
 once the window was back was snapped to it, or dropped after a scripted move.
+The echo of every warp is awaited, in order, not only the last's (Bugs10
+SIDE-87): a motion is a warp's echo when it is within a pixel of the place of
+the oldest awaited warp it does not stand ahead of in SDL's queue, the newest
+warp's echo is answered with its place and an older one's dropped, and a
+motion of the hand's ends no wait. X11 sends its echoes from the X server, and
+SDL reads them in at the pump after a scripted move: a slice that warped three
+times and a move after it had the move undone by the first two echoes, taken
+for the hand's, and a hand's motion ahead of an echo ended the wait for it and
+let the echo put the pointer back on the warp. A button's place is never
+dropped as an echo. And a wait ends with the first pump after its warp (Bugs10
+SIDE-88), by when SDL has queued every echo it will -- as it warps, under every
+driver but X11, and under X11 from the X server, which sends it before it
+answers the `XSync` that SDL's warp ends with -- so a warp that gets no echo
+can misread at most a motion within a pixel of its place in that one pump:
+Wayland does not warp a pointer that is off the window, Windows does not warp
+during a click on the title bar, and of two X11 warps to one place before a
+pump SDL drops the second echo as no change. Such a warp was awaited until the
+next motion, however late, which was snapped to the warp, or dropped after a
+scripted move.
 `fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended
