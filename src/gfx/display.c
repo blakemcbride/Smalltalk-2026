@@ -375,12 +375,13 @@ flush_motion_locked(void)
 /*
  *  Hold a position.  mouse_x and mouse_y move at once, because primitive 90
  *  reads them directly and must never lag the pointer; only the two words
- *  are deferred.
+ *  are deferred.  queue_motion_locked is the same with input_lock held
+ *  already, for a move worked out from mouse_x and mouse_y under the same
+ *  hold (GFX_move_pointer_by, GFX_grid_pointer).
  */
 static void
-queue_motion(int x, int y)
+queue_motion_locked(int x, int y)
 {
-    input_enter();
     if (x != mouse_x || y != mouse_y) {
         mouse_x        = x;
         mouse_y        = y;
@@ -388,6 +389,13 @@ queue_motion(int x, int y)
         pending_y      = y;
         pending_motion = 1;
     }
+}
+
+static void
+queue_motion(int x, int y)
+{
+    input_enter();
+    queue_motion_locked(x, y);
     input_leave();
 }
 
@@ -702,15 +710,77 @@ int_from_wide(int64_t v)
     return v < INT32_MIN ? INT32_MIN : v > INT32_MAX ? INT32_MAX : (int) v;
 }
 
+/*
+ *  And the read and the move are one step for every thread, not only
+ *  between slices (Bugs10 SIDE-74).  The two were GFX_mouse_point and
+ *  GFX_warp_pointer, each taking input_lock for itself, which is one step
+ *  on -run's one thread and two under -serve, where every worker shows
+ *  cursors -- Compiler evaluate: the execute cursor and the arrow -- and a
+ *  move another worker made between the read and the store was written
+ *  over: eight workers each showing the cross-hair, the origin cursor and
+ *  the arrow three thousand times, with InputSensor>>currentCursor:'s own
+ *  race closed, still left `Sensor cursorPoint' 50, 55 and 144 pixels up
+ *  and left of where it began in three runs.  So the place is read, worked
+ *  out and stored with input_lock held throughout, and the window's
+ *  pointer follows after (warp_window); a pointer that would not move is
+ *  not warped, so no echo is asked for.  The display's extent is read
+ *  first, outside the lock, since it is an object in the image; a display
+ *  that changes size between is brought onto by the next move.
+ */
+static void warp_window(int x, int y);
+
+static int
+display_extent(int *width, int *height)
+{
+    gfx_form    form;
+
+    if (!GFX_form_from_oop(display_form, &form))
+        return 0;
+    *width = form.width;
+    *height = form.height;
+    return 1;
+}
+
+static void
+onto_display(int *x, int *y, int bounded, int width, int height)
+{
+    if (!bounded)
+        return;
+    if (*x < 0)                 *x = 0;
+    if (*y < 0)                 *y = 0;
+    if (*x >= width)            *x = width - 1;
+    if (*y >= height)           *y = height - 1;
+}
+
+static void
+trace_move(const char *what, int x, int y, int moved)
+{
+    if (input_traced())
+        fprintf(stderr, "st2026: %8.3f %s to %d,%d%s\n",
+                (double) ST_time_monotonic_ns() / 1e9, what, x, y,
+                moved ? "" : " (already there)");
+}
+
 void
 GFX_move_pointer_by(int dx, int dy)
 {
-    int x;
-    int y;
+    int     width = 0;
+    int     height = 0;
+    int     bounded = display_extent(&width, &height);
+    int     x;
+    int     y;
+    int     moved;
 
-    GFX_mouse_point(&x, &y);
-    GFX_warp_pointer(int_from_wide((int64_t) x + dx),
-                     int_from_wide((int64_t) y + dy));
+    input_enter();
+    x = int_from_wide((int64_t) mouse_x + dx);
+    y = int_from_wide((int64_t) mouse_y + dy);
+    onto_display(&x, &y, bounded, width, height);
+    moved = x != mouse_x || y != mouse_y;
+    queue_motion_locked(x, y);
+    input_leave();
+    trace_move("moved", x, y, moved);
+    if (moved)
+        warp_window(x, y);
 }
 
 /*
@@ -771,23 +841,29 @@ round_to(int64_t v, int64_t g)
 void
 GFX_grid_pointer(int gx, int gy, int ox, int oy)
 {
-    int     x;
-    int     y;
+    int     width = 0;
+    int     height = 0;
+    int     bounded = display_extent(&width, &height);
     int     tx;
     int     ty;
-    gfx_form form;
+    int     moved;
 
-    GFX_mouse_point(&x, &y);
-    tx = int_from_wide(round_to((int64_t) x - ox, gx) + ox);
-    ty = int_from_wide(round_to((int64_t) y - oy, gy) + oy);
-    if (GFX_form_from_oop(display_form, &form)) {
-        if (tx < 0)             tx = 0;
-        if (ty < 0)             ty = 0;
-        if (tx >= form.width)   tx = form.width - 1;
-        if (ty >= form.height)  ty = form.height - 1;
+    /*
+     *  Under input_lock from the read to the store, as GFX_move_pointer_by
+     *  is, so that a move made by another worker is not written over
+     *  (Bugs10 SIDE-74; the note above GFX_move_pointer_by).
+     */
+    input_enter();
+    tx = int_from_wide(round_to((int64_t) mouse_x - ox, gx) + ox);
+    ty = int_from_wide(round_to((int64_t) mouse_y - oy, gy) + oy);
+    onto_display(&tx, &ty, bounded, width, height);
+    moved = tx != mouse_x || ty != mouse_y;
+    queue_motion_locked(tx, ty);
+    input_leave();
+    if (moved) {
+        trace_move("gridded", tx, ty, moved);
+        warp_window(tx, ty);
     }
-    if (tx != x || ty != y)
-        GFX_warp_pointer(tx, ty);
 }
 
 /*
@@ -917,6 +993,7 @@ void    GFX_inject_expose(void) { }
 void    GFX_note_blit(const gfx_blit *b) { (void) b; }
 int     GFX_write_coverage(const char *p) { (void) p; return 0; }
 void    GFX_warp_pointer(int x, int y) { warp_locally(x, y); }
+static void warp_window(int x, int y) { (void) x; (void) y; }
 void    GFX_present_if_undoing(const gfx_blit *b) { (void) b; }
 
 /*  No window, so no warp is echoed and no motion is queued but ours.  */
@@ -1933,6 +2010,33 @@ GFX_warp_pointer(int x, int y)
         warp_echo_superseded = 0;
         warp_echo_x          = mouse_x;
         warp_echo_y          = mouse_y;
+        input_leave();
+        SDL_WarpMouseInWindow(window, wx, wy);
+    }
+}
+
+/*
+ *  The window's half of a warp, for a place the VM's idea of the pointer
+ *  has been moved to already, on the display, under input_lock -- a move by
+ *  a difference or onto a grid, worked out and stored in one hold (Bugs10
+ *  SIDE-74; the note above GFX_move_pointer_by).  GFX_warp_pointer's,
+ *  less warp_locally, which would store the place a second time, over any
+ *  move another thread had made since.  The echo is the place itself, as
+ *  it is already on the display.
+ */
+static void
+warp_window(int x, int y)
+{
+    if (window && renderer) {
+        float   wx = 0.0f, wy = 0.0f;
+
+        SDL_RenderCoordinatesToWindow(renderer, (float) x, (float) y,
+                                      &wx, &wy);
+        input_enter();
+        warp_echo_pending    = 1;
+        warp_echo_superseded = 0;
+        warp_echo_x          = x;
+        warp_echo_y          = y;
         input_leave();
         SDL_WarpMouseInWindow(window, wx, wy);
     }

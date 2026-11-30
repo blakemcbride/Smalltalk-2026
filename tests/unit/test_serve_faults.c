@@ -11385,6 +11385,48 @@ bugs10_side22(void)
 }
 
 /*
+ *  Bugs10 SIDE-74: InputSensor>>currentCursor: keeps the hot spot still
+ *  when a cursor of another offset is shown by moving the pointer by the
+ *  difference of the two offsets, and two changes made at once both moved
+ *  it from the same cursor.  It read CurrentCursor, a class variable, for
+ *  the offset it was leaving and stored the new cursor after the move, so
+ *  a change made between by another worker was counted twice; and
+ *  primitive 216 read the pointer and stored the moved place under two
+ *  holds of input_lock, so a move another worker made between was written
+ *  over.  Every worker shows cursors -- Compiler evaluate: shows the
+ *  execute cursor and the arrow -- and a GUI gesture's cursors have other
+ *  offsets.  Eight workers each show the cross-hair, the origin cursor and
+ *  the arrow three thousand times; the arrow shown at the end, the cursor
+ *  point has to be where it began, and the cursor shown and InputSensor's
+ *  and Cursor's current cursors the arrow.  CurrentCursor is changed by
+ *  compare-and-swap now, the pointer moved by the step that swap made
+ *  (lib/Graphics-Fixes/InputSensor.extension.st), and the read and the
+ *  store of a move are one hold (src/gfx/display.c, GFX_move_pointer_by).
+ *  Before: `(-370@-372 true true )' and `(70@10 true true )'; with the
+ *  library's half alone `(-50@-50 true true )', `(-55@-55 true true )'
+ *  and `(-144@-144 true true )', and with the VM's half alone
+ *  `(-486@-386 true true )', `(72@12 true true )' and `(117@57 true
+ *  true )'.
+ */
+static void
+bugs10_side74(void)
+{
+    bugs7_probe("bugs10-side74.st",
+        "| done p0 |\n"
+        "Sensor primCursorLocPut: 500@400. Cursor normal show.\n"
+        "p0 := Sensor cursorPoint. done := Semaphore new.\n"
+        "1 to: 8 do: [:w | [3000 timesRepeat: [Cursor crossHair show.\n"
+        "  Cursor origin show. Cursor normal show]. done signal] fork].\n"
+        "8 timesRepeat: [done wait].\n"
+        "Cursor normal show.\n"
+        "^{Sensor cursorPoint - p0. Sensor currentCursor == Cursor normal.\n"
+        "  Cursor currentCursor == Cursor normal}\n",
+        8, "==> (0@0 true true )",
+        "Bugs10 SIDE-74 cursors shown on eight workers at once leave the "
+        "hot spot where it was");
+}
+
+/*
  *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
  *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
  *  on top of the stack the error was raised on, before anything unwinds
@@ -12564,6 +12606,7 @@ main(void)
     bugs10_side27();
     bugs10_side20();
     bugs10_side22();
+    bugs10_side74();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

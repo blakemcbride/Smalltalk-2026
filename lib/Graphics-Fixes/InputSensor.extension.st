@@ -250,6 +250,45 @@ of them, so currentCursor: moves the pointer by the difference through
 primCursorLocMoveBy:, primitive 216, which reads the pointer and moves it
 from there inside one bytecode: a move made before it is moved by the
 difference with the rest, and one made after it stands.
+
+And two processes changing the cursor at once moved the pointer by a
+difference neither change made (Bugs10 SIDE-74).  currentCursor: read
+CurrentCursor, a class variable every process shares, for the offset it
+was leaving, moved the pointer by the difference, and stored newCursor
+after it, so a process that changed the cursor between the read and the
+store -- another worker, or under -run a process of higher priority --
+had its change counted twice: the second process moved the pointer away
+from the cursor the first was replacing, and the first then moved it
+from that same cursor again.  The hot spot is kept still by those moves
+alone, and nothing put it back.  Eight workers under -serve, each showing
+the cross-hair, the origin cursor and the arrow three thousand times,
+left `Sensor cursorPoint' at -370@-372 and at 70@10 from where it began
+in two runs, the arrow shown at the end; and on the desktop's one thread a
+process at user-interrupt priority that showed the origin cursor or the
+arrow every millisecond, beside one showing the cross-hair and the arrow
+in a loop, moved it 135@75 in three thousand wakes.  1983's had the same
+race between priorities, which are preemptive in the Blue Book too.  The
+change is now made by compare-and-swap on CurrentCursor's binding, the
+Association every method that names it holds, as Measure counts (Bugs07
+KERNB-10), and the pointer is moved by the difference between newCursor
+and the cursor the swap took out: each change moves it by the step that
+change made, so whatever order the moves come in, and they commute, they
+add up to the difference between the first cursor and the last, and the
+hot spot ends where it began.  For that the moves have to be whole as
+well: primitive 216 read the pointer and stored the moved place under
+two holds of the VM's input lock, one step on -run's one thread and two
+among workers, and with this half alone eight workers still moved the
+hot spot -50@-50, -55@-55 and -144@-144 in three runs; it is one hold
+now (src/gfx/display.c, GFX_move_pointer_by).  Lock-free rather than
+under a Mutex because every Compiler evaluate: on every worker shows the
+execute cursor and then the arrow, and a lock there would be one every
+compile waits on.  The cursor handed to the display (Cursor class>>
+currentCursor:) is read again until it is still current after it has
+been shown, so the shape shown is not one another change has replaced.
+What this does not do is make Cursor>>showWhile: right for two blocks
+that overlap without nesting: each puts back the cursor it found, and
+the one that ends last puts back a cursor the other put up, as in 1983;
+no lock mends that without holding it across the block.
 "
 Extension { #name : 'InputSensor' }
 
@@ -261,12 +300,25 @@ InputSensor >> currentCursor: newCursor [
 	 from wherever it is as it moves, in one step, so that a move made
 	 while this runs is kept and not put back (Bugs10 SIDE-71; the comment
 	 above).  The offset is still applied here alone, once (Bugs10
-	 SIDE-70; Cursor>>showGridded:)."
+	 SIDE-70; Cursor>>showGridded:).
 
-	CurrentCursor offset = newCursor offset
-		ifFalse: [self primCursorLocMoveBy: newCursor offset - CurrentCursor offset].
-	CurrentCursor := newCursor.
-	Cursor currentCursor: CurrentCursor
+	 And with the cursor it replaces taken in the same step as the store,
+	 by compare-and-swap on CurrentCursor's binding, so that the pointer
+	 moves by the difference between newCursor and the cursor it really
+	 replaced, and the moves of processes changing the cursor at once add
+	 up to the difference between the first cursor and the last; then the
+	 cursor shown is the one current when it is shown (Bugs10 SIDE-74; the
+	 comment above)."
+
+	| binding old shown |
+	binding := InputSensor classPool associationAt: #CurrentCursor.
+	[old := binding value.
+	 binding compareAndSwapSlot: 2 from: old to: newCursor] whileFalse.
+	old offset = newCursor offset
+		ifFalse: [self primCursorLocMoveBy: newCursor offset - old offset].
+	[shown := CurrentCursor.
+	 Cursor currentCursor: shown.
+	 CurrentCursor == shown] whileFalse
 ]
 
 { #category : '*Graphics-Fixes' }

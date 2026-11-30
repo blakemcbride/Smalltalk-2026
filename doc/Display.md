@@ -443,7 +443,14 @@ loop that read the pointer late in a slice put it on the grid point of the
 place it had been read at, over a move made between the slices. A process that
 ran `showGridded:` with a grid of 16@16 after twenty thousand bytecodes of other
 work, while a script moved the pointer off the grid and a slice later to
-another place, three hundred times, had 21 of the second moves undone. A menu
+another place, three hundred times, had 21 of the second moves undone. Two
+processes changing the cursor at once leave the hot spot where it was
+(Bugs10 SIDE-74): `currentCursor:` swaps `CurrentCursor` by compare-and-swap
+and moves the pointer by the step that swap made, and primitive 216 reads and
+stores the pointer under one hold of the input lock, so the moves add up to
+the difference between the first cursor and the last in whatever order they
+come; eight workers each showing three cursors 3,000 times had moved the hot
+spot -370@-372. A menu
 chooses the item under the place where its button was let go, wherever the pointer has gone since: it tracks the pointer
 live and the buttons as the input process has drained them, and a release with
 a move after it and no `w` between used to be taken where the pointer went

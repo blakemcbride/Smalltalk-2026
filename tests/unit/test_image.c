@@ -5452,8 +5452,12 @@ test_browsing(void)
      *  3905318 -> 3906105 with Bugs10 SIDE-72: Cursor>>showGridded:
      *  gridding the pointer through primCursorLocGrid:offset:, which is
      *  new, in one step, and the comments that tell of it.
+     *
+     *  3906105 -> 3906737 with Bugs10 SIDE-74: InputSensor>>currentCursor:
+     *  changing CurrentCursor by compare-and-swap and moving the pointer by
+     *  the step the swap made, and the comments that tell of it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3906105);
+    check_integer("(SourceFiles at: 1) contents size", 3906737);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

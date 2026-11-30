@@ -506,6 +506,7 @@ kept. What it found in the library, and what was done:
 | a class variable's binding moved from `Undeclared` into the class pool by `Dictionary>>declare:from:` (`addClassVarName:`, a definition's `classVariableNames:`) — taken out under the globals lock, added to the pool after it was let go (Bugs10 KERNB-12, class variables) | a compile that looked between the two found the name in neither, declared it in `Undeclared` again and bound its method to that; 96 to 109 of 200 compiles racing `addClassVarName:` into a pool slow to add read a variable the class never set | the whole move, the removal and the add, under the globals lock the compile holds across its look | `lib/Collections-Protocol/Dictionary.extension.st`, `lib/Collections-Compat/Dictionary.extension.st` |
 | `Transcript` — one `WriteStream` on one `String`, grown by `become:` | eight workers' lines in each other's bytes; ThreadSanitizer saw the freed `String` reused under a writer | serialize each send | `lib/Concurrency/TextCollector.extension.st` |
 | class definition — every `ClassOrganizer` (three parallel Arrays replaced one at a time), every class's Set of subclasses (grown by `become:`), the system `ChangeSet` | eight workers defining fifty classes each lost 14-125 of 400 subclasses and 205-229 of 400 organizer entries, and one run in six looped for ever on a torn organizer (Bugs6 KERNB-1) | serialize, readers too | `lib/Concurrency/ClassOrganizer.extension.st`, `Behavior.extension.st`, `ChangeSet.extension.st`, under one `Monitor` |
+| `InputSensor>>currentCursor:` — `CurrentCursor`, read for the offset the change leaves and stored after the pointer is moved by the difference; and primitive 216's read and store of the pointer, two holds of the input lock (Bugs10 SIDE-74) | eight workers each showing the cross-hair, the origin cursor and the arrow 3,000 times moved the hot spot -370@-372 from where it began, every `Compiler evaluate:` showing cursors too; on the desktop's one thread a process of higher priority changing the cursor every millisecond moved it 135@75 in 3,000 wakes | reorganize: compare-and-swap on the binding, the pointer moved by the step the swap made, so the moves add up whatever order they come in; lock-free because every compile on every worker passes through it; the move one hold in C | `lib/Graphics-Fixes/InputSensor.extension.st`, `src/gfx/display.c` |
 | the changes file a snapshot copies beside the image it saves — copied under the sources lock, which was let go before primitive 97 wrote the image (Bugs10 FILES-10) | a compile waiting for the lock wrote its chunk and installed its method between the copy and the write: the saved image held a method pointing past the end of its file, four snapshots of four beside a compile loop | serialize: `snapshotAs:thenQuit:` holds the sources lock from before the copy until primitive 97 has answered, in both runs; a compile waiting for it is parked on a Semaphore and does not hold up the freeze | `lib/System/SystemDictionary.extension.st` |
 
 `LibraryLocks` holds the eight locks — a `Mutex` each, but a `Monitor` for
@@ -519,7 +520,13 @@ after.
 Two things the audit left alone, on purpose. The GUI's globals — the
 `ParagraphEditor` clipboard, the lazily-built menus, `Cursor`, `Project` — are
 shared by design under one active controller, and a race there produces a
-second identical menu. `Object`'s `ErrorRecursion` was not among them, and
+second identical menu (`InputSensor`'s `CurrentCursor`, which the table
+lists, is the exception: the pointer is kept under the hot spot by moving it
+by differences, and a lost update there moves it for good, Bugs10 SIDE-74;
+`Cursor>>showWhile:` still puts back the cursor it found, so two blocks that
+overlap without nesting leave up the cursor the first put up, as they did in
+1983 between priorities, and no lock mends that without being held across
+the block). `Object`'s `ErrorRecursion` was not among them, and
 its race was not benign: it is the flag 1983's notifier opening set and
 cleared around the building of the window, one for every process, so of five
 forked processes failing together the fifth took the first one's opening for
