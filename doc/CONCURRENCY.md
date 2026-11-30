@@ -579,7 +579,15 @@ And a finalization process that ends while it is still the one --
 terminated from outside, or by code that terminates the active process --
 starts its successor from its `ensure:` (`Finalizer class>>workerEnded:`).
 Dictionaries waiting for the end of a drain are taken one at a time, so a
-stopped process holds only the one it stopped in.
+stopped process holds only the one it stopped in. And a weak dictionary's
+rebuild at the end of a drain asks its live keys for their `hash` before it
+takes the weak dictionaries' lock (Bugs10 SIDE-103): a halt there stops
+the process outside the lock, so a proceeded rebuild still puts its table
+in place under it and keeps what the owner wrote meanwhile, where it threw
+that away; and a key whose `hash` fails is kept in the slot it held, said
+on standard error, while the dead entries are taken out, where the first
+such key ended the rebuild and every dead entry stayed in the table,
+holding its key, for as long as the key's `hash` failed.
 
 Two things the audit left alone, on purpose. The GUI's globals — the
 `ParagraphEditor` clipboard, the lazily-built menus, `Cursor`, `Project` — are

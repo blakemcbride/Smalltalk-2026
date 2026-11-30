@@ -16,7 +16,11 @@ removal.  The caller's blocks run outside it.  The lock is one for every
 weak dictionary in the image, so nothing is done under it that takes
 longer than one walk of one table: a mourn marks its entry, and the
 entries one drain of the Finalizer marked are taken out together when it
-ends, by one rebuild of the table (removeMourned:, Bugs07 FIXES-2).
+ends, by one rebuild of the table (removeMourned:, Bugs07 FIXES-2).  The
+rebuild asks the live keys for their hashes before it takes the lock, and
+a key whose hash fails is kept where it stands instead of ending the
+rebuild with every dead entry still in the table (finishMourning, Bugs10
+SIDE-103).
 
 And its readers have to be safe from it, which no lock the owner could
 take would make them (Bugs07 FIXES-4).  Pharo removes an entry by nilling
@@ -156,25 +160,105 @@ WeakKeyDictionary >> finishMourning [
 	 size, put in place with one store, so that a reader sees the old
 	 table or the new one and never one being changed (Bugs07 FIXES-4).
 	 The rest keep their associations, and the table its size, which
-	 Pharo's never shrinks either."
-	LibraryLocks holdingMourning: [ | old fresh kept |
-		old := array.
-		fresh := Array new: old size.
+	 Pharo's never shrinks either.
+
+	 A live key whose hash fails does not stop the rebuild (Bugs10
+	 SIDE-103).  The rebuild asks every live key for its hash, and the
+	 first that raised ended it, with the table as it was: the entries
+	 the drain had marked stayed in it, each holding its dead key and its
+	 value strongly -- the mark had used up the key's one mourn -- and
+	 counted in size; the next death in the dictionary marked one more
+	 and failed on the same key, and so on for as long as the key's hash
+	 failed, a line on standard error each time and the dead entries
+	 never taken out.  Now the dead entries go whatever the live keys'
+	 hashes do.  An entry whose key's hash fails is kept, in the slot it
+	 held: its key cannot be looked up while its hash fails, by this or
+	 by any probe, and wherever it stands it is enumerated and counted as
+	 before, and stands in no other key's way, since every other entry is
+	 placed after it, probing from its own home.  Should the hash answer
+	 again later, the entry is found from that home only if nothing has
+	 moved between the two; rehash puts it right.  Said once per rebuild
+	 on standard error, as the Finalizer says a failure of its own, with
+	 how many keys failed and the class of the first.
+
+	 And the hashes are asked for before the lock is taken (Bugs10
+	 SIDE-102).  The lock is every weak dictionary's in the image, and a
+	 hash is the program's code: a slow one held every weak dictionary's
+	 writers for as long as it took, and a halt in one stopped the
+	 Finalizer in a notifier with the lock given back and the rebuild
+	 half done, to be finished without the lock if proceeded -- over a
+	 table the owner may have written meanwhile, whose writes the rebuild's
+	 store would then throw away.  So the table is read once and every
+	 live key's home in it found outside the lock, beside a copy of what
+	 stood in each slot; under the lock a slot that still holds what the
+	 copy says takes the home found for it, and only an entry put in place
+	 or moved since -- by the owner's at:put: or removeKey:, or a table
+	 replaced by a grow -- has its home found there, guarded the same way.
+
+	 WeakIdentityKeyDictionary's needs none of this: its homes come from
+	 identityHash, which is the VM's and neither fails nor stops."
+	| old taken homes failed failure failedClass home |
+	failed := 0.
+	home := [:assoc :size |
+		[self homeOf: assoc key in: size]
+			on: AnyFailure
+			do: [:e |
+				failure isNil ifTrue: [
+					failure := e.
+					failedClass := assoc key class].
+				failed := failed + 1.
+				0]].
+	old := array.
+	taken := old copy.
+	homes := Array new: taken size.
+	1 to: taken size do: [:index | | each |
+		each := taken at: index.
+		(each notNil and: [each container == self]) ifTrue: [
+			homes at: index put: (home value: each value: taken size)]].
+	LibraryLocks holdingMourning: [ | table size fresh kept |
+		table := array.
+		size := table size.
+		table == old ifFalse: [
+			taken := Array new: size.
+			homes := Array new: size].
+		1 to: size do: [:index | | each |
+			each := table at: index.
+			(each notNil and: [each container == self])
+				ifTrue: [
+					((taken at: index) == each and: [(homes at: index) notNil])
+						ifFalse: [homes at: index put: (home value: each value: size)]]
+				ifFalse: [homes at: index put: nil]].
+		fresh := Array new: size.
 		kept := 0.
-		old do: [:each |
-			(each notNil and: [each container == self]) ifTrue: [
-				fresh at: (self emptySlotFor: each key in: fresh) put: each.
+		"First the entries whose key's hash failed, each in the slot it
+		 held; then the rest, each from its home."
+		1 to: size do: [:index |
+			(homes at: index) = 0 ifTrue: [
+				fresh at: index put: (table at: index).
+				kept := kept + 1]].
+		1 to: size do: [:index | | from |
+			from := homes at: index.
+			(from notNil and: [from > 0]) ifTrue: [
+				fresh at: (self emptySlotFrom: from in: fresh) put: (table at: index).
 				kept := kept + 1]].
 		array := fresh.
-		tally := kept]
+		tally := kept].
+	failure isNil ifFalse: [
+		self reportOnStandardError:
+			'st2026: ', failure class name, ' in the hash of ', failed printString,
+			' key(s) of a WeakKeyDictionary, a ', failedClass name,
+			' first, as its dead entries were taken out: ',
+			(failure messageText ifNil: ['<no message>']),
+			'; each such entry is kept in the slot it held']
 ]
 
 { #category : '*Collections-Weak-Compat' }
-WeakKeyDictionary >> emptySlotFor: key in: table [
-	"The first empty slot of key's probe in table, which has one."
+WeakKeyDictionary >> emptySlotFrom: home in: table [
+	"The first empty slot of a probe that starts at home in table, which
+	 has one."
 	| size index |
 	size := table size.
-	index := self homeOf: key in: size.
+	index := home.
 	[(table at: index) == nil] whileFalse: [index := index \\ size + 1].
 	^index
 ]

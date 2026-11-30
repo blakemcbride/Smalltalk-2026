@@ -4081,6 +4081,110 @@ bugs7c_sched(void)
         " true 1 terminated true true 1'",
         "Bugs10 SIDE-102 a halt on the finalization process, closed or"
         " proceeded, does not end finalization");
+
+    /*
+     *  Bugs10 SIDE-103: the rebuild at the end of a drain asks every live
+     *  key for its hash, and the first that raised ended it with the
+     *  table as it was: the entries the drain had marked stayed, each
+     *  holding its dead key strongly and counted in size, and every later
+     *  death in the dictionary marked one more and failed on the same
+     *  key.  A key whose hash fails is kept in the slot it held now, and
+     *  the dead entries go.  A table that does not grow, a key whose hash
+     *  raises, five keys that die, then three more, then one held weakly
+     *  here as well, and the key mended.  Before: `first 6 second 9 third
+     *  10 false k 0 healed 1 0'.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side103.st",
+        "| cls d k r w |\n"
+        "cls := Object subclass: #Bugs10Side103Key instanceVariableNames: "
+        "'how' classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+        "cls compile: 'how: h how := h' classified: 'x'.\n"
+        "cls compile: 'hash how == #error ifTrue: [^nil bugs10Side103]. ^1' "
+        "classified: 'x'.\n"
+        "r := WriteStream on: String new.\n"
+        "[d := WeakKeyDictionary new: 64.\n"
+        " k := cls new how: #none.\n"
+        " d at: k put: 0.\n"
+        " 1 to: 5 do: [:j | d at: Object new put: j].\n"
+        " k how: #error.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r nextPutAll: 'first '; print: d size; space.\n"
+        " 1 to: 3 do: [:j | d at: Object new put: j].\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r nextPutAll: 'second '; print: d size; space.\n"
+        " w := WeakArray new: 1.\n"
+        " d at: (w at: 1 put: Object new) put: #x.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r nextPutAll: 'third '; print: d size; space; "
+        "print: (w at: 1) isNil; space.\n"
+        " k how: #none.\n"
+        " r nextPutAll: 'k '; print: (d at: k ifAbsent: [#absent]); space.\n"
+        " d at: Object new put: 9.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r nextPutAll: 'healed '; print: d size; space; "
+        "print: (d at: k ifAbsent: [#absent])]\n"
+        "\tensure: [cls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> 'first 1 second 1 third 1 true k 0 healed 1 0'",
+        "Bugs10 SIDE-103 a key whose hash fails does not keep a weak"
+        " dictionary's dead entries");
+
+    /*
+     *  And the rebuild asks for the hashes before it takes the lock every
+     *  weak dictionary shares (Bugs10 SIDE-103, for SIDE-102's halt).  A
+     *  halt in a hash stopped the finalization process inside the lock,
+     *  which its notifier gives back (SIDE-97), and a proceed finished
+     *  the rebuild without it, over a table the owner had written
+     *  meanwhile: a key put while the notifier was open, in a slot the
+     *  rebuild had passed, was thrown away with the old table.  The
+     *  notifier's count, the size after the proceed, and the two keys'
+     *  values.  Before (with SIDE-102's hand-over): `1 1 lost 1'.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side103-proceed.st",
+        "| i cls d k z fin r notes |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "cls := Object subclass: #Bugs10Side103Key instanceVariableNames: "
+        "'how' classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+        "cls compile: 'how: h how := h' classified: 'x'.\n"
+        "cls compile: 'hash how == #halt ifTrue: [self halt]. "
+        "how == #zero ifTrue: [^0]. ^1' classified: 'x'.\n"
+        "r := WriteStream on: String new.\n"
+        "[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " fin := Finalizer process.\n"
+        " d := WeakKeyDictionary new: 64.\n"
+        " k := cls new how: #none.\n"
+        " d at: k put: 1.\n"
+        " d at: Object new put: 2.\n"
+        " k how: #halt.\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " notes := ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController].\n"
+        " r print: notes size; space.\n"
+        " z := cls new how: #zero.\n"
+        " d at: z put: 3.\n"
+        " k how: #none.\n"
+        " notes do: [:c | ScheduledControllers unschedule: c].\n"
+        " [fin resume] on: Error do: [:e | nil].\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r print: d size; space; print: (d at: z ifAbsent: [#lost]); "
+        "space; print: (d at: k ifAbsent: [#lost])]\n"
+        "\tensure: [(ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController])\n"
+        "\t\t\tdo: [:c | ScheduledControllers unschedule: c].\n"
+        "\t\tScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tcls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> '1 2 3 1'",
+        "Bugs10 SIDE-103 a proceeded rebuild keeps what the owner wrote"
+        " while its notifier was open");
     unlink(wimg);
 
     /*
