@@ -65,6 +65,31 @@ activity is acting on, and given one, the menu opens where it went down,
 as for the press held that opens it, takes it, and chooses the item
 under the place where it came up -- the item it put there, unless the
 edge of the screen moved it -- with no wait.
+
+And a menu with nobody to choose from it is asked as confirm: asks a
+question with no screen (Bugs10 SIDE-107).  The three loops wait for a
+button, and with no desktop -- a bootstrap, an -eval, a -serve worker --
+nothing can press one: `(PopUpMenu labels: 'a') startUp' under -serve, or
+any of the other two, or ActionMenu class>>confirm, never answered and
+never raised, and the worker it ran on was held for as long as the
+server ran, where Sensor waitButton, Rectangle fromUser and confirm:
+each answer at once.  A menu is a question with an answer that means
+`nothing chosen', 0, which every sender already has a branch for, since
+a menu let go outside itself answers it; so it is confirm:'s rule and not
+waitButton's (InputSensor's comment in this package says where the two
+part): with no desktop each of the three signals a resumable Warning
+before it draws or waits (selectionWithoutUser:), a handler that resumes
+it with an item's index has chosen that item, and unhandled the Warning
+says so on standard error and the menu answers 0.
+
+And the loops yield (Bugs10 SIDE-107).  1983's `whileFalse: []' and
+`whileTrue: [self manageMarker]' compile to bare backward jumps, and with
+native workers that is one core held at full speed for as long as the
+menu is up, and a menu started from a process of its own on a server
+with one worker held that worker from every other process at its
+priority: a probe with a menu up and a counter at the same priority on
+one worker had the counter never run.  waitButton's loop and every
+other wait for the person in this package yield on each pass already.
 "
 Extension { #name : 'PopUpMenu' }
 
@@ -94,9 +119,12 @@ PopUpMenu >> startUp: aSymbol [
 	 SIDE-64; the comment above), and so is the click a controller opened
 	 it for, at once (Bugs10 SIDE-67; the comment above).  A wait for the
 	 person, so the finalization process's work is handed on first if
-	 this is it (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting)."
+	 this is it (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting).
+	 With no desktop it is asked as confirm: asks, and its loops yield
+	 (Bugs10 SIDE-107; the comment above)."
 
 	| start click |
+	self canOpenUserInterface ifFalse: [^self selectionWithoutUser: nil].
 	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
 	start := Sensor lastClick: aSymbol.
@@ -105,8 +133,9 @@ PopUpMenu >> startUp: aSymbol [
 				click isNil ifTrue: [
 					[(self buttonPressed: aSymbol)
 						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
-							whileFalse: [].
-					[self buttonPressed: aSymbol] whileTrue: [self manageMarker]].
+							whileFalse: [Processor yield].
+					[self buttonPressed: aSymbol]
+						whileTrue: [Processor yield. self manageMarker]].
 				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection
@@ -123,9 +152,11 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 	 SIDE-64; the comment above), and so is the click a controller opened
 	 it for, at once (Bugs10 SIDE-67; the comment above).  The
 	 finalization process's work is handed on first, as startUp: does
-	 (Bugs10 SIDE-104)."
+	 (Bugs10 SIDE-104), and with no desktop it is asked as startUp: asks
+	 it, the heading saying what (Bugs10 SIDE-107)."
 
 	| start click |
+	self canOpenUserInterface ifFalse: [^self selectionWithoutUser: aText].
 	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
 	start := Sensor lastClick: aSymbol.
@@ -135,9 +166,11 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 				click isNil ifTrue: [
 					[(self buttonPressed: aSymbol)
 						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
-							whileFalse: [(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
+							whileFalse: [
+								Processor yield.
+								(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
 					[self buttonPressed: aSymbol]
-						whileTrue: [self manageMarker]].
+						whileTrue: [Processor yield. self manageMarker]].
 				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection
@@ -151,21 +184,54 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 	 A click made inside it while it waits is a press and a release there,
 	 and one outside it is passed by (Bugs10 SIDE-64; the comment above).
 	 The finalization process's work is handed on first, as startUp:
-	 does (Bugs10 SIDE-104)."
+	 does (Bugs10 SIDE-104), and with no desktop it is asked as startUp:
+	 asks it (Bugs10 SIDE-107)."
 
 	| start click |
+	self canOpenUserInterface ifFalse: [^self selectionWithoutUser: nil].
 	Finalizer handOverBeforeWaiting.
 	start := Sensor lastClick: #anyButton.
 	self displayAt: aPoint
 		during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])
 					or: [(click := Sensor newClick: #anyButton since: start) notNil
 						and: [frame inside containsPoint: click key]]]
-					whileFalse: [].
+					whileFalse: [Processor yield].
 				[self buttonPressed: #anyButton]
-					whileTrue: [self manageMarker].
+					whileTrue: [Processor yield. self manageMarker].
 				(click notNil and: [frame inside containsPoint: click key])
 					ifTrue: [Sensor pressTaken: click].
 				self markAtButtonEdge].
+	^selection
+]
+
+{ #category : '*Graphics-Fixes' }
+PopUpMenu >> selectionWithoutUser: aHeading [
+	"Answer the item chosen from me when there is no desktop to show me on
+	 and nobody to choose (Bugs10 SIDE-107; the comment above): the
+	 question is signalled as a resumable Warning, as Object>>confirm:
+	 signals its own, and the index it is resumed with is the choice.
+	 Unhandled, it is resumed with nil, and that is nothing chosen, 0;
+	 so is anything that is not the index of one of my items, since a
+	 sender looks its answer up in its own list -- ActionMenu's
+	 selectors, Behavior>>showVariableMenu:collect:'s variables -- and 0
+	 is the one answer every sender already tests for.  The selection is
+	 kept as a person's would be, for a sender that asks for it
+	 afterwards.
+
+	 The Warning's text is the heading, if there is one, and the items,
+	 one line of them, so that the line an unhandled one writes on
+	 standard error says which menu went unanswered."
+
+	| items answer count |
+	items := labelString asString
+		collect: [:c | (c = Character cr or: [c = Character lf]) ifTrue: [$/] ifFalse: [c]].
+	answer := Warning new signal: (aHeading isNil
+		ifTrue: ['menu: ' , items]
+		ifFalse: [aHeading asString , ': ' , items]).
+	count := frame inside height // marker height.
+	selection := (answer isInteger and: [answer between: 1 and: count])
+		ifTrue: [answer]
+		ifFalse: [0].
 	^selection
 ]
 

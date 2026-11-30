@@ -11867,6 +11867,141 @@ bugs10_side74(void)
 }
 
 /*
+ *  Bugs10 SIDE-107: with no desktop -- here, a -serve worker -- a menu
+ *  (PopUpMenu's three startUps, and ActionMenu class>>confirm through
+ *  them), FillInTheBlank's request: and every variant of it, Text
+ *  fromUser, and BinaryChoice asked directly each waited for a button
+ *  or a key nothing can press and never answered, where Sensor
+ *  waitButton, Rectangle fromUser and confirm: answer at once; and
+ *  FillInTheBlank's message:..., which hands its window to the desktop,
+ *  terminated the process that asked, with no answer and no error.
+ *  Each is a question with an answer that means `nothing chosen' or
+ *  `never mind', so each is asked as confirm: asks it now: a resumable
+ *  Warning, resumed with the answer (lib/Graphics-Fixes, PopUpMenu,
+ *  FillInTheBlank and BinaryChoice).  Each question is asked in a
+ *  process of its own, given a second to answer and terminated if it
+ *  has not: unhandled, a menu answers 0, ActionMenu confirm false, a
+ *  prompt the empty String and BinaryChoice no; a handler's resumption
+ *  is the answer, an index that is no item being nothing chosen.
+ *  Before: `SIDE-107 menus spin spin spin spin spin' and `SIDE-107
+ *  prompts spin spin ended spin spin spin'.
+ *
+ *  And the menu's loops yielded to nothing: 1983's `whileFalse: []' and
+ *  `whileTrue: [self manageMarker]' are bare backward jumps, so a menu up
+ *  held its worker from every other process at its priority.  On one
+ *  worker, with a desktop as for SIDE-97 (an activeControllerProcess that
+ *  never runs), a menu waits -- startUp:, startUp:withHeading: and
+ *  startUpAndWaitForSelectionAt:, and the first two again with its
+ *  button held, a subclass's buttonPressed: answering true, so that it
+ *  tracks -- beside a counter at the same priority, and the counter has
+ *  to have run.  Before: `startUp starved head starved at starved
+ *  startUpHeld starved headHeld starved'.
+ */
+static void
+bugs10_side107(void)
+{
+    static const char try_block[] =
+        "try := [:block | | p res |\n"
+        "\tres := nil.\n"
+        "\tp := [res := block value] fork.\n"
+        "\t1 to: 50 do: [:k | res isNil ifTrue: "
+        "[(Delay forMilliseconds: 20) wait]].\n"
+        "\tres isNil ifTrue: [\n"
+        "\t\tres := p suspendedContext isNil ifTrue: ['ended'] "
+        "ifFalse: ['spin'].\n"
+        "\t\tp terminate].\n"
+        "\tr nextPutAll: res; space].\n";
+    static char text[4096];
+
+    snprintf(text, sizeof text,
+        "| r try m |\n"
+        "r := WriteStream on: String new.\n"
+        "%s"
+        "m := 'a\\b' withCRs.\n"
+        "try value: [(PopUpMenu labels: m) startUp printString].\n"
+        "try value: [([(PopUpMenu labels: m) startUp: #redButton "
+        "withHeading: 'h']\n"
+        "\ton: Warning do: [:e | e resume: 2]) printString].\n"
+        "try value: [([(PopUpMenu labels: m) "
+        "startUpAndWaitForSelectionAt: 10@10]\n"
+        "\ton: Warning do: [:e | e resume: 7]) printString].\n"
+        "try value: [ActionMenu confirm printString].\n"
+        "try value: [([ActionMenu confirm] on: Warning do: "
+        "[:e | e resume: 1]) printString].\n"
+        "^'SIDE-107 menus ', r contents\n", try_block);
+    bugs7_probe("bugs10-side107-menus.st", text,
+        4, "==> 'SIDE-107 menus 0 2 0 false true '",
+        "Bugs10 SIDE-107 a menu with no desktop is asked as confirm: is");
+
+    snprintf(text, sizeof text,
+        "| r try |\n"
+        "r := WriteStream on: String new.\n"
+        "%s"
+        "try value: ['<', (FillInTheBlank request: 'q'), '>'].\n"
+        "try value: ['<', ([FillInTheBlank request: 'q' "
+        "initialAnswer: 'x']\n"
+        "\ton: Warning do: [:e | e resume: 'abc']), '>'].\n"
+        "try value: [| g |\n"
+        "\tFillInTheBlank message: 'm' displayAt: 0@0 centered: true\n"
+        "\t\taction: [:a | g := a] initialAnswer: 'x'.\n"
+        "\t'<', g, '>'].\n"
+        "try value: [Text fromUser string isEmpty printString].\n"
+        "try value: [| g |\n"
+        "\tBinaryChoice message: 'b' displayAt: 0@0 centered: true\n"
+        "\t\tifTrue: [g := 'yes'] ifFalse: [g := 'no'].\n"
+        "\tg].\n"
+        "try value: [| g |\n"
+        "\t[BinaryChoice message: 'b' displayAt: 0@0 centered: true\n"
+        "\t\tifTrue: [g := 'yes'] ifFalse: [g := 'no']]\n"
+        "\t\t\ton: Warning do: [:e | e resume: true].\n"
+        "\tg].\n"
+        "^'SIDE-107 prompts ', r contents\n", try_block);
+    bugs7_probe("bugs10-side107-prompts.st", text,
+        4, "==> 'SIDE-107 prompts <> <abc> <> true no yes '",
+        "Bugs10 SIDE-107 a prompt or a choice with no desktop is asked as "
+        "confirm: is");
+
+    bugs7_probe("bugs10-side107-yields.st",
+        "| i r cls menu counter count done |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "cls := PopUpMenu subclass: #Bugs10Side107Menu "
+        "instanceVariableNames: ''\n"
+        "\tclassVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+        "cls compile: 'buttonPressed: aSymbol ^true' classified: 'probe'.\n"
+        "r := WriteStream on: String new.\n"
+        "done := Semaphore new.\n"
+        "[[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " #(#startUp #head #at #startUpHeld #headHeld) do: [:how | | m |\n"
+        "\tm := (how == #startUpHeld or: [how == #headHeld])\n"
+        "\t\tifTrue: [cls labels: 'a'] ifFalse: [PopUpMenu labels: 'a'].\n"
+        "\tcount := 0.\n"
+        "\tmenu := [(how == #startUp or: [how == #startUpHeld]) "
+        "ifTrue: [m startUp: #redButton].\n"
+        "\t\t(how == #head or: [how == #headHeld]) "
+        "ifTrue: [m startUp: #redButton withHeading: 'h'].\n"
+        "\t\thow == #at ifTrue: [m startUpAndWaitForSelectionAt: "
+        "100@100]]\n"
+        "\t\t\tforkAt: Processor userSchedulingPriority.\n"
+        "\tcounter := [[true] whileTrue: [count := count + 1. "
+        "Processor yield]]\n"
+        "\t\t\tforkAt: Processor userSchedulingPriority.\n"
+        "\t(Delay forMilliseconds: 200) wait.\n"
+        "\tr nextPutAll: how; space; nextPutAll: (count > 0 "
+        "ifTrue: ['runs'] ifFalse: ['starved']); space.\n"
+        "\tmenu terminate. counter terminate]]\n"
+        "\tensure: [ScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tcls removeFromSystem.\n"
+        "\t\tdone signal]]\n"
+        "\t\tforkAt: Processor userInterruptPriority.\n"
+        "done wait.\n"
+        "^'SIDE-107 yields ', r contents\n",
+        1, "==> 'SIDE-107 yields startUp runs head runs at runs "
+        "startUpHeld runs headHeld runs '",
+        "Bugs10 SIDE-107 a menu's loops yield to a process beside it");
+}
+
+/*
  *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
  *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
  *  on top of the stack the error was raised on, before anything unwinds
@@ -13047,6 +13182,7 @@ main(void)
     bugs10_side20();
     bugs10_side22();
     bugs10_side74();
+    bugs10_side107();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

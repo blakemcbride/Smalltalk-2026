@@ -24,6 +24,14 @@ person clicked, and there is no point; resuming with nil would put nil into
 these raise an Error, which under -serve ends the one request that asked
 for a click and gives the worker back.
 
+A menu, a FillInTheBlank and a BinaryChoice asked directly are questions
+with such an answer -- nothing chosen, 0; never mind, the empty String;
+no -- that every sender already has a branch for, so they follow
+confirm:'s rule: a resumable Warning, resumed with the answer (Bugs10
+SIDE-107; PopUpMenu's, FillInTheBlank's and BinaryChoice's comments in
+this package).  They spun with no desktop, waiting for a button or a
+key nothing can press, until then.
+
 The display path also gained a `Processor yield' inside the spin, which
 1983's does not have.  Its loop compiles to a bare backwards jump, and with
 native workers that is one core held at 100% for as long as the person

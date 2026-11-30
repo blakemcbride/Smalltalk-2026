@@ -1838,8 +1838,17 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  under the lock, whether a halt there gave the lock back.
  *  WeakKeyDictionary>>homesOf:stillIn: and rebuild:from:, new as well,
  *  are the pharo-weak profile's and not counted here.
+ *
+ *  4103 -> 4108 with Bugs10 SIDE-107: PopUpMenu>>selectionWithoutUser:
+ *  and FillInTheBlank class>>answerWithoutUser:action:, new, and
+ *  FillInTheBlank class>>request:displayAt:centered:action:initialAnswer:
+ *  useCRController: and message:displayAt:centered:action:initialAnswer:
+ *  and BinaryChoice class>>message:displayAt:centered:ifTrue:ifFalse:,
+ *  1983's restated, so that with no desktop a menu, a prompt and a
+ *  choice are asked as confirm: asks, a resumable Warning, where they
+ *  waited for ever for a button or a key nothing can press.
  */
-#define LIB_METHODS             4103
+#define LIB_METHODS             4108
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5611,8 +5620,18 @@ test_browsing(void)
      *
      *  3946463 -> 3947158 with Bugs10 SIDE-105: LibraryLocks class>>
      *  isHoldingMourning and its comment.
+     *
+     *  3947158 -> 3952510 with Bugs10 SIDE-107: PopUpMenu>>
+     *  selectionWithoutUser:, FillInTheBlank class>>answerWithoutUser:
+     *  action:, request:displayAt:centered:action:initialAnswer:
+     *  useCRController: and message:displayAt:centered:action:
+     *  initialAnswer:, BinaryChoice class>>message:displayAt:centered:
+     *  ifTrue:ifFalse:, PopUpMenu's three startUps asking whether there
+     *  is a desktop and yielding in their loops, and the comments that
+     *  tell of it, PopUpMenu's, InputSensor's and the two new class
+     *  comments among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3947158);
+    check_integer("(SourceFiles at: 1) contents size", 3952510);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

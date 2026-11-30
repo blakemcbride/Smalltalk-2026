@@ -598,6 +598,20 @@ answered. A `#finalize` that waits for something else -- a `Delay`, a
 socket, a `Semaphore` -- holds the finalization process for as long as
 it waits; that is the finalizer's own to avoid, by forking the wait.
 
+With no desktop -- a bootstrap, `-eval`, a `-serve` worker -- none of
+these waits waits (Bugs10 SIDE-107). `Sensor waitButton`, `Rectangle
+fromUser` and the bit editor's placing raise an `Error`, and `confirm:`
+signals a resumable `Warning` that the answer resumes; but a menu, a
+`FillInTheBlank` prompt and a `BinaryChoice` asked directly waited for a
+button or a key that nothing can press, and held the worker they ran on
+for as long as the server ran -- and `FillInTheBlank`'s `message:...`,
+which hands its window to the desktop, terminated the process that asked.
+They are asked as `confirm:` asks now: unhandled, a menu answers 0, a
+prompt the empty String and a `BinaryChoice` no. And a menu's loops yield
+on each pass, as every other wait for the person does: 1983's are bare
+backward jumps, and a menu up held its worker from every other process at
+its priority -- on one worker, a counter beside it never ran.
+
 And a weak dictionary's rebuild at the end of a drain asks its live keys
 for their `hash` outside the weak dictionaries' lock (Bugs10 SIDE-103 and
 SIDE-105): a halt there stops the process outside the lock, so a proceeded
