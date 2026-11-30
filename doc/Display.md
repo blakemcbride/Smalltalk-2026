@@ -500,3 +500,14 @@ move into the text scrolled by the zone and the height the pointer had moved
 to, or was taken by the text. So a script need not wait after a
 press for it to go where it was made, nor after letting go; a move after a
 press, waited for or not, is a drag.
+
+A form editor (`FormEditor createOnForm:`, `openOnForm:`, `aForm edit`) shows
+a menu of its tools, modes, colours and grids below its window while it has
+control, twenty-one buttons whose labels are pictures. 1983's
+`FormMenuView class>>initialize` reads the pictures from Xerox `.form` files
+that are neither shipped nor ours to ship (doc/LICENSING.md), so the bootstrap
+skips it, and every form editor raised SubscriptOutOfBounds as it made its
+menu. lib/Graphics-Fixes draws the pictures instead (`FormMenuView
+class>>buttonForm:`, Bugs10 SIDE-63), 31 pixels square, the first time a menu
+is made, with the offsets, the keys and the buttons that start on as 1983's
+had them; they are this system's drawings, not copies of Xerox's.

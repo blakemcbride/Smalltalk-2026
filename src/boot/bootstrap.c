@@ -7540,8 +7540,10 @@ never_initialize[] = {
     /*
      *  Reads its button images from Xerox .form files with Form class>>
      *  readFrom:.  There is no file system here and those files are not
-     *  ours to ship, so the read cannot succeed.  The class works; its
-     *  cached menu images are absent.
+     *  ours to ship, so the read cannot succeed.  lib/Graphics-Fixes draws
+     *  the pictures instead, the first time a form editor's menu is made
+     *  (FormMenuView class>>makeButtonForms, Bugs10 SIDE-63); until it did,
+     *  FormButtons stayed nil and no form editor could be opened.
      */
     { "FormMenuView", "reads Xerox .form files that are not shipped" }
 };

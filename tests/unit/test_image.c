@@ -1714,8 +1714,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  isControlWanted and controlTerminate, ScrollController>>scrollDown and
  *  scrollUp, and FormEditor>>isControlActive and dragForm.  The others it
  *  changes were restated already and move nothing.
+ *
+ *  4038 -> 4041 with Bugs10 SIDE-63: FormMenuView class>>buttonForm: and
+ *  makeButtonForms new, which draw the pictures of the form editor's
+ *  buttons that 1983 read from Xerox files, and FormMenuView>>
+ *  makeFormEditorMenu restated to make them first.
  */
-#define LIB_METHODS             4038
+#define LIB_METHODS             4041
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5359,8 +5364,13 @@ test_browsing(void)
      *  held never kept as one (EdgeInputState>>mouseButtons), and the
      *  controllers of windows, texts, lists, switches, scroll bars, bit
      *  editors and form editors taking it as a press, and their comments.
+     *
+     *  3880731 -> 3885769 with Bugs10 SIDE-63: the form editor's button
+     *  pictures drawn in FormMenuView class>>buttonForm: and kept by
+     *  makeButtonForms, makeFormEditorMenu making them first, and their
+     *  comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3880731);
+    check_integer("(SourceFiles at: 1) contents size", 3885769);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31684,6 +31694,111 @@ test_bugs10_side(void)
                        " list, a switch and a scroll bar as a slow click does,"
                        " and a click nothing takes should not be kept (output"
                        " in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-63: the form editor could not be opened.  FormEditor class>>
+     *  createOnForm: makes its tool menu with FormMenuView>>
+     *  makeFormEditorMenu, which indexes FormButtons, the pictures of the
+     *  menu's buttons that FormMenuView class>>initialize reads from
+     *  Xerox .form files; the bootstrap skips that initializer, the files
+     *  being neither shipped nor ours to ship, so FormButtons was nil.  A
+     *  form editor on a 200x100 Form, made by the start-up with
+     *  createOnForm: and scheduled with its form at 102@102, and a
+     *  process beside the desktop's that writes, once the pointer is at
+     *  900@5, which buttons of the menu are on, the editor's tool, and
+     *  the black pixels round 150@150 and round 250@170.  The pointer
+     *  goes into the form, which gives the editor control and shows the
+     *  menu below the window; a press and release with time between at
+     *  150@150 paints the 8x8 brush there with the tool and colour the
+     *  editor starts with, repeated copy in black; a click on the single
+     *  copy button and one on the gray swatch, each a press and release
+     *  in one instant, with the move to it; and a press and release with
+     *  time between at 250@170, a single copy in gray, half the brush's
+     *  pixels.  Before: the start-up's createOnForm: raised
+     *  SubscriptOutOfBounds in makeButton: -- nil is not indexable --
+     *  and some 500 errors after it, and nothing was written.  The
+     *  pictures are drawn in lib/Graphics-Fixes the first time a menu is
+     *  made now, and the menu works; the same script with the two clicks
+     *  made slow answers the same.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed;
+        int         i;
+        FILE       *f;
+        static const char *files[2][2] = {
+            { "w.st",
+              "| v |\n"
+              "v := FormEditor createOnForm: (Form extent: 200@100).\n"
+              "v align: v viewport topLeft with: 100@100.\n"
+              "Smalltalk at: #S63V put: v.\n"
+              "ScheduledControllers schedulePassive: v controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| v ed menu on black r |\n"
+              "v := Smalltalk at: #S63V.\n"
+              "ed := v subViews first controller.\n"
+              "menu := (ed instVarAt: (ed class allInstVarNames indexOf:"
+              " 'toolMenu')) view.\n"
+              "black := [:box | | f n | f := Form fromDisplay: box. n := 0.\n"
+              " 0 to: f width - 1 do: [:x | 0 to: f height - 1 do: [:y |"
+              " (f valueAt: x@y) = 1 ifTrue: [n := n + 1]]].\n"
+              " n].\n"
+              "[(Sensor mousePoint - (900@5)) abs < (10@10)] whileFalse:"
+              " [Processor yield].\n"
+              "on := OrderedCollection new.\n"
+              "'asdfghjkl;''zxcvbnm,./' do: [:k | (menu"
+              " subViewContainingCharacter: k) interrogateModel ifTrue: [on"
+              " add: k]].\n"
+              "r := WriteStream on: String new.\n"
+              "r print: on asArray; space; print: (ed instVarAt: (ed class"
+              " allInstVarNames indexOf: 'tool')); space;\n"
+              " print: (black value: (140@140 extent: 30@30)); space; print:"
+              " (black value: (240@160 extent: 30@30)).\n"
+              "r contents displayNl\n" } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side63")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-63\n");
+        } else {
+            for (i = 0; i < 2; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/w.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [ScheduledControllers"
+                " searchForActiveController]\" >/dev/null 2>&1 &&"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 40; m 150 150;"
+                " w 60; d 130; w 30; u 130; w 30; m 97 235; d 130; u 130;"
+                " w 30; m 161 283; d 130; u 130; w 30; m 250 170; w 60;"
+                " d 130; w 30; u 130; w 30; m 900 5; w 60' -run %s/s.im"
+                " 60000000 2>&1)",
+                dir, dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "($s $j $v ) singleCopy 64 32");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-63 (Bugs10): a form editor should open,"
+                       " with a tool menu whose buttons choose the tool and"
+                       " the colour (output in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
