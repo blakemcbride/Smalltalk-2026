@@ -1789,8 +1789,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  released by the process telling it; StandardSystemController>>
  *  isClosed, new; and TextCollector>>refresh restated, to tell its views
  *  under the lock.  TextCollector>>clear was restated already.
+ *
+ *  4084 -> 4090 with Bugs10 SIDE-86: ControlManager>>
+ *  changeScheduledControllers:, new, which changes a copy of the scheduled
+ *  controllers and puts it in their place by compare-and-swap, and 1983's
+ *  promote:, pullBottomToTop, scheduleOnBottom:, schedulePassive: and
+ *  unschedule:, restated to change the controllers through it, so that
+ *  the desktop's search never walks a collection another process changes.
  */
-#define LIB_METHODS             4084
+#define LIB_METHODS             4090
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5510,8 +5517,14 @@ test_browsing(void)
      *  holdingTranscriptUnlessHeld:, StandardSystemController>>isClosed,
      *  TextCollector>>clear and refresh telling their views under the lock,
      *  and the comments that tell of them.
+     *
+     *  3919318 -> 3921852 with Bugs10 SIDE-86: ControlManager>>
+     *  changeScheduledControllers:, and promote:, pullBottomToTop,
+     *  scheduleOnBottom:, schedulePassive: and unschedule: restated to
+     *  change a copy of the scheduled controllers, and the comment that
+     *  tells why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3919318);
+    check_integer("(SourceFiles at: 1) contents size", 3921852);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32896,6 +32909,73 @@ test_bugs10_side(void)
                  " ensure: [cls removeFromSystem]."
                  " ^r contents",
                  "nil false true true nil false false true ");
+
+    /*
+     *  SIDE-86: the desktop's searchForActiveController walks the scheduled
+     *  controllers, asking each whether it wants control, while any process
+     *  opening a window adds to them (schedulePassive:, an addFirst:) and the
+     *  interrupt key's process promotes (a remove: and an addFirst:), with
+     *  nothing between them; 1983 changed the one OrderedCollection the walk
+     *  was on.  A ControlManager of the doIt's own, not the desktop's, has
+     *  four controllers of a class made here, which log each time they are
+     *  asked, scheduled in front of its screen controller so that the
+     *  collection has no room left at the front; a process forked to search
+     *  it is preempted, when it asks one of them, by a process at
+     *  user-interrupt priority that schedules a fifth, or unschedules the
+     *  second, and lets the last want control.  Before: the addFirst: slid
+     *  the elements along under the walk, which then asked nil --
+     *  `isControlWanted' not understood (sent to a UndefinedObject), in the
+     *  desktop's own process -- and the remove: closed up the gap from the
+     *  front, so the walk asked s1 twice.  Each change is now made on a copy
+     *  that takes the collection's place by compare-and-swap, so the walk
+     *  goes on over what it read.  Answers the index of scheduledControllers,
+     *  which changeScheduledControllers: names by number, then for each
+     *  change the error, the log, and what is scheduled after.
+     */
+    check_string("| cls cm stubs log go done err r |"
+                 " r := WriteStream on: String new."
+                 " r print: (ControlManager allInstVarNames indexOf:"
+                 " 'scheduledControllers'); space."
+                 " cls := Object subclass: #Bugs10Side86Ctl"
+                 " instanceVariableNames: 'name log hook wanted done'"
+                 " classVariableNames: '' poolDictionaries: ''"
+                 " category: 'Interface-Framework'."
+                 " cls compile: 'name: n log: l done: d name := n. log := l."
+                 " done := d. wanted := false' classified: 'x'."
+                 " cls compile: 'hook: b hook := b' classified: 'x'."
+                 " cls compile: 'want wanted := true' classified: 'x'."
+                 " cls compile: 'isControlWanted log add: name. hook isNil"
+                 " ifFalse: [hook value. hook := nil]. ^wanted' classified: 'x'."
+                 " cls compile: 'startUp log add: #up. done signal."
+                 " Processor terminateActive' classified: 'x'."
+                 " cls compile: 'controlInitialize' classified: 'x'."
+                 " cls compile: 'controlTerminate' classified: 'x'."
+                 " cls compile: 'printOn: s s nextPutAll: name' classified: 'x'."
+                 " [#(#add #remove) do: [:how |"
+                 " log := OrderedCollection new. done := Semaphore new."
+                 " go := Semaphore new. cm := ControlManager new."
+                 " stubs := #(#s4 #s3 #s2 #s1) collect: [:n |"
+                 " cls new name: n log: log done: done]."
+                 " stubs do: [:s | cm schedulePassive: s]."
+                 " [go wait. how == #add"
+                 " ifTrue: [cm schedulePassive: (cls new name: #new log: log"
+                 " done: done)]"
+                 " ifFalse: [cm unschedule: (stubs at: 3)]."
+                 " stubs first want. log add: #mutated]"
+                 " forkAt: Processor userInterruptPriority."
+                 " (stubs at: (how == #add ifTrue: [3] ifFalse: [4]))"
+                 " hook: [go signal]."
+                 " err := nil."
+                 " [[cm searchForActiveController] on: Error do: [:e |"
+                 " err := e messageText. done signal]] fork."
+                 " done wait."
+                 " r nextPutAll: how; space; print: err; space; print: log asArray;"
+                 " space; print: (cm scheduledControllers asArray"
+                 " copyFrom: 1 to: cm scheduledControllers size - 1); space]]"
+                 " ensure: [cls removeFromSystem]."
+                 " ^r contents",
+                 "1 add nil (s1 s2 mutated s3 s4 up ) (s4 new s1 s2 s3 )"
+                 " remove nil (s1 mutated s2 s3 s4 up ) (s4 s1 s3 ) ");
     test_dialect = saved;
 }
 

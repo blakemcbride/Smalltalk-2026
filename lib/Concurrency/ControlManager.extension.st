@@ -1,6 +1,43 @@
 "
 The interrupt key, never stopping the desktop's process inside a lock (Bugs10
 GUI-8; see UserInterrupt).
+
+The scheduled controllers, changed by copying (Bugs10 SIDE-86).  The
+desktop's process walks scheduledControllers -- searchForActiveController
+asks each controller in it whether it wants control, every time round its
+loop, and restore redisplays them -- with nothing held, while any process
+that opens a window adds to it: a notifier for an error in a forked
+process, or `[BrowserView openOn: ...] fork', goes through
+scheduleActive: to schedulePassive:, an addFirst:, and the interrupt key's
+process promotes the notifier it opens, a remove: and an addFirst:.  The
+walk and the change were on one OrderedCollection.  An addFirst: that
+found no room at the front slid every element along its Array, under a
+walk whose indices were fixed when it began, and the walk read the
+emptied slots: `isControlWanted' sent to nil, in the desktop's own
+process, so that its notifier took the screen.  A remove: closed up the
+gap from the front and the walk asked the controller it had just asked
+again; from the back it would ask none of the ones moved.  And two
+processes adding at once on two workers each read the same first index
+and stored into the same slot, one window lost from the schedule while
+it stood on the screen.  1983's processes were never preempted by one of
+their own priority, and nothing else changed the collection in a walk.
+
+The collection a process walks is now never changed.  Every change --
+promote:, pullBottomToTop, scheduleOnBottom:, schedulePassive: and
+unschedule: -- is made on a copy, which takes the original's place by
+compare-and-swap (changeScheduledControllers:), and one that finds another
+process got there first makes its change again on a copy of what that
+process put there.  A walk reads the variable once and goes on over the
+collection it read, as 1983's methods already did, so every one of them
+is left as it was: a window scheduled during a walk is seen the next time
+round, and one unscheduled is asked once more -- never one released,
+since 1983 releases a window before it unschedules it, so that a walk
+over the collection itself could meet one released as well, and only
+the desktop's own process closes one.  A lock was the other way,
+and was not taken: the desktop's search asks every controller each time
+round a loop that runs between every two of its slices, and a lock there
+would make the desktop wait on any process opening a notifier, and on
+one that failed inside it.
 "
 Extension { #name : 'ControlManager' }
 
@@ -55,4 +92,81 @@ ControlManager >> interruptSuspendedName: title [
 	activeController ~~ nil ifTrue: [activeController controlTerminate].
 	newActiveController centerCursorInView.
 	self activeController: newActiveController
+]
+
+{ #category : '*Concurrency' }
+ControlManager >> changeScheduledControllers: aBlock [
+	"Change the scheduled controllers, or their order, by evaluating aBlock
+	 with a copy of the collection of them, and put the copy in the
+	 collection's place; answer what aBlock answers.  When another process
+	 has put a collection of its own there since the copy was made, the
+	 change is made again on a copy of that one, so that neither is lost.
+	 The collection a process is walking is never changed (Bugs10 SIDE-86;
+	 the comment above).  aBlock may be evaluated more than once, and must
+	 change nothing but the copy it is given; a ^ in it leaves the
+	 collection as it is."
+
+	| old new answer |
+	[old := scheduledControllers.
+	 new := old copy.
+	 answer := aBlock value: new.
+	 "1: scheduledControllers, in 1983's ControlManager."
+	 self compareAndSwapSlot: 1 from: old to: new] whileFalse.
+	^answer
+]
+
+{ #category : '*Concurrency' }
+ControlManager >> promote: aController [
+	"Make aController be the first scheduled controller in the ordered
+	 collection.  1983's, made on a copy (Bugs10 SIDE-86)."
+
+	self changeScheduledControllers: [:list |
+		list remove: aController.
+		list addFirst: aController]
+]
+
+{ #category : '*Concurrency' }
+ControlManager >> pullBottomToTop [
+	"Make the last scheduled view which wants control be the first one.
+	 Used for implementing the message under to a scheduled controller.
+
+	 1983's, made on a copy (Bugs10 SIDE-86).  The controller is chosen
+	 from the collection as it stands, and is not moved when another
+	 process has unscheduled it before the move."
+
+	| found |
+	found := scheduledControllers reverse
+		detect: [:controller |
+			controller isControlWanted and: [controller ~~ screenController]]
+		ifNone: [^self].
+	^self changeScheduledControllers: [:list |
+		list remove: found ifAbsent: [^self].
+		list addFirst: found]
+]
+
+{ #category : '*Concurrency' }
+ControlManager >> scheduleOnBottom: aController [
+	"Make aController be scheduled as a scheduled controller, but not the
+	 active one.  Put it at the end of the ordered collection of
+	 controllers.  1983's, made on a copy (Bugs10 SIDE-86)."
+
+	self changeScheduledControllers: [:list | list addLast: aController]
+]
+
+{ #category : '*Concurrency' }
+ControlManager >> schedulePassive: aController [
+	"Make aController be scheduled as a scheduled controller, but not the
+	 active one.  Put it at the beginning of the ordered collection of
+	 controllers.  1983's, made on a copy (Bugs10 SIDE-86)."
+
+	self changeScheduledControllers: [:list | list addFirst: aController]
+]
+
+{ #category : '*Concurrency' }
+ControlManager >> unschedule: aController [
+	"Remove the view, aController, from the collection of scheduled
+	 controllers.  1983's, made on a copy (Bugs10 SIDE-86)."
+
+	self changeScheduledControllers: [:list |
+		list remove: aController ifAbsent: []]
 ]

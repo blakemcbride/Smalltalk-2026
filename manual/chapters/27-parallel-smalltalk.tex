@@ -269,7 +269,9 @@ writes---every \ct{ClassOrganizer}, every class's list of subclasses and the
 system change set---all take a lock from
 \ct{LibraryLocks}. \ct{Compiler evaluate:}
 runs the compiled method without installing it, \ct{Processor yield} is a
-primitive, and a \ct{Delay} survives a stale timer signal.
+primitive, and a \ct{Delay} survives a stale timer signal. The desktop's list
+of scheduled windows is replaced, never changed in place, so any process may
+open a window or a notifier while the desktop walks the list.
 \ct{doc/CONCURRENCY.md} has the table.
 \end{stnote}
 
