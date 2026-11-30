@@ -1766,8 +1766,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  View>>displayTransformation restated, to answer the value they made
  *  sure of, which an unlock by another process set to nil between, a
  *  race the first two exposed on GUI-4's and GUI-7's desktops.
+ *
+ *  4072 -> 4073 with Bugs10 SIDE-78: View>>getViewport restated, to
+ *  answer the viewport it made sure of, which the window's pump resizing
+ *  the screen sets to nil between slices -- the pump, not another
+ *  process, being what emptied the caches SIDE-75's entry names.
  */
-#define LIB_METHODS             4072
+#define LIB_METHODS             4073
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5469,8 +5474,13 @@ test_browsing(void)
      *  until it is still current, View>>insetDisplayBox and
      *  displayTransformation restated to answer the value they made sure
      *  of, and the comments that tell of them.
+     *
+     *  3909415 -> 3910473 with Bugs10 SIDE-78: View>>getViewport restated
+     *  to answer the viewport it made sure of, and the comments that name
+     *  the window's pump as what empties these caches and say why the other
+     *  1983 methods of the shape are left alone.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3909415);
+    check_integer("(SourceFiles at: 1) contents size", 3910473);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32719,6 +32729,36 @@ test_bugs10_side(void)
                  " ifTrue: [hits := hits + 1]."
                  " m critical: [s keyAt: 130 put: 0]]."
                  " done := true."
+                 " ^hits printString, ' ', (fires >= 100) printString",
+                 "0 true");
+
+    /*
+     *  SIDE-78: 1983's View>>getViewport computes the viewport when it is
+     *  nil and then answers the instance variable read again, the shape
+     *  SIDE-77 took out of insetDisplayBox and displayTransformation, and
+     *  on the same resetter: the window's pump, fitting the display to the
+     *  window between two slices of the desktop's interpreter, sets the
+     *  screen view's viewport to nil through screen_follows_display in
+     *  src/main.c, as View>>setWindow: and setTransformation: do; that was
+     *  also what emptied the screen view's insetDisplayBox in SIDE-77's
+     *  failures, at start-up, and not another process.  The pump cannot be
+     *  made to come at a chosen bytecode, so a process at a higher
+     *  priority stands in for it, setting the viewport of a view to nil at
+     *  every tick of the clock while the doIt asks the view for it in a
+     *  loop of 400,000 passes, some 300 milliseconds, and counts the nils.
+     *  Before: 21, 24 and 13 in three runs of 277 to 377 ticks.  The
+     *  viewport made sure of is the one answered now.
+     */
+    check_string("| v vi stop hits n fires |"
+                 " v := View new. v window: (0@0 extent: 100@100)."
+                 " vi := View allInstVarNames indexOf: 'viewport'."
+                 " stop := false. fires := 0. hits := 0. n := 0."
+                 " [[stop] whileFalse: [(Delay forMilliseconds: 1) wait."
+                 " v instVarAt: vi put: nil. fires := fires + 1]]"
+                 " forkAt: Processor userInterruptPriority."
+                 " [fires < 1000 and: [n < 400000]] whileTrue: [n := n + 1."
+                 " v getViewport isNil ifTrue: [hits := hits + 1]]."
+                 " stop := true."
                  " ^hits printString, ' ', (fires >= 100) printString",
                  "0 true");
     test_dialect = saved;

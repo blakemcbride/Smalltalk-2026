@@ -73,6 +73,15 @@ slot above where its own bytecodes expect to find things. So the VM does what
 drop the viewport, and unlock the cached transformation and inset box so the image
 recomputes them next time it asks.
 
+Between bytecodes means between any two: the pump runs between slices of the desktop's
+interpreter, and a slice can end inside a method that has just checked one of those caches.
+1983's `View>>insetDisplayBox`, `displayTransformation` and `getViewport` compute the cache
+while it is nil and then answer the variable read again, so a desktop caught between the
+two answered nil: at start-up, as the display was first fitted to the window,
+`ScreenController>>isControlWanted` failed with `expandBy:` sent to nil and put up a
+notifier (Bugs10 SIDE-77, SIDE-78). `lib/Graphics-Fixes` restates the three to answer the
+value they checked or computed.
+
 Every field is located **by name**, through the class's own `instanceVariables`. If any name
 is missing the screen is not resized at all — a letterboxed 640x480 desktop is a much
 smaller disappointment than a desktop whose mouse does nothing. `ST_DISPLAY_TRACE=1` names

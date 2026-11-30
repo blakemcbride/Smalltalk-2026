@@ -531,12 +531,16 @@ class>>currentCursor:` and read by `Cursor>>changed:` a bytecode before each
 shows a cursor, left a cursor no longer current on the screen when another
 process changed it between, 22 of 1,000 direct sends against a show at a
 higher priority, so each shows the current cursor again until it is still
-current after the show, Bugs10 SIDE-75; and `View>>insetDisplayBox` and
-`displayTransformation`, caches that another process's `unlock` could empty
-between the check and the answer, so that the desktop's own
-`isControlWanted` failed on nil beside a notifier opening, answer the value
-they checked). `Object`'s `ErrorRecursion` was not among them, and
-its race was not benign: it is the flag 1983's notifier opening set and
+current after the show, Bugs10 SIDE-75; and `View>>insetDisplayBox`,
+`displayTransformation` and `getViewport`, caches that another process's
+`unlock` -- or, what emptied them on the desktop, the window's pump fitting
+the display to the window between two slices (`screen_follows_display` in
+`src/main.c`, Bugs10 SIDE-78) -- could empty between the check and the
+answer, so that the desktop's own `isControlWanted` failed on nil at
+start-up, answer the value they checked; the other 1983 interface methods
+that check a variable and read it again are listed, with why none of them
+is reached, in `lib/Graphics-Fixes/View.extension.st`). `Object`'s
+`ErrorRecursion` was not among them, and its race was not benign: it is the flag 1983's notifier opening set and
 cleared around the building of the window, one for every process, so of five
 forked processes failing together the fifth took the first one's opening for
 a recursion of its own, went to `primitiveError:`, read the next key typed
