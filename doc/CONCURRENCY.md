@@ -98,7 +98,7 @@ for each piece of shared state, choose **serialize** (lock it), **replicate**
    is left: the close's erase does not wait). A write that fails inside
    the lock -- `Transcript show: 3`, or a dependent whose `update:` fails
    -- gives the lock back before its notifier stops the process (Bugs10
-   SIDE-92, `LibraryLocks class>>releaseTranscriptBeforeWaiting`, sent by
+   SIDE-92, `LibraryLocks class>>releaseHeldBeforeWaiting`, sent by
    the notifier's opening, the interrupt key's and `primitiveError:`): a
    stopped process runs no `ensure:`, so the notifier held the lock for as
    long as it was open, every other write waited, and so did the closing
@@ -526,13 +526,32 @@ kept. What it found in the library, and what was done:
 | the changes file a snapshot copies beside the image it saves — copied under the sources lock, which was let go before primitive 97 wrote the image (Bugs10 FILES-10) | a compile waiting for the lock wrote its chunk and installed its method between the copy and the write: the saved image held a method pointing past the end of its file, four snapshots of four beside a compile loop | serialize: `snapshotAs:thenQuit:` holds the sources lock from before the copy until primitive 97 has answered, in both runs; a compile waiting for it is parked on a Semaphore and does not hold up the freeze | `lib/System/SystemDictionary.extension.st` |
 | `ControlManager` — `scheduledControllers`, one `OrderedCollection` that the desktop's `searchForActiveController` walks, asking each controller whether it wants control, while any process opening a window or a notifier adds to it and the interrupt key's process promotes in it (Bugs10 SIDE-86) | the walk asked `nil` -- `isControlWanted` not understood, in the desktop's own process -- when an `addFirst:` with no room at the front slid the elements along under it, and asked one controller twice when a `remove:` closed up the gap from the front; two processes adding at once on two workers could store into one slot | reorganize, copy on write: `promote:`, `pullBottomToTop`, `scheduleOnBottom:`, `schedulePassive:` and `unschedule:` change a copy, which takes the collection's place by compare-and-swap (`changeScheduledControllers:`), made again on a copy of what another process put there first; a walk goes on over the collection it read; a lock would make the desktop's search wait on any process opening a notifier. And so a window another process closes during a walk is asked once more after its release (Bugs10 SIDE-93): `containsPoint:` sent to nil, in the desktop's own process, by a probe closing windows from a process at user-interrupt priority; a closed window and a released controller answer false to `isControlWanted`, `restore` passes over them, and a window is unscheduled before it is released, not after as in 1983 | `lib/Concurrency/ControlManager.extension.st`, `lib/Graphics-Fixes/StandardSystemController.extension.st`, `Controller.extension.st` |
 
-`LibraryLocks` holds the eight locks — a `Mutex` each, but a `Monitor` for
-the source files and for class definition, whose protected methods send one
-another — in `lib/Concurrency`,
+`LibraryLocks` holds the nine locks — a `Mutex` each, but a `Monitor` for
+the source files, for class definition and for the weak dictionaries, whose
+protected methods send one another — in `lib/Concurrency`,
 because a class in `sources/` cannot be given a class variable from `lib/`.
 Its `holding...:` methods run their block unlocked while the lock does not yet
 exist — that is the bootstrap, single-threaded by construction — and never
 after.
+
+A process that stops to wait for the person holds none of these locks while
+it waits. A notifier -- for an unhandled error, a `halt`, a `notify:`, the
+interrupt key, or `primitiveError:` when the notifier itself cannot open --
+stops its process where it stands, and a stopped process runs no `ensure:`,
+so a lock it stopped inside stayed held for as long as the notifier was
+open. Three of the sections run code that is not the library's own and so
+fail in the ordinary way: the Transcript's (a collection's `do:`, a
+dependent's `update:`; Bugs10 SIDE-92), the weak dictionaries' (the keys'
+`hash` and `=`, where a failing key held every weak dictionary's writers in
+the image and the Finalizer, so nothing was mourned; Bugs10 SIDE-97), and
+the dependents table's (the `=` of what `removeDependent:` is given, where a
+failing one held every `changed:` in the image, and the notifier could not
+even open, since building it makes views dependents of their models under
+the same lock). `LibraryLocks class>>releaseHeldBeforeWaiting` gives back
+every one of the nine the process holds -- a `Monitor` its whole depth --
+before the notifier is built. An abandoned process is unwound, and each
+`critical:` gives back only a lock that is still its own; a proceeded one
+goes on with the rest of its section without the lock.
 
 Two things the audit left alone, on purpose. The GUI's globals — the
 `ParagraphEditor` clipboard, the lazily-built menus, `Cursor`, `Project` — are

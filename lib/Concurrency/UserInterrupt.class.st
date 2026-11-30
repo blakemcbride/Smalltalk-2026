@@ -74,15 +74,16 @@ UserInterrupt >> openNotifierOn: aContext [
 	 interrupt put its notifier.
 
 	 A process stopped inside a section after all -- one that stayed in it
-	 longer than a DeferredStop's grace -- gives the lock on the Transcript
-	 back before it stops, if it holds it, as a notifier for an error does
-	 (Bugs10 SIDE-92; LibraryLocks class>>releaseTranscriptBeforeWaiting)."
+	 longer than a DeferredStop's grace -- gives back every library lock
+	 it holds before its notifier is built, as a notifier for an error
+	 does (Bugs10 SIDE-92 and SIDE-97; LibraryLocks class>>
+	 releaseHeldBeforeWaiting)."
+	LibraryLocks releaseHeldBeforeWaiting.
 	NotifierView
 		openDebugger: (Debugger context: aContext)
 		contents: aContext shortStack
 		label: self messageText
 		displayAt: Display boundingBox center.
-	LibraryLocks releaseTranscriptBeforeWaiting.
 	Processor activeProcess suspend.
 	^nil
 ]

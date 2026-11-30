@@ -34,7 +34,7 @@ process telling it -- a dependent told before it that closes the window
 -- is released without waiting for the lock it holds, and its update:
 finds it released and does nothing.  A writer whose telling fails gives
 the lock back before its notifier stops it (Bugs10 SIDE-92; LibraryLocks
-class>>releaseTranscriptBeforeWaiting), so a release does not wait on a
+class>>releaseHeldBeforeWaiting), so a release does not wait on a
 notifier: it waited for as long as one was open, and the desktop, whose
 process the release runs in, answered nothing meanwhile.
 

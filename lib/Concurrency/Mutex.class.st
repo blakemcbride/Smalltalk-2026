@@ -195,6 +195,25 @@ Mutex >> release [
 	[owner := nil] ensure: [owner == nil ifTrue: [semaphore signal]]
 ]
 
+{ #category : 'locking' }
+Mutex >> releaseIfHeldByActiveProcess [
+	"Give this up if the process asking holds it, and answer whether it
+	 did.  For a process about to stop and wait for the person at the
+	 screen inside a critical: of mine, which a stopped process never
+	 leaves (Bugs10 SIDE-97; LibraryLocks class>>releaseHeldBeforeWaiting).
+
+	 The critical: it stopped in is left by an unwind if the process is
+	 abandoned, and its ensure: asks `owner == me' before it releases, so
+	 nothing is given back twice or from under the process that took this
+	 next.  `owner == me' is exact for the asker: only the holder can find
+	 itself there."
+	| me |
+	me := Processor activeProcess.
+	(me notNil and: [owner == me]) ifFalse: [^false].
+	self release.
+	^true
+]
+
 { #category : 'printing' }
 Mutex >> printOn: aStream [
 	aStream nextPutAll: 'a Mutex('.

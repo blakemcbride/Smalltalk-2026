@@ -3944,6 +3944,66 @@ bugs7c_sched(void)
         "(keep allSatisfy: [:k | (d at: k ifAbsent: [0]) = 1]) printString\n",
         8, "==> 'FIXES-2 finished, all kept: true'",
         "FIXES-2 an owner's writes do not wait out the mourning");
+
+    /*
+     *  Bugs10 SIDE-97: WeakKeyDictionary>>at:put: probes the table under
+     *  the lock every weak dictionary's writers and the Finalizer share,
+     *  and the probe sends the keys' hash and =.  A key whose hash or =
+     *  failed, or halted, stopped its process in a notifier inside that
+     *  lock, and a stopped process runs no ensure:, so every other weak
+     *  dictionary's at:put: waited for as long as the notifier was open,
+     *  and so did the Finalizer, whose removal of a dead key takes the
+     *  same lock: nothing was mourned anywhere.  Every library lock is
+     *  given back now before the notifier is built (LibraryLocks class>>
+     *  releaseHeldBeforeWaiting).  A notifier opens only on a desktop, so
+     *  ScheduledControllers is given an activeControllerProcess that never
+     *  runs, as test_image's GUI-15 and SIDE-92 checks do.  For each way
+     *  of failing: whether the stopped writer holds the lock, whether
+     *  another process's at:put: got through, and whether a key dead
+     *  meanwhile was mourned.  Before: `hash true false false eq true
+     *  false false halt true false false'.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side97.st",
+        "| i mon own cls d d2 k writer done p r |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "mon := LibraryLocks classPool at: #Mourning.\n"
+        "own := Monitor allInstVarNames indexOf: 'owner'.\n"
+        "cls := Object subclass: #Bugs10Side97Key instanceVariableNames: 'how' "
+        "classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+        "cls compile: 'how: h how := h' classified: 'x'.\n"
+        "cls compile: 'hash how == #hash ifTrue: [^nil bugs10Side97]. ^1' "
+        "classified: 'x'.\n"
+        "cls compile: '= x how == #eq ifTrue: [^nil bugs10Side97]. "
+        "how == #halt ifTrue: [self halt]. ^self == x' classified: 'x'.\n"
+        "r := WriteStream on: String new.\n"
+        "[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " #(#hash #eq #halt) do: [:how |\n"
+        "\td := WeakKeyDictionary new.\n"
+        "\tk := cls new how: (how == #hash ifTrue: [#none] ifFalse: [how]).\n"
+        "\td at: k put: 1.\n"
+        "\td2 := WeakKeyDictionary new.\n"
+        "\td2 at: Object new put: 1.\n"
+        "\twriter := [d at: (cls new how: (how == #hash ifTrue: [how] "
+        "ifFalse: [#none])) put: 2] fork.\n"
+        "\t(Delay forMilliseconds: 200) wait.\n"
+        "\tdone := false.\n"
+        "\tp := [WeakKeyDictionary new at: 3 put: 4. done := true] fork.\n"
+        "\tSmalltalk garbageCollect.\n"
+        "\t(Delay forMilliseconds: 300) wait.\n"
+        "\tr nextPutAll: how; space; print: (mon instVarAt: own) == writer; "
+        "space; print: done; space; print: d2 isEmpty; space.\n"
+        "\tp terminate. writer terminate.\n"
+        "\t(Delay forMilliseconds: 50) wait]]\n"
+        "\tensure: [(ScheduledControllers scheduledControllers select: "
+        "[:c | c isKindOf: NotifierController])\n"
+        "\t\t\tdo: [:c | ScheduledControllers unschedule: c].\n"
+        "\t\tScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tcls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> 'hash false true true eq false true true halt false true true '",
+        "Bugs10 SIDE-97 a key failing in a weak dictionary's at:put: does"
+        " not hold the other writers or the Finalizer");
     unlink(wimg);
 
     /*

@@ -364,15 +364,16 @@ Object >> primitiveError: aString [
 	 Transcript raises too, and a second one here would come straight back
 	 to this method.
 
-	 The lock on the Transcript is given back first, if this process
-	 holds it (Bugs10 SIDE-92; LibraryLocks class>>
-	 releaseTranscriptBeforeWaiting): an opening that failed inside a
-	 write to the Transcript would otherwise have its own lines refused as
-	 a re-entry, and would suspend itself, or read the keyboard, with the
-	 lock held."
+	 Every library lock this process holds is given back first (Bugs10
+	 SIDE-92 and SIDE-97; LibraryLocks class>>releaseHeldBeforeWaiting):
+	 an opening that failed inside a write to the Transcript would
+	 otherwise have its own lines refused as a re-entry, and would
+	 suspend itself, or read the keyboard, with the lock held, and so
+	 would one that failed inside a weak dictionary's at:put: or a
+	 removeDependent:."
 	| context key me |
 	context := thisContext sender sender.
-	LibraryLocks releaseTranscriptBeforeWaiting.
+	LibraryLocks releaseHeldBeforeWaiting.
 	[Transcript cr; show: '**System Error Handling Failed** '; show: aString; cr.
 	 3 timesRepeat: [context == nil ifFalse: [Transcript print: (context := context sender); cr]]]
 		on: Error

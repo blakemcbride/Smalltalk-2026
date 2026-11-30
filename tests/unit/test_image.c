@@ -1811,8 +1811,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  releasing it; and ControlManager>>restore, restated to pass over a
  *  window closed or released during its walk.  Controller>>viewHasCursor,
  *  which answers false for a released controller, was restated already.
+ *
+ *  4096 -> 4098 with Bugs10 SIDE-97: Mutex>>releaseIfHeldByActiveProcess
+ *  and Monitor>>releaseIfHeldByActiveProcess, new, and LibraryLocks
+ *  class>>releaseHeldBeforeWaiting, which takes the place of SIDE-92's
+ *  releaseTranscriptBeforeWaiting and gives back every library lock the
+ *  process holds, the weak dictionaries' and the dependents table's
+ *  among them, before its notifier is built.
  */
-#define LIB_METHODS             4096
+#define LIB_METHODS             4098
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5550,8 +5557,16 @@ test_browsing(void)
      *  closeAndUnscheduleNoErase, ControlManager>>restore, Controller>>
      *  viewHasCursor answering false for a released controller, and the
      *  comments that tell of them.
+     *
+     *  3929175 -> 3934853 with Bugs10 SIDE-97: LibraryLocks class>>
+     *  releaseHeldBeforeWaiting in place of releaseTranscriptBeforeWaiting,
+     *  Mutex>>releaseIfHeldByActiveProcess and Monitor>>
+     *  releaseIfHeldByActiveProcess, the release moved before the
+     *  notifier is built in NotifierView class>>openContext:label:
+     *  contents: and UserInterrupt>>openNotifierOn:, and the comments
+     *  that tell of it, LibraryLocks' class comment's among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3929175);
+    check_integer("(SourceFiles at: 1) contents size", 3934853);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -33011,8 +33026,9 @@ test_bugs10_side(void)
      *  there, and the notifier stopped the process holding the lock, so
      *  every other write waited for as long as the notifier was open,
      *  and so did the release of the Transcript's window (SIDE-85).  The
-     *  lock is now given back as the opening's last act before the
-     *  process stops (LibraryLocks class>>releaseTranscriptBeforeWaiting).
+     *  lock is now given back before the notifier is built, with every
+     *  other library lock the process holds since SIDE-97 (LibraryLocks
+     *  class>>releaseHeldBeforeWaiting).
      *  This image runs no desktop, so ScheduledControllers is given an
      *  activeControllerProcess that never runs, as GUI-15's check does,
      *  for a notifier to be opened at all; each writer is a forked process
@@ -33226,6 +33242,82 @@ test_bugs10_side(void)
                  " top release."
                  " ^[cm restore. 'ok'] on: Error do: [:e | e messageText]",
                  "ok");
+
+    /*
+     *  SIDE-97: a process that failed inside one of LibraryLocks' sections
+     *  stopped in its notifier holding the lock -- a stopped process runs
+     *  no ensure: -- and SIDE-92 gave back only the Transcript's.  The
+     *  weak dictionaries' lock runs the keys' hash and = (WeakKeyDictionary
+     *  is the pharo-weak profile's, and test_serve_faults holds it there);
+     *  here the same section is entered twice, as a grow's re-add enters
+     *  it, around a failing send, and another process's section waits or
+     *  not.  The dependents table's runs the = of the object
+     *  removeDependent: is given, and a failing one held every changed: in
+     *  the image, and its notifier never opened at all: building one makes
+     *  views dependents of their models under the same lock, which refused
+     *  the stopped process as a re-entry.  Every lock is given back now
+     *  before the notifier is built (LibraryLocks class>>
+     *  releaseHeldBeforeWaiting).  Each check answers whether the stopped
+     *  writer holds the lock and whether the other process got through,
+     *  and then whether the monitor is free after the writer is abandoned,
+     *  or how many notifiers opened.  As SIDE-92's checks, with
+     *  ScheduledControllers given an activeControllerProcess that never
+     *  runs.  Before: `mourning true false true' and `dep true false 0'.
+     */
+    check_string("| i mon own writer done p r |"
+                 " i := ControlManager allInstVarNames indexOf:"
+                 " 'activeControllerProcess'."
+                 " mon := LibraryLocks classPool at: #Mourning."
+                 " own := Monitor allInstVarNames indexOf: 'owner'."
+                 " r := WriteStream on: String new."
+                 " [ScheduledControllers instVarAt: i put: [] newProcess."
+                 " writer := [LibraryLocks holdingMourning: [LibraryLocks"
+                 " holdingMourning: [nil bugs10Side97]]] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " done := false."
+                 " p := [LibraryLocks holdingMourning: [done := true]] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " r nextPutAll: 'mourning '; print: (mon instVarAt: own) == writer;"
+                 " space; print: done; space."
+                 " p terminate. writer terminate."
+                 " (Delay forMilliseconds: 50) wait."
+                 " done := false."
+                 " p := [LibraryLocks holdingMourning: [done := true]] fork."
+                 " (Delay forMilliseconds: 100) wait."
+                 " r print: done. p terminate]"
+                 " ensure: [(ScheduledControllers scheduledControllers select:"
+                 " [:c | c isKindOf: NotifierController])"
+                 " do: [:c | ScheduledControllers unschedule: c]."
+                 " ScheduledControllers instVarAt: i put: nil]."
+                 " ^r contents",
+                 "mourning false true true");
+    check_string("| i dep hook m bad writer done p r n |"
+                 " i := ControlManager allInstVarNames indexOf:"
+                 " 'activeControllerProcess'."
+                 " dep := LibraryLocks classPool at: #Dependents."
+                 " hook := Object subclass: #Bugs10Side97Key"
+                 " instanceVariableNames: '' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Kernel-Objects'."
+                 " hook compile: '= x ^nil bugs10Side97' classified: 'x'."
+                 " [ScheduledControllers instVarAt: i put: [] newProcess."
+                 " m := Object new. bad := hook new. m addDependent: bad."
+                 " writer := [m removeDependent: bad] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " done := false."
+                 " p := [Object new changed: #x. done := true] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " n := (ScheduledControllers scheduledControllers select:"
+                 " [:c | c isKindOf: NotifierController]) size."
+                 " r := 'dep ', (dep owner == writer) printString, ' ',"
+                 " done printString, ' ', n printString."
+                 " p terminate. writer terminate]"
+                 " ensure: [(ScheduledControllers scheduledControllers select:"
+                 " [:c | c isKindOf: NotifierController])"
+                 " do: [:c | ScheduledControllers unschedule: c]."
+                 " ScheduledControllers instVarAt: i put: nil."
+                 " hook removeFromSystem]."
+                 " ^r",
+                 "dep false true 1");
     test_dialect = saved;
 }
 

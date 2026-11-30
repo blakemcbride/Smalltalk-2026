@@ -629,6 +629,43 @@ Monitor >> isHeldByActiveProcess [
 	^owner notNil and: [self isUnwinding: owner]
 ]
 
+{ #category : 'locking' }
+Monitor >> releaseIfHeldByActiveProcess [
+	"Give me up, the whole depth, if the process asking holds me, and
+	 answer whether it did.  For a process about to stop and wait for the
+	 person at the screen inside a critical: of mine, which a stopped
+	 process never leaves (Bugs10 SIDE-97; LibraryLocks class>>
+	 releaseHeldBeforeWaiting).
+
+	 What waitForChange gives up, and nothing put back: owner and depth
+	 cleared, then the mutex.  The critical: frames the process stopped in
+	 are left by an unwind if it is abandoned: the outermost's ensure:
+	 clears owner and depth only if owner is still this process, and
+	 Mutex>>critical:'s releases the mutex only if it is still this
+	 process's, so nothing is given back twice or from under whoever took
+	 me next.  A re-entered level's ensure: takes one off the depth of
+	 whoever holds me then, which decides nothing but what waitForChange
+	 gives up and puts back, and the next outermost entry sets it again.
+	 A process that holds the mutex with owner not yet stored -- Bugs10
+	 SIDE-17's gap, between Mutex>>waitFor: and the store -- holds me too,
+	 and its mutex is let go as well.  Only the holder can find itself in
+	 owner or in the mutex's owner, so the test is exact for the asker; a
+	 terminator running the holder's cleanup is not the holder here,
+	 since what it would give up is its victim's lock."
+	| me held |
+	me := Processor activeProcess.
+	me isNil ifTrue: [^false].
+	held := false.
+	owner == me ifTrue: [
+		depth := 0.
+		owner := nil.
+		held := true].
+	mutex owner == me ifTrue: [
+		mutex release.
+		held := true].
+	^held
+]
+
 { #category : 'printing' }
 Monitor >> storeOn: aStream [
 	"`(Monitor new)': a free Monitor, whatever state I am in, as

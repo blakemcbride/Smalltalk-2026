@@ -32,7 +32,7 @@ was.
 And a write that fails inside the lock -- `Transcript show: 3', whose
 nextPutAll: sends do: to 3, or a dependent's update: that fails -- gives
 the lock back before its notifier stops it (Bugs10 SIDE-92; LibraryLocks
-class>>releaseTranscriptBeforeWaiting).  The notifier held it for as long
+class>>releaseHeldBeforeWaiting).  The notifier held it for as long
 as it was open, and every other write waited, the desktop's own included.
 "
 Extension { #name : 'TextCollector' }

@@ -106,6 +106,14 @@ own (the Finalizer's, the REST loader's, TonelSource's), taken only by
 that subsystem's own sends.  The mark costs a failed primitive per
 section, and the frame is looked for only when an error is about to be
 raised.
+
+And a process that stops to wait for the person -- in a notifier, or for
+the interrupt key -- holds none of the nine while it waits: it gives back
+whichever it holds before its notifier is built (releaseHeldBeforeWaiting,
+Bugs10 SIDE-92 and SIDE-97).  A stopped process runs no ensure:, so a lock
+it stopped inside was held for as long as the notifier was open, by the
+Transcript's writers, the weak dictionaries' and the Finalizer, the
+dependents table's, and the desktop with them.
 "
 Class {
 	#name : 'LibraryLocks',
@@ -167,50 +175,84 @@ LibraryLocks class >> holdingTranscriptUnlessHeld: aBlock [
 ]
 
 { #category : 'holding' }
-LibraryLocks class >> releaseTranscriptBeforeWaiting [
-	"Give the lock on the Transcript back if the active process holds it,
-	 and answer whether it did.  Sent by a process that is about to stop
-	 and wait for the person at the screen -- in a notifier for an error
-	 nobody handled, a halt or a notify:, or for the interrupt key -- as
-	 the last thing it does before it stops (Bugs10 SIDE-92).
+LibraryLocks class >> releaseHeldBeforeWaiting [
+	"Give back every one of these locks that the active process holds, and
+	 answer how many it held.  Sent by a process that is about to stop and
+	 wait for the person at the screen -- in a notifier for an error
+	 nobody handled, a halt or a notify:, or for the interrupt key --
+	 before its notifier is built (Bugs10 SIDE-92 and SIDE-97).
 
-	 The Transcript's section is the one among these locks that runs code
-	 which is not the library's own: the collection nextPutAll: is given,
-	 each dependent's update: when an entry is told, and the drawing of
-	 the entry in the Transcript's window.  `Transcript show: 3', the
-	 commonest slip there is, fails inside it with `do:' not understood,
-	 and so does any dependent whose update: fails.  The error's notifier
-	 stopped the process where it stood, inside the section, and a
-	 stopped process runs nothing -- no ensure: and no ifCurtailed: runs
-	 until it is ended or let go -- so the lock stayed held for as long
-	 as the notifier was open: every other write to the Transcript waited
-	 for it, and so did the closing of the Transcript's window, whose
-	 view is released under the lock (SIDE-85).  Done in a workspace, the
-	 failed write was the desktop's own process, the notifier went on in a
-	 new one, and that process's first write to the Transcript, or a click
-	 on close in the Transcript's window, waited for the stopped one: the
-	 desktop answered nothing from then on, the notifier that could have
-	 ended it included.  The last code a stopped process runs is the
-	 opening of its notifier, so that is where the lock is given back.
+	 A stopped process runs nothing -- no ensure: and no ifCurtailed: runs
+	 until it is ended or let go -- so a lock it stopped inside stayed
+	 held for as long as its notifier was open, and every process that
+	 needed the lock waited for the person.  Three of these sections run
+	 code that is not the library's own, and so fail in the ordinary way.
+	 The Transcript's runs the collection nextPutAll: is given, each
+	 dependent's update: when an entry is told, and the drawing of the
+	 entry in the Transcript's window: `Transcript show: 3', the commonest
+	 slip there is, fails inside it with `do:' not understood, and every
+	 other write to the Transcript waited, and so did the closing of the
+	 Transcript's window, whose view is released under the lock (SIDE-85);
+	 done in a workspace the failed write was the desktop's own process,
+	 the notifier went on in a new one, and that process's first write to
+	 the Transcript, or a click on close in the Transcript's window,
+	 waited for the stopped one, after which the desktop answered nothing,
+	 the notifier that could have ended it included (SIDE-92).  The weak
+	 dictionaries' runs the keys' hash and = (WeakKeyDictionary>>at:put:,
+	 removeKey:ifAbsent:, a grow's re-adds): a key whose = or hash failed
+	 or halted held every weak dictionary's writers in the image, and the
+	 Finalizer, whose removal of a dead key takes the same lock, so nothing
+	 was mourned anywhere while the notifier was open, and a failure so in
+	 the desktop's own process held the lock the same way (SIDE-97).  And
+	 the dependents table's runs the = of the
+	 object removeDependent: is given, which 1983's remove:ifAbsent: asks
+	 of every dependent: a failing = held every changed: in the image,
+	 the desktop's included, and the notifier itself could not open,
+	 since a window's views are made dependents of their models under the
+	 same lock, which refused the stopped process as a re-entry and sent
+	 it to primitiveError: with the lock still held (found with SIDE-97).
+	 The other six run only the library's own code, but a section of
+	 theirs that fails -- a changes file that cannot be written, a bug of
+	 ours -- stops in the same place and holds the same way.  So every
+	 lock is given back, not a list of those whose sections are known to
+	 fail: a stopped process holds none of them, as the interrupt key
+	 already promises for the process it stops (UserInterrupt, Bugs10
+	 GUI-8).
+
+	 Before the notifier is built, not after.  Building it is code like
+	 any other, which takes these locks without asking -- the dependents
+	 lock for every view it makes -- and a Mutex refuses the process that
+	 holds it.
 
 	 Given back, not kept for later.  A process the person abandons is
-	 unwound from outside, and the ensure: of Mutex>>critical: asks
-	 whether this process is the owner before it releases anything, so
-	 the lock is not given back twice, or from under the process that
-	 took it next.  One the person proceeds goes on with the rest of its
-	 section without the lock, since the debugger's proceed cuts the
-	 stack back to the failed frame and runs nothing of the frames it
-	 drops; that rest is the remainder of the failed write, and is
-	 interleaved with the other writers', and a view it goes on to draw
-	 into may have been released meanwhile, which fails again in a
-	 notifier of its own and holds nothing.  `owner == me' is safe to ask
-	 for the reason readingGlobals: gives."
-	| me |
-	me := Processor activeProcess.
-	(me notNil and: [Transcript notNil and: [Transcript owner == me]])
-		ifFalse: [^false].
-	Transcript release.
-	^true
+	 unwound from outside, and the ensure: of Mutex>>critical:, and of
+	 Monitor>>critical:, asks whether this process is still the owner
+	 before it releases anything, so no lock is given back twice, or from
+	 under the process that took it next.  One the person proceeds goes on
+	 with the rest of its section without the lock, since the debugger's
+	 proceed cuts the stack back to the failed frame and runs nothing of
+	 the frames it drops: what is left of a failed write to the Transcript
+	 is interleaved with the other writers', and what is left of a weak
+	 dictionary's at:put: runs beside the Finalizer.  That is the price of
+	 a proceed through an error inside one of these sections, which is
+	 broken already; the price of holding was every other process.
+
+	 `owner == me' is safe to ask for the reason readingGlobals: gives; the
+	 nil locks are the bootstrap's, before the initializer has run.  One
+	 send per lock, and no collection of them made to loop over, since
+	 this runs where an error is already being reported."
+	| count |
+	count := 0.
+	(Transcript notNil and: [Transcript releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Mourning notNil and: [Mourning releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Dependents notNil and: [Dependents releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Globals notNil and: [Globals releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Symbols notNil and: [Symbols releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Methods notNil and: [Methods releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Files notNil and: [Files releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Sources notNil and: [Sources releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Classes notNil and: [Classes releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	^count
 ]
 
 { #category : 'holding' }

@@ -35,12 +35,19 @@ NotifierView class >> openContext: haltContext label: aString contents: contents
 	 reads: the opening would fail on `nil view' and be taken for a
 	 recursion.
 
-	 And the lock on the Transcript is given back before the process
-	 stops, if it holds it (Bugs10 SIDE-92; LibraryLocks class>>
-	 releaseTranscriptBeforeWaiting): `Transcript show: 3', or a
-	 Transcript dependent whose update: fails, opens its notifier inside
-	 that lock, and the notifier held it for as long as it was open."
+	 And every library lock the process holds is given back before the
+	 notifier is built (LibraryLocks class>>releaseHeldBeforeWaiting):
+	 `Transcript show: 3', or a Transcript dependent whose update: fails,
+	 opens its notifier inside the Transcript's lock (Bugs10 SIDE-92), a
+	 weak dictionary's key whose = or hash fails opens it inside the weak
+	 dictionaries' lock (Bugs10 SIDE-97), and the notifier held the lock
+	 for as long as it was open.  Before the building, because building a
+	 notifier makes views dependents of their models, under the
+	 dependents table's lock, which refused a process failing in a
+	 removeDependent: as a re-entry: its notifier never opened and it
+	 stopped in primitiveError: with the lock held."
 	| active displayPoint |
+	LibraryLocks releaseHeldBeforeWaiting.
 	(self isOpeningANotifierBelow: thisContext sender) ifTrue: [
 		^self primitiveError: aString].
 	active := ScheduledControllers activeController.
@@ -51,7 +58,6 @@ NotifierView class >> openContext: haltContext label: aString contents: contents
 		contents: contentsString
 		label: aString
 		displayAt: displayPoint.
-	LibraryLocks releaseTranscriptBeforeWaiting.
 	Processor activeProcess suspend
 ]
 
