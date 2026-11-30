@@ -526,7 +526,16 @@ by differences, and a lost update there moves it for good, Bugs10 SIDE-74;
 `Cursor>>showWhile:` still puts back the cursor it found, so two blocks that
 overlap without nesting leave up the cursor the first put up, as they did in
 1983 between priorities, and no lock mends that without being held across
-the block). `Object`'s `ErrorRecursion` was not among them, and
+the block; and `Cursor`'s own `CurrentCursor`, set by `Cursor
+class>>currentCursor:` and read by `Cursor>>changed:` a bytecode before each
+shows a cursor, left a cursor no longer current on the screen when another
+process changed it between, 22 of 1,000 direct sends against a show at a
+higher priority, so each shows the current cursor again until it is still
+current after the show, Bugs10 SIDE-75; and `View>>insetDisplayBox` and
+`displayTransformation`, caches that another process's `unlock` could empty
+between the check and the answer, so that the desktop's own
+`isControlWanted` failed on nil beside a notifier opening, answer the value
+they checked). `Object`'s `ErrorRecursion` was not among them, and
 its race was not benign: it is the flag 1983's notifier opening set and
 cleared around the building of the window, one for every process, so of five
 forked processes failing together the fifth took the first one's opening for

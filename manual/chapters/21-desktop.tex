@@ -459,7 +459,8 @@ shows it with its hot spot where the pointer points, so a press made
 without a move frames from that place, and a move made as the cursor
 changes is kept: the pointer moves by the difference of the two cursors'
 offsets from wherever it is, and two processes that change the cursor at
-once leave the hot spot where it was. On a grid coarser than a pixel, as
+once leave the hot spot where it was and the current cursor on the
+screen. On a grid coarser than a pixel, as
 \ct{Rectangle fromUser: 40@40} frames, the pointer is put on the grid point
 nearest wherever it is, in one step, so a move made meanwhile is kept and
 snapped. A menu opens where

@@ -450,7 +450,14 @@ and moves the pointer by the step that swap made, and primitive 216 reads and
 stores the pointer under one hold of the input lock, so the moves add up to
 the difference between the first cursor and the last in whatever order they
 come; eight workers each showing three cursors 3,000 times had moved the hot
-spot -370@-372. A menu
+spot -370@-372. And the shape on the screen is the current cursor's when
+they are done (Bugs10 SIDE-75): `Cursor class>>currentCursor:` and
+`Cursor>>changed:` show the cursor `Cursor`'s `CurrentCursor` names, read it
+again after the show, and show again until it is still current, so a change
+made by another process between the store, or the test, and the show does
+not leave a stale shape up; a direct `Cursor currentCursor: Cursor crossHair`
+in a loop, stopped by a process of higher priority showing the arrow, had
+left the cross-hair on the screen in 22 of 1,000 trials. A menu
 chooses the item under the place where its button was let go, wherever the pointer has gone since: it tracks the pointer
 live and the buttons as the input process has drained them, and a release with
 a move after it and no `w` between used to be taken where the pointer went

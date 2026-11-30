@@ -1759,8 +1759,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  4067 -> 4068 with Bugs10 SIDE-72: InputSensor>>primCursorLocGrid:
  *  offset:, primitive 217, new, which Cursor>>showGridded: (restated
  *  already) grids the pointer through in one step.
+ *
+ *  4068 -> 4072 with Bugs10 SIDE-75: Cursor class>>currentCursor: and
+ *  Cursor>>changed: restated, to show the current cursor again until it
+ *  is still current after the show; and View>>insetDisplayBox and
+ *  View>>displayTransformation restated, to answer the value they made
+ *  sure of, which an unlock by another process set to nil between, a
+ *  race the first two exposed on GUI-4's and GUI-7's desktops.
  */
-#define LIB_METHODS             4068
+#define LIB_METHODS             4072
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5456,8 +5463,14 @@ test_browsing(void)
      *  3906105 -> 3906737 with Bugs10 SIDE-74: InputSensor>>currentCursor:
      *  changing CurrentCursor by compare-and-swap and moving the pointer by
      *  the step the swap made, and the comments that tell of it.
+     *
+     *  3906737 -> 3909415 with Bugs10 SIDE-75: Cursor class>>currentCursor:
+     *  and Cursor>>changed: restated to show the current cursor again
+     *  until it is still current, View>>insetDisplayBox and
+     *  displayTransformation restated to answer the value they made sure
+     *  of, and the comments that tell of them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3906737);
+    check_integer("(SourceFiles at: 1) contents size", 3909415);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32568,6 +32581,100 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-72 (Bugs10): a move made while"
                        " showGridded: grids the pointer should stand (output"
                        " in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-75: Cursor class>>currentCursor: stores its argument in
+     *  Cursor's CurrentCursor and shows it a bytecode later, and
+     *  Cursor>>changed: shows the receiver if it is the current cursor, a
+     *  test and a show apart; a process of higher priority that changed the
+     *  cursor between the two had its cursor shown and stored, and then the
+     *  first showed one no longer current, which stayed on the screen until
+     *  the next change while both CurrentCursors named another.  The screen
+     *  is seen through ST_DISPLAY_TRACE, which prints the offset of every
+     *  shape handed to the window that differs from the one before.  A
+     *  process at user priority sends `Cursor currentCursor: Cursor
+     *  crossHair' (offset -7@-7) in a loop until one at user-interrupt
+     *  priority, woken by a Delay a millisecond later, stops it and shows
+     *  the arrow (0@0), a thousand times; then, two thousand times, the
+     *  cross-hair is shown and the loop sends `Cursor crossHair changed:
+     *  nil' instead.  After each trial the corner cursor (-14@-14) is put
+     *  on the screen through primitive 101 alone if Cursor's current cursor
+     *  is the arrow, and the origin cursor (-2@-2) if it is not, so the
+     *  shape a trial left shown is the line before the mark, and it must be
+     *  the cursor the mark says is current: the cross-hair before the
+     *  corner, or the arrow before the origin, was a stale shape.  Before:
+     *  22 of the 1,000 trials of the direct send left the cross-hair on
+     *  the screen with the arrow current, and 8 of the 2,000 of changed:
+     *  (13, 3 and 6 of 300 of the first, and 1 of 300 and 9 of 2,000 of
+     *  the second, in shorter runs); none of either in three runs after.
+     *  Each now shows the current cursor again until it is still current
+     *  after the show (lib/Graphics-Fixes, Cursor.extension.st).
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed;
+        FILE       *f;
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side75")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-75\n");
+        } else {
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("| stop fin mark trial |\n"
+                      "(Delay forMilliseconds: 200) wait.\n"
+                      "Sensor primCursorLocPut: 500@400. Cursor normal"
+                      " show.\n"
+                      "mark := [Cursor currentCursor == Cursor normal"
+                      " ifTrue: [Cursor corner beCursor] ifFalse: [Cursor"
+                      " origin beCursor]].\n"
+                      "trial := [:a | stop := false. fin := Semaphore new.\n"
+                      "  [[stop] whileFalse: a. fin signal] forkAt:"
+                      " Processor userSchedulingPriority.\n"
+                      "  [(Delay forMilliseconds: 1) wait. stop := true."
+                      " Cursor normal show. fin signal] forkAt: Processor"
+                      " userInterruptPriority.\n"
+                      "  fin wait. fin wait. mark value].\n"
+                      "1000 timesRepeat: [trial value: [Cursor"
+                      " currentCursor: Cursor crossHair]].\n"
+                      "2000 timesRepeat: [Cursor crossHair show. trial"
+                      " value: [Cursor crossHair changed: nil]].\n"
+                      "'SIDE-75 done' displayNl.\n"
+                      "Smalltalk quitPrimitive\n", f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. ScheduledControllers restore."
+                " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+                " contentsOfEntireFile] fork. [true] whileTrue:"
+                " [ScheduledControllers searchForActiveController]\""
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 ST_DISPLAY_TRACE=1 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 100' -run"
+                " %s/s.im 3000000000 2>&1)",
+                dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command, "SIDE-75 done")
+                || !bugs8n_output_has(dir, "offset -14@-14")
+                || bugs8n_output_has(dir, "offset -7@-7, SDL hot spot 0,0\n"
+                       "st2026: cursor shape changed, offset -14@-14")
+                || bugs8n_output_has(dir, "offset 0@0, SDL hot spot 0,0\n"
+                       "st2026: cursor shape changed, offset -2@-2");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-75 (Bugs10): a cursor changed by another"
+                       " process between the store and the show should not"
+                       " be left on the screen (output in %s/out.txt)\n",
+                       dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
