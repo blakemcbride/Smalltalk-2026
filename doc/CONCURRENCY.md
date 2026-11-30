@@ -95,7 +95,16 @@ for each piece of shared state, choose **serialize** (lock it), **replicate**
    line told after the close goes to the `TextCollector`, not to the closed
    or released view (Bugs10 SIDE-85,
    `lib/Concurrency/TextCollectorView.extension.st`, which also says what
-   is left: the close's erase does not wait).
+   is left: the close's erase does not wait). A write that fails inside
+   the lock -- `Transcript show: 3`, or a dependent whose `update:` fails
+   -- gives the lock back before its notifier stops the process (Bugs10
+   SIDE-92, `LibraryLocks class>>releaseTranscriptBeforeWaiting`, sent by
+   the notifier's opening, the interrupt key's and `primitiveError:`): a
+   stopped process runs no `ensure:`, so the notifier held the lock for as
+   long as it was open, every other write waited, and so did the closing
+   of the Transcript's window -- in a workspace, the desktop's own next
+   write or close, after which no window answered. A write the person
+   proceeds goes on with the rest of its section without the lock.
 
    **Headless it goes to standard error.** A `-serve` image has no
    Transcript window, so `self changed: #appendEntry` reached nobody and

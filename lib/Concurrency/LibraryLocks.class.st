@@ -167,6 +167,53 @@ LibraryLocks class >> holdingTranscriptUnlessHeld: aBlock [
 ]
 
 { #category : 'holding' }
+LibraryLocks class >> releaseTranscriptBeforeWaiting [
+	"Give the lock on the Transcript back if the active process holds it,
+	 and answer whether it did.  Sent by a process that is about to stop
+	 and wait for the person at the screen -- in a notifier for an error
+	 nobody handled, a halt or a notify:, or for the interrupt key -- as
+	 the last thing it does before it stops (Bugs10 SIDE-92).
+
+	 The Transcript's section is the one among these locks that runs code
+	 which is not the library's own: the collection nextPutAll: is given,
+	 each dependent's update: when an entry is told, and the drawing of
+	 the entry in the Transcript's window.  `Transcript show: 3', the
+	 commonest slip there is, fails inside it with `do:' not understood,
+	 and so does any dependent whose update: fails.  The error's notifier
+	 stopped the process where it stood, inside the section, and a
+	 stopped process runs nothing -- no ensure: and no ifCurtailed: runs
+	 until it is ended or let go -- so the lock stayed held for as long
+	 as the notifier was open: every other write to the Transcript waited
+	 for it, and so did the closing of the Transcript's window, whose
+	 view is released under the lock (SIDE-85).  Done in a workspace, the
+	 failed write was the desktop's own process, the notifier went on in a
+	 new one, and that process's first write to the Transcript, or a click
+	 on close in the Transcript's window, waited for the stopped one: the
+	 desktop answered nothing from then on, the notifier that could have
+	 ended it included.  The last code a stopped process runs is the
+	 opening of its notifier, so that is where the lock is given back.
+
+	 Given back, not kept for later.  A process the person abandons is
+	 unwound from outside, and the ensure: of Mutex>>critical: asks
+	 whether this process is the owner before it releases anything, so
+	 the lock is not given back twice, or from under the process that
+	 took it next.  One the person proceeds goes on with the rest of its
+	 section without the lock, since the debugger's proceed cuts the
+	 stack back to the failed frame and runs nothing of the frames it
+	 drops; that rest is the remainder of the failed write, and is
+	 interleaved with the other writers', and a view it goes on to draw
+	 into may have been released meanwhile, which fails again in a
+	 notifier of its own and holds nothing.  `owner == me' is safe to ask
+	 for the reason readingGlobals: gives."
+	| me |
+	me := Processor activeProcess.
+	(me notNil and: [Transcript notNil and: [Transcript owner == me]])
+		ifFalse: [^false].
+	Transcript release.
+	^true
+]
+
+{ #category : 'holding' }
 LibraryLocks class >> holdingMethods: aBlock [
 	"Evaluate aBlock holding the lock on every method dictionary."
 	<primitive: 196>

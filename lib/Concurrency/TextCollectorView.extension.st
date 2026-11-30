@@ -32,14 +32,17 @@ while the window is collapsed, so that it is in the TextCollector's
 contents for a window opened on it later.  A view released by the very
 process telling it -- a dependent told before it that closes the window
 -- is released without waiting for the lock it holds, and its update:
-finds it released and does nothing.
+finds it released and does nothing.  A writer whose telling fails gives
+the lock back before its notifier stops it (Bugs10 SIDE-92; LibraryLocks
+class>>releaseTranscriptBeforeWaiting), so a release does not wait on a
+notifier: it waited for as long as one was open, and the desktop, whose
+process the release runs in, answered nothing meanwhile.
 
 What is not done: the desktop's close does not wait for the lock.  A
 writer preempted part-way through drawing an entry, when the desktop
 closes the window before the writer runs again, finishes its drawing
 over the erased place.  Making the close wait would make the desktop
-wait on any process writing to the Transcript, and on one whose
-notifier holds the lock for good; and a writer draws into the
+wait on any process writing to the Transcript; and a writer draws into the
 Transcript's view, from its own process, while the desktop runs that
 view's controller for the user, as in 1983.
 "

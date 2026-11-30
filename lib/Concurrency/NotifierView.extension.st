@@ -33,7 +33,13 @@ NotifierView class >> openContext: haltContext label: aString contents: contents
 	 sets it to nil whenever no window wants control, which for a
 	 notifier opened from any other process can fall between the two
 	 reads: the opening would fail on `nil view' and be taken for a
-	 recursion."
+	 recursion.
+
+	 And the lock on the Transcript is given back before the process
+	 stops, if it holds it (Bugs10 SIDE-92; LibraryLocks class>>
+	 releaseTranscriptBeforeWaiting): `Transcript show: 3', or a
+	 Transcript dependent whose update: fails, opens its notifier inside
+	 that lock, and the notifier held it for as long as it was open."
 	| active displayPoint |
 	(self isOpeningANotifierBelow: thisContext sender) ifTrue: [
 		^self primitiveError: aString].
@@ -45,6 +51,7 @@ NotifierView class >> openContext: haltContext label: aString contents: contents
 		contents: contentsString
 		label: aString
 		displayAt: displayPoint.
+	LibraryLocks releaseTranscriptBeforeWaiting.
 	Processor activeProcess suspend
 ]
 

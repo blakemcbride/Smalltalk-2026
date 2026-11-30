@@ -1796,8 +1796,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  promote:, pullBottomToTop, scheduleOnBottom:, schedulePassive: and
  *  unschedule:, restated to change the controllers through it, so that
  *  the desktop's search never walks a collection another process changes.
+ *
+ *  4090 -> 4091 with Bugs10 SIDE-92: LibraryLocks class>>
+ *  releaseTranscriptBeforeWaiting, new, which gives the Transcript's lock
+ *  back before a notifier stops the process that holds it.
+ *  NotifierView class>>openContext:label:contents:, UserInterrupt>>
+ *  openNotifierOn: and Object>>primitiveError:, which send it, were
+ *  restated already.
  */
-#define LIB_METHODS             4090
+#define LIB_METHODS             4091
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5523,8 +5530,14 @@ test_browsing(void)
      *  scheduleOnBottom:, schedulePassive: and unschedule: restated to
      *  change a copy of the scheduled controllers, and the comment that
      *  tells why.
+     *
+     *  3921852 -> 3925508 with Bugs10 SIDE-92: LibraryLocks class>>
+     *  releaseTranscriptBeforeWaiting, sent by NotifierView class>>
+     *  openContext:label:contents:, UserInterrupt>>openNotifierOn: and
+     *  Object>>primitiveError: before the process stops, and the comments
+     *  that tell of it, in TextCollector's and TextCollectorView's too.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3921852);
+    check_integer("(SourceFiles at: 1) contents size", 3925508);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32976,6 +32989,120 @@ test_bugs10_side(void)
                  " ^r contents",
                  "1 add nil (s1 s2 mutated s3 s4 up ) (s4 new s1 s2 s3 )"
                  " remove nil (s1 mutated s2 s3 s4 up ) (s4 s1 s3 ) ");
+
+    /*
+     *  SIDE-92: a write that failed inside the Transcript's lock --
+     *  `Transcript show: 3', whose nextPutAll: sends do: to 3, or a
+     *  dependent whose update: fails or halts -- opened its notifier
+     *  there, and the notifier stopped the process holding the lock, so
+     *  every other write waited for as long as the notifier was open,
+     *  and so did the release of the Transcript's window (SIDE-85).  The
+     *  lock is now given back as the opening's last act before the
+     *  process stops (LibraryLocks class>>releaseTranscriptBeforeWaiting).
+     *  This image runs no desktop, so ScheduledControllers is given an
+     *  activeControllerProcess that never runs, as GUI-15's check does,
+     *  for a notifier to be opened at all; each writer is a forked process
+     *  on a TextCollector of its own, the lock being one for every
+     *  TextCollector.  Answers, for each way of failing, whether the
+     *  stopped writer holds the lock and whether another process's write
+     *  got through; then, for a window of the TextCollector's, whether its
+     *  release by another process got through.  Before: `error true false
+     *  halt true false show3 true false ' and `true false'.  Two checks,
+     *  since one is more than a method's 63 literals.
+     */
+    check_string("| i lock hook r t writer done p |"
+                 " i := ControlManager allInstVarNames indexOf:"
+                 " 'activeControllerProcess'."
+                 " lock := LibraryLocks classPool at: #Transcript."
+                 " r := WriteStream on: String new."
+                 " hook := Object subclass: #Bugs10Side92Hook"
+                 " instanceVariableNames: 'how' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Interface-Transcript'."
+                 " hook compile: 'how: h how := h' classified: 'x'."
+                 " hook compile: 'update: x x == #appendEntry ifTrue:"
+                 " [how == #halt ifTrue: [self halt] ifFalse: [nil bugs10Side92]]'"
+                 " classified: 'x'."
+                 " [ScheduledControllers instVarAt: i put: [] newProcess."
+                 " #(#error #halt #show3) do: [:how |"
+                 " t := TextCollector new."
+                 " how == #show3 ifFalse: [t addDependent: (hook new how: how)]."
+                 " writer := [how == #show3 ifTrue: [t show: 3]"
+                 " ifFalse: [t show: 'x']] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " done := false."
+                 " p := [TextCollector new nextPutAll: 'y'. done := true] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " r nextPutAll: how; space; print: lock owner == writer; space;"
+                 " print: done; space."
+                 " p terminate. writer terminate]]"
+                 " ensure: [(ScheduledControllers scheduledControllers select:"
+                 " [:c | c isKindOf: NotifierController])"
+                 " do: [:c | ScheduledControllers unschedule: c]."
+                 " ScheduledControllers instVarAt: i put: nil."
+                 " hook removeFromSystem]."
+                 " ^r contents",
+                 "error false true halt false true show3 false true ");
+    check_string("| i lock hook t top writer done p r |"
+                 " i := ControlManager allInstVarNames indexOf:"
+                 " 'activeControllerProcess'."
+                 " lock := LibraryLocks classPool at: #Transcript."
+                 " hook := Object subclass: #Bugs10Side92Hook"
+                 " instanceVariableNames: '' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Interface-Transcript'."
+                 " hook compile: 'update: x x == #appendEntry ifTrue:"
+                 " [nil bugs10Side92]' classified: 'x'."
+                 " [ScheduledControllers instVarAt: i put: [] newProcess."
+                 " t := TextCollector new. t addDependent: hook new."
+                 " top := StandardSystemView new. top model: t."
+                 " top addSubView: (TextCollectorView new model: t)."
+                 " top window: (0@0 extent: 300@200)"
+                 " viewport: (40@40 extent: 300@200)."
+                 " writer := [t show: 'x'] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " done := false."
+                 " p := [top controller close. top release. done := true] fork."
+                 " (Delay forMilliseconds: 200) wait."
+                 " r := (lock owner == writer) printString, ' ', done printString."
+                 " p terminate. writer terminate]"
+                 " ensure: [(ScheduledControllers scheduledControllers select:"
+                 " [:c | c isKindOf: NotifierController])"
+                 " do: [:c | ScheduledControllers unschedule: c]."
+                 " ScheduledControllers instVarAt: i put: nil."
+                 " hook removeFromSystem]."
+                 " ^r",
+                 "false true");
+
+#ifdef ST_HAVE_SDL3
+    /*
+     *  SIDE-92 on the desktop, where it froze everything: `Transcript
+     *  show: 3' done in a workspace fails in the desktop's own process,
+     *  whose notifier hands the desktop to a new process and stops the
+     *  old one -- inside the Transcript's lock, before.  A second
+     *  workspace then shows a line on the Transcript and writes a file.
+     *  Before: the new desktop process waited on the lock for good, no
+     *  window answered, nothing was written, and the run went on until
+     *  the timeout killed it.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char second[512];
+
+            snprintf(second, sizeof second,
+                "Transcript show: 'y'. (FileStream fileNamed: '%s/side92.txt')"
+                " nextPutAll: 'wrote'; close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "side92", "Transcript show: 3",
+                    " w 100;", second, "side92: wrote")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL SIDE-92 (Bugs10): a failed write to the Transcript should"
+                       " not hold the desktop's next one (output in %s/out.txt)\n", dir);
+            }
+        }
+    }
+#endif
     test_dialect = saved;
 }
 

@@ -362,9 +362,17 @@ Object >> primitiveError: aString [
 	 goes to standard error by a primitive, as Error's unhandled report
 	 does: an error that broke the opening of a notifier may be one the
 	 Transcript raises too, and a second one here would come straight back
-	 to this method."
+	 to this method.
+
+	 The lock on the Transcript is given back first, if this process
+	 holds it (Bugs10 SIDE-92; LibraryLocks class>>
+	 releaseTranscriptBeforeWaiting): an opening that failed inside a
+	 write to the Transcript would otherwise have its own lines refused as
+	 a re-entry, and would suspend itself, or read the keyboard, with the
+	 lock held."
 	| context key me |
 	context := thisContext sender sender.
+	LibraryLocks releaseTranscriptBeforeWaiting.
 	[Transcript cr; show: '**System Error Handling Failed** '; show: aString; cr.
 	 3 timesRepeat: [context == nil ifFalse: [Transcript print: (context := context sender); cr]]]
 		on: Error

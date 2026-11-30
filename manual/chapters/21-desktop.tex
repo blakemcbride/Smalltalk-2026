@@ -148,7 +148,9 @@ Everything the system says out loud arrives here --- your own
 snapshot. Close it and the \ct{Transcript} still exists and still collects;
 you have only stopped looking. A process writing a line as the window closes
 does not fail, and a line that arrives once the window is closed is not drawn
-where the window was.
+where the window was. A write that fails --- \ct{Transcript show: 3}, say ---
+opens its notifier without holding up the \ct{Transcript}: other writes, and
+the closing of its window, go on while the notifier is open.
 
 \item[\ctp{system workspace}] A workspace that opens with text already in it,
 ready to select and run.

@@ -71,12 +71,18 @@ UserInterrupt >> openNotifierOn: aContext [
 	 notifier, and an interrupt can land in the middle of one: the
 	 desktop's process opening a notifier for an error is a process
 	 running like any other.  At the centre of the screen, where 1983's
-	 interrupt put its notifier."
+	 interrupt put its notifier.
+
+	 A process stopped inside a section after all -- one that stayed in it
+	 longer than a DeferredStop's grace -- gives the lock on the Transcript
+	 back before it stops, if it holds it, as a notifier for an error does
+	 (Bugs10 SIDE-92; LibraryLocks class>>releaseTranscriptBeforeWaiting)."
 	NotifierView
 		openDebugger: (Debugger context: aContext)
 		contents: aContext shortStack
 		label: self messageText
 		displayAt: Display boundingBox center.
+	LibraryLocks releaseTranscriptBeforeWaiting.
 	Processor activeProcess suspend.
 	^nil
 ]
