@@ -402,7 +402,20 @@ types a key, and `w N` waits N bytecode slices so the image has time to respond.
 The menu's items are 26 pixels apart and `browser` is the fifth; a menu opened
 before opens with its last choice under the pointer, so a script that opens one
 twice has to allow for where the first choice left it. Everything up to the
-next `w` is posted at once. A menu chooses the item under the place where its
+next `w` is posted at once. A move stands against the image's own warps: SDL
+reports every warp back as a motion event, and a scripted move throws away the
+motion queued before it, so a script that moves, waits and then presses while
+a loop warps on every pass presses where it moved. Only the first such echo
+used to be dropped, and the rest put the pointer back where the loop had left
+it: with `Rectangle fromUser` waiting, `m 300 200; w 10; d 130` framed the
+rectangle from where the do-it began (Bugs10 SIDE-68). `fromUser` was that
+loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
+every pass, which for a grid of 1@1 is where it is, and a slice that ended
+between its read of the pointer and its warp put the pointer back where it
+had been read, undoing a move made between, a hand's as readily as a
+script's. `showGridded:` leaves a pointer on its grid point alone now
+(`lib/Graphics-Fixes`), so `fromUser` warps only to put a new cursor on its
+hot spot. A menu chooses the item under the place where its
 button was let go, wherever the pointer has gone since: it tracks the pointer
 live and the buttons as the input process has drained them, and a release with
 a move after it and no `w` between used to be taken where the pointer went

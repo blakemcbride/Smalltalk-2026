@@ -605,9 +605,42 @@ warp_locally(int x, int y)
  *  back where the warp had left it -- and the image read that place until
  *  the script moved again.  A scripted move outranks an echo that is
  *  still on its way, so the echo is dropped.
+ *
+ *  That dropped one echo, and there is one for every warp (Bugs10
+ *  SIDE-68).  SDL posts a motion event for each SDL_WarpMouseInWindow,
+ *  to the place the pointer is already at as readily as to a new one, and
+ *  a loop that warps on every pass leaves one in the queue for every pass
+ *  of the slice.  Rectangle class>>fromUser: waited for its press with
+ *  1983's `Cursor origin showGridded:' in the loop, which put the pointer
+ *  on its grid point each time round, some seventeen times a slice in the
+ *  probe that found this.  The flags above are one warp's -- the last --
+ *  so the pump dropped the first echo it met and took every one after it
+ *  for the hand's own motion, and a script that moved the pointer, waited
+ *  and then pressed found the move undone before the image had seen it:
+ *  `m 300 200; w 10; d 130' with fromUser: waiting at 0@0 framed its
+ *  rectangle from 2@2, the cursor point of the pointer at 0@0 under the
+ *  origin cursor, at user, user-interrupt and low-I/O priority alike (a
+ *  do-it above the input process never sees a button at all, as in 1983,
+ *  and is not a case of this).  A move and a press posted together were
+ *  taken at the right place, the press's location words being in the
+ *  ring before the pump ran, and that is why SIDE-64's quick clicks were
+ *  right while a slow press made after a move was not.  So a scripted
+ *  move also throws away the motion events queued before it
+ *  (drop_queued_motion, with the window's half of this file): every one
+ *  of them is older than the move, and a position is idempotent -- the
+ *  newest is the only one that matters -- so nothing they could say is
+ *  lost.  The flags stay for an echo the window system sends later than
+ *  the warp, which SDL's dummy driver never does.  showGridded: itself
+ *  no longer warps a pointer that is on its grid point already, which was
+ *  the other half of the fault -- a warp worked out from a read made
+ *  before a slice ended undid a move made after it, hand or script --
+ *  and is in lib/Graphics-Fixes (Cursor.extension.st); this half is for
+ *  every loop that does warp.
  */
 static int  warp_echo_pending;
 static int  warp_echo_superseded;
+
+static void drop_queued_motion(void);
 
 void
 GFX_inject_mouse(int x, int y)
@@ -628,6 +661,7 @@ GFX_inject_mouse(int x, int y)
     if (warp_echo_pending)
         warp_echo_superseded = 1;
     input_leave();
+    drop_queued_motion();
     queue_motion(x, y);
 }
 
@@ -759,6 +793,9 @@ void    GFX_note_blit(const gfx_blit *b) { (void) b; }
 int     GFX_write_coverage(const char *p) { (void) p; return 0; }
 void    GFX_warp_pointer(int x, int y) { warp_locally(x, y); }
 void    GFX_present_if_undoing(const gfx_blit *b) { (void) b; }
+
+/*  No window, so no warp is echoed and no motion is queued but ours.  */
+static void drop_queued_motion(void) { }
 char   *GFX_clipboard_text(void) { return NULL; }
 int     GFX_clipboard_set(const char *text) { (void) text; return -1; }
 void    GFX_key_event(int down, uint32_t key, unsigned mod)
@@ -1774,6 +1811,23 @@ GFX_warp_pointer(int x, int y)
         input_leave();
         SDL_WarpMouseInWindow(window, wx, wy);
     }
+}
+
+/*
+ *  Throw away the motion events SDL holds, for a scripted move that is
+ *  about to outrank them (Bugs10 SIDE-68; the note above GFX_inject_mouse).
+ *  SDL_WarpMouseInWindow posts its echo as it warps, so every echo of a
+ *  warp the image has made is in the queue by now, along with any motion
+ *  the window system has delivered and the pump not yet read -- all of it
+ *  older than the move, and so of no account.  A button event carries its
+ *  own place and is a different type, which this leaves where it is.
+ *  Called between slices, on the thread that pumps.
+ */
+static void
+drop_queued_motion(void)
+{
+    if (window)
+        SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
 }
 
 /*  Where SDL is told a cursor's hot spot is: its top left, always.  */

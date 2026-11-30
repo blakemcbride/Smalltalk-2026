@@ -1387,6 +1387,42 @@ test_a_scripted_move_outlasts_a_warp(void)
     CHECK_EQ_INT(x, 200);
     CHECK_EQ_INT(y, 150);
 
+    /*
+     *  Bugs10 SIDE-68: several warps in one slice, and the move after them
+     *  stands too.  Every warp is echoed, to the place the pointer is at as
+     *  readily as to a new one, and a loop that warps on every pass --
+     *  Rectangle class>>fromUser: put the pointer on its grid point each
+     *  time round while it waited for the press -- leaves an echo for each.
+     *  Only the first was dropped, and the second put the pointer back:
+     *  three warps to 300,200 and a move to 140,160 left it at 300,200, and
+     *  warps to 300,200, 300,200 and 310,210 left it at 310,210, the first
+     *  echo not being within a pixel of the last warp's place.  The move
+     *  throws away the motion queued before it now (drop_queued_motion).
+     */
+    GFX_warp_pointer(300, 200);
+    GFX_warp_pointer(300, 200);
+    GFX_warp_pointer(300, 200);
+    GFX_inject_mouse(140, 160);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 140);
+    CHECK_EQ_INT(y, 160);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 140);
+    CHECK_EQ_INT(y, 160);
+
+    GFX_warp_pointer(300, 200);
+    GFX_warp_pointer(300, 200);
+    GFX_warp_pointer(310, 210);
+    GFX_inject_mouse(150, 170);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 150);
+    CHECK_EQ_INT(y, 170);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 150);
+    CHECK_EQ_INT(y, 170);
+
     GFX_close();
     SCHED_set_input_semaphore(semaphore);
     OM_decrease_ref(semaphore);

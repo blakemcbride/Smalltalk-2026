@@ -146,6 +146,12 @@ The injected events go through the same queue SDL's own do, which is the
 point: a test that drove a private queue would prove nothing about the one the
 image reads.
 
+A move is the pointer's newest position, and it stands against the image's own
+warps. SDL reports each warp back as a motion event, and a scripted move drops
+every one queued before it, so a script that moves, waits and then presses
+presses where it moved, even while a loop in the image warps the pointer on
+every pass.
+
 \section{\texttt{-eval}, \texttt{-tests}, \texttt{-doctests}}
 
 Covered in Chapters~\ref{ch:building} and~\ref{ch:tests}. The three you will

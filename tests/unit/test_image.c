@@ -1740,8 +1740,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  and isControlActive and isControlWanted in ScreenController, wanting
  *  it for a yellow one.  The methods it changes that were restated
  *  already move nothing.
+ *
+ *  4060 -> 4061 with Bugs10 SIDE-68: Cursor>>showGridded: restated, so
+ *  that it leaves a pointer on its grid point alone rather than warping
+ *  it from a read a slice boundary may have made stale.
  */
-#define LIB_METHODS             4060
+#define LIB_METHODS             4061
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5412,8 +5416,12 @@ test_browsing(void)
      *  click, the menus taking the click they were opened for, the panes
      *  giving control up for a blue one and the desktop wanting a yellow
      *  one -- and their comments.
+     *
+     *  3901164 -> 3901651 with Bugs10 SIDE-68: Cursor>>showGridded:
+     *  restated to warp the pointer only when it is off its grid point,
+     *  and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3901164);
+    check_integer("(SourceFiles at: 1) contents size", 3901651);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32150,6 +32158,54 @@ test_bugs10_side(void)
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-68: a move made while Rectangle fromUser waited was undone.
+     *  1983's fromUser: puts the pointer on its grid point on every pass of
+     *  both its loops (`Cursor origin showGridded:', `Cursor corner
+     *  showGridded:'), which for its grid of 1@1 is where the pointer is,
+     *  and that undid a move two ways: a slice that ended between
+     *  showGridded:'s read of the pointer and its warp put the pointer back
+     *  where it had been read, and SDL echoes every warp as a motion
+     *  event, of which the pump dropped only the first after a scripted
+     *  move.  A do-it in the first workspace runs `Rectangle fromUser', and
+     *  the script moves to 200@400, waits, presses, moves to 260@460, waits
+     *  and lets go, with twenty slices before each edge.  Before: `298@268
+     *  corner: 299@474' in three runs, framed from where the menu that ran
+     *  the do-it had left the pointer, 300@270 -- the origin cursor's first
+     *  showGridded: moves it two pixels up and left, as 1983's does -- with
+     *  the corner pushed out to the origin's x by `max: minCorner'; this
+     *  image met the first way, a warp to 296,266 from a read made before
+     *  the move, and answered the same with the echoes dropped.  SIDE-68's
+     *  own probe met the second, an origin of 2@2 from a pointer at 0@0.
+     *  showGridded: leaves a pointer on its grid point alone now
+     *  (lib/Graphics-Fixes, Cursor.extension.st), which this checks, and a
+     *  scripted move throws away the motion queued before it
+     *  (src/gfx/display.c, drop_queued_motion), which test_desktop checks.
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char second[256];
+
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed:'%s/side68.txt')nextPutAll:"
+                "(Smalltalk at:#S68)printString;close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "side68",
+                    "Smalltalk at:#S68 put:Rectangle fromUser",
+                    " m 200 400; w 20; d 130; w 20; m 260 460; w 20; u 130; w 30;",
+                    second,
+                    "side68: 202@402 corner: 274@474")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL SIDE-68 (Bugs10): a scripted move made while"
+                       " Rectangle fromUser waits should stand (output in"
+                       " %s/out.txt)\n", dir);
+            }
         }
     }
 #endif
