@@ -148,7 +148,8 @@ image reads.
 
 A move is the pointer's newest position, and it stands against the image's own
 warps. SDL reports each warp back as a motion event, and a scripted move drops
-the echo of every warp made before it, queued or still to come, so a script
+the echo of every warp made before it, queued or still to come, and every
+motion the window system has delivered before it, so a script
 that moves, waits and then presses presses where it moved, even while a loop
 in the image warps the pointer on every pass. A move made while the image changes its cursor stands too: a
 cursor of another offset is shown by moving the pointer by the difference of

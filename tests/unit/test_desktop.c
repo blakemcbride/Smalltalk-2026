@@ -1444,6 +1444,47 @@ send_motion(SDL_Event *events, int n)
         (void) SDL_PushEvent(&events[i]);
 }
 
+/*
+ *  A motion of the hand's that the window system has delivered and SDL has
+ *  not yet read in -- in the X connection's socket or Xlib's queue, say --
+ *  which SDL reads in at its next pump, whoever pumps (Bugs10 SIDE-94).
+ *  SDL runs a callback another thread queues with SDL_RunOnMainThread at
+ *  the start of every SDL_PumpEvents, and the callback puts the motion in
+ *  SDL's queue then; queued from this thread, the main one, it would run
+ *  at once.
+ */
+static int  hand_x;
+static int  hand_y;
+static int  hand_queued;
+
+static void SDLCALL
+read_in_the_hand(void *arg)
+{
+    (void) arg;
+    post_motion(hand_x, hand_y);
+}
+
+static void
+queue_the_hand(void *arg)
+{
+    (void) arg;
+    hand_queued = SDL_RunOnMainThread(read_in_the_hand, NULL, false) ? 1 : 0;
+}
+
+static int
+deliver_hand_motion(int x, int y)
+{
+    st_thread   t;
+
+    hand_x = x;
+    hand_y = y;
+    hand_queued = 0;
+    if (ST_thread_create(&t, queue_the_hand, NULL) != 0)
+        return 0;
+    ST_thread_join(t);
+    return hand_queued;
+}
+
 /*  The place the ring says the pointer was at when the button went down.  */
 static void
 pressed_position(int *x, int *y)
@@ -2037,6 +2078,39 @@ test_a_scripted_move_outlasts_a_warp(void)
         GFX_mouse_point(&x, &y);
         CHECK_EQ_INT(x, 301);
         CHECK_EQ_INT(y, 199);
+    }
+
+    /*
+     *  Bugs10 SIDE-94: a scripted move reads in what the window system has
+     *  delivered before it throws the queued motion away.  It threw away
+     *  only what SDL had read in, so a motion of the hand's still in the X
+     *  connection's socket or Xlib's queue was read in at the pump after
+     *  the move and put the pointer back where the hand had been; on a real
+     *  X server SDL_FlushEvent left such a motion and the next
+     *  SDL_PumpEvents brought it in.  Here the hand's motion to 150,160 is
+     *  delivered for SDL to read in at its next pump, as X11's is: before,
+     *  the pointer was left at 150,160, that place queued last.
+     */
+    {
+        int delivered;
+
+        GFX_inject_mouse(50, 50);
+        (void) GFX_pump();
+        last_queued_position(&x, &y);
+        delivered = deliver_hand_motion(150, 160);
+        CHECK_EQ_INT(delivered, 1);
+        GFX_inject_mouse(100, 120);
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 100);
+        CHECK_EQ_INT(y, 120);
+        last_queued_position(&x, &y);
+        CHECK_EQ_INT(x, 100);
+        CHECK_EQ_INT(y, 120);
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 100);
+        CHECK_EQ_INT(y, 120);
     }
 
     check_a_warp_and_a_move_at_once();

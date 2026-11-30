@@ -465,7 +465,16 @@ Wayland does not warp a pointer that is off the window, Windows does not warp
 during a click on the title bar, and of two X11 warps to one place before a
 pump SDL drops the second echo as no change. Such a warp was awaited until the
 next motion, however late, which was snapped to the warp, or dropped after a
-scripted move.
+scripted move. A scripted move reads in what the window system has delivered
+before it throws the queued motion away (Bugs10 SIDE-94): it threw away only
+what SDL had read in at the last pump, so a hand's motion still in the X
+connection or Xlib's queue came in at the next pump and put the pointer back
+where the hand had been, as it did on a real X server. Under X11 the echoes of
+the warps made before the move come in with it now and are thrown away. A
+motion the window system has not delivered when the move is made -- still in
+the X server, the compositor or the kernel -- comes after the move, as the
+hand's newest place; no order SDL offers puts a move the window system never
+sees after it.
 `fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended

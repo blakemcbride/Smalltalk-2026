@@ -793,6 +793,19 @@ GFX_button_state(void)
  *  drops as no change unless the compositor's fixed-point place differs
  *  from the one SDL posted.  test_desktop takes echoes out of SDL's queue
  *  and sends them late, as X11 does, or not at all.
+ *
+ *  And a scripted move reads in what the window system has delivered
+ *  before it throws the queued motion away (Bugs10 SIDE-94; the note on
+ *  drop_queued_motion).  A hand's motion the window system had delivered
+ *  and SDL not yet read in came at the pump after the move and undid it;
+ *  and under X11 the move now reads in the echoes of the warps made before
+ *  it, which the X server sends before it answers the XSync each warp ends
+ *  with, and throws them away, so X11's echoes no longer reach SDL's queue
+ *  after a move, as the paragraphs above have them do.  An echo that does
+ *  still come after a move -- from a window system that sends it later
+ *  than that -- is superseded as before.  test_desktop has a motion
+ *  delivered for SDL to read in at its next pump: before, it put the
+ *  pointer back where the hand had been.
  */
 #define WARP_ECHOES_AWAITED 64
 
@@ -896,7 +909,9 @@ GFX_inject_mouse(int x, int y)
      *  still to come, it is superseded (Bugs10 SIDE-79 and SIDE-87), and
      *  nothing left in the queue is older than the warp; a motion that was
      *  in the queue before a warp is not its echo (Bugs10 SIDE-81; the
-     *  notes above WARP_ECHOES_AWAITED).
+     *  notes above WARP_ECHOES_AWAITED).  What the window system had
+     *  delivered was read into the queue before it was thrown away (Bugs10
+     *  SIDE-94), X11's echoes with it.
      */
     for (k = warp_echoes_count - 1; k >= 0; --k) {
         for (i = 0; i < dropped; ++i)
@@ -2388,6 +2403,30 @@ warp_window(int x, int y)
  *  carries its own place and is a different type, which this leaves where
  *  it is.  Called between slices, on the thread that pumps.
  *
+ *  And what the window system has delivered is read in first (Bugs10
+ *  SIDE-94).  SDL's queue was all this threw away, and it holds only what
+ *  SDL has read in, at the last pump: a motion the window system delivered
+ *  since -- the hand's, in the X connection's socket or Xlib's queue, a
+ *  Wayland socket, Windows' message queue or Cocoa's -- was read in at the
+ *  pump after the move and put the pointer back where the hand had been,
+ *  over the move.  On a real X server (Xwayland under a headless sway), a
+ *  motion another client's XWarpPointer caused was not in SDL's queue,
+ *  SDL_FlushEvent left it, and the next SDL_PumpEvents brought it in; with
+ *  an SDL_PumpEvents before the flush it was thrown away with the rest.
+ *  So the window system's queue is read into SDL's before the motion is
+ *  thrown away, which SDL does only on its main thread, the one that
+ *  pumps and runs -inject's script.  Under X11 that reads in the echo of
+ *  every warp made before the move as well, since SDL's warp ends with an
+ *  XSync that the X server answers after it has sent the echo, so the move
+ *  throws those away and forgets them, where it superseded them.  Window
+ *  and button events read in with them stay in the queue, in their order,
+ *  for the pump.  What is left is a motion the window system has not
+ *  delivered when the move is made -- in the X server, the compositor or
+ *  the kernel -- which comes after the move and is the hand's newest
+ *  place, as any motion the hand makes after a move is; nothing short of
+ *  the window system's own order can put a script's move, which the window
+ *  system never sees, after a hand's that is still on its way.
+ *
  *  It answers how many places it kept, in xs and ys, of the motion it
  *  threw away -- the newest max of them, each on the display as the pump
  *  would have put it -- so that a move which threw a warp's echo away
@@ -2413,6 +2452,8 @@ drop_queued_motion(int *xs, int *ys, int *at, int max)
 
     if (!window)
         return 0;
+    if (SDL_IsMainThread())
+        SDL_PumpEvents();               /*  Bugs10 SIDE-94, above  */
     if (!renderer || !SDL_IsMainThread() || max <= 0) {
         SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
         return 0;
