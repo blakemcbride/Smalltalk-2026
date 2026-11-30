@@ -301,8 +301,10 @@ ProcessorScheduler >> signal: aSemaphore atTime: timeInterval [
 	 for primitive 100 as 1983 did.
 
 	 A primitive, and not 1983's method, because the Delay timing process
-	 arms its retry with this before every pass, outside the pass's
-	 protection, on the promise that it makes no object and so cannot be
+	 arms its retry with this before anything else can be refused -- then
+	 before every pass, outside the pass's protection, and since Bugs10
+	 SIDE-57 as the first act of the handler a pass that did not complete
+	 reaches -- on the promise that it makes no object and so cannot be
 	 refused (Bugs07 X-7), and the promise was false (Bugs10 SIDE-32).
 	 1983's signal:atTime: is Smalltalk: it activates digitLength, negative
 	 and digitAt: four times and makes a ByteArray before it reaches

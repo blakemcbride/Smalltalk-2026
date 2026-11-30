@@ -233,9 +233,11 @@ there in turn is the timing process. When every
 thing to look for. Its first frame is the handler around its loop, so an
 error raised anywhere in it, an \ct{OutOfMemory} the VM tells it while
 another process holds the object table full included, is caught, and the
-loop goes round again. The retry it arms before each pass is
-\ct{Processor signal:atTime:}, one primitive call that makes nothing, so a
-full table cannot refuse it.
+loop goes round again. The retry its handler arms for a pass that does not
+complete is \ct{Processor signal:atTime:}, one primitive call that makes
+nothing, so a full table cannot refuse it. A pass that completes arms only
+the timer for the next \ct{Delay}, so a slow pass leaves no signal behind it
+to start another.
 \end{stnote}
 
 \section{Timing things}

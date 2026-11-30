@@ -6195,7 +6195,9 @@ bugs7f_sched(void)
      *  cut short that way armed nothing again: the tick that woke it was
      *  the last, and every Delay waited for ever -- until some later wait
      *  happened to re-arm the timer.  The timer is armed for a retry now
-     *  before every pass.  First the error itself, told by signalException:
+     *  for a pass cut short -- before every pass until Bugs10 SIDE-57, by
+     *  the handler the error reaches since, as its first act.  First the
+     *  error itself, told by signalException:
      *  where a refused send tells it, inside the pass: the timing process
      *  is woken while the probe holds AccessProtect, and told OutOfMemory
      *  while it waits for it.  The Delay must still come due, unaided,
@@ -11058,6 +11060,13 @@ bugs10_side13(void)
  *  7 8 9 12 16 17 18 19 ) 20 )'.  A pass is protected as a whole now: its
  *  OutOfMemory is one connection lost and a `side15: accept loop:' line,
  *  of which there are fifty-odd in a run.
+ *
+ *  The sweep took 16 to 18 s while the ceiling crept, and 31 to 80 s of
+ *  the server's 60 once SIDE-38 held it, failing beside other load: the
+ *  Delay timing process went round its loop without waiting for as long
+ *  as the table stayed full, each pass two or three whole-table
+ *  collections, 579 of a run's 1,101 (Bugs10 SIDE-57, bugs10_side57
+ *  below).  26 to 35 s since, in 683 to 919 collections.
  */
 static void
 bugs10_side15(void)
@@ -11121,6 +11130,64 @@ bugs10_side15(void)
     expect(out, "side15: accept loop: OutOfMemory",
            "Bugs10 SIDE-15 the sweep told the accept loop");
     expect(out, "3 + 4 ==> 7", "Bugs10 SIDE-15 the pool carried on");
+}
+
+/*
+ *  Bugs10 SIDE-57: the Delay timing process armed a retry before every
+ *  pass, ten milliseconds on, and a pass that completed replaced it; but
+ *  a pass that took longer than ten milliseconds found the retry already
+ *  fired and its signal banked on the timing semaphore, and replacing the
+ *  request did not take the signal back -- so the loop's next wait
+ *  returned at once for a pass nobody had asked for, which armed a retry
+ *  of its own, and the loop went round without waiting for as long as
+ *  each pass took that long.  Beside SIDE-15's sweep every pass did, each
+ *  of its refusals at the ceiling a whole-table collection: the timing
+ *  process asked for 579 of a run's 1,101 collections, and the sweep took
+ *  31 to 80 s of the 60 the server is given.  Here a pass is made long
+ *  another way, deterministically: two processes take AccessProtect, which
+ *  every pass takes, in turn and hold it 20 ms at a time, so that it is
+ *  never free and one of them is always queued for it ahead of the timing
+ *  process; and one Delay gives the timing process a first pass to make.
+ *  For the next 600 ms no Delay is waiting on anything and no pass is due,
+ *  and at the end of each section the holder counts whether the timing
+ *  process is somewhere other than waiting on its TimingSemaphore.  One
+ *  holder will not do: the timing process is queued behind it, takes the
+ *  lock as it lets go and is through before the holder is back, so the
+ *  count catches it between passes most of the time (2 to 10 of 30 in
+ *  three runs, where two holders give 31 of 31 in three of three).
+ *  Before: `SIDE-57: 31 of 31' in three runs of three.  A retry is armed
+ *  now only for a pass that did not complete, by the handler its failure
+ *  reaches: `SIDE-57: 0 of 31' in three of three.
+ */
+static void
+bugs10_side57(void)
+{
+    bugs7_probe("bugs10-side57.st",
+        "| ts stop finished sections busy t hog |\n"
+        "ts := Delay classPool at: #TimingSemaphore.\n"
+        "stop := false. finished := Array new: 2. sections := 0. busy := 0.\n"
+        "hog := [:k |\n"
+        "  [stop] whileFalse: [\n"
+        "    Delay holdingAccessProtect: [ | until |\n"
+        "      until := Time millisecondClockValue + 20.\n"
+        "      [Time millisecondClockValue < until] whileTrue: [].\n"
+        "      t notNil ifTrue: [\n"
+        "        sections := sections + 1.\n"
+        "        ts isEmpty ifTrue: [busy := busy + 1]]]].\n"
+        "  finished at: k put: true].\n"
+        "[hog value: 1] fork. [hog value: 2] fork.\n"
+        "(Delay forMilliseconds: 1) wait.\n"
+        "t := Time millisecondClockValue + 600.\n"
+        "[Time millisecondClockValue < t] whileTrue: [Processor yield].\n"
+        "stop := true.\n"
+        "[(finished at: 1) == true and: [(finished at: 2) == true]] "
+        "whileFalse: [Processor yield].\n"
+        "('  SIDE-57: ', busy printString, ' of ', sections printString)"
+        " displayNl.\n"
+        "^{sections > 5. busy < 3}\n",
+        2, "==> (true true )",
+        "Bugs10 SIDE-57 a timing pass slower than its retry leaves no "
+        "signal behind it to start another");
 }
 
 /*
@@ -12491,6 +12558,7 @@ main(void)
     bugs10_side40();
     bugs10_side47();
     bugs10_side15();
+    bugs10_side57();
     bugs10_side30();
     bugs10_side31();
     bugs10_side27();

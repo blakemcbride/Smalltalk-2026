@@ -150,12 +150,23 @@ process waiting on one, every worker is in the idle loop, and a loop that only
 looks at what is already ready will look forever. Something outside the
 scheduler has to hold the clock.
 
-The process that resumes delays arms that clock for itself before every pass
-over the queue: a retry ten milliseconds on, doubling to a second while passes
-keep failing, which a pass that completes replaces with the head's deadline or
-cancels. So a pass cut short -- the process told `OutOfMemory` while another
-holds the object table full -- is made again when the retry fires, and no
-delay is lost to it (Bugs07 X-7). And nothing the process does is outside a
+The process that resumes delays arms that clock for itself whenever a pass
+over the queue does not complete: a retry ten milliseconds on, doubling to a
+second while passes keep failing, armed by the handler the failure reaches as
+its first act. So a pass cut short -- the process told `OutOfMemory` while
+another holds the object table full -- is made again when the retry fires,
+and no delay is lost to it (Bugs07 X-7). A pass that completes arms for the
+head's deadline or cancels, and arms nothing else. The retry used to be armed
+before every pass and replaced by the pass that completed (Bugs10 SIDE-57),
+but replacing a request does not take back a signal already made: a pass
+longer than ten milliseconds found its retry fired and the signal banked on
+the semaphore, and the loop's next wait returned at once for a pass nobody
+had asked for, which armed a retry of its own. Beside a table held at its
+ceiling every pass is that long, each of its refusals a whole-table
+collection, so the loop went round without waiting for as long as the table
+stayed full -- 579 of the 1,101 collections in a run of SIDE-15's sweep in
+`test_serve_faults`, every worker stopped at each, the process that would
+let the table go among them. And nothing the process does is outside a
 handler (Bugs10 SIDE-31): its first frame is the `on:do:` around its loop,
 built by `Delay class>>timingProcessOn:` in the process that starts it, and
 the handler retries the loop. It was forked on the loop, whose one

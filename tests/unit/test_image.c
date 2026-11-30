@@ -5319,8 +5319,13 @@ test_browsing(void)
      *  3864765 -> 3865657 with Bugs10 SIDE-59: BitEditor>>controlActivity
      *  painting only for a press made in the editor's view, and its
      *  comment.
+     *
+     *  3865657 -> 3867655 with Bugs10 SIDE-57: Delay class>>timingLoopOn:
+     *  arming its retry in its two handlers rather than before every pass,
+     *  and the comments of timingLoopOn:, resumeWhatIsDue, Delay's class and
+     *  ProcessorScheduler>>signal:atTime:.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3865657);
+    check_integer("(SourceFiles at: 1) contents size", 3867655);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -30037,8 +30042,9 @@ test_bugs10_side(void)
         ST_interp_set_max_call_depth(depth);
     }
     /*
-     *  SIDE-32: the Delay timing process arms its retry with `Processor
-     *  signal:atTime:' before every pass, outside the pass's protection, on
+     *  SIDE-32: the Delay timing process armed its retry with `Processor
+     *  signal:atTime:' before every pass (and since SIDE-57 first in the
+     *  handler a pass that did not complete reaches), unprotected, on
      *  the promise that the arm makes nothing that can be refused, and it
      *  was 1983's Smalltalk method -- digitLength, negative, a ByteArray and
      *  four digitAt:s before primitive 100.  Refused while the table was

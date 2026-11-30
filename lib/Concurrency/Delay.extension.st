@@ -27,8 +27,10 @@ when the delay it takes out was the last, and a pass that leaves nothing
 queued -- with AccessProtect held like every arm, so there is nothing to
 race.  Re-arming replaces the VM's one outstanding request, which is what
 primitive 136 does anyway.  The one arm made without the lock is the
-timing process's retry, made before each pass and replaced by whatever
-the pass arms (timingLoopOn:).
+timing process's retry, made by a pass that did not complete -- not
+before every pass, where a pass slower than the retry found it fired and
+its signal banked, and went round again for it (Bugs10 SIDE-57; see
+timingLoopOn:).
 
 The lock is taken with critical: in the timing process, in wait and in
 retire, so an error inside any of them -- one the VM tells a section that
@@ -204,28 +206,53 @@ Delay class >> timingLoopOn: semaphore [
 	 OutOfMemory caught inside the pass was no better: the handler
 	 reported it and went back to waiting for a signal nobody would send.
 
-	 So the timer is armed for a retry FIRST, before anything that can
-	 allocate: `Processor signal:atTime:', the clock and the arithmetic
-	 are primitives that make no object.  The first of those was not
-	 (Bugs10 SIDE-32): 1983's signal:atTime: is Smalltalk, five
-	 activations and a ByteArray before its primitive, and the VM refused
-	 them as it refuses anything while the table is full, so the retry
-	 was never armed, the tick that had woken the loop was spent, and the
-	 loop went back to its wait with nothing coming -- every Delay in the
-	 image waiting for good, in every run of SIDE-15's sweep once SIDE-31
-	 had kept the process alive.  It is primitive 136 now, with 1983's body
-	 for a value the primitive does not take (ProcessorScheduler>>signal:
-	 atTime:).  A pass that completes arms for
-	 the head of the queue or, with nothing waiting, cancels
-	 (resumeWhatIsDue), and that replaces the retry -- there is one
-	 request outstanding, and every pass that completes leaves the last
-	 one made with AccessProtect held.  A pass that does not complete,
-	 for want of room or for an error, leaves the retry, and the queue is
-	 looked at again when it fires: ten milliseconds, doubling to a
-	 second while passes keep failing, so a table that stays full is not
-	 met by a storm of collections at the highest priority in the image,
-	 which on one worker would keep out the very process that could give
-	 the room back.  The blocks are made once, here, while there is room;
+	 So a pass that does not complete arms the timer for a retry, and
+	 arms it FIRST, before anything that can allocate: `Processor
+	 signal:atTime:', the clock and the arithmetic are primitives that
+	 make no object.  The first of those was not (Bugs10 SIDE-32): 1983's
+	 signal:atTime: is Smalltalk, five activations and a ByteArray before
+	 its primitive, and the VM refused them as it refuses anything while
+	 the table is full, so the retry was never armed, the tick that had
+	 woken the loop was spent, and the loop went back to its wait with
+	 nothing coming -- every Delay in the image waiting for good, in every
+	 run of SIDE-15's sweep once SIDE-31 had kept the process alive.  It
+	 is primitive 136 now, with 1983's body for a value the primitive
+	 does not take (ProcessorScheduler>>signal:atTime:).  A pass that does
+	 not complete, for want of room or for an error, ends in one of the
+	 two handlers below -- nothing the process does is outside them
+	 (SIDE-31) -- and each arms the retry as its first act, on the room
+	 the VM gave with the telling, so the queue is looked at again when it
+	 fires: ten milliseconds, doubling to a second while passes keep
+	 failing, so a table that stays full is not met by a storm of
+	 collections at the highest priority in the image, which on one
+	 worker would keep out the very process that could give the room
+	 back.  A pass that completes arms for the head of the queue or, with
+	 nothing waiting, cancels (resumeWhatIsDue), with AccessProtect held,
+	 and arms nothing else.
+
+	 The retry used to be armed before every pass, and a pass that
+	 completed replaced it (Bugs10 SIDE-57).  Replacing a request takes
+	 back a signal not yet made, and not one already made: a pass that ran
+	 longer than its retry's ten milliseconds found the retry fired during
+	 it and its signal banked on the semaphore, so the loop's next wait
+	 returned at once, for a pass nobody had asked for, which armed a
+	 retry of its own.  At the table's ceiling every pass is that long --
+	 its few dozen entries are refused, and each refusal there is a
+	 whole-table collection, three a pass and 31 ms each at
+	 ST_MAX_OBJECTS=1048576 -- so each pass's retry fired during it, and
+	 the loop went round without waiting for as long as the table stayed
+	 full: the storm the doubling is there to prevent, the doubling put
+	 back to ten by every pass that completed.  In test_serve_faults'
+	 SIDE-15 sweep the timing process asked for 579 of a run's 1,101
+	 collections, 456 of them in one trial, and the process that would
+	 let the table go, stopped with every worker at each of them, took
+	 seconds over forty connections a primitive each: the sweep took 31
+	 to 80 s of the 60 the server is given, in five runs.  Armed by the
+	 handlers alone, a retry is armed only for a pass that did not
+	 complete, and a pass that did leaves no signal behind it: 26 to 35 s
+	 in five runs, the timing process asking for a few dozen collections.
+
+	 The blocks are made once, here, while there is room;
 	 an OutOfMemory is not reported, being not this process's fault and
 	 reported where it is, and every other Error is reported, as it
 	 always was (Bugs6 SCHED-7).  A refusal outside the pass -- the
@@ -234,9 +261,10 @@ Delay class >> timingLoopOn: semaphore [
 	 same; since an unhandled OutOfMemory ends a forked process (Bugs10
 	 SIDE-16) it ended the timing process instead, and it is the handler
 	 answered here, around the whole loop, that takes it now, and retries
-	 (Bugs10 SIDE-31; see timingProcessOn:).  The handler reports what the
-	 pass's would, and sends nothing else but its retry: an OutOfMemory is
-	 met there on the room the VM gave with the telling.
+	 (Bugs10 SIDE-31; see timingProcessOn:).  That handler arms the retry
+	 as the pass's does, reports what the pass's would, and sends nothing
+	 else but its retry: an OutOfMemory is met there on the room the VM
+	 gave with the telling.
 
 	 The lock is taken through holdingAccessProtect:, which leaves this
 	 process's priority as it is, so that the pass runs in the frame the
@@ -247,15 +275,17 @@ Delay class >> timingLoopOn: semaphore [
 	retry := 10.
 	pass := [self holdingAccessProtect: [self resumeWhatIsDue]. retry := 10].
 	failed := [:e |
+		Processor signal: semaphore atTime: Time millisecondClockValue + retry \\ 1073741824.
+		retry < 1000 ifTrue: [retry := retry * 2].
 		(e isKindOf: OutOfMemory) ifFalse: [e reportAsText].
 		e return: nil].
 	^Array
 		with: [[true] whileTrue: [
 			semaphore wait.
-			Processor signal: semaphore atTime: Time millisecondClockValue + retry \\ 1073741824.
-			retry < 1000 ifTrue: [retry := retry * 2].
 			pass on: Error do: failed]]
 		with: [:e |
+			Processor signal: semaphore atTime: Time millisecondClockValue + retry \\ 1073741824.
+			retry < 1000 ifTrue: [retry := retry * 2].
 			(e isKindOf: OutOfMemory) ifFalse: [e reportAsText].
 			e retry]
 ]
@@ -603,11 +633,13 @@ Delay class >> resumeWhatIsDue [
 	 for ever.  Resumed first, a pass stopped after the resume finds it
 	 at the head again next time, and resume is a no-op for a Delay no
 	 longer waiting; its waiter, scheduling it again before then, takes
-	 it off the head itself (schedule).  The cancel is what lets the retry the timing
-	 process arms before every pass go: with nothing waiting it would
-	 otherwise fire, find nothing, arm again and fire again, and a timer
-	 always pending is a run the scheduler never calls blocked (Bugs07
-	 SCHED-7)."
+	 it off the head itself (schedule).  The cancel is what lets go a
+	 retry the timing process armed for a pass that did not complete:
+	 left with nothing waiting it would fire for a pass with nothing to
+	 do, and a timer always pending is a run the scheduler never calls
+	 blocked (Bugs07 SCHED-7); and while the retry was armed before every
+	 pass, until Bugs10 SIDE-57, it would have fired, found nothing,
+	 armed again and fired again for good."
 	| now |
 	now := Time millisecondClockValue.
 	[ActiveDelay notNil and: [ActiveDelay resumptionTime <= now]] whileTrue: [
