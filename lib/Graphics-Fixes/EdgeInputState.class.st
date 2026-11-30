@@ -143,11 +143,37 @@ no desktop running -- and kept as a click it was acted on afterwards, at
 the place it went down, by whatever came to control: test_image's check
 that a window under the pointer wants control answered false, the click
 of the check before it, which had asked Sensor buttons about the press,
-pinning the place every controller asks about.  seen is written by
-whichever process asks and read here, by the input process; one that
-asks just as the release is taken may note the press too late, and the
-press is kept as a click a controller that saw it held has acted on --
-which is why those that act on a red press still mark it taken.
+pinning the place every controller asks about.
+
+seen is written by whichever process asks and read by mine as it takes
+the release, and the two used to be able to cross (Bugs10 SIDE-66).  My
+process outranks every process that asks, so it takes an edge whenever
+one comes in, which on the desktop is at the start of a slice, and a
+slice ends at whatever bytecode the desktop's process has reached:
+inside mouseButtons, between its reading the buttons and its noting the
+press, as readily as anywhere.  A release taken there found the press
+not yet noted and kept it as a click, and mouseButtons then answered red
+down for it, so whoever asked acted on a press held that was also kept
+as a click, to be acted on again afterwards: a probe in which a process
+of a higher priority took the release of each press at the next tick of
+the clock, while a process below it pressed and asked mouseButtons in a
+loop, found 61 presses in three seconds that mouseButtons had answered
+held and that were kept as clicks all the same.  The controllers that
+act on a red press mark it taken, which hid it for them; a modal wait
+does not, and since a click is acted on by every kind of controller it
+would have been acted on by the next.  So mouseButtons reads the press
+and the buttons as one -- the press, the buttons, and the press again
+until it has not changed between, every press being a new object -- and
+having noted the press as seen, looks at the click: if the press it saw
+held has become the click, a release having been taken in between, it
+marks it taken, as a controller would, since it saw it held.  My process
+takes an edge whole between two bytecodes of the asker's, so a release
+taken before the press is read the second time sends mouseButtons round
+again to find the buttons up, one taken before the press is noted is
+taken back by the look at the click, and one taken after finds the press
+noted; there is no other place for it.  That is the one interpreter of
+the desktop; under -serve, where processes run on many workers at once,
+there is no window and no edge ever comes in.
 
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
@@ -208,12 +234,19 @@ EdgeInputState >> mouseButtons [
 	"Answer the status of the mouse buttons, an Integer between 0 and 7,
 	 as InputState does, noting the press pending as seen held when the
 	 red button is down, so that it is not a click when it comes up
-	 (Bugs10 SIDE-62; see the class comment)."
+	 (Bugs10 SIDE-62; see the class comment).
+
+	 The press and the buttons are read as one, and a press seen held
+	 that a release taken meanwhile has made a click is marked taken
+	 (Bugs10 SIDE-66; the class comment has the fault)."
 
 	| buttons current |
-	buttons := bitState bitAnd: 7.
-	current := press.
-	((buttons bitAnd: 4) ~= 0 and: [current notNil]) ifTrue: [seen := current].
+	[current := press.
+	 buttons := bitState bitAnd: 7.
+	 current == press] whileFalse.
+	((buttons bitAnd: 4) ~= 0 and: [current notNil]) ifTrue: [
+		seen := current.
+		click == current ifTrue: [current value: true]].
 	^buttons
 ]
 

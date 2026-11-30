@@ -28,8 +28,9 @@ noted by it, so a list that took such a press and let it go inside its
 activity left it pending as a click, and the next pass selected again --
 deselecting what the press had just selected.  A press that anything
 saw held is not a click when it comes up (EdgeInputState>>mouseButtons),
-and the list's activity sees it held; the mark stays for a press whose
-sighting is noted too late, on another worker, as its release is taken.
+and the list's activity sees it held, mouseButtons taking back a press
+it answers held whose release was taken as it asked (Bugs10 SIDE-66);
+the mark stays, since the press is the activity's to let go of.
 The click is the press, the same object, so marking the press takes the
 click with it; and the press is read with controlPress, which answers it
 as the click once it has come up, so that one let go between the

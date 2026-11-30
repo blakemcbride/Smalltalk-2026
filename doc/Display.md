@@ -481,7 +481,12 @@ flashes once (`LockedListController>>feedbackResponseTest` and
 a controller, a modal wait such as `Sensor waitButton`, a do-it asking `Sensor
 buttons` -- is not a click when it comes up (`EdgeInputState>>mouseButtons`),
 and each controller marks the press or the click it acts on as it does, so
-neither is acted on a second time. These used to pass
+neither is acted on a second time. `mouseButtons` reads the press and the
+buttons as one and takes back a press it answers held whose release the input
+process took as it asked (Bugs10 SIDE-66): the input process preempts the
+desktop's at whatever bytecode a slice ends on, and a release taken between
+the read of the buttons and the note of the press left a press answered held
+kept as a click too. These used to pass
 a click by, as 1983's do, and a click no controller took stayed until the next
 press, so a controller that came to control later with the click in its view
 took it then: a bit editor opened over the place of a click on the bare

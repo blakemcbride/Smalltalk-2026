@@ -5390,8 +5390,13 @@ test_browsing(void)
      *  3889884 -> 3890800 with Bugs10 SIDE-65: a locked list flashing for
      *  a click and taking it (LockedListController>>controlActivity and
      *  feedbackResponseTest), and their comments.
+     *
+     *  3890800 -> 3892818 with Bugs10 SIDE-66: EdgeInputState>>
+     *  mouseButtons reading the press and the buttons as one and taking
+     *  back a press it answers held that a release has made a click, and
+     *  the comments that tell of it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3890800);
+    check_integer("(SourceFiles at: 1) contents size", 3892818);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31998,6 +32003,46 @@ test_bugs10_side(void)
         }
     }
 #endif
+
+    /*
+     *  SIDE-66: EdgeInputState>>mouseButtons noted the press pending as
+     *  seen after it had read the buttons, and the input process, which
+     *  outranks every process that asks, takes a release whenever it comes
+     *  in -- on the desktop at the start of a slice, which can end between
+     *  those two bytecodes as anywhere -- so a release taken there found
+     *  the press not yet seen and kept it as a click, while mouseButtons
+     *  went on to answer red down: whoever asked acted on a press held that
+     *  was a click as well, to be acted on again.  Here a process of a
+     *  higher priority plays the input process, taking a release at each
+     *  tick of the clock, while the doIt presses and asks mouseButtons in a
+     *  loop until the clock has ticked 300 times, and counts the presses
+     *  answered held that are then pending as clicks.  The loop stops at
+     *  22,000 passes whatever the clock has done, each some 730 bytecodes,
+     *  so that it ends inside a doIt's 20,000,000.  The two share a
+     *  semaphore only so that the release is never taken in the middle
+     *  of making a press, which the real input process, the one writer of
+     *  both, never sees.  Before: `7 true', `5 true' and `9 true' in three
+     *  runs of some 14,300 passes.
+     *  mouseButtons reads the press and the buttons as one now and takes
+     *  back a press it answers held that a release has made a click.
+     */
+    check_string("| s pi m done fires iters hits p |"
+                 " s := EdgeInputState new initState."
+                 " pi := EdgeInputState allInstVarNames indexOf: 'press'."
+                 " m := Semaphore forMutualExclusion. done := false."
+                 " fires := 0. iters := 0. hits := 0."
+                 " [[done] whileFalse: [(Delay forMilliseconds: 1) wait."
+                 " m critical: [s keyAt: 130 put: 0]. fires := fires + 1]]"
+                 " forkAt: Processor userInterruptPriority."
+                 " [fires < 300 and: [iters < 22000]] whileTrue: ["
+                 " iters := iters + 1."
+                 " m critical: [s keyAt: 130 put: 1. p := s instVarAt: pi]."
+                 " ((s mouseButtons bitAnd: 4) ~= 0 and: [s pendingClick == p])"
+                 " ifTrue: [hits := hits + 1]."
+                 " m critical: [s keyAt: 130 put: 0]]."
+                 " done := true."
+                 " ^hits printString, ' ', (fires >= 100) printString",
+                 "0 true");
     test_dialect = saved;
 }
 

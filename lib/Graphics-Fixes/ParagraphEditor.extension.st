@@ -31,9 +31,9 @@ that comes up untaken is a click, and the click check that follows would
 otherwise take the press just selected with for a second click on the
 same place, which selects the word -- every slow click a double click.
 A press that anything saw held is not a click when it comes up
-(EdgeInputState>>mouseButtons), which closes that too; the mark stays for
-a press whose sighting is noted too late, on another worker, as its
-release is taken.
+(EdgeInputState>>mouseButtons, which takes back a press it answers held
+whose release was taken as it asked, Bugs10 SIDE-66), which closes that
+too; the mark stays, since the press is the editor's to let go of.
 
 How far a press in the top or the bottom zone of the scroll bar scrolls is
 read from the place of the press, not the pointer as it is (Bugs10
