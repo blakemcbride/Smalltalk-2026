@@ -15,7 +15,7 @@
  *  by a walk up the sender chain, and a well-meaning future implementation
  *  of either would break ensure: and on:do: in a way no test of the
  *  exception system would obviously point at.  And ST_PRIM_ACCEPTED marks
- *  the five that succeed and do nothing -- which is not the same as
+ *  the four that succeed and do nothing -- which is not the same as
  *  implemented, because the method's Smalltalk fallback never runs.
  */
 
@@ -56,8 +56,25 @@ test_the_four_answers(void)
      *  fails silently rather than loudly.
      */
     CHECK_EQ_INT(ST_primitive_status_of(89, NULL), ST_PRIM_ACCEPTED);
-    CHECK_EQ_INT(ST_primitive_status_of(91, NULL), ST_PRIM_ACCEPTED);
+    CHECK_EQ_INT(ST_primitive_status_of(92, NULL), ST_PRIM_ACCEPTED);
+    CHECK_EQ_INT(ST_primitive_status_of(94, NULL), ST_PRIM_ACCEPTED);
     CHECK_EQ_INT(ST_primitive_status_of(116, NULL), ST_PRIM_ACCEPTED);
+
+    /*
+     *  91 moves the pointer -- a menu onto its marker, a cursor onto its
+     *  hot spot, a gesture's corner onto its grid -- and was checked here
+     *  as accepted and inert, which the table said and the dispatch had
+     *  not done for a long time, so `st2026 -primitives' listed it among
+     *  the primitives that do nothing (Bugs10 SIDE-73).  Its neighbours
+     *  for the pointer: 90 reads it, 215 answers where the last location
+     *  words put it, 216 moves it by a difference and 217 puts it on a
+     *  grid, all four implemented.
+     */
+    name = NULL;
+    CHECK_EQ_INT(ST_primitive_status_of(91, &name), ST_PRIM_PRESENT);
+    CHECK(name != NULL && strstr(name, "primCursorLocPut:") != NULL);
+    CHECK_EQ_INT(ST_primitive_arity(91), 1);
+    CHECK_EQ_INT(ST_primitive_status_of(90, NULL), ST_PRIM_PRESENT);
 
     /*
      *  Must fail.  198 and 199 are marks a sender-chain walk reads --

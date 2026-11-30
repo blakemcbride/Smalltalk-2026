@@ -602,7 +602,7 @@ in contact.
   | | |
   |---|---|
   | **implemented** | the VM answers it |
-  | **accepted, and does nothing** | succeeds without doing anything, so the method's Smalltalk fallback — usually where the real work is — never runs. Not the same as implemented, and a silent failure rather than a loud one. Five of them: 89, 91, 92, 94, 116 |
+  | **accepted, and does nothing** | succeeds without doing anything, so the method's Smalltalk fallback — usually where the real work is — never runs. Not the same as implemented, and a silent failure rather than a loud one. Four of them: 89, 92, 94, 116 (91 moves the pointer, and is implemented; Bugs10 SIDE-73) |
   | **deliberately absent** | 198 and 199 are *marks*, read by a walk up the sender chain. They must keep failing; implementing either would break `ensure:` and `on:do:` |
   | **not implemented** | the work |
 

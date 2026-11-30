@@ -10451,7 +10451,17 @@ static const primitive_entry primitive_table[] = {
     {  88, ST_PRIM_PRESENT,  "Process suspend"                  },
     {  89, ST_PRIM_ACCEPTED, "flushCache -- there is no method cache yet" },
     {  90, ST_PRIM_PRESENT,  "InputSensor mousePoint"           },
-    {  91, ST_PRIM_ACCEPTED, "cursorLocPut: -- the host owns the pointer" },
+    /*
+     *  91 moves the pointer (primitive_cursor_loc_put has why every warp
+     *  1983 makes is load-bearing).  It stood here as accepted and inert,
+     *  "the host owns the pointer", which was true when the primitive did
+     *  nothing and stayed in the table after it came to warp, so
+     *  `st2026 -primitives' put InputState>>primCursorLocPut: among the
+     *  primitives whose Smalltalk fallback never runs because they do
+     *  nothing, the very list a port is told to treat as silent failures
+     *  (Bugs10 SIDE-73).
+     */
+    {  91, ST_PRIM_PRESENT,  "InputState primCursorLocPut:"     },
     {  92, ST_PRIM_ACCEPTED, "cursorLink:"                      },
     {  93, ST_PRIM_PRESENT,  "InputSensor primInputSemaphore:"  },
     {  94, ST_PRIM_ACCEPTED, "sampleInterval:"                  },
