@@ -1847,8 +1847,16 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  1983's restated, so that with no desktop a menu, a prompt and a
  *  choice are asked as confirm: asks, a resumable Warning, where they
  *  waited for ever for a button or a key nothing can press.
+ *
+ *  4108 -> 4115 with Bugs10 SIDE-109 and SIDE-110:
+ *  StandardSystemController>>open, openDisplayAt:, openNoTerminate and
+ *  openNoTerminateDisplayAt: and ControlManager>>scheduleActive: and
+ *  scheduleActiveNoTerminate:, 1983's restated, and Controller>>
+ *  signalNoDesktop, new, so that with no desktop opening a window raises
+ *  an Error saying so, where the window went to nobody and the process
+ *  that opened it was ended.
  */
-#define LIB_METHODS             4108
+#define LIB_METHODS             4115
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5630,8 +5638,16 @@ test_browsing(void)
      *  is a desktop and yielding in their loops, and the comments that
      *  tell of it, PopUpMenu's, InputSensor's and the two new class
      *  comments among them.
+     *
+     *  3952510 -> 3957306 with Bugs10 SIDE-109 and SIDE-110:
+     *  StandardSystemController's four opens and ControlManager>>
+     *  scheduleActive: and scheduleActiveNoTerminate:, restated to raise
+     *  with no desktop, Controller>>signalNoDesktop, StandardSystemView>>
+     *  getFrame raising in place of its loops, and the comments that say
+     *  why, StandardSystemController's and StandardSystemView's among
+     *  them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3952510);
+    check_integer("(SourceFiles at: 1) contents size", 3957306);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

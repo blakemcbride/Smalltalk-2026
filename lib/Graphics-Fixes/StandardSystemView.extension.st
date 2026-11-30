@@ -24,6 +24,16 @@ says how it is known), read inside the same `showWhile:' as the loop's own
 reads so that the cursor's offset is the same one.  The rubber band while
 the button is held is 1983's.  A frame dragged out and let go where the
 pointer last was, which is every ordinary drag, comes out as before.
+
+With no desktop getFrame raises and does not wait (Bugs10 SIDE-110).
+Its first statement, Sensor waitNoButton, raised already, but a process
+that goes on from an error nobody handled -- the one -eval runs its
+expression in, which answers nil to the failed send -- went on into the
+origin loop, which waits for a red button nothing can press, and held
+its worker until -eval's 200,000,000 bytecodes ran out.  The opens that
+frame a window ask first whether there is a desktop
+(StandardSystemController's comment in this package); this asks for
+anything else that frames one, and raises as Rectangle fromUser does.
 "
 Extension { #name : 'StandardSystemView' }
 
@@ -35,9 +45,13 @@ StandardSystemView >> getFrame [
 	 sizes.
 
 	 1983's, with a statement after each tracking loop that takes the place
-	 where the button changed (see the comment above)."
+	 where the button changed (see the comment above), and with no desktop
+	 an Error and no wait (Bugs10 SIDE-110; the comment above)."
 
 	| origin minimumCorner maximumCorner frame corner place |
+	self canOpenUserInterface ifFalse: [
+		^Error new signal:
+			'no display: getFrame would wait forever for a frame nobody can drag out'].
 	Sensor waitNoButton.
 	Cursor origin
 		showWhile:

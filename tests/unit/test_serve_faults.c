@@ -12065,6 +12065,136 @@ bugs10_side107(void)
 }
 
 /*
+ *  Bugs10 SIDE-109 and SIDE-110: with no desktop -- here a -serve worker
+ *  and an -eval -- opening a window came to ControlManager>>
+ *  scheduleActive:, whose last act is `Processor terminateActive', and
+ *  the window went to nobody and the process that opened it ended with
+ *  no answer and no error: under -eval `every process is blocked'.  An
+ *  open that frames its window asked the person first, Sensor
+ *  waitNoButton raising, and -eval, which answers nil to a failed send
+ *  and carries on, then waited in getFrame's loop until its 200,000,000
+ *  bytecodes ran out; and the two opens that do not terminate scheduled
+ *  the window for a desktop that never asks it anything.  Each open, and
+ *  scheduleActive: and scheduleActiveNoTerminate:, raises now, before it
+ *  draws or schedules anything (lib/Graphics-Fixes,
+ *  StandardSystemController's comment).  Each open is tried in a process
+ *  of its own given a second, its Error's text up to the colon taken,
+ *  then one unhandled, then the windows left scheduled counted, then two
+ *  Errors' whole sentences.  Before: `SIDE-109 ended no display no
+ *  display opened ended ended 4 / no display: waitNoButton would wait
+ *  forever for a mouse button nothing can release Message not
+ *  understood: display (sent to a UndefinedObject) '; and the two
+ *  -evals `every process is blocked' and `did not finish in 200000000
+ *  bytecodes', the second after sixteen seconds, with getFrame never
+ *  reached.
+ */
+static void
+bugs10_side109(void)
+{
+    static char out[65536];
+    char        command[2048];
+    int         status;
+
+    bugs7_probe("bugs10-side109.st",
+        "| r try mk short |\n"
+        "r := WriteStream on: String new.\n"
+        "try := [:block | | p res |\n"
+        "\tres := nil.\n"
+        "\tp := [res := block value] fork.\n"
+        "\t1 to: 50 do: [:k | res isNil ifTrue: "
+        "[(Delay forMilliseconds: 20) wait]].\n"
+        "\tres isNil ifTrue: [\n"
+        "\t\tres := p suspendedContext isNil ifTrue: ['ended'] "
+        "ifFalse: ['spin'].\n"
+        "\t\tp terminate].\n"
+        "\tr nextPutAll: res; space].\n"
+        "mk := [:label | (StandardSystemView new label: label; "
+        "minimumSize: 50@50; yourself) controller].\n"
+        "short := [:e | e messageText copyUpTo: $:].\n"
+        "try value: [[(mk value: 'a') openDisplayAt: 100@100. 'opened']\n"
+        "\ton: Error do: short].\n"
+        "try value: [[StringHolderView open: StringHolder new label: 'b'. "
+        "'opened']\n"
+        "\ton: Error do: short].\n"
+        "try value: [[(mk value: 'c') openNoTerminate. 'opened']\n"
+        "\ton: Error do: short].\n"
+        "try value: [[(mk value: 'd') openNoTerminateDisplayAt: 100@100. "
+        "'opened']\n"
+        "\ton: Error do: short].\n"
+        "try value: [[ScheduledControllers scheduleActive: (mk value: 'e'). "
+        "'opened']\n"
+        "\ton: Error do: short].\n"
+        "try value: [(mk value: 'f') openDisplayAt: 100@100. 'went-on'].\n"
+        "try value: [(ScheduledControllers scheduledControllers select: "
+        "[:c |\n"
+        "\t(c view isKindOf: StandardSystemView) and: "
+        "[c view label size = 1]]) size printString].\n"
+        "r nextPutAll: '/ '.\n"
+        "try value: [[(mk value: 'g') open] on: Error do: "
+        "[:e | e messageText]].\n"
+        "try value: [[ScheduledControllers scheduleActive: Controller new]\n"
+        "\ton: Error do: [:e | e messageText]].\n"
+        "^'SIDE-109 ', r contents\n",
+        4, "==> 'SIDE-109 no desktop no desktop no desktop no desktop "
+        "no desktop went-on 0 / no desktop: the window labelled g is not "
+        "opened; there is no desktop to open it on no desktop: the window "
+        "is not opened; there is no desktop to open it on '",
+        "Bugs10 SIDE-109 a window opened with no desktop raises, and the "
+        "process that opened it goes on");
+
+    /*
+     *  -eval's own process: the window opened from it, unhandled, is
+     *  reported, -eval goes on to its next statement and exits 1, as for
+     *  any error nobody handled.
+     */
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -bootstrap -profile profiles/st2026.profile -eval "
+             "\"(StandardSystemView new label: 'x'; minimumSize: 50@50; "
+             "yourself) controller openDisplayAt: 100@100. ^'went on'\" "
+             "2>&1", st2026);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status != 1) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-109 -eval opening a window exited %d, "
+               "want 1\n", status);
+    }
+    expect(out, "Error: 'no desktop: the window labelled x is not opened; "
+                "there is no desktop to open it on'",
+           "Bugs10 SIDE-109 -eval opening a window says why");
+    expect(out, "went on", "Bugs10 SIDE-109 -eval goes on past the window");
+    expect_absent(out, "every process is blocked",
+                  "Bugs10 SIDE-109 -eval is not ended by the window");
+
+    /*
+     *  And getFrame asked by anything else raises and does not wait.
+     */
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -bootstrap -profile profiles/st2026.profile -eval "
+             "\"StringHolderView open: StringHolder new label: 'y'. "
+             "StandardSystemView new getFrame. ^'went on'\" 2>&1", st2026);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status != 1) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-110 -eval StringHolderView open:label: "
+               "exited %d, want 1\n", status);
+    }
+    expect(out, "Error: 'no desktop: the window labelled y is not opened; "
+                "there is no desktop to open it on'",
+           "Bugs10 SIDE-110 -eval StringHolderView open:label: says why");
+    expect(out, "Error: 'no display: getFrame would wait forever for a "
+                "frame nobody can drag out'",
+           "Bugs10 SIDE-110 -eval getFrame says why");
+    expect(out, "went on",
+           "Bugs10 SIDE-110 -eval goes on past StringHolderView open:label:");
+    expect_absent(out, "did not finish",
+                  "Bugs10 SIDE-110 -eval does not wait in getFrame");
+}
+
+/*
  *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
  *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
  *  on top of the stack the error was raised on, before anything unwinds
@@ -13246,6 +13376,7 @@ main(void)
     bugs10_side22();
     bugs10_side74();
     bugs10_side107();
+    bugs10_side109();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

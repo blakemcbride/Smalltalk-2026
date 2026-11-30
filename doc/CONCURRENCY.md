@@ -612,6 +612,25 @@ on each pass, as every other wait for the person does: 1983's are bare
 backward jumps, and a menu up held its worker from every other process at
 its priority -- on one worker, a counter beside it never ran.
 
+Opening a window with no desktop raises an `Error` too, saying there is no
+desktop to open it on (Bugs10 SIDE-109 and SIDE-110). Every open comes to
+`StandardSystemController`'s four, and two of them end in
+`ControlManager>>scheduleActive:`, whose last act is `Processor
+terminateActive` -- 1983's desktop opening a window from its own process
+and handing the screen to the window's: with no desktop the window went to
+nobody and the process that opened it ended with no answer and no error,
+under `-eval` `every process is blocked`. The opens that frame the window
+asked the person first, and `-eval`, which answers nil to a send that
+failed and goes on, then waited in `getFrame`'s loop until its bytecodes
+ran out; and the two opens that do not terminate scheduled the window for
+a desktop that never asks it anything, one more controller kept for every
+window. Each open, `scheduleActive:`, `scheduleActiveNoTerminate:` and
+`getFrame` ask first now, and raise before they frame, draw or schedule
+anything. An `Error` and not a `Warning`, as for `waitButton`: an open has
+no answer to resume with, and what followed an open in 1983's desktop
+process never ran. A process that does not handle it goes on, or ends, as
+for any error nobody handled; nothing is terminated by the open itself.
+
 And a weak dictionary's rebuild at the end of a drain asks its live keys
 for their `hash` outside the weak dictionaries' lock (Bugs10 SIDE-103 and
 SIDE-105): a halt there stops the process outside the lock, so a proceeded

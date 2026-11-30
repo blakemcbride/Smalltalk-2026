@@ -76,6 +76,42 @@ new controller's first look at its view -- a few sends, against the walk
 of every window each time round.  Closing a window from outside the
 desktop's process and the desktop giving that window control are not
 kept apart; a lock would have the desktop wait on every close.
+
+And a window is not opened where there is no desktop to open it on
+(Bugs10 SIDE-109 and SIDE-110).  Every way of opening a window comes to
+one of the four opens below, and two of them end in ControlManager>>
+scheduleActive:, whose last act is `Processor terminateActive': 1983's
+desktop opened a window from its own process, which handed the screen
+to the window's new process and ended.  With no desktop -- a bootstrap,
+an -eval, a -serve worker, where no process runs ScheduledControllers'
+loop (Object>>canOpenUserInterface) -- the window was handed to nobody
+and the process that opened it was ended with no answer, no error and
+no word: under -eval `every process is blocked', and under -serve the
+request was never answered.  open and openNoTerminate ask the person to
+frame the window first (StandardSystemView>>getFrame), whose Sensor
+waitNoButton raises with no desktop; a process that goes on from an
+unhandled error -- the one -eval runs its expression in, which answers
+nil to the failed send and carries on -- then waited in getFrame's own
+loop for a red button nothing can press, until -eval's 200,000,000
+bytecodes ran out: `StringHolderView open: StringHolder new label: 'x''
+took sixteen seconds to fail.  And the two that do not terminate
+scheduled the window for a desktop that never asks it anything, one
+more controller kept in ScheduledControllers for every window opened.
+
+So each of the four asks first whether there is a desktop, and with
+none raises an Error saying there is no desktop to open the window on
+(Controller>>signalNoDesktop) before it frames, draws or schedules
+anything; ControlManager>>scheduleActive: and scheduleActiveNoTerminate:
+ask too, for a controller handed to them by anything else, and getFrame
+raises in place of its loops.  An Error and not a Warning, as Sensor
+waitButton, Rectangle fromUser and a BitEditor's opening raise one and
+not as confirm: asks (InputSensor's comment in this package): an open
+has no answer a handler could resume it with, and what follows an open
+in 1983's desktop process never ran.  A process that does not handle
+it is not ended by it either: the error is reported and the process
+goes on, or ends, as for any other error nobody handled (Error>>
+unhandledErrorDefaultAction).  Where there is a desktop nothing here
+changes.
 "
 Extension { #name : 'StandardSystemController' }
 
@@ -202,4 +238,71 @@ StandardSystemController >> closeAndUnscheduleNoErase [
 	status := #closed.
 	ScheduledControllers unschedule: self.
 	view release
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> open [
+	"Create an area on the screen in which the receiver's scheduled
+	 controller can be displayed.  Make it the active controller.
+
+	 1983's, after asking whether there is a desktop to open it on (Bugs10
+	 SIDE-109 and SIDE-110; the comment above): with none, the person was
+	 asked to frame it, which nobody can, and then it was handed to nobody
+	 and the process that opened it ended."
+
+	self canOpenUserInterface ifFalse: [^self signalNoDesktop].
+	view resize.
+	status := #open.
+	ScheduledControllers scheduleActive: self
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> openDisplayAt: aPoint [
+	"Create an area with origin aPoint in which the receiver's scheduled
+	 view can be displayed.  If necessary, translate so the view is
+	 completely on the screen.  Make it the active view.
+
+	 1983's, after asking whether there is a desktop to open it on (Bugs10
+	 SIDE-109; the comment above): with none, it was handed to nobody and
+	 the process that opened it ended."
+
+	self canOpenUserInterface ifFalse: [^self signalNoDesktop].
+	view align: view viewport center with: aPoint.
+	view translateBy:
+		(view displayBox amountToTranslateWithin: Display boundingBox).
+	status := #open.
+	ScheduledControllers scheduleActive: self
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> openNoTerminate [
+	"Create an area in which the receiver's scheduled view can be
+	 displayed.  Make it the active view.  Do not terminate the currently
+	 active process.
+
+	 1983's, after asking whether there is a desktop to open it on (Bugs10
+	 SIDE-109 and SIDE-110; the comment above): with none, the person was
+	 asked to frame it, which nobody can, and then it was scheduled for a
+	 desktop that never asks it anything."
+
+	self canOpenUserInterface ifFalse: [^self signalNoDesktop].
+	view resize.
+	status := #open.
+	ScheduledControllers scheduleActiveNoTerminate: self
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> openNoTerminateDisplayAt: aPoint [
+	"Create an area with origin aPoint in which the receiver's scheduled
+	 view can be displayed.  Make it the active view.  Do not terminate the
+	 currently active process.
+
+	 1983's, after asking whether there is a desktop to open it on (Bugs10
+	 SIDE-109; the comment above): with none, it was scheduled for a
+	 desktop that never asks it anything."
+
+	self canOpenUserInterface ifFalse: [^self signalNoDesktop].
+	view resizeMinimumCenteredAt: aPoint.
+	status := #open.
+	ScheduledControllers scheduleActiveNoTerminate: self
 ]

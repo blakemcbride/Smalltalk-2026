@@ -166,3 +166,23 @@ Controller >> viewHasCursor [
 	v isNil ifTrue: [^false].
 	^v containsPoint: sensor controlPoint
 ]
+
+{ #category : '*Graphics-Fixes' }
+Controller >> signalNoDesktop [
+	"Raise the Error that says my view's window cannot be opened, there
+	 being no desktop to open it on, and answer what the signal answers
+	 (Bugs10 SIDE-109; StandardSystemController's comment in this
+	 package says why an Error).  Sent by the opens and by ControlManager>>
+	 scheduleActive: and scheduleActiveNoTerminate: before they draw or
+	 schedule anything.  The window's label is in the sentence when it has
+	 one, since the sentence may be all that is seen of it, on standard
+	 error."
+
+	| label |
+	label := (view isKindOf: StandardSystemView)
+		ifTrue: [view label]
+		ifFalse: [''].
+	^Error new signal: 'no desktop: the window ',
+		(label isEmpty ifTrue: [''] ifFalse: ['labelled ' , label , ' ']),
+		'is not opened; there is no desktop to open it on'
+]

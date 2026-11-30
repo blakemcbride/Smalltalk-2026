@@ -142,7 +142,10 @@ whose resumption is the answer: \ct{confirm:}, a menu's \ct{startUp}, a
 has typed a prompt's answer. Unhandled, the \ct{Warning} is reported on
 standard error and the question answers no: \ct{false}, \ct{0} for a menu,
 the empty string for a prompt. A wait for a click---\ct{Sensor waitButton},
-\ct{Rectangle fromUser}---raises an \ct{Error}.
+\ct{Rectangle fromUser}---raises an \ct{Error}, and so does opening a
+window: \ct{BrowserView openOn: SystemOrganization} there raises an
+\ct{Error} saying there is no desktop to open it on, before anything is
+drawn, and a process that does not handle it is not ended by it.
 \end{stnote}
 
 \section{The File List}

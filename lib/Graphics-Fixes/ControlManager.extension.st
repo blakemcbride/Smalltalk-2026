@@ -49,3 +49,39 @@ ControlManager >> searchForActiveController [
 	self activeController: aController.
 	Processor terminateActive
 ]
+
+{ #category : '*Graphics-Fixes' }
+ControlManager >> scheduleActive: aController [
+	"Make aController be scheduled as the active controller.  Presumably
+	 the active scheduling process asked to schedule this controller and
+	 that a new process associated this controller takes control.  So
+	 this is the last act of the active scheduling process.
+
+	 1983's, after asking whether there is a desktop to take the window
+	 (Bugs10 SIDE-109; StandardSystemController's comment in this
+	 package): with none, the window went to nobody and the process that
+	 opened it was ended here, with no answer, no error and no word.  It
+	 raises instead, and the process is not ended."
+
+	self canOpenUserInterface ifFalse: [^aController signalNoDesktop].
+	Cursor normal show.
+	self scheduleActiveNoTerminate: aController.
+	Processor terminateActive
+]
+
+{ #category : '*Graphics-Fixes' }
+ControlManager >> scheduleActiveNoTerminate: aController [
+	"Make aController be the active controller.  Presumably the process
+	 that requested the new active controller wants to keep control to do
+	 more activites before the new controller can take control.
+	 Therefore, do not terminate the currently active process.
+
+	 1983's, after asking whether there is a desktop to take the window
+	 (Bugs10 SIDE-109; StandardSystemController's comment in this
+	 package): with none, the window was scheduled for a desktop that
+	 never asks it anything, and kept there."
+
+	self canOpenUserInterface ifFalse: [^aController signalNoDesktop].
+	self schedulePassive: aController.
+	self scheduled: aController from: Processor activeProcess
+]
