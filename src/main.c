@@ -635,25 +635,44 @@ static int         wiggle;
  *  own instanceVariables, which is the Array of names we want.  */
 #define CLASS_INSTANCE_VARIABLES    4
 
+/*
+ *  A global's value, read from the loaded image's Smalltalk, or nil.
+ *
+ *  Through BOOT_image_association, which reads both shapes a Dictionary
+ *  has in an image this system builds, and not by a walk of its own.
+ *  This walked Smalltalk's own slots for an Association, which is 1983's
+ *  shape -- a HashedCollection keeps its entries in its indexed part --
+ *  and the pharo-collections and pharo-weak profiles supersede Dictionary
+ *  with Pharo's, which keeps them in an `array' instance variable, so in
+ *  those images Smalltalk is the other shape and every global this file
+ *  asks for came back nil.  The screen was not fitted to the window
+ *  (`the image has no ScheduledControllers', and the desktop stayed
+ *  640x480 letterboxed in a 1024x768 window); nor was any of the changes
+ *  file's care done that reads ChangesFileStamps or SourceFiles -- a copy
+ *  of an image went on logging into the file of the image it was copied
+ *  from (name_changes_file_after), an image saved before a condense was
+ *  not given its file back, and a served one's file was never cut back;
+ *  and -disasm, whose walk was the same, found no class (Bugs10 SIDE-101).
+ *  The bootstrap and the compiler had the same fault when that profile
+ *  arrived and BOOT_image_association is where it was mended, so one
+ *  reader of the two shapes serves all of them.
+ *
+ *  It also reads the Xerox VirtualImage, which the walk never did: there
+ *  object 18 is the Association `Smalltalk -> a SystemDictionary', not the
+ *  dictionary, and the reader's look one level in reaches the entries
+ *  through it.  So under OM=bb that image's desktop is fitted to the
+ *  window too, which doc/Display.md had put down to this walk, and -disasm
+ *  reads it.  Of what reads globals here only load()'s
+ *  name_changes_file_after runs before -trace2 and -trace3, and their
+ *  output from that image, 2,000 bytecodes of each, was compared before
+ *  and after: the same byte for byte.
+ */
 static st_oop
 image_global(const char *name)
 {
-    uint32_t    n = OM_is_present(ST_SMALLTALK)
-                        ? OM_fetch_word_length(ST_SMALLTALK) : 0;
-    uint32_t    k;
-
-    for (k = 0; k < n; ++k) {
-        st_oop  entry = OM_fetch_pointer(k, ST_SMALLTALK);
-        char    text[128];
-
-        if (!OM_is_present(entry) || !OM_pointer_bit(entry)
-         || OM_fetch_word_length(entry) < 2)
-            continue;
-        OM_string_of(OM_fetch_pointer(0, entry), text, sizeof text);
-        if (strcmp(text, name) == 0)
-            return OM_fetch_pointer(1, entry);
-    }
-    return ST_NIL;
+    if (!OM_is_present(ST_SMALLTALK))
+        return ST_NIL;
+    return BOOT_global_value_named(name);
 }
 
 static int
@@ -3046,27 +3065,11 @@ do_disasm(const char *path, const char *class_name, const char *selector)
     /*
      *  Looked up in the image's own Smalltalk, not the builder's table:
      *  this reads an image off disk, and nothing built it in this process.
+     *  Through image_global, which reads Smalltalk in either shape: a walk
+     *  of its own here read only 1983's, and found no class in a
+     *  pharo-collections or pharo-weak image (Bugs10 SIDE-101).
      */
-    cls = ST_NIL;
-    {
-        uint32_t    n = OM_is_present(ST_SMALLTALK)
-                            ? OM_fetch_word_length(ST_SMALLTALK) : 0;
-        uint32_t    k;
-
-        for (k = 0; k < n; ++k) {
-            st_oop  entry = OM_fetch_pointer(k, ST_SMALLTALK);
-            char    text[128];
-
-            if (!OM_is_present(entry) || !OM_pointer_bit(entry)
-             || OM_fetch_word_length(entry) < 2)
-                continue;
-            OM_string_of(OM_fetch_pointer(0, entry), text, sizeof text);
-            if (strcmp(text, name) == 0) {
-                cls = OM_fetch_pointer(1, entry);
-                break;
-            }
-        }
-    }
+    cls = image_global(name);
     if (!OM_is_present(cls)) {
         fprintf(stderr, "st2026: no class named %s\n", name);
         return 1;

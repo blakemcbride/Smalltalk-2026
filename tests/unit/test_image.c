@@ -33376,6 +33376,88 @@ test_bugs10_side(void)
                  " ensure: [cls removeFromSystem]."
                  " ^r",
                  "false true abc");
+
+    /*
+     *  SIDE-101: src/main.c read a global out of the loaded image by
+     *  walking Smalltalk's own slots for an Association, which is 1983's
+     *  shape, and profiles/pharo-collections and pharo-weak supersede
+     *  Dictionary with Pharo's, which keeps its Associations in an `array'
+     *  instance variable, so in those images every global the VM asked for
+     *  was nil: the display was not fitted to the window (`the image has
+     *  no ScheduledControllers'), the changes file was not named after the
+     *  image it was copied to, and -disasm found no class.  A
+     *  pharo-collections image, copied to another name and run in a
+     *  1024x768 window, waits up to five seconds for the display to grow
+     *  and says its extent, the screen view's box -- what
+     *  searchForActiveController offers control by -- and the name of its
+     *  changes file; -disasm is asked for a method of the copy.  Before:
+     *  `640@480 0@0 corner: 640@480 .../s.im.changes', the copy logging
+     *  into the file of the image it was copied from, and `no class named
+     *  Object'.  main.c reads globals through BOOT_image_association now,
+     *  which reads both shapes.
+     */
+    {
+        char        dir[64];
+        char        command[4096];
+        char        run[256];
+        char        want[256];
+        int         failed;
+        const char *startup =
+            "Display beDisplay. ScheduledControllers restore."
+            " [| n | n := 0. [Display width < 1024 and: [n < 250]] whileTrue:"
+            " [(Delay forMilliseconds: 20) wait. n := n + 1]."
+            " (Display extent printString, ' ', (ScheduledControllers"
+            " instVarAt: (ControlManager allInstVarNames indexOf:"
+            " 'screenController')) view insetDisplayBox printString, ' ',"
+            " (SourceFiles at: 2) name) displayNl. Smalltalk quitPrimitive]"
+            " fork. [true] whileTrue: [ScheduledControllers"
+            " searchForActiveController]";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side101")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-101\n");
+        } else {
+            run[0] = '\0';
+#ifdef ST_HAVE_SDL3
+            snprintf(run, sizeof run,
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -run %s/t.im 300000000;",
+                dir);
+#endif
+            snprintf(command, sizeof command,
+                "(" ST_TEST_TIMEOUT " 300 \"$ST2026\" -bootstrap -profile"
+                " profiles/pharo-collections.profile -o %s/s.im"
+                " -startup \"%s\" >/dev/null 2>&1 && cp %s/s.im %s/t.im"
+                " && { " ST_TEST_TIMEOUT " 60 \"$ST2026\" -disasm %s/t.im"
+                " Object printString;%s } 2>&1)",
+                dir, startup, dir, dir, dir, run);
+            failed = !bugs5_sys_output_has(dir, command,
+                                           "Object>>printString\n");
+            if (failed)
+                printf("  FAIL SIDE-101 (Bugs10): -disasm should find a class"
+                       " in a pharo-collections image (output in"
+                       " %s/out.txt)\n", dir);
+#ifdef ST_HAVE_SDL3
+            snprintf(want, sizeof want,
+                     "1024@768 0@0 corner: 1024@768 %s/t.im.changes\n", dir);
+            if (!bugs8n_output_has(dir, want)) {
+                failed = 1;
+                printf("  FAIL SIDE-101 (Bugs10): a pharo-collections image"
+                       " should fit its display to the window and log into"
+                       " its own changes file (output in %s/out.txt; want"
+                       " `1024@768 0@0 corner: 1024@768 %s/t.im.changes')\n",
+                       dir, dir);
+            }
+#else
+            (void) want;
+#endif
+            if (failed)
+                ++st_test_failures;
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
     test_dialect = saved;
 }
 

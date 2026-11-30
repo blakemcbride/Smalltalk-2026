@@ -97,9 +97,18 @@ is missing the screen is not resized at all — a letterboxed 640x480 desktop is
 smaller disappointment than a desktop whose mouse does nothing. `ST_DISPLAY_TRACE=1` names
 the step that refused.
 
-This is why the Xerox `VirtualImage` is never resized: its `Smalltalk` is not laid out the
-way this lookup walks (`-disasm` has never found a class in it either), so the refusal is
-reported and the old letterboxing applies. Any image this system bootstraps is resized.
+`ScheduledControllers` itself is found in `Smalltalk` by the reader the bootstrap and the
+compiler use (`BOOT_image_association`), which takes a dictionary in either of its two shapes:
+1983's, whose Associations are in its own indexed part, and Pharo's, whose Associations are in
+an `array` instance variable, the shape `profiles/pharo-collections` and `pharo-weak` give
+`SystemDictionary` by superseding `Dictionary`. The VM used to walk `Smalltalk` for the first
+shape only, so in those two profiles' images every global it asked for was nil: the desktop
+stayed 640x480 letterboxed in a 1024x768 window (`the image has no ScheduledControllers`), the
+changes file was not named after an image copied to a new name, and `-disasm` found no class
+(Bugs10 SIDE-101). The same walk never read the Xerox `VirtualImage` either, whose object 18
+is the Association `Smalltalk -> a SystemDictionary` rather than the dictionary; the reader
+looks one level in and finds it, so that image is resized too, and `-disasm` reads it. Every
+image is resized.
 
 | | |
 |---|---|
