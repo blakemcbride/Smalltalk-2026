@@ -30,10 +30,15 @@ process got there first makes its change again on a copy of what that
 process put there.  A walk reads the variable once and goes on over the
 collection it read, as 1983's methods already did, so every one of them
 is left as it was: a window scheduled during a walk is seen the next time
-round, and one unscheduled is asked once more -- never one released,
-since 1983 releases a window before it unschedules it, so that a walk
-over the collection itself could meet one released as well, and only
-the desktop's own process closes one.  A lock was the other way,
+round, and one unscheduled is asked once more.  That one can have been
+released by then (Bugs10 SIDE-93): this comment said it could not, since
+only the desktop's own process closed a window, and any process can --
+a do-it forked at a higher priority closing windows had the desktop's
+search send containsPoint: to the nil view of one it had read before
+the close.  A closed window answers false to isControlWanted, a
+released controller answers false too, a window is unscheduled before
+it is released, and restore skips one released or closed (lib/
+Graphics-Fixes' StandardSystemController comment).  A lock was the other way,
 and was not taken: the desktop's search asks every controller each time
 round a loop that runs between every two of its slices, and a lock there
 would make the desktop wait on any process opening a notifier, and on
@@ -169,4 +174,29 @@ ControlManager >> unschedule: aController [
 
 	self changeScheduledControllers: [:list |
 		list remove: aController ifAbsent: []]
+]
+
+{ #category : '*Concurrency' }
+ControlManager >> restore [
+	"Clear the screen to gray and then redisplay all the scheduled views.
+
+	 1983's, passing over a window that another process has closed or
+	 released since this read the collection (Bugs10 SIDE-93; the comment
+	 above).  Redrawing every window is the longest walk of the
+	 collection there is, and a window closed during it was drawn again
+	 where its close had erased it, or, released, failed the walk with
+	 `display' sent to nil.  The view is read once.  A close that begins
+	 while this is drawing that very window is not waited for, and the
+	 drawing can fail on what the release has taken away, as it can for
+	 any process drawing a window another process closes."
+
+	self unschedule: screenController.
+	self scheduleOnBottom: screenController.
+	screenController view window: Display boundingBox.
+	scheduledControllers reverseDo: [:aController | | v |
+		v := aController view.
+		(v isNil or: [(aController isKindOf: StandardSystemController)
+				and: [aController isClosed]])
+			ifFalse: [v display; deEmphasize]].
+	Cursor normal show
 ]

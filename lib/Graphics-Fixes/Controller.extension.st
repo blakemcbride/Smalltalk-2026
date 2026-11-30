@@ -124,7 +124,23 @@ Controller >> viewHasCursor [
 	 no controller has taken the press, the cursor as it is otherwise.
 
 	 1983's, asking about the place of a press not yet taken rather than
-	 the pointer as it is (Bugs10 SIDE-55; the comment above)."
+	 the pointer as it is (Bugs10 SIDE-55; the comment above).
 
-	^view containsPoint: sensor controlPoint
+	 And answering false for a controller that has been released, whose
+	 view is nil (Bugs10 SIDE-93).  The desktop's search asks every
+	 scheduled controller isControlWanted, which asks this, over the
+	 collection it read as it began (ControlManager's comment in
+	 lib/Concurrency), so a window that another process closes while the
+	 search is going on -- a process of a higher priority, which preempts
+	 the desktop's, or any other on a second worker -- is asked once more
+	 after its release: `containsPoint:' was sent to nil, in the
+	 desktop's own process, whose notifier then took the screen.  The
+	 view is read once, so that a release between a test and a use
+	 cannot make the use fail; a view released after the read is still a
+	 view, and answers about the place it had."
+
+	| v |
+	v := view.
+	v isNil ifTrue: [^false].
+	^v containsPoint: sensor controlPoint
 ]

@@ -45,6 +45,37 @@ since it began, the window goes down where the click went down, and the
 click is taken there so that nothing acts on it again.  It is a click
 made since, whether or not a controller has taken it, as for every modal
 wait (Bugs10 SIDE-69; InputSensor's comment in this package).
+
+And a window closed by a process other than the desktop's is not asked
+about, nor drawn, by a walk of the scheduled controllers that is going on
+as it closes (Bugs10 SIDE-93).  1983 closed a window from the desktop's
+own process, between two of its searches.  Here any process may: a do-it
+forked at a higher priority, a background job closing its progress
+window, a notifier's process handing the desktop back and then closing
+the notifier, on another worker.  The desktop's search walks the
+collection it read as it began (lib/Concurrency's ControlManager comment,
+Bugs10 SIDE-86), so the window closed during the walk is asked once more
+whether it wants control, and after its release its view is nil: a probe
+that closed 120 windows from a process at user-interrupt priority, one
+every three milliseconds, while the desktop searched, had the desktop's
+own process fail with `containsPoint:' sent to nil.  And 1983 released a
+window before it unscheduled it, so a walk begun between the two met the
+released controller in the collection itself, a reader of
+`ScheduledControllers scheduledControllers' included.  Each close now
+unschedules the window before it releases it -- closeAndUnschedule,
+closeAndUnscheduleNoErase and controlTerminate -- so a walk begun once the
+release has begun does not meet it; a closed window answers false to
+isControlWanted, its status being set to #closed before anything else;
+and a released controller answers false too (Controller>>viewHasCursor,
+which reads the view once), for a walk that read the window before any
+of it.  ControlManager>>restore skips one the same way.
+
+What is not done: the desktop's search can still hand control to a
+window that another process closes between the search's choice and the
+new controller's first look at its view -- a few sends, against the walk
+of every window each time round.  Closing a window from outside the
+desktop's process and the desktop giving that window control are not
+kept apart; a lock would have the desktop wait on every close.
 "
 Extension { #name : 'StandardSystemController' }
 
@@ -106,4 +137,69 @@ StandardSystemController >> isClosed [
 	 a window the desktop has closed and not yet released."
 
 	^status == #closed
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> isControlWanted [
+	"Answer whether the receiver's window wants control: not once it has
+	 been closed, and otherwise when the place a press is decided by is
+	 inside its view.
+
+	 Controller's, answering false for a window that is closed (Bugs10
+	 SIDE-93; the comment above).  close, closeAndUnschedule and
+	 closeAndUnscheduleNoErase set the status before they erase,
+	 unschedule or release anything, so a walk that read the window
+	 before another process closed it does not give it control."
+
+	status == #closed ifTrue: [^false].
+	^super isControlWanted
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> controlTerminate [
+	"Give up control: unschedule and release a window that has been
+	 closed, put one sent under below the others, and draw the window
+	 without emphasis otherwise.
+
+	 1983's, unscheduling a closed window before releasing it rather than
+	 after (Bugs10 SIDE-93; the comment above), and reading the view once."
+
+	| v |
+	status == #closed ifTrue: [
+		ScheduledControllers unschedule: self.
+		v := view.
+		v ~~ nil ifTrue: [v release].
+		^self].
+	status == #inactive ifTrue: [
+		view deEmphasize.
+		ScheduledControllers pullBottomToTop.
+		^self].
+	view deEmphasize
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> closeAndUnschedule [
+	"Erase the receiver's view and remove it from the collection of
+	 scheduled controllers, and release it.
+
+	 1983's, unscheduling before releasing rather than after (Bugs10
+	 SIDE-93; the comment above)."
+
+	status := #closed.
+	view erase.
+	ScheduledControllers unschedule: self.
+	view release
+]
+
+{ #category : '*Graphics-Fixes' }
+StandardSystemController >> closeAndUnscheduleNoErase [
+	"Remove the receiver from the collection of scheduled controllers and
+	 release its view, setting its status to closed but not erasing it.
+
+	 1983's, unscheduling before releasing rather than after (Bugs10
+	 SIDE-93; the comment above)."
+
+	status := #closed.
+	ScheduledControllers unschedule: self.
+	view release
 ]

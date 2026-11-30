@@ -1803,8 +1803,16 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  NotifierView class>>openContext:label:contents:, UserInterrupt>>
  *  openNotifierOn: and Object>>primitiveError:, which send it, were
  *  restated already.
+ *
+ *  4091 -> 4096 with Bugs10 SIDE-93: StandardSystemController>>
+ *  isControlWanted, new, which answers false for a closed window, and
+ *  1983's controlTerminate, closeAndUnschedule and
+ *  closeAndUnscheduleNoErase, restated to unschedule a window before
+ *  releasing it; and ControlManager>>restore, restated to pass over a
+ *  window closed or released during its walk.  Controller>>viewHasCursor,
+ *  which answers false for a released controller, was restated already.
  */
-#define LIB_METHODS             4091
+#define LIB_METHODS             4096
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5536,8 +5544,14 @@ test_browsing(void)
      *  openContext:label:contents:, UserInterrupt>>openNotifierOn: and
      *  Object>>primitiveError: before the process stops, and the comments
      *  that tell of it, in TextCollector's and TextCollectorView's too.
+     *
+     *  3925508 -> 3929175 with Bugs10 SIDE-93: StandardSystemController>>
+     *  isControlWanted, controlTerminate, closeAndUnschedule and
+     *  closeAndUnscheduleNoErase, ControlManager>>restore, Controller>>
+     *  viewHasCursor answering false for a released controller, and the
+     *  comments that tell of them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3925508);
+    check_integer("(SourceFiles at: 1) contents size", 3929175);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -33103,6 +33117,115 @@ test_bugs10_side(void)
         }
     }
 #endif
+
+    /*
+     *  SIDE-93: a walk of the scheduled controllers goes on over the
+     *  collection it read (SIDE-86), so a window another process closes
+     *  during the desktop's search is asked once more whether it wants
+     *  control, and after its release its controller's view is nil.  As
+     *  SIDE-86's check: a ControlManager of the doIt's own, two logging
+     *  controllers and a real window's controller between them, searched
+     *  by a forked process that is preempted, when it asks the first, by a
+     *  process at user-interrupt priority that closes the window -- 1983's
+     *  closeAndUnscheduleNoErase, which releases it -- and lets the last
+     *  want control.  Before: `containsPoint:' not understood, sent to nil,
+     *  the walk ended there.  A released controller, and a closed window,
+     *  answer false now.  Answers the error and the log.
+     */
+    check_string("| cls cm stubs log go done err r victim top |"
+                 " r := WriteStream on: String new."
+                 " cls := Object subclass: #Bugs10Side93Ctl"
+                 " instanceVariableNames: 'name log hook wanted done'"
+                 " classVariableNames: '' poolDictionaries: ''"
+                 " category: 'Interface-Framework'."
+                 " cls compile: 'name: n log: l done: d name := n. log := l."
+                 " done := d. wanted := false' classified: 'x'."
+                 " cls compile: 'hook: b hook := b' classified: 'x'."
+                 " cls compile: 'want wanted := true' classified: 'x'."
+                 " cls compile: 'isControlWanted log add: name. hook isNil"
+                 " ifFalse: [hook value. hook := nil]. ^wanted' classified: 'x'."
+                 " cls compile: 'startUp log add: #up. done signal."
+                 " Processor terminateActive' classified: 'x'."
+                 " cls compile: 'controlInitialize' classified: 'x'."
+                 " cls compile: 'controlTerminate' classified: 'x'."
+                 " [log := OrderedCollection new. done := Semaphore new."
+                 " go := Semaphore new. cm := ControlManager new."
+                 " top := StandardSystemView new. top model: StringHolder new."
+                 " top window: (0@0 extent: 100@100)"
+                 " viewport: (40@40 extent: 100@100)."
+                 " victim := top controller."
+                 " stubs := #(#s2 #s1) collect: [:n |"
+                 " cls new name: n log: log done: done]."
+                 " cm schedulePassive: stubs first; schedulePassive: victim;"
+                 " schedulePassive: stubs last."
+                 " [go wait. victim closeAndUnscheduleNoErase. stubs first want."
+                 " log add: #closed] forkAt: Processor userInterruptPriority."
+                 " stubs last hook: [go signal]."
+                 " err := nil."
+                 " [[cm searchForActiveController] on: Error do: [:e |"
+                 " err := e messageText. done signal]] fork."
+                 " done wait."
+                 " r print: err; space; print: log asArray]"
+                 " ensure: [cls removeFromSystem]."
+                 " ^r contents",
+                 "nil (s1 closed s2 up )");
+
+    /*
+     *  SIDE-93, the order: 1983's closeAndUnschedule,
+     *  closeAndUnscheduleNoErase and controlTerminate released a closed
+     *  window and then unscheduled it, so a walk begun between the two met
+     *  a released controller in the collection itself.  A subview of a
+     *  class made here logs, as it is released, whether the window's
+     *  controller is still scheduled, for each of the three; then a closed
+     *  window covering the display, the pointer inside it, is asked
+     *  whether it wants control.  Before: (true true true true ).
+     */
+    check_string("| cls ctl top log |"
+                 " log := OrderedCollection new."
+                 " cls := View subclass: #Bugs10Side93View"
+                 " instanceVariableNames: 'log ctl' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Interface-Framework'."
+                 " cls compile: 'log: l ctl: c log := l. ctl := c' classified: 'x'."
+                 " cls compile: 'release log add: (ScheduledControllers"
+                 " scheduledControllers includes: ctl). super release'"
+                 " classified: 'x'."
+                 " [#(#closeAndUnschedule #closeAndUnscheduleNoErase"
+                 " #controlTerminate) do: [:how |"
+                 " top := StandardSystemView new. top model: StringHolder new."
+                 " top window: (0@0 extent: 100@100)"
+                 " viewport: (40@40 extent: 100@100)."
+                 " ctl := top controller."
+                 " top addSubView: (cls new log: log ctl: ctl)."
+                 " ScheduledControllers schedulePassive: ctl."
+                 " how == #controlTerminate"
+                 " ifTrue: [ctl close. ctl controlTerminate]"
+                 " ifFalse: [ctl perform: how]]."
+                 " Sensor cursorPoint: 100@100."
+                 " top := StandardSystemView new. top model: StringHolder new."
+                 " top window: Display boundingBox viewport: Display boundingBox."
+                 " ctl := top controller. ctl close."
+                 " log add: ctl isControlWanted]"
+                 " ensure: [cls removeFromSystem]."
+                 " ^log asArray printString",
+                 "(false false false false )");
+
+    /*
+     *  SIDE-93, restore: ControlManager>>restore redraws every scheduled
+     *  window, the longest walk of the collection there is, and one
+     *  released during it failed the walk.  A ControlManager of the doIt's
+     *  own with a window released and left in it, as a walk that read the
+     *  collection before the close finds it.  Before: `Message not
+     *  understood: display (sent to a UndefinedObject)'.
+     */
+    check_string("| cm top |"
+                 " cm := ControlManager new."
+                 " top := StandardSystemView new. top model: StringHolder new."
+                 " top window: (0@0 extent: 100@100)"
+                 " viewport: (40@40 extent: 100@100)."
+                 " cm schedulePassive: top controller."
+                 " top release."
+                 " ^[cm restore. 'ok'] on: Error do: [:e | e messageText]",
+                 "ok");
     test_dialect = saved;
 }
 

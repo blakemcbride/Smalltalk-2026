@@ -271,7 +271,8 @@ system change set---all take a lock from
 runs the compiled method without installing it, \ct{Processor yield} is a
 primitive, and a \ct{Delay} survives a stale timer signal. The desktop's list
 of scheduled windows is replaced, never changed in place, so any process may
-open a window or a notifier while the desktop walks the list.
+open a window or a notifier while the desktop walks the list, and a window
+that any process closes meanwhile is passed over.
 \ct{doc/CONCURRENCY.md} has the table.
 \end{stnote}
 
