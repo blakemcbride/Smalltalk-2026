@@ -377,7 +377,10 @@ flush_motion_locked(void)
  *  reads them directly and must never lag the pointer; only the two words
  *  are deferred.  queue_motion_locked is the same with input_lock held
  *  already, for a move worked out from mouse_x and mouse_y under the same
- *  hold (GFX_move_pointer_by, GFX_grid_pointer).
+ *  hold (GFX_move_pointer_by, GFX_grid_pointer), or stored in the hold that
+ *  notes or supersedes a warp's echo (GFX_warp_pointer, GFX_inject_mouse;
+ *  Bugs10 SIDE-76) -- which leaves the window's motion the one sender of
+ *  queue_motion, so a build without a window has none.
  */
 static void
 queue_motion_locked(int x, int y)
@@ -391,6 +394,7 @@ queue_motion_locked(int x, int y)
     }
 }
 
+#ifdef ST_HAVE_SDL3
 static void
 queue_motion(int x, int y)
 {
@@ -398,6 +402,7 @@ queue_motion(int x, int y)
     queue_motion_locked(x, y);
     input_leave();
 }
+#endif
 
 /*
  *  Anything that is not a position.  The held motion goes first, so a click
@@ -571,35 +576,6 @@ GFX_button_state(void)
  *  They work in a headless build too, which is where the tests run.
  */
 /*
- *  Put the VM's idea of the pointer at x,y and tell the image, without
- *  waiting for the window system to say so.  The image warps the pointer and
- *  then immediately reads it back -- PopUpMenu>>startUp: does both in
- *  consecutive statements -- so a warp that only takes effect when SDL gets
- *  round to reporting it is a warp that has not happened yet.
- */
-static void
-warp_locally(int x, int y)
-{
-    gfx_form    form;
-
-    if (GFX_form_from_oop(display_form, &form)) {
-        if (x < 0)              x = 0;
-        if (y < 0)              y = 0;
-        if (x >= form.width)    x = form.width - 1;
-        if (y >= form.height)   y = form.height - 1;
-    }
-    if (input_traced()) {
-        int mx, my;
-
-        GFX_mouse_point(&mx, &my);
-        fprintf(stderr, "st2026: %8.3f warped to %d,%d%s\n",
-                (double) ST_time_monotonic_ns() / 1e9, x, y,
-                (x == mx && y == my) ? " (already there)" : "");
-    }
-    queue_motion(x, y);
-}
-
-/*
  *  Whether the image's last warp still has its echo to come, and whether a
  *  scripted move has been made since (Bugs08 GUI-5).  Both under
  *  input_lock: the interpreter sets the first, the pump clears both.
@@ -644,9 +620,41 @@ warp_locally(int x, int y)
  *  before a slice ended undid a move made after it, hand or script --
  *  and is in lib/Graphics-Fixes (Cursor.extension.st); this half is for
  *  every loop that does warp.
+ *
+ *  And the mark and the move are one hold of input_lock, the motion
+ *  queued before them thrown away first (Bugs10 SIDE-76).  They were two
+ *  holds, the mark made before the throwing away and the move after it,
+ *  so a warp made by another thread between them -- its place stored and
+ *  its echo noted, with nothing yet to mark as superseded -- had its echo
+ *  answered over this move, and a move made after the warp was undone,
+ *  the fault this note began with.  Nothing does that yet: -run warps
+ *  and moves on the one thread that pumps, and -serve has no window to
+ *  echo a warp.  The note on GFX_warp_pointer, below, has the other half.
+ *  The motion is thrown away before the hold, since SDL takes its own
+ *  lock to do it and no other lock is ever taken inside this one; an
+ *  echo posted between is of a warp that the hold then supersedes.
  */
 static int  warp_echo_pending;
 static int  warp_echo_superseded;
+
+/*
+ *  The place the image last warped to, while its echo is outstanding: the
+ *  place itself, on the display, as the warp stored it (the note headed
+ *  `The position the image last warped to', with the window's half of this
+ *  file, says why it is kept).  Under input_lock, noted in the same hold as
+ *  the store it echoes (Bugs10 SIDE-76; the note on GFX_warp_pointer).
+ */
+static int  warp_echo_x;
+static int  warp_echo_y;
+
+static void
+note_warp_echo_locked(int x, int y)
+{
+    warp_echo_pending    = 1;
+    warp_echo_superseded = 0;
+    warp_echo_x          = x;
+    warp_echo_y          = y;
+}
 
 static void drop_queued_motion(void);
 
@@ -665,12 +673,12 @@ GFX_inject_mouse(int x, int y)
         if (y >= form.height)
             y = form.height - 1;
     }
+    drop_queued_motion();
     input_enter();
     if (warp_echo_pending)
         warp_echo_superseded = 1;
+    queue_motion_locked(x, y);
     input_leave();
-    drop_queued_motion();
-    queue_motion(x, y);
 }
 
 /*
@@ -725,9 +733,12 @@ int_from_wide(int64_t v)
  *  pointer follows after (warp_window); a pointer that would not move is
  *  not warped, so no echo is asked for.  The display's extent is read
  *  first, outside the lock, since it is an object in the image; a display
- *  that changes size between is brought onto by the next move.
+ *  that changes size between is brought onto by the next move.  The warp's
+ *  echo is noted in the same hold, the window's warp made after it (Bugs10
+ *  SIDE-76; the note on GFX_warp_pointer).
  */
 static void warp_window(int x, int y);
+static int  warp_echoes(void);
 
 static int
 display_extent(int *width, int *height)
@@ -767,6 +778,7 @@ GFX_move_pointer_by(int dx, int dy)
     int     width = 0;
     int     height = 0;
     int     bounded = display_extent(&width, &height);
+    int     echoes = warp_echoes();
     int     x;
     int     y;
     int     moved;
@@ -777,9 +789,11 @@ GFX_move_pointer_by(int dx, int dy)
     onto_display(&x, &y, bounded, width, height);
     moved = x != mouse_x || y != mouse_y;
     queue_motion_locked(x, y);
+    if (moved && echoes)
+        note_warp_echo_locked(x, y);
     input_leave();
     trace_move("moved", x, y, moved);
-    if (moved)
+    if (moved && echoes)
         warp_window(x, y);
 }
 
@@ -844,6 +858,7 @@ GFX_grid_pointer(int gx, int gy, int ox, int oy)
     int     width = 0;
     int     height = 0;
     int     bounded = display_extent(&width, &height);
+    int     echoes = warp_echoes();
     int     tx;
     int     ty;
     int     moved;
@@ -851,7 +866,8 @@ GFX_grid_pointer(int gx, int gy, int ox, int oy)
     /*
      *  Under input_lock from the read to the store, as GFX_move_pointer_by
      *  is, so that a move made by another worker is not written over
-     *  (Bugs10 SIDE-74; the note above GFX_move_pointer_by).
+     *  (Bugs10 SIDE-74; the note above GFX_move_pointer_by), and the echo
+     *  noted in the same hold (Bugs10 SIDE-76).
      */
     input_enter();
     tx = int_from_wide(round_to((int64_t) mouse_x - ox, gx) + ox);
@@ -859,11 +875,71 @@ GFX_grid_pointer(int gx, int gy, int ox, int oy)
     onto_display(&tx, &ty, bounded, width, height);
     moved = tx != mouse_x || ty != mouse_y;
     queue_motion_locked(tx, ty);
+    if (moved && echoes)
+        note_warp_echo_locked(tx, ty);
     input_leave();
     if (moved) {
         trace_move("gridded", tx, ty, moved);
-        warp_window(tx, ty);
+        if (echoes)
+            warp_window(tx, ty);
     }
+}
+
+/*
+ *  Put the pointer at x,y -- primitive 91, InputState>>primCursorLocPut:.
+ *
+ *  The VM's idea of the pointer moves at once, and the image is told,
+ *  without waiting for the window system to say so.  The image warps the
+ *  pointer and then immediately reads it back -- PopUpMenu>>startUp: does
+ *  both in consecutive statements -- so a warp that only takes effect when
+ *  SDL gets round to reporting it is a warp that has not happened yet.
+ *  The window's pointer follows (warp_window), and the motion event SDL
+ *  posts for it is answered with the place stored here (the note headed
+ *  `The position the image last warped to', with the window's half of
+ *  this file).
+ *
+ *  The place is stored and the echo noted in one hold of input_lock
+ *  (Bugs10 SIDE-76).  They were two: warp_locally clamped the place and
+ *  stored it, and the echo was noted afterwards from mouse_x and mouse_y,
+ *  in a second hold, so a move made by another thread between the two --
+ *  a script's through GFX_inject_mouse, a worker's through primitive 216
+ *  -- was taken for the place the warp would echo, and the echo, which
+ *  comes back at the warp's place and not within a pixel of the move's,
+ *  was then queued as the hand's own motion and put the pointer back on
+ *  the warp, over the move made after it; and a move between that marked
+ *  an earlier warp's echo superseded had the mark cleared by the second
+ *  hold.  The echo is noted from the place the warp stores, which is what
+ *  mouse_x and mouse_y said after the first hold when nothing came
+ *  between.  Nothing comes between yet: -run warps and moves on the one
+ *  thread that pumps and runs -inject's script, and -serve, whose workers
+ *  do warp at once, has no window, so no echo.  Primitives 216 and 217
+ *  noted theirs in a second hold as well, warp_window's, and note it in
+ *  theirs now.  test_desktop warps on one thread while a second moves the
+ *  pointer through GFX_inject_mouse, twenty thousand times, and asks that
+ *  the pump leave the pointer at the place stored last: 724, 838 and 807
+ *  times it did not, in three runs, and 570 and 601 times with this half
+ *  alone, GFX_inject_mouse's two holds taking the place of these (the note
+ *  above it); never with both.
+ */
+void
+GFX_warp_pointer(int x, int y)
+{
+    int     width = 0;
+    int     height = 0;
+    int     bounded = display_extent(&width, &height);
+    int     echoes = warp_echoes();
+    int     moved;
+
+    onto_display(&x, &y, bounded, width, height);
+    input_enter();
+    moved = x != mouse_x || y != mouse_y;
+    queue_motion_locked(x, y);
+    if (echoes)
+        note_warp_echo_locked(x, y);
+    input_leave();
+    trace_move("warped", x, y, moved);
+    if (echoes)
+        warp_window(x, y);
 }
 
 /*
@@ -992,8 +1068,8 @@ void    GFX_set_cursor(st_oop form) { (void) form; }
 void    GFX_inject_expose(void) { }
 void    GFX_note_blit(const gfx_blit *b) { (void) b; }
 int     GFX_write_coverage(const char *p) { (void) p; return 0; }
-void    GFX_warp_pointer(int x, int y) { warp_locally(x, y); }
 static void warp_window(int x, int y) { (void) x; (void) y; }
+static int  warp_echoes(void) { return 0; }
 void    GFX_present_if_undoing(const gfx_blit *b) { (void) b; }
 
 /*  No window, so no warp is echoed and no motion is queued but ours.  */
@@ -1946,8 +2022,8 @@ GFX_geometry(char *out, size_t len)
 /*
  *  The window system's pointer follows the image's, so the two never
  *  disagree about where it is.  SDL reports the warp back as a motion event;
- *  warp_locally has already recorded the same position, so handle_mouse_motion
- *  sees no change and queues nothing twice.
+ *  GFX_warp_pointer has already recorded the same position, so
+ *  handle_mouse_motion sees no change and queues nothing twice.
  */
 void
 GFX_inject_expose(void)
@@ -1972,8 +2048,8 @@ GFX_inject_expose(void)
  *  a warp to 140,148 came back as 139,147 -- so the echo overwrote the
  *  position the image had just chosen, and queued a motion word nobody
  *  asked for.  The note on GFX_inject_expose says this cannot happen
- *  because warp_locally recorded the same position first; that holds only
- *  at scale 1.
+ *  because the warp recorded the same position first; that holds only at
+ *  scale 1.
  *
  *  Sensor cursorPoint: is how the image puts the pointer on a grid point,
  *  or on the hot spot of a cursor it is about to show -- Cursor>>show goes
@@ -1986,43 +2062,29 @@ GFX_inject_expose(void)
  *  Only the first motion after a warp, and only when it lands within a
  *  pixel of the target: anything further away is the user's own hand and is
  *  reported as it arrived.  An echo a scripted move has overtaken is not
- *  answered at all (warp_echo_superseded, above).  Under input_lock, as
- *  warp_echo_pending is.
+ *  answered at all (warp_echo_superseded, above).  The place is the one the
+ *  warp stored, on the display, and the echo will arrive clamped to it
+ *  too; warp_echo_x and warp_echo_y are kept with warp_echo_pending, under
+ *  input_lock, and noted in the hold that stores the place (Bugs10 SIDE-76;
+ *  the note on GFX_warp_pointer).
  */
-static int  warp_echo_x;
-static int  warp_echo_y;
 
-void
-GFX_warp_pointer(int x, int y)
+/*  Whether a warp is echoed: only with a window to warp the pointer in.  */
+static int
+warp_echoes(void)
 {
-    warp_locally(x, y);
-    if (window && renderer) {
-        float   wx = 0.0f, wy = 0.0f;
-
-        SDL_RenderCoordinatesToWindow(renderer, (float) x, (float) y,
-                                      &wx, &wy);
-        /*
-         *  Recorded from mouse_x rather than from x: warp_locally clamps to
-         *  the display, and the echo will arrive clamped too.
-         */
-        input_enter();
-        warp_echo_pending    = 1;
-        warp_echo_superseded = 0;
-        warp_echo_x          = mouse_x;
-        warp_echo_y          = mouse_y;
-        input_leave();
-        SDL_WarpMouseInWindow(window, wx, wy);
-    }
+    return window && renderer;
 }
 
 /*
  *  The window's half of a warp, for a place the VM's idea of the pointer
- *  has been moved to already, on the display, under input_lock -- a move by
- *  a difference or onto a grid, worked out and stored in one hold (Bugs10
- *  SIDE-74; the note above GFX_move_pointer_by).  GFX_warp_pointer's,
- *  less warp_locally, which would store the place a second time, over any
- *  move another thread had made since.  The echo is the place itself, as
- *  it is already on the display.
+ *  has been moved to already, on the display, under input_lock, with the
+ *  echo noted in the same hold -- a warp, a move by a difference or onto a
+ *  grid, worked out and stored in one hold (Bugs10 SIDE-74 and SIDE-76;
+ *  the notes on GFX_move_pointer_by and GFX_warp_pointer).  The echo was
+ *  noted here, in a second hold, and a move made by another thread between
+ *  the two had its mark of an earlier echo as superseded cleared, and the
+ *  echo of this warp answered over it.
  */
 static void
 warp_window(int x, int y)
@@ -2032,12 +2094,6 @@ warp_window(int x, int y)
 
         SDL_RenderCoordinatesToWindow(renderer, (float) x, (float) y,
                                       &wx, &wy);
-        input_enter();
-        warp_echo_pending    = 1;
-        warp_echo_superseded = 0;
-        warp_echo_x          = x;
-        warp_echo_y          = y;
-        input_leave();
         SDL_WarpMouseInWindow(window, wx, wy);
     }
 }

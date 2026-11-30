@@ -408,7 +408,13 @@ motion queued before it, so a script that moves, waits and then presses while
 a loop warps on every pass presses where it moved. Only the first such echo
 used to be dropped, and the rest put the pointer back where the loop had left
 it: with `Rectangle fromUser` waiting, `m 300 200; w 10; d 130` framed the
-rectangle from where the do-it began (Bugs10 SIDE-68). `fromUser` was that
+rectangle from where the do-it began (Bugs10 SIDE-68). A warp stores its place
+and notes the echo it will answer in one hold of the input lock, and a
+scripted move marks an outstanding echo superseded and stores its place in
+one hold, so a warp and a move made at once by two threads leave the pointer
+where the later of the two put it (Bugs10 SIDE-76): with two holds each, a
+thread warping while another moved had the move undone by the warp's echo in
+some 800 of 20,000 trials (`test_desktop`). `fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended
 between its read of the pointer and its warp put the pointer back where it

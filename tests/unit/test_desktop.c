@@ -1339,6 +1339,105 @@ last_queued_position(int *x, int *y)
     }
 }
 
+/*
+ *  Bugs10 SIDE-76: GFX_warp_pointer, primitive 91, stored the place and
+ *  noted the echo it would answer in two holds of input_lock, the echo
+ *  read back from mouse_x and mouse_y, and GFX_inject_mouse marked an
+ *  outstanding echo superseded and stored its move in two holds as well.
+ *  A move another thread made between a warp's two holds was taken for
+ *  the place the warp would echo, and the echo, coming back at the warp's
+ *  place, more than a pixel from that, was queued as the hand's motion
+ *  and put the pointer back on the warp over the move made after it; a
+ *  warp made between a move's two holds had its echo answered over the
+ *  move in the same way.  -run makes both on the one thread that pumps,
+ *  and -serve has no window to echo a warp, so it takes two threads here:
+ *  this one warps, a second moves the pointer, at once, twenty thousand
+ *  times, the warp let go a little later each time so that it falls at
+ *  every point of the move, and then the pump runs.  Whichever of the
+ *  two stored its place last, the pump must leave the pointer there: the
+ *  warp's echo is answered with the warp's place if the warp was last,
+ *  and dropped if the move was.  Before: 724, 838 and 807 of the 20,000
+ *  left elsewhere in three runs; 570 and 601 with the warp made one hold
+ *  and the move left two, and 538 and 550 the other way about; none in
+ *  three runs with both made one hold (src/gfx/display.c,
+ *  GFX_warp_pointer and GFX_inject_mouse).
+ */
+#ifdef ST_HAVE_SDL3
+#define WARP_RACE_TRIALS    20000
+
+static st_atomic_int    warp_race_go;
+static st_atomic_int    warp_race_moved;
+static st_atomic_int    warp_race_abandoned;
+
+static void
+warp_race_mover(void *arg)
+{
+    int i;
+
+    (void) arg;
+    for (i = 1; i <= WARP_RACE_TRIALS; ++i) {
+        int64_t deadline = ST_time_monotonic_ns() + 20000000000LL;
+
+        while (ST_load_acquire(&warp_race_go) < i) {
+            if (ST_time_monotonic_ns() > deadline) {
+                ST_store_release(&warp_race_abandoned, 1);
+                return;
+            }
+        }
+        GFX_inject_mouse(100 + i % 50, 120 + i % 40);
+        ST_store_release(&warp_race_moved, i);
+    }
+}
+
+static void
+check_a_warp_and_a_move_at_once(void)
+{
+    static volatile unsigned    sink;
+    st_thread   mover;
+    int         undone = 0, trials = 0, i, x, y, px, py;
+    unsigned    k;
+
+    ST_store_release(&warp_race_go, 0);
+    ST_store_release(&warp_race_moved, 0);
+    ST_store_release(&warp_race_abandoned, 0);
+    if (ST_thread_create(&mover, warp_race_mover, NULL) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL cannot start a second thread to move the pointer\n");
+        return;
+    }
+    for (i = 1; i <= WARP_RACE_TRIALS; ++i) {
+        int64_t deadline = ST_time_monotonic_ns() + 20000000000LL;
+
+        ST_store_release(&warp_race_go, i);
+        for (k = 0; k < (unsigned) (i * 7 % 1500); ++k)
+            sink = sink + 1;
+        GFX_warp_pointer(300 + i % 50, 200 + i % 40);
+        while (ST_load_acquire(&warp_race_moved) < i
+            && !ST_load_acquire(&warp_race_abandoned)
+            && ST_time_monotonic_ns() < deadline)
+            ;
+        if (ST_load_acquire(&warp_race_moved) < i)
+            break;
+        GFX_mouse_point(&px, &py);          /*  the place stored last  */
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        if (x != px || y != py)
+            ++undone;
+        last_queued_position(&x, &y);
+        ++trials;
+    }
+    ST_store_release(&warp_race_go, WARP_RACE_TRIALS);     /*  release it  */
+    ST_thread_join(mover);
+    CHECK_EQ_INT(trials, WARP_RACE_TRIALS);
+    CHECK_EQ_INT(undone, 0);
+    if (undone)
+        printf("  %d of %d trials of a warp and a move at once left the"
+               " pointer off the place stored last (Bugs10 SIDE-76)\n",
+               undone, trials);
+}
+#endif
+
 static void
 test_a_scripted_move_outlasts_a_warp(void)
 {
@@ -1508,6 +1607,8 @@ test_a_scripted_move_outlasts_a_warp(void)
     last_queued_position(&x, &y);
     CHECK_EQ_INT(x, -1);
     CHECK_EQ_INT(y, -1);
+
+    check_a_warp_and_a_move_at_once();
 
     GFX_close();
     SCHED_set_input_semaphore(semaphore);
