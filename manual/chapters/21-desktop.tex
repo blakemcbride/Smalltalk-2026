@@ -453,7 +453,10 @@ let go, wherever the pointer moves after, and the gestures that answer a
 place take the place where their button goes down or comes up: framing a
 window, putting a moved window down, \ct{Sensor waitButton} and
 \ct{waitNoButton}, and \ct{Rectangle fromUser}; a wait that begins with the
-buttons already as it asks answers where the pointer is. A menu opens where
+buttons already as it asks answers where the pointer is. A gesture that
+shows a cursor of its own, as \ct{Rectangle fromUser} shows its corners,
+shows it with its hot spot where the pointer points, so a press made
+without a move frames from that place. A menu opens where
 its button goes down, a text selection runs from where the button goes down
 to where it comes up, a list selects the item where the button comes up, a
 scroll bar's marker stops where it is let go, and a bit editor paints the cell

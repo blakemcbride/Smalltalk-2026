@@ -5432,8 +5432,12 @@ test_browsing(void)
      *  a click made since they began whether or not a controller has taken
      *  it (lastClick:, newClick:since:, InputSensor>>buttonMask:), and the
      *  comments that tell of it.
+     *
+     *  3904071 -> 3904234 with Bugs10 SIDE-70: Cursor>>showGridded:
+     *  leaving the new cursor's offset to currentCursor:, so that the hot
+     *  spot moves by it once, and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3904071);
+    check_integer("(SourceFiles at: 1) contents size", 3904234);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32309,6 +32313,54 @@ test_bugs10_side(void)
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-70: the hot spot jumped as Rectangle fromUser began, and again
+     *  as its corner was dragged out.  1983's Cursor>>showGridded: puts the
+     *  pointer at the grid point plus the offset of the cursor it shows,
+     *  which already puts that cursor's hot spot on the grid, and
+     *  InputSensor>>currentCursor:, seeing the offset change, then moves
+     *  the pointer by the difference between the two cursors' offsets once
+     *  more -- here, where the pointer is the cursor and fromUser:'s
+     *  `Cursor cursorLink: false' does nothing (primitive 92), the second
+     *  warp moves a pointer the first has moved already: the origin
+     *  cursor's hot spot came up two pixels above and left of the arrow's,
+     *  and the corner cursor's twelve above and left of the corner it was
+     *  to drag.
+     *  A do-it in the first workspace runs `Rectangle fromUser' and then
+     *  asks the cursor point, and the script presses and lets go with
+     *  twenty slices between and no move, where the menu that ran the
+     *  do-it left the pointer, 300@270.  Before: `(298@268 corner: 299@269
+     *  287@257 )' -- framed from two pixels off where the pointer pointed,
+     *  and the corner cursor's hot spot let go at 287@257, twelve short of
+     *  the corner it was drawing.  showGridded: puts the pointer on the
+     *  grid for the cursor shown and leaves the new offset to
+     *  currentCursor:, so a new cursor's hot spot is where the old one's
+     *  was (lib/Graphics-Fixes, Cursor.extension.st).
+     */
+    {
+        const char *dir;
+
+        if (access(st_test_binary(), X_OK) == 0 && (dir = bugs9_image_dir()) != NULL) {
+            static char second[256];
+
+            snprintf(second, sizeof second,
+                "(FileStream fileNamed:'%s/side70.txt')nextPutAll:"
+                "(Smalltalk at:#S70)printString;close", dir);
+            ++st_test_checks;
+            if (!bugs10_lib_desktop(dir, "side70",
+                    "Smalltalk at:#S70 put:{Rectangle fromUser.Sensor cursorPoint}",
+                    " w 20; d 130; w 20; u 130; w 30;",
+                    second,
+                    "side70: (300@270 corner: 301@271 301@271 )")) {
+                ++st_test_failures;
+                bugs9_keep = 1;
+                printf("  FAIL SIDE-70 (Bugs10): Rectangle fromUser should"
+                       " show its cursors with the hot spot where the"
+                       " pointer points (output in %s/out.txt)\n", dir);
+            }
         }
     }
 #endif

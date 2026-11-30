@@ -415,7 +415,15 @@ between its read of the pointer and its warp put the pointer back where it
 had been read, undoing a move made between, a hand's as readily as a
 script's. `showGridded:` leaves a pointer on its grid point alone now
 (`lib/Graphics-Fixes`), so `fromUser` warps only to put a new cursor on its
-hot spot. A menu chooses the item under the place where its
+hot spot. It puts the new cursor's hot spot where the old one's was (Bugs10
+SIDE-70): 1983's `showGridded:` moved the pointer by the new cursor's offset
+and then sent `InputSensor>>currentCursor:`, which moves it by the change of
+offset again, and with the pointer the cursor -- `Cursor cursorLink:` does
+nothing here -- `fromUser` framed its rectangle from two pixels above and
+left of where the pointer pointed, and showed its corner cursor twelve
+pixels above and left of the corner it was to drag. `showGridded:` puts the
+pointer on its grid for the cursor shown and leaves the change of offset to
+`currentCursor:`. A menu chooses the item under the place where its
 button was let go, wherever the pointer has gone since: it tracks the pointer
 live and the buttons as the input process has drained them, and a release with
 a move after it and no `w` between used to be taken where the pointer went
