@@ -158,13 +158,16 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	 pointer until a press was made slowly.  The click is one made since
 	 the loop began, whether or not a controller has taken it, so that a
 	 wait in a process forked beside the desktop's is answered as well
-	 (Bugs10 SIDE-69; InputSensor's comment)."
+	 (Bugs10 SIDE-69; InputSensor's comment).  And the finalization
+	 process's work is handed on before the wait, as Rectangle class>>
+	 fromUser:'s is (Bugs10 SIDE-104)."
 
 	| tempExtent tempRect place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: a BitEditor would wait forever for a place nobody can click'].
-	tempExtent := aForm extent * scaleFactor + (0 @ 50).
+	Finalizer handOverBeforeWaiting.
+	tempExtent :=aForm extent * scaleFactor + (0 @ 50).
 	tempRect := Sensor cursorPoint extent: tempExtent.
 	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed

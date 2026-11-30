@@ -259,7 +259,9 @@ LibraryLocks class >> releaseHeldBeforeWaiting [
 	 the person comes through here first; after the locks, because the
 	 Finalizer is looked up, Kernel-Finalization loading after this
 	 package, and the lookup takes the globals lock.  Not counted in the
-	 answer, which is the locks'."
+	 answer, which is the locks'.  A wait for the person that comes back
+	 -- confirm:, a menu, a wait for a click -- hands the work on as well,
+	 from the wait itself, and gives back no lock (Bugs10 SIDE-104)."
 	| count finalizer |
 	count := 0.
 	(Transcript notNil and: [Transcript releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].

@@ -82,12 +82,17 @@ Rectangle class >> fromUser: gridPoint [
 	 it needs the guard in its own right.
 
 	 InputSensor>>waitButton in this package carries the reasoning for
-	 raising an Error rather than resuming with something invented."
+	 raising an Error rather than resuming with something invented.
+
+	 And a wait for the person, so the finalization process's work is
+	 handed on before it, as waitButton's is (Bugs10 SIDE-104; Finalizer
+	 class>>handOverBeforeWaiting)."
 
 	| originPoint newSelf minCorner oldCursor place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: fromUser would wait forever for a rectangle nobody can drag out'].
+	Finalizer handOverBeforeWaiting.
 	oldCursor := Sensor currentCursor.
 	Cursor cursorLink: false.
 	originPoint := Sensor cursorPoint grid: gridPoint.
@@ -180,13 +185,16 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 	 it raises the same kind of Error now, with a sentence that says why.
 	 1983's loop also never yields, which with native workers is a core
 	 held at full speed for as long as the person takes to click even
-	 where there is a screen; it yields as fromUser:'s loops do."
+	 where there is a screen; it yields as fromUser:'s loops do.  And the
+	 finalization process's work is handed on before the wait, as
+	 fromUser:'s is (Bugs10 SIDE-104)."
 
 	| tempRect place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: originFromUser would wait forever for a place nobody can click'].
-	tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
+	Finalizer handOverBeforeWaiting.
+	tempRect :=(Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
 	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed
 		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse:

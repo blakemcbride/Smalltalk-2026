@@ -1823,8 +1823,16 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  workerEnded: and handOverBeforeWaiting, new, which make a new
  *  finalization process take over from one about to stop in a notifier
  *  and replace one that ends while it is still the one.
+ *
+ *  4101 -> 4102 with Bugs10 SIDE-104: Controller>>startUp, 1983's
+ *  restated, which hands the finalization process's work on before a
+ *  controller started by a program -- confirm:'s, request:'s -- waits
+ *  for the person.  PopUpMenu's startUps, InputSensor>>waitButton and
+ *  waitNoButton, Rectangle class>>fromUser: and originFromUser:grid: and
+ *  BitEditor class>>locateMagnifiedView:scale:, which do the same, were
+ *  restated already.
  */
-#define LIB_METHODS             4101
+#define LIB_METHODS             4102
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5584,8 +5592,17 @@ test_browsing(void)
      *  class>>releaseHeldBeforeWaiting handing the finalization process's
      *  work on, and the comments that tell of it, Finalizer's class
      *  comment's among them.
+     *
+     *  3942485 -> 3946463 with Bugs10 SIDE-104: Controller>>startUp,
+     *  PopUpMenu>>startUp:, startUp:withHeading: and
+     *  startUpAndWaitForSelectionAt:, InputSensor>>waitButton and
+     *  waitNoButton, Rectangle class>>fromUser: and originFromUser:grid:
+     *  and BitEditor class>>locateMagnifiedView:scale: handing the
+     *  finalization process's work on as they begin to wait for the
+     *  person, and the comments that tell of it, Finalizer's class
+     *  comment's and handOverBeforeWaiting's among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3942485);
+    check_integer("(SourceFiles at: 1) contents size", 3946463);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

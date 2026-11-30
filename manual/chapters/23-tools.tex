@@ -122,7 +122,10 @@ weak key's \ct{hash}, an ephemeron's \ct{mourn}, a \ct{finalize}. A
 new process takes over the finalizing before the notifier opens, so dead
 keys go on being mourned while it is open and after it is closed.
 \ct{proceed} finishes what the stopped process was doing, and the process
-then ends.
+then ends. A question asked there --- \ct{confirm:}, a \ct{FillInTheBlank},
+a menu, a wait for a click --- leaves the finalizing to a new process in
+the same way as it opens, and the asking process, once answered, finishes
+what it was doing and ends.
 
 This is the loop the language was designed around: hit an error, fix it in
 place, continue. It repays getting comfortable with.

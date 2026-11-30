@@ -579,7 +579,24 @@ And a finalization process that ends while it is still the one --
 terminated from outside, or by code that terminates the active process --
 starts its successor from its `ensure:` (`Finalizer class>>workerEnded:`).
 Dictionaries waiting for the end of a drain are taken one at a time, so a
-stopped process holds only the one it stopped in. And a weak dictionary's
+stopped process holds only the one it stopped in. A wait for the person
+hands the work on too (Bugs10 SIDE-104): a `#finalize` or a `#mourn` that
+asked `confirm:` on the desktop held the finalization process in the
+question's control loop, and nothing was finalized or mourned anywhere
+until the person answered -- a wait, not a stop, so no notifier opened and
+nothing was handed on. Every wait for the person sends
+`handOverBeforeWaiting` as it begins: `Controller>>startUp`, which
+`confirm:` and `FillInTheBlank`'s `request:` come to, `PopUpMenu`'s
+startUps, `Sensor waitButton` and `waitNoButton`, `Rectangle
+class>>fromUser:` and `originFromUser:grid:`, and `BitEditor
+class>>locateMagnifiedView:scale:`. The asking process, answered, finishes
+its drain beside the new one and ends, as a proceeded one does. The locks
+are not given back across a wait, so a question asked inside one -- from a
+weak key's `hash` or `=` in an `at:put:`, say -- still holds that lock's
+other users, the new finalization process among them, until it is
+answered. A `#finalize` that waits for something else -- a `Delay`, a
+socket, a `Semaphore` -- holds the finalization process for as long as
+it waits; that is the finalizer's own to avoid, by forking the wait. And a weak dictionary's
 rebuild at the end of a drain asks its live keys for their `hash` before it
 takes the weak dictionaries' lock (Bugs10 SIDE-103): a halt there stops
 the process outside the lock, so a proceeded rebuild still puts its table

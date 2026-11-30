@@ -71,6 +71,14 @@ to a new one first (handOverBeforeWaiting), and one that ends while it is
 still the finalization process -- terminated from outside, or by code of
 somebody's that terminates the active process -- is replaced as it ends
 (workerEnded:).  restart is the one way to end it, and it starts the next.
+
+Nor can it keep the process waiting for the person (Bugs10 SIDE-104).  A
+#finalize or a #mourn that asks something -- confirm:, FillInTheBlank's
+request:, a menu, a wait for a click -- runs the question's control loop
+on this process, and nothing was finalized or mourned anywhere until the
+person answered, which is a wait and not a stop, so the hand-over above
+was never asked for.  Every wait for the person hands the work on as it
+begins, through the same handOverBeforeWaiting.
 "
 Class {
 	#name : 'Finalizer',
@@ -220,7 +228,26 @@ Finalizer class >> handOverBeforeWaiting [
 	 abandons keeps its dead entries until another of its keys dies and
 	 it is rebuilt again: put back at once, it would be rebuilt at once,
 	 and a hash that halts every time would open the next notifier as
-	 the last one closed."
+	 the last one closed.
+
+	 And sent by every wait for the person as it begins (Bugs10
+	 SIDE-104): Controller>>startUp, which confirm: and FillInTheBlank's
+	 request: come to, PopUpMenu's startUps, Sensor waitButton and
+	 waitNoButton, and the places Rectangle and BitEditor have the person
+	 click.  A #finalize or a #mourn that asked confirm: on the desktop
+	 held the finalization process in the question's control loop, and
+	 nothing was finalized or mourned anywhere until the person answered
+	 -- for as long as the dialog stood under some other window, or
+	 nobody was at the screen.  That is a wait, not a stop: no notifier
+	 opens and nothing above was sent.  The waiting process goes on as a
+	 proceeded one does: answered, it finishes its #finalize and the rest
+	 of its drain beside the new process, and ends.  The library's locks
+	 are not given back across a wait, as they are before a stop
+	 (LibraryLocks class>>releaseHeldBeforeWaiting says why), so a
+	 question asked from inside a weak key's hash or = in an at:put:
+	 still holds the weak dictionaries' writers, the new finalization
+	 process among them, until it is answered.  For any other process
+	 this is one comparison and nothing changes."
 	| me |
 	me := Processor activeProcess.
 	(me notNil and: [Worker == me]) ifFalse: [^false].

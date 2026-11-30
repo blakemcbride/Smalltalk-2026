@@ -573,12 +573,15 @@ InputSensor >> waitButton [
 	 happens when there is no user.  A click made while this waits -- a
 	 press and its release in one instant -- ends it as a press does, at
 	 the place where it went down (Bugs10 SIDE-64), whether or not a
-	 controller has taken it (Bugs10 SIDE-69)."
+	 controller has taken it (Bugs10 SIDE-69).  A wait for the person, so
+	 the finalization process's work is handed on first if this is it
+	 (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting)."
 
 	| last place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: waitButton would wait forever for a mouse button nothing can press'].
+	Finalizer handOverBeforeWaiting.
 	last := CurrentInputState buttonEdgePoint.
 	start := self lastClick: #anyButton.
 	[self anyButtonPressed
@@ -604,12 +607,14 @@ InputSensor >> waitNoButton [
 	 or that place is not known (Bugs10 SIDE-54).  See the comment above.
 
 	 waitClickButton is waitButton followed by this one, so it needs no
-	 repair of its own."
+	 repair of its own.  The finalization process's work is handed on
+	 first, as waitButton does (Bugs10 SIDE-104)."
 
 	| last place |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: waitNoButton would wait forever for a mouse button nothing can release'].
+	Finalizer handOverBeforeWaiting.
 	last := CurrentInputState buttonEdgePoint.
 	[self anyButtonPressed] whileTrue: [Processor yield].
 	place := CurrentInputState buttonEdgePoint == last

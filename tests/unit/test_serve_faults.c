@@ -4185,6 +4185,78 @@ bugs7c_sched(void)
         4, "==> '1 2 3 1'",
         "Bugs10 SIDE-103 a proceeded rebuild keeps what the owner wrote"
         " while its notifier was open");
+
+    /*
+     *  Bugs10 SIDE-104: a #finalize or a #mourn that asked the person
+     *  something on the desktop -- confirm:, a menu -- held the
+     *  finalization process in the question's loop, and nothing was
+     *  finalized anywhere until it was answered: a wait, not a stop, so
+     *  SIDE-102's hand-over was never asked for.  Every wait for the
+     *  person hands the work on as it begins now (Controller>>startUp,
+     *  PopUpMenu's startUps, Sensor waitButton and the rest).  A desktop
+     *  as for SIDE-97.  A finalizer asks confirm:, then another object
+     *  dies: whether one question is open, whether the second finalizer
+     *  was told while it was, whether another process is the
+     *  finalization process; the question answered yes, the answer,
+     *  whether the asking process has ended, and how many processes at
+     *  its priority are alive.  Then the same with a menu, abandoned by
+     *  terminating the process that asked.  Before: `confirm 1 false
+     *  false true false 1 menu false false none 1'.
+     */
+    bugs7c_probe_on(wimg, "bugs10-side104.st",
+        "| i cls fin r answer told q alive reg |\n"
+        "i := ControlManager allInstVarNames indexOf: "
+        "'activeControllerProcess'.\n"
+        "cls := Object subclass: #Bugs10Side104Finalizer instanceVariableNames: "
+        "'action' classVariableNames: '' poolDictionaries: '' "
+        "category: 'Probe'.\n"
+        "cls compile: 'action: a action := a' classified: 'x'.\n"
+        "cls compile: 'finalize action value' classified: 'x'.\n"
+        "alive := [(Process allInstances select: [:p | p suspendedContext "
+        "notNil and: [p priority = Processor userInterruptPriority]]) size].\n"
+        "reg := FinalizationRegistry default.\n"
+        "r := WriteStream on: String new.\n"
+        "[ScheduledControllers instVarAt: i put: [] newProcess.\n"
+        " fin := Finalizer process.\n"
+        " answer := #none.\n"
+        " reg add: Object new finalizer: (cls new action: "
+        "[answer := nil confirm: 'go on?']).\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " q := BinaryChoice allInstances reject: [:c | c actionTaken].\n"
+        " told := false.\n"
+        " reg add: Object new finalizer: (cls new action: [told := true]).\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r nextPutAll: 'confirm '; print: q size; space; print: told; space; "
+        "print: Finalizer process ~~ fin; space.\n"
+        " q do: [:c | c selectTrue].\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r print: answer; space; print: fin suspendedContext isNil; space; "
+        "print: alive value; space.\n"
+        " fin := Finalizer process.\n"
+        " answer := #none.\n"
+        " reg add: Object new finalizer: (cls new action: "
+        "[answer := (PopUpMenu labels: 'yes') startUp]).\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " told := false.\n"
+        " reg add: Object new finalizer: (cls new action: [told := true]).\n"
+        " Smalltalk garbageCollect.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r nextPutAll: 'menu '; print: told; space; "
+        "print: Finalizer process ~~ fin; space.\n"
+        " fin terminate.\n"
+        " (Delay forMilliseconds: 300) wait.\n"
+        " r print: answer; space; print: alive value]\n"
+        "\tensure: [(BinaryChoice allInstances reject: [:c | c actionTaken]) "
+        "do: [:c | c selectFalse].\n"
+        "\t\tScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tcls removeFromSystem].\n"
+        "^r contents\n",
+        4, "==> 'confirm 1 true true true true 1 menu true true none 1'",
+        "Bugs10 SIDE-104 a question asked by a finalizer does not hold"
+        " the finalization process");
     unlink(wimg);
 
     /*

@@ -92,9 +92,12 @@ PopUpMenu >> startUp: aSymbol [
 	 that opened the menu (Bugs10 SIDE-52; the comment above).  A click
 	 made while it waits for the button is a press and a release (Bugs10
 	 SIDE-64; the comment above), and so is the click a controller opened
-	 it for, at once (Bugs10 SIDE-67; the comment above)."
+	 it for, at once (Bugs10 SIDE-67; the comment above).  A wait for the
+	 person, so the finalization process's work is handed on first if
+	 this is it (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting)."
 
 	| start click |
+	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
 	start := Sensor lastClick: aSymbol.
 	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
@@ -118,9 +121,12 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 	 that opened the menu (Bugs10 SIDE-52; the comment above).  A click
 	 made while it waits for the button is a press and a release (Bugs10
 	 SIDE-64; the comment above), and so is the click a controller opened
-	 it for, at once (Bugs10 SIDE-67; the comment above)."
+	 it for, at once (Bugs10 SIDE-67; the comment above).  The
+	 finalization process's work is handed on first, as startUp: does
+	 (Bugs10 SIDE-104)."
 
 	| start click |
+	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
 	start := Sensor lastClick: aSymbol.
 	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
@@ -143,9 +149,12 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 	 it, and make a selection as long as one is.  Answer the item under the
 	 place where the button changed, or 0 for none (see the comment above).
 	 A click made inside it while it waits is a press and a release there,
-	 and one outside it is passed by (Bugs10 SIDE-64; the comment above)."
+	 and one outside it is passed by (Bugs10 SIDE-64; the comment above).
+	 The finalization process's work is handed on first, as startUp:
+	 does (Bugs10 SIDE-104)."
 
 	| start click |
+	Finalizer handOverBeforeWaiting.
 	start := Sensor lastClick: #anyButton.
 	self displayAt: aPoint
 		during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])

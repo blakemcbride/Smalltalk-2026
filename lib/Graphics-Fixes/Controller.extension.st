@@ -105,6 +105,28 @@ Controller >> controlLoop [
 ]
 
 { #category : '*Graphics-Fixes' }
+Controller >> startUp [
+	"Give control to the receiver: 1983's control sequence, initialize,
+	 loop and terminate, after handing the finalization process's work to
+	 a new process if this one is it (Bugs10 SIDE-104).
+
+	 A controller started up by a program, and not by the desktop's
+	 search, is a wait for the person: confirm: starts a
+	 BinaryChoiceController and FillInTheBlank's request: its own, and
+	 each runs its loop on the process that asked until the person
+	 answers.  Asked from a #finalize or a #mourn, that was the
+	 finalization process, and nothing was finalized or mourned anywhere
+	 until the answer came.  Finalizer class>>handOverBeforeWaiting says
+	 what becomes of the waiting process; for any other, the desktop's
+	 included, it is one comparison."
+
+	Finalizer handOverBeforeWaiting.
+	self controlInitialize.
+	self controlLoop.
+	self controlTerminate
+]
+
+{ #category : '*Graphics-Fixes' }
 Controller >> isControlActive [
 	"Answer whether the receiver keeps control: while the place a press is
 	 decided by is inside its view and the blue button is not pressed.
