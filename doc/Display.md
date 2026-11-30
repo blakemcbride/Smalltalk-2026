@@ -428,7 +428,11 @@ echo away forgets it, and marks it superseded only while it is still to come,
 from a window system that echoes later than the warp; closing the window
 forgets it too (Bugs10 SIDE-79): left outstanding, the hand's next motion
 within a pixel of the warp's place was dropped as the echo, and a press there
-read at the scripted move's place. `fromUser` was that
+read at the scripted move's place. A motion that was in SDL's queue before
+the warp is never taken for its echo, since SDL puts the echo behind it
+(Bugs10 SIDE-81): a hand's motion there, thrown away by the move, made the
+move forget an echo X11 had still to send, and the echo then put the pointer
+back on the warp. `fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended
 between its read of the pointer and its warp put the pointer back where it

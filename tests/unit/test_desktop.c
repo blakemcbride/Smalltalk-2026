@@ -1378,6 +1378,29 @@ post_button(int x, int y, int down)
     (void) SDL_PushEvent(&e);
 }
 
+/*
+ *  Take the newest motion out of SDL's queue and answer it, leaving the
+ *  older ones there in their order: the echo of a warp just made, for a
+ *  check that wants it still to come, as a window system that echoes
+ *  later than the warp would have it, behind the motion read in before
+ *  the warp (Bugs10 SIDE-81).  Answers 0 if there was no motion.
+ */
+static int
+take_out_newest_motion(SDL_Event *newest)
+{
+    SDL_Event   events[16];
+    int         n;
+
+    n = SDL_PeepEvents(events, 16, SDL_GETEVENT,
+                       SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION);
+    if (n <= 0)
+        return 0;
+    *newest = events[n - 1];
+    if (n > 1)
+        (void) SDL_PeepEvents(events, n - 1, SDL_ADDEVENT, 0, 0);
+    return 1;
+}
+
 /*  The place the ring says the pointer was at when the button went down.  */
 static void
 pressed_position(int *x, int *y)
@@ -1734,6 +1757,51 @@ test_a_scripted_move_outlasts_a_warp(void)
     GFX_mouse_point(&x, &y);
     CHECK_EQ_INT(x, 301);
     CHECK_EQ_INT(y, 199);
+
+    /*
+     *  Bugs10 SIDE-81: a motion of the hand's that a scripted move throws
+     *  away within a pixel of the last warp's place is not taken for the
+     *  warp's echo when it was in SDL's queue before the warp was made.
+     *  The move forgot the echo for any such motion, so the echo, coming
+     *  after the move from a window system that sends it later than the
+     *  warp, was taken for the hand's own and put the pointer back on the
+     *  warp over the move.  Here the hand's motion to 301,199 is in the
+     *  queue before the warp, as SDL reads it in when something pumps
+     *  during a slice, and the warp's echo is taken out of the queue
+     *  behind it and sent after the move, as X11's comes at the next pump:
+     *  before, the pointer was left at 300,200, that place queued; the move
+     *  has to stand, nothing queued.  A motion the window system delivers
+     *  after the warp may still be its echo and is still taken for it.
+     */
+    {
+        SDL_Event   echo;
+        int         taken;
+
+        GFX_inject_mouse(50, 50);
+        (void) GFX_pump();
+        last_queued_position(&x, &y);
+        post_motion(301, 199);                  /*  the hand's, read in  */
+        GFX_warp_pointer(300, 200);
+        taken = take_out_newest_motion(&echo);  /*  the echo, not sent  */
+        CHECK_EQ_INT(taken, 1);
+        GFX_inject_mouse(100, 120);
+        (void) GFX_pump();
+        last_queued_position(&x, &y);
+        if (taken)
+            (void) SDL_PushEvent(&echo);        /*  sent late  */
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 100);
+        CHECK_EQ_INT(y, 120);
+        last_queued_position(&x, &y);
+        CHECK_EQ_INT(x, -1);
+        CHECK_EQ_INT(y, -1);
+        post_motion(301, 199);                  /*  and the hand after it  */
+        (void) GFX_pump();
+        GFX_mouse_point(&x, &y);
+        CHECK_EQ_INT(x, 301);
+        CHECK_EQ_INT(y, 199);
+    }
 
     check_a_warp_and_a_move_at_once();
 

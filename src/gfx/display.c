@@ -651,14 +651,44 @@ GFX_button_state(void)
  *  as the pump works them out, which SDL allows only on its main thread,
  *  the one that pumps and runs -inject's script; a move made on another
  *  thread -- none is, but test_desktop's -- learns no places and marks the
- *  echo superseded, as before.  What is left: a motion of the hand's
- *  thrown away within a pixel of a warp whose echo is still to come is
- *  taken for the echo, and the echo, when it comes, for the hand's, which
- *  takes a window system that echoes late and a hand that reaches the
- *  warp's place between a warp and a scripted move.  Closing the window
- *  forgets the echo too (GFX_close): SDL_Quit throws its queue away, and
- *  an echo outstanding then never comes, so the first motion within a
- *  pixel of the warp in a window opened after was snapped to it.
+ *  echo superseded, as before.  Closing the window forgets the echo too
+ *  (GFX_close): SDL_Quit throws its queue away, and an echo outstanding
+ *  then never comes, so the first motion within a pixel of the warp in a
+ *  window opened after was snapped to it.
+ *
+ *  And a motion that was in SDL's queue before the warp was made is not
+ *  its echo (Bugs10 SIDE-81).  The move forgot the echo for any motion it
+ *  threw away within a pixel of the warp's place, so a motion of the
+ *  hand's there, read in before the warp -- SDL reads the window system
+ *  whenever something pumps during a slice -- was taken for the echo,
+ *  and the echo, coming after the move from a window system that sends
+ *  it later than the warp, as X11 does at the next pump, for the hand's
+ *  own: it put the pointer back on the warp over the move.  SDL marks an
+ *  echo in no way a motion of the hand's is not -- both come as
+ *  SDL_GLOBAL_MOUSE_ID, a place and the buttons, no flag -- and a
+ *  timestamp tells the two apart only where SDL stamps both: it stamps
+ *  X11's motion at the pump that reads it in and the echoes it posts
+ *  itself as it warps (the dummy driver, Windows, macOS, Wayland through
+ *  pointer constraints) as it posts them, but a Wayland compositor that
+ *  warps through wp_pointer_warp_v1 sends the echo with its own clock,
+ *  which SDL carries onto its own only roughly.  Where an event stands in
+ *  SDL's queue is exact on every driver: the warp puts its echo there or
+ *  something after it does, never anything before.  So a warp notes how
+ *  many motion events SDL holds as it is made (motion_queued, counted
+ *  before the hold, since SDL takes its own lock to count them),
+ *  drop_queued_motion says where in the queue each place it threw away
+ *  stood, and the move forgets the echo only for a place within a pixel
+ *  of the warp's that stood behind those.  The count holds until the
+ *  motion ahead of the echo leaves the queue: the pump delivers it, and
+ *  the first motion the pump delivers ends the wait for the echo anyway;
+ *  or a move throws it away, after which nothing older than the warp is
+ *  left, and the move sets the count to none.  What is left: a motion the
+ *  window system delivers after the warp and ahead of an echo it sends
+ *  later -- a compositor's, which comes when it gets round to the warp --
+ *  is still taken for the echo when it is within a pixel of the warp's
+ *  place.  test_desktop puts the hand's motion in the queue before a
+ *  warp, takes the warp's echo out from behind it and sends it after a
+ *  move: before, the pointer was left on the warp.
  */
 static int  warp_echo_pending;
 static int  warp_echo_superseded;
@@ -673,13 +703,21 @@ static int  warp_echo_superseded;
 static int  warp_echo_x;
 static int  warp_echo_y;
 
+/*
+ *  How many motion events were in SDL's queue when the last warp was made,
+ *  ahead of its echo; none of them is the echo (Bugs10 SIDE-81; the note
+ *  above warp_echo_pending).  Under input_lock with the rest.
+ */
+static int  warp_echo_behind;
+
 static void
-note_warp_echo_locked(int x, int y)
+note_warp_echo_locked(int x, int y, int behind)
 {
     warp_echo_pending    = 1;
     warp_echo_superseded = 0;
     warp_echo_x          = x;
     warp_echo_y          = y;
+    warp_echo_behind     = behind;
 }
 
 /*  Whether a place is a warp's echo: within a pixel of the warp's place.  */
@@ -699,7 +737,7 @@ within_a_pixel(int x, int y, int ex, int ey)
  */
 #define DROPPED_PLACES  64
 
-static int drop_queued_motion(int *xs, int *ys, int max);
+static int drop_queued_motion(int *xs, int *ys, int *at, int max);
 
 void
 GFX_inject_mouse(int x, int y)
@@ -707,6 +745,7 @@ GFX_inject_mouse(int x, int y)
     gfx_form    form;
     int         xs[DROPPED_PLACES];
     int         ys[DROPPED_PLACES];
+    int         at[DROPPED_PLACES];
     int         dropped;
     int         i;
 
@@ -720,19 +759,25 @@ GFX_inject_mouse(int x, int y)
         if (y >= form.height)
             y = form.height - 1;
     }
-    dropped = drop_queued_motion(xs, ys, DROPPED_PLACES);
+    dropped = drop_queued_motion(xs, ys, at, DROPPED_PLACES);
     input_enter();
     if (warp_echo_pending) {
         /*  Thrown away, it is forgotten; still to come, it is superseded
-         *  (Bugs10 SIDE-79; the note above warp_echo_pending).  */
+         *  (Bugs10 SIDE-79), and nothing left in the queue is older than
+         *  the warp; a motion that was in the queue before the warp is
+         *  not its echo (Bugs10 SIDE-81; the note above
+         *  warp_echo_pending).  */
         for (i = 0; i < dropped; ++i)
-            if (within_a_pixel(xs[i], ys[i], warp_echo_x, warp_echo_y))
+            if (at[i] >= warp_echo_behind
+             && within_a_pixel(xs[i], ys[i], warp_echo_x, warp_echo_y))
                 break;
         if (i < dropped) {
             warp_echo_pending    = 0;
             warp_echo_superseded = 0;
-        } else
+        } else {
             warp_echo_superseded = 1;
+            warp_echo_behind     = 0;
+        }
     }
     queue_motion_locked(x, y);
     input_leave();
@@ -796,6 +841,7 @@ int_from_wide(int64_t v)
  */
 static void warp_window(int x, int y);
 static int  warp_echoes(void);
+static int  motion_queued(void);
 
 static int
 display_extent(int *width, int *height)
@@ -836,6 +882,7 @@ GFX_move_pointer_by(int dx, int dy)
     int     height = 0;
     int     bounded = display_extent(&width, &height);
     int     echoes = warp_echoes();
+    int     behind = echoes ? motion_queued() : 0;
     int     x;
     int     y;
     int     moved;
@@ -847,7 +894,7 @@ GFX_move_pointer_by(int dx, int dy)
     moved = x != mouse_x || y != mouse_y;
     queue_motion_locked(x, y);
     if (moved && echoes)
-        note_warp_echo_locked(x, y);
+        note_warp_echo_locked(x, y, behind);
     input_leave();
     trace_move("moved", x, y, moved);
     if (moved && echoes)
@@ -916,6 +963,7 @@ GFX_grid_pointer(int gx, int gy, int ox, int oy)
     int     height = 0;
     int     bounded = display_extent(&width, &height);
     int     echoes = warp_echoes();
+    int     behind = echoes ? motion_queued() : 0;
     int     tx;
     int     ty;
     int     moved;
@@ -933,7 +981,7 @@ GFX_grid_pointer(int gx, int gy, int ox, int oy)
     moved = tx != mouse_x || ty != mouse_y;
     queue_motion_locked(tx, ty);
     if (moved && echoes)
-        note_warp_echo_locked(tx, ty);
+        note_warp_echo_locked(tx, ty, behind);
     input_leave();
     if (moved) {
         trace_move("gridded", tx, ty, moved);
@@ -985,6 +1033,7 @@ GFX_warp_pointer(int x, int y)
     int     height = 0;
     int     bounded = display_extent(&width, &height);
     int     echoes = warp_echoes();
+    int     behind = echoes ? motion_queued() : 0;
     int     moved;
 
     onto_display(&x, &y, bounded, width, height);
@@ -992,7 +1041,7 @@ GFX_warp_pointer(int x, int y)
     moved = x != mouse_x || y != mouse_y;
     queue_motion_locked(x, y);
     if (echoes)
-        note_warp_echo_locked(x, y);
+        note_warp_echo_locked(x, y, behind);
     input_leave();
     trace_move("warped", x, y, moved);
     if (echoes)
@@ -1130,8 +1179,9 @@ static int  warp_echoes(void) { return 0; }
 void    GFX_present_if_undoing(const gfx_blit *b) { (void) b; }
 
 /*  No window, so no warp is echoed and no motion is queued but ours.  */
-static int  drop_queued_motion(int *xs, int *ys, int max)
-            { (void) xs; (void) ys; (void) max; return 0; }
+static int  drop_queued_motion(int *xs, int *ys, int *at, int max)
+            { (void) xs; (void) ys; (void) at; (void) max; return 0; }
+static int  motion_queued(void) { return 0; }
 char   *GFX_clipboard_text(void) { return NULL; }
 int     GFX_clipboard_set(const char *text) { (void) text; return -1; }
 void    GFX_key_event(int down, uint32_t key, unsigned mod)
@@ -2184,17 +2234,21 @@ warp_window(int x, int y)
  *  SIDE-79; the note above warp_echo_pending).  SDL converts an event's
  *  place only on its main thread, so on any other -- nothing moves the
  *  pointer from one, but test_desktop -- the motion is thrown away
- *  unread and no place is kept.
+ *  unread and no place is kept.  With each place, in at, it says where
+ *  its motion stood among the motion in the queue, from 0 at the front,
+ *  so that a motion that was there before the warp is not taken for its
+ *  echo (Bugs10 SIDE-81; the note above warp_echo_pending).
  */
 static int  display_place(float x, float y, int *nx, int *ny);
 
 static int
-drop_queued_motion(int *xs, int *ys, int max)
+drop_queued_motion(int *xs, int *ys, int *at, int max)
 {
     SDL_Event   events[16];
     int         n;
     int         i;
     int         kept = 0;
+    int         stood = 0;
 
     if (!window)
         return 0;
@@ -2205,7 +2259,7 @@ drop_queued_motion(int *xs, int *ys, int max)
     while ((n = SDL_PeepEvents(events, 16, SDL_GETEVENT,
                                SDL_EVENT_MOUSE_MOTION,
                                SDL_EVENT_MOUSE_MOTION)) > 0) {
-        for (i = 0; i < n; ++i) {
+        for (i = 0; i < n; ++i, ++stood) {
             int x, y;
 
             SDL_ConvertEventToRenderCoordinates(renderer, &events[i]);
@@ -2213,11 +2267,32 @@ drop_queued_motion(int *xs, int *ys, int max)
                               &x, &y)) {
                 xs[kept % max] = x;
                 ys[kept % max] = y;
+                at[kept % max] = stood;
                 ++kept;
             }
         }
     }
     return kept < max ? kept : max;
+}
+
+/*
+ *  How many motion events SDL holds, for a warp about to be made: none of
+ *  them is its echo (Bugs10 SIDE-81; the note above warp_echo_pending).
+ *  Counted before the warp's hold of input_lock, since SDL takes its own
+ *  lock to count them; a motion put in the queue between is counted as
+ *  behind the warp, where it may be taken for the echo, as every motion
+ *  was before.
+ */
+static int
+motion_queued(void)
+{
+    int n;
+
+    if (!window)
+        return 0;
+    n = SDL_PeepEvents(NULL, 0, SDL_PEEKEVENT,
+                       SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION);
+    return n > 0 ? n : 0;
 }
 
 /*  Where SDL is told a cursor's hot spot is: its top left, always.  */
