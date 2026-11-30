@@ -1771,8 +1771,17 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  answer the viewport it made sure of, which the window's pump resizing
  *  the screen sets to nil between slices -- the pump, not another
  *  process, being what emptied the caches SIDE-75's entry names.
+ *
+ *  4073 -> 4079 with Bugs10 SIDE-84: View>>cacheAt:computing: new, which
+ *  keeps a computed cache only over the mark its computation put in the
+ *  variable, so that a reset meanwhile -- the pump's fit, an unlock --
+ *  is not undone by the store; View>>isLocked, isUnlocked, lock and
+ *  unlock restated to take that mark for nil (unlock to store nil over
+ *  it); and TextView>>updateRequest restated to ask for its inset display
+ *  box rather than read the variable.  insetDisplayBox,
+ *  displayTransformation and getViewport were restated already.
  */
-#define LIB_METHODS             4073
+#define LIB_METHODS             4079
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5479,8 +5488,14 @@ test_browsing(void)
      *  to answer the viewport it made sure of, and the comments that name
      *  the window's pump as what empties these caches and say why the other
      *  1983 methods of the shape are left alone.
+     *
+     *  3910473 -> 3915750 with Bugs10 SIDE-84: View's three caches kept
+     *  only over the mark of the computation that made them
+     *  (cacheAt:computing:), isLocked, isUnlocked, lock and unlock restated
+     *  to take a mark for nil, TextView>>updateRequest asking for its box,
+     *  and the comments that tell of them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3910473);
+    check_integer("(SourceFiles at: 1) contents size", 3915750);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32760,6 +32775,53 @@ test_bugs10_side(void)
                  " v getViewport isNil ifTrue: [hits := hits + 1]]."
                  " stop := true."
                  " ^hits printString, ' ', (fires >= 100) printString",
+                 "0 true");
+
+    /*
+     *  SIDE-84: the other half of SIDE-77's gap is the store.  A box or
+     *  transformation computed across a reset -- the pump's fit, or an
+     *  unlock by another process -- was worked out from the old window and
+     *  stored over the nil the reset had put there, and kept until the
+     *  next unlock: on the desktop a start-up process asking for the
+     *  screen view's box in a loop at the first fit kept the 640x480 box on
+     *  a 1024x768 display in 10 of 20 runs.  A process at user-interrupt
+     *  priority stands in for the pump: every 1, 2, 3 or 10 milliseconds
+     *  it looks at the box kept by the bottom of a chain of fifty views,
+     *  counts it stale if it is not the window of the top, sets that
+     *  window to the other of two sizes, and lets the doIt go to ask the
+     *  bottom view for its box -- a computation of some milliseconds, so
+     *  that the shorter waits land in it.  Before: 96 and 81 stale in 200.
+     *  A computation now keeps its value only over the mark it put in the
+     *  variable, which the reset's nil replaces; the fresh count says the
+     *  boxes worked out between resets are still kept.  The first check
+     *  holds the field numbers View>>cacheAt:computing: is given to the
+     *  names of 1983's instance variables.
+     */
+    check_string("(View allInstVarNames indexOf: 'viewport') printString, ' ',"
+                 " (View allInstVarNames indexOf: 'displayTransformation')"
+                 " printString, ' ',"
+                 " (View allInstVarNames indexOf: 'insetDisplayBox') printString",
+                 "6 8 9");
+    check_string("| top leaf v a b bi go stop fires stale fresh |"
+                 " a := 0@0 extent: 640@480. b := 0@0 extent: 1024@768."
+                 " top := View new. top window: a. leaf := top."
+                 " 50 timesRepeat: [v := View new. leaf addSubView: v."
+                 " v window: (0@0 extent: 2000@2000). leaf := v]."
+                 " bi := View allInstVarNames indexOf: 'insetDisplayBox'."
+                 " go := Semaphore new. stop := false."
+                 " fires := 0. stale := 0. fresh := 0."
+                 " [[stop] whileFalse: [| kept |"
+                 " (Delay forMilliseconds: (#(1 2 3 10) at: fires \\\\ 4 + 1)) wait."
+                 " kept := leaf instVarAt: bi."
+                 " (kept notNil and: [kept class ~~ Object]) ifTrue: ["
+                 " kept = top window ifTrue: [fresh := fresh + 1]"
+                 " ifFalse: [stale := stale + 1]]."
+                 " fires := fires + 1."
+                 " top window: (fires odd ifTrue: [b] ifFalse: [a])."
+                 " go signal]] forkAt: Processor userInterruptPriority."
+                 " [fires < 200] whileTrue: [go wait. leaf insetDisplayBox]."
+                 " stop := true."
+                 " ^stale printString, ' ', (fresh >= 20) printString",
                  "0 true");
     test_dialect = saved;
 }

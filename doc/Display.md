@@ -82,6 +82,16 @@ two answered nil: at start-up, as the display was first fitted to the window,
 notifier (Bugs10 SIDE-77, SIDE-78). `lib/Graphics-Fixes` restates the three to answer the
 value they checked or computed.
 
+A slice can also end inside the computation, after it has read the old window and before it
+stores what it made of it, and 1983's stores it over the nil the VM has just put there: the
+screen view keeps the box of the old size, and with it the desktop's region for taking control
+and opening its menu, until something unlocks the view again. A start-up process asking for
+the box in a loop at the first fit kept the 640x480 box on a 1024x768 display in 10 of 20
+runs (Bugs10 SIDE-84). So a computation marks the variable before it starts, with an object
+of its own, and keeps its value only over that mark, by compare-and-swap; the VM's nil over
+the mark makes the swap fail, and the value is answered once and computed again at the next
+use. The VM's half is unchanged: it stores nil, as `View>>unlock` does.
+
 Every field is located **by name**, through the class's own `instanceVariables`. If any name
 is missing the screen is not resized at all — a letterboxed 640x480 desktop is a much
 smaller disappointment than a desktop whose mouse does nothing. `ST_DISPLAY_TRACE=1` names

@@ -539,7 +539,12 @@ the display to the window between two slices (`screen_follows_display` in
 answer, so that the desktop's own `isControlWanted` failed on nil at
 start-up, answer the value they checked; the other 1983 interface methods
 that check a variable and read it again are listed, with why none of them
-is reached, in `lib/Graphics-Fixes/View.extension.st`). `Object`'s
+is reached, in `lib/Graphics-Fixes/View.extension.st`; and the same three
+caches computed across such a reset stored what they had made of the old
+window over its nil, so the screen view kept its old size after the first
+fit in 10 of 20 start-ups, and now mark the variable with an object of
+their own before computing and keep the value only over that mark, by
+compare-and-swap, which a reset's nil makes fail, Bugs10 SIDE-84). `Object`'s
 `ErrorRecursion` was not among them, and its race was not benign: it is the flag 1983's notifier opening set and
 cleared around the building of the window, one for every process, so of five
 forked processes failing together the fifth took the first one's opening for

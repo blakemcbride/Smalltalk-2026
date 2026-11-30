@@ -1554,7 +1554,16 @@ make_point(int x, int y)
     return p;
 }
 
-/*  View>>unlock, which recurses so a composite view recomputes throughout. */
+/*
+ *  View>>unlock, which recurses so a composite view recomputes throughout.
+ *
+ *  Nil goes over whatever is there, a value or the mark a computation in
+ *  progress put there (lib/Graphics-Fixes/View.extension.st): the
+ *  computation keeps its value only over its own mark, so this nil is
+ *  what stops a box worked out from the old window being stored after
+ *  the new one is in (Bugs10 SIDE-84).  Skipping a view whose variables
+ *  are not values -- 1983's isUnlocked -- would skip exactly those.
+ */
 static void
 unlock_view(st_oop view, int depth)
 {
