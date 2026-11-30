@@ -1698,8 +1698,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *
  *  4024 -> 4025 with Bugs10 SIDE-60: FormEditor>>controlActivity restated
  *  to read each button before asking whether the press is in the view.
+ *
+ *  4025 -> 4029 with Bugs10 SIDE-61: EdgeInputState>>pendingClick,
+ *  InputState>>pendingClick and InputSensor>>pendingClick new, for a red
+ *  press that came up before any controller had taken it, and BitEditor>>
+ *  paintAt:, the body of the painting loop taken out so that the place of
+ *  a press and of a click can be painted.  EdgeInputState>>keyAt:put: and
+ *  BitEditor>>controlActivity were restated already and move nothing.
  */
-#define LIB_METHODS             4025
+#define LIB_METHODS             4029
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5331,8 +5338,13 @@ test_browsing(void)
      *  3867655 -> 3868382 with Bugs10 SIDE-60: FormEditor>>controlActivity
      *  reading each button before asking whether the press is in the
      *  view, and its comment.
+     *
+     *  3868382 -> 3871731 with Bugs10 SIDE-61: EdgeInputState keeping a
+     *  red press that came up untaken as a click, the three pendingClicks,
+     *  and BitEditor>>controlActivity painting the press's place first and
+     *  a click in its view, with paintAt:, and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3868382);
+    check_integer("(SourceFiles at: 1) contents size", 3871731);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31347,6 +31359,89 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-60 (Bugs10): a form editor should take a"
                        " press made in its view and not one made elsewhere"
                        " (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-61: a bit editor painted the cell under the pointer as it was
+     *  when the image came to a press, never the cell pressed, and nothing
+     *  for a press and release in one instant.  A desktop of one bit
+     *  editor, made by the start-up, on an 8x8 Form at 100@100 scaled by
+     *  8, so that the cursor point 104 + 8n paints cell n; and a process
+     *  beside the desktop's that writes the cells black once the pointer
+     *  is near 600@5.  A click with time between press and release at
+     *  112@112 (cell 1@1) gives the editor control, which shows the
+     *  cross-hair, offset -7@-7, so the script's places from then on are
+     *  the cursor points less 7: a press at cell 6@1 with a move to cell
+     *  1@6 in one instant, let go after a wait; then a press and release
+     *  at cell 6@6 in one instant.  Before: (1@1 1@6 ).  The editor paints
+     *  the press's place first and then follows the pointer, and paints a
+     *  click in its view that nothing saw held (InputSensor>>pendingClick).
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[8192];
+        int         failed;
+        int         i;
+        FILE       *f;
+        static const char *files[2][2] = {
+            { "w.st",
+              "| top |\n"
+              "top := BitEditor bitEdit: (Form extent: 8@8) at: 100@100 scale:"
+              " 8@8 remoteView: nil.\n"
+              "Smalltalk at: #S61V put: top subViews first.\n"
+              "ScheduledControllers schedulePassive: top controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| v cells waitAt |\n"
+              "v := Smalltalk at: #S61V.\n"
+              "cells := [| s | s := OrderedCollection new.\n"
+              " 0 to: 7 do: [:y | 0 to: 7 do: [:x | (v workingForm valueAt:"
+              " x@y) = 1 ifTrue: [s add: x@y]]].\n"
+              " s asArray printString].\n"
+              "waitAt := [:p | [(Sensor mousePoint - p) abs < (10@10)]"
+              " whileFalse: [Processor yield]].\n"
+              "waitAt value: 600@5.\n"
+              "cells value displayNl\n" } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side61")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-61\n");
+        } else {
+            for (i = 0; i < 2; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/w.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [ScheduledControllers"
+                " searchForActiveController]\" >/dev/null 2>&1 &&"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 40; m 112 112;"
+                " w 20; d 130; w 20; u 130; w 30; m 145 105; w 20; d 130;"
+                " m 105 145; w 30; u 130; w 30; m 145 145; w 20; d 130;"
+                " u 130; w 30; m 600 5; w 60' -run %s/s.im 40000000 2>&1)",
+                dir, dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                                           "(1@1 6@1 1@6 6@6 )");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-61 (Bugs10): a bit editor should paint the"
+                       " cell a press went down on and a click made in one"
+                       " instant (output in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

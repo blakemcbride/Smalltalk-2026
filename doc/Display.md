@@ -455,7 +455,13 @@ to paint such a press, made in another window, at the cell under the pointer.
 A form editor (`FormEditor>>controlActivity`, Bugs10 SIDE-60) reads each button
 before it asks whether the press is in its view, as those do; it asked first
 and read the buttons after, so a press that came between was taken wherever it
-was made.
+was made. A bit editor paints the cell where red went down first and then
+follows the pointer (Bugs10 SIDE-61); it painted only where the pointer was
+when it looked, so a press with a move after it in one instant never painted
+the cell pressed. A press of red and its release in one instant, which no
+controller sees held, is kept as a click (`InputSensor>>pendingClick`,
+`EdgeInputState`) until the next press, and a bit editor paints the cell of a
+click in its view; every other controller passes a click by, as 1983's do.
 A press in a scroll bar is read the same way (Bugs10 SIDE-56):
 `ScrollController>>scroll` reads whether a button is down and then the zone
 from `controlPoint`, and the `scrollAmount` of `ScrollController`,

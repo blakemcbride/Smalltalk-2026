@@ -111,6 +111,12 @@ image looked when the button went down are asked about the place where it
 went down.  The release that ends a press is a release wherever it was:
 whether a switch fires is still decided by the pointer as it is when the
 image comes to the release.
+
+pendingClick answers a press of the red button that came up before any
+controller had taken it, which is to say before any saw it held (Bugs10
+SIDE-61): a press and its release in one instant.  A bit editor paints
+the cell where such a click went down; EdgeInputState's class comment
+says how long one is kept.
 "
 Extension { #name : 'InputSensor' }
 
@@ -163,6 +169,17 @@ InputSensor >> pendingPress [
 	 SIDE-55; the comment above)."
 
 	^CurrentInputState pendingPress
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> pendingClick [
+	"Answer the click the red button last made that no controller has
+	 taken -- a press that came up before any controller had taken it,
+	 which no controller saw held -- or nil: an object whose key is the
+	 cursor point where the button went down, to hand back to pressTaken:
+	 once acted on (Bugs10 SIDE-61; EdgeInputState's class comment)."
+
+	^CurrentInputState pendingClick
 ]
 
 { #category : '*Graphics-Fixes' }

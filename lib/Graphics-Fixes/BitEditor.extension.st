@@ -24,33 +24,73 @@ so that a press that comes between the two is asked about by its own
 place; the next pass's isControlActive sends one made elsewhere where it
 belongs.  What a held button does once taken is 1983's: the cells painted
 follow the pointer.
+
+And the first cell a press paints is the one where it went down (Bugs10
+SIDE-61).  1983's loop paints the cell under the pointer as it is each
+time round, read live, while the button is the one the input process has
+taken from the queue, so a press with a move after it in one instant --
+a hand that clicks and moves on before the image has looked, or a script
+that posts both at once -- painted the cell the pointer had moved to and
+never the one pressed; and a press and its release in one instant, taken
+in whole before the editor looked again, painted nothing at all, the loop
+never seeing the button down.  A probe that pressed at the cell 6@1 of an
+editor in control with a move to 1@6 in one instant, and then clicked at
+6@6 in one instant, had only 1@6 painted.  The activity paints the place
+of the press first -- the press's own place while no controller has
+taken it, which the editor then marks taken, or the pointer for a press
+dragged in from elsewhere that has been taken already -- and then
+follows the pointer as 1983's does; and when no red button is held, it
+paints the cell of a click the red button made in the view that no
+controller saw held (InputSensor>>pendingClick, EdgeInputState's class
+comment) and marks that taken.
 "
 Extension { #name : 'BitEditor' }
 
 { #category : '*Graphics-Fixes' }
 BitEditor >> controlActivity [
-	"Offer the button menus as MouseMenuController does, then paint the
-	 cell under the pointer in the chosen color for as long as the red
-	 button is held.
+	"Offer the button menus as MouseMenuController does, then paint, for as
+	 long as the red button is held, the cell where it went down and then
+	 the cell under the pointer in the chosen color; or, with no red button
+	 held, the cell of a click in the view that nothing saw held.
 
 	 1983's, but the red button is taken only when the press is in the
-	 view (Bugs10 SIDE-59; the comment above)."
+	 view (Bugs10 SIDE-59), and the press's own place and a click that came
+	 and went in one instant are painted (Bugs10 SIDE-61); the comment
+	 above has both."
 
-	| absoluteScreenPoint formPoint displayPoint |
+	| press click |
 	super controlActivity.
-	(sensor redButtonPressed and: [self viewHasCursor]) ifFalse: [^self].
-	[sensor redButtonPressed]
-		whileTrue:
-			[absoluteScreenPoint := sensor cursorPoint.
-			formPoint := (view inverseDisplayTransform: absoluteScreenPoint - (scale // 2)) rounded.
-			displayPoint := view displayTransform: formPoint.
-			squareForm
-				displayOn: Display
-				at: displayPoint
-				clippingBox: view insetDisplayBox
-				rule: Form over
-				mask: (Form perform: color).
-			view changeValueAt: formPoint put: (#(white black gray) indexOf: color) - 1]
+	(sensor redButtonPressed and: [self viewHasCursor]) ifTrue: [
+		press := sensor pendingPress.
+		self paintAt: (press isNil ifTrue: [sensor cursorPoint] ifFalse: [press key]).
+		sensor pressTaken: press.
+		[sensor redButtonPressed] whileTrue: [self paintAt: sensor cursorPoint].
+		^self].
+	click := sensor pendingClick.
+	(click notNil and: [view containsPoint: click key]) ifTrue: [
+		sensor pressTaken: click.
+		self paintAt: click key]
+]
+
+{ #category : '*Graphics-Fixes' }
+BitEditor >> paintAt: aPoint [
+	"Paint the cell of the magnified view under the cursor point aPoint in
+	 the chosen color, on the screen and in the Form being edited.
+
+	 The body of 1983's painting loop in controlActivity, taken out so that
+	 the place of a press and of a click can be painted as well as the
+	 pointer's (Bugs10 SIDE-61; the comment above)."
+
+	| formPoint displayPoint |
+	formPoint := (view inverseDisplayTransform: aPoint - (scale // 2)) rounded.
+	displayPoint := view displayTransform: formPoint.
+	squareForm
+		displayOn: Display
+		at: displayPoint
+		clippingBox: view insetDisplayBox
+		rule: Form over
+		mask: (Form perform: color).
+	view changeValueAt: formPoint put: (#(white black gray) indexOf: color) - 1
 ]
 
 { #category : '*Graphics-Fixes' }

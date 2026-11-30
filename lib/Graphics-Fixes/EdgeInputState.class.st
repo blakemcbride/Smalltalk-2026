@@ -101,15 +101,30 @@ the offset of the cursor shown as I take the edge, which is the cursor
 that was shown when the button went down -- my process outranks every
 process that could change the cursor, so none has run between the press
 and my taking it -- rather than of the cursor shown when somebody asks.
-A scroll bar changes
-the cursor's shape as it decides what a press in it means, and the
-change moves the pointer so that the cursor point stays where it was;
-the press's place, taken with the later cursor's offset, moved by the
-difference.  Only my process makes a press or puts nil here, and only a
-controller marks one taken, each writing a whole object or a single
-slot, so neither undoes the other: a controller that marks a press
-taken after my process has made a newer one marks the old one, which is
-no longer pending anyway.
+A scroll bar changes the cursor's shape as it decides what a press in it
+means, and the change moves the pointer so that the cursor point stays
+where it was; the press's place, taken with the later cursor's offset,
+moved by the difference.  Only my process makes a press or puts nil
+here, and only a controller marks one taken, each writing a whole object
+or a single slot, so neither undoes the other: a controller that marks a
+press taken after my process has made a newer one marks the old one,
+which is no longer pending anyway.
+
+And I keep a click: a press of the red button that comes up before any
+controller has taken it, with no other button held (Bugs10 SIDE-61).  A
+controller learns of a press by seeing its button held, and a press and
+its release that come in one instant -- a quick click the image is slow
+to look at, or a script that posts both at once -- are taken in whole by
+my process before any controller looks again, so nothing saw the button
+down: a bit editor painted no cell for such a click in its view.  The
+release leaves the press, as it was, in click, and the next press of any
+button puts nil there, so a click is never older than the last press.
+InputSensor>>pendingClick answers it while no controller has taken it,
+and a controller that acts on it marks it taken with pressTaken:, as it
+would a press.  Only BitEditor>>controlActivity asks, so a click goes on
+meaning nothing everywhere else, as in 1983; and a press a controller has
+taken before it comes up -- the bit editor marks its own as it paints the
+first cell -- leaves no click.
 
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
@@ -117,7 +132,7 @@ InputState, and it is what the bootstrap and every image after it run.
 Class {
 	#name : 'EdgeInputState',
 	#superclass : 'InputState',
-	#instVars : [ 'edgePoint', 'press' ],
+	#instVars : [ 'edgePoint', 'press', 'click' ],
 	#category : 'System-Support'
 }
 
@@ -147,10 +162,33 @@ EdgeInputState >> keyAt: index put: value [
 		 goes down and ends the one pending as it comes up (Bugs10
 		 SIDE-55; see the class comment)."
 		index <= (BitMin + 2) ifTrue: [
-			press := value = 1
-				ifTrue: [edgePoint -> false]
-				ifFalse: [nil]]].
+			value = 1
+				ifTrue: [
+					click := nil.
+					press := edgePoint -> false]
+				ifFalse: [
+					"The red button -- the third code, bit 4 -- coming up
+					 on a press no controller has taken, with neither of
+					 the others held, leaves that press as a click (Bugs10
+					 SIDE-61; see the class comment)."
+					(index = (BitMin + 2) and: [press notNil
+						and: [press value not and: [(bitState bitAnd: 3) = 0]]])
+							ifTrue: [click := press].
+					press := nil]]].
 	^super keyAt: index put: value
+]
+
+{ #category : 'mouse' }
+EdgeInputState >> pendingClick [
+	"Answer the click the red button last made that no controller has
+	 taken, or nil (Bugs10 SIDE-61; see the class comment).  It is the
+	 press that came up untaken, an Association as pendingPress answers:
+	 its key is the cursor point where the button went down, its value
+	 whether it has been taken."
+
+	| current |
+	current := click.
+	^(current notNil and: [current value not]) ifTrue: [current] ifFalse: [nil]
 ]
 
 { #category : 'private' }

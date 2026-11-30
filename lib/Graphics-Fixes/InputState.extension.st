@@ -1,6 +1,6 @@
 "
 What a plain InputState knows of where a button changed, or of a press
-not yet taken: nothing.
+or a click not yet taken: nothing.
 
 The one the system installs is an EdgeInputState, which notes the place
 of every mouse button's edge as it takes it in (Bugs10 SIDE-42; its class
@@ -23,6 +23,16 @@ InputState >> pendingPress [
 	 yet, or nil if none is known, which for a plain InputState none ever
 	 is, so that the controllers ask where the pointer is, as in 1983
 	 (Bugs10 SIDE-55; EdgeInputState's class comment)."
+
+	^nil
+]
+
+{ #category : '*Graphics-Fixes' }
+InputState >> pendingClick [
+	"Answer the click the red button made that no controller has taken,
+	 or nil if none is known, which for a plain InputState none ever is,
+	 so that a click means nothing, as in 1983 (Bugs10 SIDE-61;
+	 EdgeInputState's class comment)."
 
 	^nil
 ]
