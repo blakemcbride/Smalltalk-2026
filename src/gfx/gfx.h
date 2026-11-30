@@ -156,6 +156,17 @@ void    GFX_warp_pointer(int x, int y);
 void    GFX_move_pointer_by(int dx, int dy);
 
 /*
+ *  Put the pointer on its grid from wherever it is, the read and the warp
+ *  in one step -- primitive 217, InputSensor>>primCursorLocGrid:offset:,
+ *  which Cursor>>showGridded: sends.  The cursor point, the pointer less
+ *  ox,oy, goes to the multiple of gx,gy nearest it, halves away from zero
+ *  as Point>>grid: rounds, and a component of 0 puts that coordinate at 0
+ *  as grid: does; the pointer is warped only if that moves it (Bugs10
+ *  SIDE-72; the note in display.c).
+ */
+void    GFX_grid_pointer(int gx, int gy, int ox, int oy);
+
+/*
  *  The system's clipboard, for the text editor's copy, cut and paste.
  *  GFX_clipboard_text answers a malloc'd copy of what is on it, NULL when
  *  there is no window or nothing on it -- the caller frees it.

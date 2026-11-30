@@ -152,7 +152,9 @@ every one queued before it, so a script that moves, waits and then presses
 presses where it moved, even while a loop in the image warps the pointer on
 every pass. A move made while the image changes its cursor stands too: a
 cursor of another offset is shown by moving the pointer by the difference of
-the two offsets from wherever it is, in one step.
+the two offsets from wherever it is, in one step, and a gesture on a coarse
+grid snaps the pointer to the grid point nearest wherever it is, in one step
+too.
 
 \section{\texttt{-eval}, \texttt{-tests}, \texttt{-doctests}}
 

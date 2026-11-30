@@ -1454,6 +1454,61 @@ test_a_scripted_move_outlasts_a_warp(void)
     CHECK_EQ_INT(x, 0);
     CHECK_EQ_INT(y, 0);
 
+    /*
+     *  Bugs10 SIDE-72: primitive 217's snap to a grid, which
+     *  Cursor>>showGridded: makes, grids the cursor point -- the pointer
+     *  less the offset -- from where the pointer is when it is made, with
+     *  Point>>grid:'s arithmetic: the nearest multiple, a half going away
+     *  from zero, and 0 for a component of 0.  It warps through primitive
+     *  91's warp, so the place is queued; it does not warp a pointer on its
+     *  grid point already, nor one at the display's edge whose grid point
+     *  is past it, so nothing is queued for either.  test_image's SIDE-72
+     *  check has the race it closes.
+     */
+    GFX_inject_mouse(113, 111);
+    GFX_grid_pointer(40, 40, 0, 0);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 120);
+    CHECK_EQ_INT(y, 120);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 120);
+    CHECK_EQ_INT(y, 120);
+    GFX_inject_mouse(113, 111);
+    GFX_grid_pointer(40, 40, -7, -7);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 113);
+    CHECK_EQ_INT(y, 113);
+    GFX_inject_mouse(100, 60);
+    GFX_grid_pointer(40, 0, 0, 0);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 120);
+    CHECK_EQ_INT(y, 0);
+    GFX_inject_mouse(160, 200);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    GFX_grid_pointer(40, 40, 0, 0);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 160);
+    CHECK_EQ_INT(y, 200);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, -1);
+    CHECK_EQ_INT(y, -1);
+    GFX_inject_mouse(form.width - 1, 100);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    GFX_grid_pointer(form.width, 1, 0, 0);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, form.width - 1);
+    CHECK_EQ_INT(y, 100);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, -1);
+    CHECK_EQ_INT(y, -1);
+
     GFX_close();
     SCHED_set_input_semaphore(semaphore);
     OM_decrease_ref(semaphore);

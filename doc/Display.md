@@ -431,7 +431,19 @@ primitive 91 some twenty bytecodes later, and a slice that ended between the
 two put the pointer back over a move made meanwhile, a hand's or a script's,
 on every `show` and `showWhile:` of a cursor whose offset differs: a process
 that showed the cross-hair and then the arrow in a loop while a script moved
-the pointer 300 times, two slices apart, had 87 of the moves undone. A menu
+the pointer 300 times, two slices apart, had 87 of the moves undone. And
+`showGridded:` puts the pointer on its grid in one step too (Bugs10 SIDE-72):
+primitive 217, `InputSensor>>primCursorLocGrid:offset:`, reads the pointer,
+works out the grid point nearest the cursor point as `Point>>grid:` does, and
+warps it there inside one bytecode, only if that moves it. For a grid coarser
+than 1@1 -- `Rectangle fromUser: 40@40`, `Form fromUser: 8@8` -- the pointer
+is off its grid point after every move, and the read through primitive 90 and
+the warp through primitive 91 hundreds of bytecodes later had the same race: a
+loop that read the pointer late in a slice put it on the grid point of the
+place it had been read at, over a move made between the slices. A process that
+ran `showGridded:` with a grid of 16@16 after twenty thousand bytecodes of other
+work, while a script moved the pointer off the grid and a slice later to
+another place, three hundred times, had 21 of the second moves undone. A menu
 chooses the item under the place where its button was let go, wherever the pointer has gone since: it tracks the pointer
 live and the buttons as the input process has drained them, and a release with
 a move after it and no `w` between used to be taken where the pointer went

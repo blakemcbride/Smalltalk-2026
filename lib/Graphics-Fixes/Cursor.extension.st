@@ -51,9 +51,28 @@ currentCursor: was kept as it was: every other cursor change goes through
 it alone, and moves the pointer once.  It has since been restated so that
 it makes that move in one step, from wherever the pointer is as it moves,
 since its read and its warp had the race this method had (Bugs10 SIDE-71;
-InputSensor.extension.st).  The warp here is still made from its own read,
-and so still has that race where it warps at all: for a grid coarser than
-1@1, with the pointer off its grid point.
+InputSensor.extension.st).
+
+And the read and the warp here are made in one step too (Bugs10 SIDE-72).
+The warp was still worked out from a read through primitive 90 and made
+through primitive 91 hundreds of bytecodes later, after Point>>grid:'s
+fractions, so the race stayed wherever this warps at all: for a grid
+coarser than 1@1 -- `Rectangle fromUser: 40@40', `Form fromUser: 8@8' --
+with the pointer off its grid point, which it is after every move.  A
+slice that ended between the two put the pointer on the grid point of the
+place it had been read at and undid the move made between the slices.  It
+takes the read to come late in a slice, after other work, as it does in a
+process that shares the processor with a busy one: a probe that sent this
+with a grid of 16@16 in a loop after twenty thousand bytecodes of other
+work, while a script moved the pointer off the grid and a slice later to
+another place, three hundred times, had 21 of the second moves undone.
+Moving by the difference through primCursorLocMoveBy: would not have
+closed it, since the difference is worked out from the place read before
+it: a move made between would be carried along by a snap meant for
+another place, and the pointer left as much as a whole step of the grid
+from the point nearest the move.  primCursorLocGrid:offset:, primitive
+217, reads the pointer, grids it as Point>>grid: does and warps it there
+inside one bytecode, warping only if that moves it.
 "
 Extension { #name : 'Cursor' }
 
@@ -62,15 +81,13 @@ Cursor >> showGridded: gridPoint [
 	"Make the current cursor shape be the receiver, forcing the location of
 	 cursor to the point nearest gridPoint.
 
-	 1983's, with the pointer read once and left alone when it is already
-	 where the warp would put it (Bugs10 SIDE-68), and with the receiver's
-	 offset left to currentCursor:, which 1983's applied as well, so that
-	 the hot spot moved by it twice (Bugs10 SIDE-70; the comment above)."
+	 1983's, with the pointer left alone when it is already where the warp
+	 would put it (Bugs10 SIDE-68), with the receiver's offset left to
+	 currentCursor:, which 1983's applied as well, so that the hot spot
+	 moved by it twice (Bugs10 SIDE-70), and with the read and the warp
+	 made in one step by primCursorLocGrid:offset:, so that a move made
+	 between them is not undone (Bugs10 SIDE-72; the comment above)."
 
-	| here there shown |
-	here := Sensor mousePoint.
-	shown := Sensor currentCursor offset.
-	there := (here - shown grid: gridPoint) + shown.
-	there = here ifFalse: [Sensor primCursorLocPut: there].
+	Sensor primCursorLocGrid: gridPoint offset: Sensor currentCursor offset.
 	Sensor currentCursor: self
 ]

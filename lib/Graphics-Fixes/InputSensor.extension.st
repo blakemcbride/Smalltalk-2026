@@ -283,6 +283,24 @@ InputSensor >> primCursorLocMoveBy: delta [
 ]
 
 { #category : '*Graphics-Fixes' }
+InputSensor >> primCursorLocGrid: gridPoint offset: offsetPoint [
+	"Put the cursor point -- the pointer less offsetPoint, the offset of
+	 the cursor shown -- on the point of the grid gridPoint nearest it,
+	 from wherever the pointer is: the VM reads the pointer, grids it as
+	 Point>>grid: does and warps it there in one step, warping only if
+	 that moves it (Bugs10 SIDE-72; Cursor>>showGridded:, which sends
+	 this).  Where the primitive fails -- a grid or an offset that is not
+	 two SmallIntegers, a VM without it -- the read and the warp are two
+	 steps, as 1983's were, and a move made between them is undone."
+
+	<primitive: 217>
+	| here there |
+	here := self primMousePt.
+	there := (here - offsetPoint grid: gridPoint) + offsetPoint.
+	there = here ifFalse: [self primCursorLocPut: there]
+]
+
+{ #category : '*Graphics-Fixes' }
 InputSensor >> buttonEdgePoint [
 	"Answer where the cursor was when a mouse button last went down or came
 	 up -- what cursorPoint would have answered at that instant, wherever

@@ -5235,6 +5235,54 @@ primitive_cursor_loc_move_by(void)
 }
 
 /*
+ *  A Point whose x and y are SmallIntegers that fit in a C int, or 0.
+ */
+static int
+int_point_ok(st_oop point, int *x, int *y)
+{
+    if (!OM_is_object(point) || !OM_pointer_bit(point)
+     || OM_fetch_word_length(point) < 2)
+        return 0;
+    return int_value_ok(OM_fetch_pointer(ST_POINT_X, point), x)
+        && int_value_ok(OM_fetch_pointer(ST_POINT_Y, point), y);
+}
+
+/*
+ *  primitive 217 -- InputSensor>>primCursorLocGrid:offset:, this system's
+ *  own
+ *
+ *  Put the cursor point, the pointer less the offset, on the grid point
+ *  nearest it, from wherever the pointer is: the read and the warp in one
+ *  step (Bugs10 SIDE-72).  Cursor>>showGridded: read the pointer in one
+ *  bytecode and warped it from that reading hundreds later, after
+ *  Point>>grid:'s fractions, so a slice that ended between them put the
+ *  pointer on the grid point of the place it had been read at and undid a
+ *  move made meanwhile, for any grid coarser than 1@1; GFX_grid_pointer has
+ *  the fault and the probe.  The number beside 216, the move by a
+ *  difference that does the same for InputSensor>>currentCursor:.  A grid
+ *  or an offset that is not two SmallIntegers that fit in an int fails --
+ *  a Float grid, a Fraction -- and the method's body grids the pointer in
+ *  two steps with Point>>grid:, as 1983's did; nothing a cursor or a
+ *  display has comes near the bound, and refusing past it keeps the
+ *  primitive's answer the body's.  The receiver is the answer, as for 91.
+ */
+static int
+primitive_cursor_loc_grid(void)
+{
+    int     gx;
+    int     gy;
+    int     ox;
+    int     oy;
+
+    if (!int_point_ok(ST_stack_value(1), &gx, &gy)
+     || !int_point_ok(ST_stack_value(0), &ox, &oy))
+        return 0;
+    GFX_grid_pointer(gx, gy, ox, oy);
+    ST_pop_n(2);
+    return 1;                   /*  receiver remains as the result  */
+}
+
+/*
  *  93, 100 and 136 hand the VM a semaphore to signal later, from the event
  *  queue or the timer thread, and the 1983 comments on all three say to fail
  *  if the argument is neither a Semaphore nor nil.  Nothing checked, so
@@ -10178,6 +10226,7 @@ ST_primitive_dispatch(unsigned index)
     case 242: return primitive_wheel_delta();
     case 215: return primitive_location_taken();
     case 216: return primitive_cursor_loc_move_by();
+    case 217: return primitive_cursor_loc_grid();
     case 210: return primitive_clipboard();
     case 219: return primitive_local_utc_offset();
     case 240: return primitive_utc_microsecond_clock();
@@ -10279,7 +10328,7 @@ static const unsigned char primitive_takes[256] = {
     [ 61] = TAKES(2), [ 64] = TAKES(2), [ 69] = TAKES(2), [ 74] = TAKES(2),
     [ 79] = TAKES(2), [ 84] = TAKES(2), [100] = TAKES(2), [136] = TAKES(2),
     [174] = TAKES(2), [188] = TAKES(2), [203] = TAKES(2), [210] = TAKES(2),
-    [220] = TAKES(2),
+    [217] = TAKES(2), [220] = TAKES(2),
 
     /*  Three, four and five.  */
     [116] = TAKES(3), [130] = TAKES(3), [131] = TAKES(3), [204] = TAKES(3),
@@ -10486,6 +10535,7 @@ static const primitive_entry primitive_table[] = {
     { 242, ST_PRIM_PRESENT,  "InputSensor wheelDelta -- this system's own" },
     { 215, ST_PRIM_PRESENT,  "InputState primLocationTaken -- ours" },
     { 216, ST_PRIM_PRESENT,  "InputSensor primCursorLocMoveBy: -- ours" },
+    { 217, ST_PRIM_PRESENT,  "InputSensor primCursorLocGrid:offset: -- ours" },
     { 210, ST_PRIM_PRESENT,  "Clipboard -- the system's, this system's own" },
     { 243, ST_PRIM_PRESENT,  "Processor activeWorkerIndex -- our own"    },
     { 244, ST_PRIM_PRESENT,  "Processor workerCount -- our own"          },

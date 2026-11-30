@@ -1755,8 +1755,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  4065 -> 4067 with Bugs10 SIDE-71: InputSensor>>currentCursor:
  *  restated, to move the pointer by the change of offset in one step,
  *  and InputSensor>>primCursorLocMoveBy:, primitive 216, new.
+ *
+ *  4067 -> 4068 with Bugs10 SIDE-72: InputSensor>>primCursorLocGrid:
+ *  offset:, primitive 217, new, which Cursor>>showGridded: (restated
+ *  already) grids the pointer through in one step.
  */
-#define LIB_METHODS             4067
+#define LIB_METHODS             4068
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5444,8 +5448,12 @@ test_browsing(void)
      *  3904234 -> 3905318 with Bugs10 SIDE-71: InputSensor>>currentCursor:
      *  restated and primCursorLocMoveBy: new, moving the pointer by the
      *  change of offset in one step, and the comments that tell of it.
+     *
+     *  3905318 -> 3906105 with Bugs10 SIDE-72: Cursor>>showGridded:
+     *  gridding the pointer through primCursorLocGrid:offset:, which is
+     *  new, in one step, and the comments that tell of it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3905318);
+    check_integer("(SourceFiles at: 1) contents size", 3906105);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32456,6 +32464,106 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-71 (Bugs10): a move made while a cursor"
                        " of another offset is shown should stand (output in"
                        " %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-72: Cursor>>showGridded: with a grid coarser than 1@1 undid a
+     *  move made while it ran.  It read the pointer through primitive 90
+     *  and, with the pointer off its grid point, warped it to the grid
+     *  point through primitive 91 hundreds of bytecodes later, after
+     *  Point>>grid:'s fractions, so a slice that ended between them put
+     *  the pointer on the grid point of the place it had been read at,
+     *  over a move made between the slices -- the race SIDE-71 took out of
+     *  InputSensor>>currentCursor:.  The pointer is off its grid point
+     *  only until the first pass after a move, so the read has to come
+     *  late in a slice: a process forked above the desktop's priority runs
+     *  showGridded: with a grid of 16@16 in a loop after some twenty
+     *  thousand bytecodes of other work, and notes where the pointer is
+     *  after each pass, while the script moves the pointer three hundred
+     *  times off the grid in one column and, a slice later, off the grid in
+     *  the next, a place of its own each time, and waits two slices.  A
+     *  second move seen nowhere on its grid point was undone.  The Set is
+     *  made large enough at the start, since one that grows rehashes in a
+     *  pass long enough to miss a place.  Before: `true 21 of 300 moves
+     *  undone (10 26 34 50 58 74 82 115 123 131 147 155 171 179 195 203
+     *  236 244 252 268 276 )' in two runs, 21 with the new VM and the old
+     *  library, and 25 with the old VM and the new library, whose
+     *  fallback is the two steps.  showGridded: grids the
+     *  pointer through primitive 217, which reads it, grids it and warps it
+     *  inside one bytecode (lib/Graphics-Fixes, Cursor.extension.st and
+     *  InputSensor.extension.st; src/gfx/display.c, GFX_grid_pointer).
+     *  The `true' says the loop ran more than three hundred passes.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[24576];
+        static char inject[16384];
+        size_t      n;
+        int         failed;
+        int         i;
+        FILE       *f;
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side72")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-72\n");
+        } else {
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("| seen n missing t g done |\n"
+                      "[(Sensor mousePoint - (50@50)) abs < (1@1)]"
+                      " whileFalse: [Processor yield].\n"
+                      "Cursor normal show. g := 16@16. done := Semaphore"
+                      " new.\n"
+                      "seen := Set new: 4096. n := 0.\n"
+                      "[[Sensor cursorPoint y < 600] whileTrue: [1 to: 1900"
+                      " do: [:j | ]. Cursor normal showGridded: g. n := n +"
+                      " 1. seen add: Sensor mousePoint]. done signal] forkAt:"
+                      " Processor userInterruptPriority.\n"
+                      "done wait.\n"
+                      "missing := (1 to: 300) reject: [:i | t := (16 * (2 *"
+                      " (i \\\\ 30) + 3)) @ (16 * (2 * (i // 30) + 3)). seen"
+                      " includes: t].\n"
+                      "((n > 300) printString, ' ', missing size printString,"
+                      " ' of 300 moves undone ', missing printString)"
+                      " displayNl.\n"
+                      "Smalltalk quitPrimitive\n", f);
+                fclose(f);
+            }
+            n = (size_t) snprintf(inject, sizeof inject,
+                                  "w 100; m 50 50; w 20;");
+            for (i = 1; i <= 300; ++i)
+                n += (size_t) snprintf(inject + n, sizeof inject - n,
+                    " m %d %d; w 0; m %d %d; w 1;",
+                    16 * (2 * (i % 30) + 4) + 5 + i % 3,
+                    16 * (2 * (i / 30) + 4) + 4 + i % 4,
+                    16 * (2 * (i % 30) + 3) + 5 + i % 3,
+                    16 * (2 * (i / 30) + 3) + 4 + i % 4);
+            snprintf(inject + n, sizeof inject - n,
+                " w 5; m 500 700; w 10; m 500 700; w 10; m 500 700; w 60");
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. ScheduledControllers restore."
+                " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+                " contentsOfEntireFile] fork. [true] whileTrue:"
+                " [ScheduledControllers searchForActiveController]\""
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject '%s' -run %s/s.im 300000000 2>&1)",
+                dir, dir, inject, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "true 0 of 300 moves undone ()");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-72 (Bugs10): a move made while"
+                       " showGridded: grids the pointer should stand (output"
+                       " in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

@@ -148,6 +148,18 @@ test_the_four_answers(void)
     CHECK_EQ_INT(ST_primitive_arity(216), 1);
 
     /*
+     *  217 puts the pointer on its grid from where it is, the read and the
+     *  warp in one step, which Cursor>>showGridded: sends (Bugs10
+     *  SIDE-72).  Its fallback is the read and the warp in two steps, and
+     *  so, as with 216, a silent absence would pass everything but
+     *  test_image's SIDE-72 check.
+     */
+    name = NULL;
+    CHECK_EQ_INT(ST_primitive_status_of(217, &name), ST_PRIM_PRESENT);
+    CHECK(name != NULL && strstr(name, "primCursorLocGrid:offset:") != NULL);
+    CHECK_EQ_INT(ST_primitive_arity(217), 2);
+
+    /*
      *  Every number the table claims is one the compiler will accept, so a
      *  typo'd entry cannot sit there describing a primitive no source could
      *  ever ask for.

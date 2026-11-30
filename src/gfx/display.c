@@ -714,6 +714,83 @@ GFX_move_pointer_by(int dx, int dy)
 }
 
 /*
+ *  Put the pointer on its grid from where it is -- primitive 217,
+ *  InputSensor>>primCursorLocGrid:offset:, which Cursor>>showGridded:
+ *  sends (Bugs10 SIDE-72).
+ *
+ *  showGridded: puts the cursor point on the grid point nearest it, and
+ *  Rectangle class>>fromUser: sends it on every pass of both its loops.
+ *  SIDE-68 left it reading the pointer once and warping only when the
+ *  pointer was off its grid point, which for the grid of 1@1 that
+ *  `Rectangle fromUser' uses is never; but `Rectangle fromUser: 40@40', or
+ *  `Form fromUser: 8@8', pulls the pointer onto a coarser grid, and there
+ *  the read and the warp were still two primitives -- 90, and 91 some
+ *  hundreds of bytecodes later, after Point>>grid:'s fractions -- with the
+ *  race SIDE-71 took out of InputSensor>>currentCursor:.  A slice that
+ *  ended between them, after a move had taken the pointer off its grid
+ *  point and before the warp that snaps it, put the pointer on the grid
+ *  point of the place it had been read at, and the move made between the
+ *  slices -- the pump's for a hand, -inject's for a script -- was undone.
+ *  The pointer is off its grid point only until the first pass after a
+ *  move, so it takes a loop that reads the pointer late in a slice, which
+ *  a process sharing the processor with a busy one does: a probe that ran
+ *  showGridded: with a grid of 16@16 in a loop after twenty thousand
+ *  bytecodes of other work, while a script moved the pointer off the
+ *  grid and, a slice later, to another place, three hundred times, had
+ *  21 of the second moves undone (test_image's SIDE-72 check).
+ *  Moving by `there - here' through primitive 216 would carry such a move
+ *  along instead of undoing it, but the difference was worked out from
+ *  the place read before it, so the pointer would land off its grid by up
+ *  to half a step and the next pass snap it to a point as much as a whole
+ *  step from the one nearest the move.  So the grid point is worked out
+ *  here, from the place read here, and the pointer warped to it in the
+ *  same bytecode; nothing comes between, as for 216.
+ *
+ *  The arithmetic is Point>>grid:'s, exactly: `x roundTo: gx', which is
+ *  `(x / gx) rounded * gx', halves going away from zero, and 0 where the
+ *  grid's component is 0; the offset is taken off before and put back
+ *  after, the grid being the cursor point's.  The point is brought onto
+ *  the display before it is compared with the pointer, as the warp would
+ *  bring it, so that a grid point past the display's edge is not warped
+ *  to on every pass, each warp echoed by SDL as a motion event (the note
+ *  above GFX_inject_mouse), only to be brought back to the edge again.
+ */
+static int64_t
+round_to(int64_t v, int64_t g)
+{
+    int64_t a = v < 0 ? -v : v;
+    int64_t b = g < 0 ? -g : g;
+    int64_t q;
+
+    if (g == 0)
+        return 0;
+    q = (2 * a + b) / (2 * b);          /*  |v / g|, halves up  */
+    return ((v < 0) != (g < 0) ? -q : q) * g;
+}
+
+void
+GFX_grid_pointer(int gx, int gy, int ox, int oy)
+{
+    int     x;
+    int     y;
+    int     tx;
+    int     ty;
+    gfx_form form;
+
+    GFX_mouse_point(&x, &y);
+    tx = int_from_wide(round_to((int64_t) x - ox, gx) + ox);
+    ty = int_from_wide(round_to((int64_t) y - oy, gy) + oy);
+    if (GFX_form_from_oop(display_form, &form)) {
+        if (tx < 0)             tx = 0;
+        if (ty < 0)             ty = 0;
+        if (tx >= form.width)   tx = form.width - 1;
+        if (ty >= form.height)  ty = form.height - 1;
+    }
+    if (tx != x || ty != y)
+        GFX_warp_pointer(tx, ty);
+}
+
+/*
  *  What the image is able to decode, and why a code outside it must never
  *  reach the ring.
  *
