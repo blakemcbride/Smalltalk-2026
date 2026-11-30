@@ -1730,8 +1730,18 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  4043 -> 4045 with Bugs10 SIDE-65: LockedListController>>
  *  controlActivity and feedbackResponseTest restated, so that a locked
  *  list flashes for a click and takes it.
+ *
+ *  4045 -> 4060 with Bugs10 SIDE-67: the clicks of yellow and blue kept
+ *  and acted on -- EdgeInputState>>pendingClick:, acting and acting:,
+ *  the same three answering nothing on a plain InputState, InputSensor>>
+ *  blueButtonPressedOrClicked, clickToActOn:by:, actOnClick:by:during:
+ *  and clickActedOn: new; isControlActive restated in ListController,
+ *  ParagraphEditor and BitEditor, giving control up for a blue click,
+ *  and isControlActive and isControlWanted in ScreenController, wanting
+ *  it for a yellow one.  The methods it changes that were restated
+ *  already move nothing.
  */
-#define LIB_METHODS             4045
+#define LIB_METHODS             4060
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5395,8 +5405,15 @@ test_browsing(void)
      *  mouseButtons reading the press and the buttons as one and taking
      *  back a press it answers held that a release has made a click, and
      *  the comments that tell of it.
+     *
+     *  3892818 -> 3901164 with Bugs10 SIDE-67: the clicks of yellow and
+     *  blue kept and acted on as presses of their buttons -- EdgeInputState
+     *  keeping the button, InputSensor's new protocol for acting on a
+     *  click, the menus taking the click they were opened for, the panes
+     *  giving control up for a blue one and the desktop wanting a yellow
+     *  one -- and their comments.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3892818);
+    check_integer("(SourceFiles at: 1) contents size", 3901164);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31997,6 +32014,139 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-65 (Bugs10): a locked list should flash for"
                        " a click made in one instant as for a slow one (output"
                        " in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-67: only the red button's clicks were kept (SIDE-62), so a click
+     *  of yellow or blue -- a press and its release in one instant, which
+     *  nothing sees held -- opened no menu and did nothing.  A desktop made
+     *  by the start-up of two windows on one model, one holding a list and
+     *  one a text, each with the model's yellow menu of two items that log
+     *  their names and a window controller whose blue menu of two items
+     *  logs its own; and a process beside the desktop's that empties the
+     *  log when the pointer is at 100@5 and writes it at each of 200@5 to
+     *  900@5.  Yellow on the item `beta', quickly, and on `gamma' with ten
+     *  slices between the edges; blue the same way on the list's window
+     *  while the list holds control; then the same four on the text and
+     *  its window.  A slow click opens the menu where it went down with
+     *  the first item under the pointer, and is let go there, so it
+     *  chooses that item.  Before: `F () S (one ) FB () SB (b1 ) FT ()
+     *  ST (one ) FBT () SBT (b1 )' -- the quick clicks did nothing.  The
+     *  click of every button is kept now, MouseMenuController>>
+     *  controlActivity and ParagraphEditor>>processMouseButtons act on a
+     *  yellow or a blue one inside InputSensor>>actOnClick:by:during:, the
+     *  menu takes it with clickActedOn:, and a pane gives up control for a
+     *  blue one, so each chooses as the slow click does.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed;
+        int         i;
+        FILE       *f;
+        static const char *files[2][2] = {
+            { "w.st",
+              "| cls ccls m t lv u tv |\n"
+              "cls := Object subclass: #S67Model instanceVariableNames: 'log'"
+              " classVariableNames: '' poolDictionaries: '' category: 'S67'.\n"
+              "cls compile: 'log ^log isNil ifTrue: [log := OrderedCollection"
+              " new] ifFalse: [log]' classified: 'x'.\n"
+              "cls compile: 'items ^#(''alpha'' ''beta'' ''gamma'' ''delta'')'"
+              " classified: 'x'.\n"
+              "cls compile: 'item ^nil' classified: 'x'.\n"
+              "cls compile: 'item: x self log add: x' classified: 'x'.\n"
+              "cls compile: 'text ^''some text here'' asText' classified: 'x'.\n"
+              "cls compile: 'menu ^ActionMenu labels: ''one\\two'' withCRs"
+              " selectors: #(one two)' classified: 'x'.\n"
+              "cls compile: 'one self log add: #one' classified: 'x'.\n"
+              "cls compile: 'two self log add: #two' classified: 'x'.\n"
+              "ccls := StandardSystemController subclass: #S67Controller"
+              " instanceVariableNames: '' classVariableNames: ''"
+              " poolDictionaries: '' category: 'S67'.\n"
+              "ccls compile: 'initializeBlueButtonMenu self blueButtonMenu:"
+              " (PopUpMenu labels: ''b1\\b2'' withCRs) blueButtonMessages:"
+              " #(b1 b2)' classified: 'x'.\n"
+              "ccls compile: 'b1 view model log add: #b1' classified: 'x'.\n"
+              "ccls compile: 'b2 view model log add: #b2' classified: 'x'.\n"
+              "m := cls new.\n"
+              "t := StandardSystemView new. t label: 'L'. t borderWidth: 1."
+              " t model: m. t controller: ccls new.\n"
+              "lv := SelectionInListView on: m printItems: false oneItem: false"
+              " aspect: #item change: #item: list: #items menu: #menu"
+              " initialSelection: #item.\n"
+              "t addSubView: lv.\n"
+              "t window: (0@0 extent: 300@180) viewport: (40@230 extent:"
+              " 300@180).\n"
+              "u := StandardSystemView new. u label: 'T'. u borderWidth: 1."
+              " u model: m. u controller: ccls new.\n"
+              "tv := TextView on: m aspect: #text change: #text: menu: #menu.\n"
+              "u addSubView: tv.\n"
+              "u window: (0@0 extent: 300@180) viewport: (400@230 extent:"
+              " 300@180).\n"
+              "Smalltalk at: #S67M put: m.\n"
+              "ScheduledControllers schedulePassive: t controller.\n"
+              "ScheduledControllers schedulePassive: u controller.\n"
+              "^nil\n" },
+            { "o.st",
+              "| m r at |\n"
+              "m := Smalltalk at: #S67M.\n"
+              "r := WriteStream on: String new.\n"
+              "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs <"
+              " (10@10)] whileFalse: [Processor yield]].\n"
+              "at value: 1. m log removeAll: m log copy.\n"
+              "#('F' 'S' 'FB' 'SB' 'FT' 'ST' 'FBT' 'SBT') doWithIndex:"
+              " [:name :i | at value: i + 1. r nextPutAll: name; space;"
+              " print: m log asArray; space. m log removeAll: m log copy].\n"
+              "r contents displayNl\n" } };
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side67")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-67\n");
+        } else {
+            for (i = 0; i < 2; ++i) {
+                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fputs(files[i][1], f);
+                    fclose(f);
+                }
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/w.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [ScheduledControllers"
+                " searchForActiveController]\" >/dev/null 2>&1 &&"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject '"
+                "w 40; m 900 600; w 20; m 100 5; w 30; m 100 296; w 30; d 129;"
+                " u 129; w 40; m 200 5; w 30; m 100 322; w 30; d 129; w 10;"
+                " u 129; w 40; m 300 5; w 30; m 200 300; w 30; d 128; u 128;"
+                " w 40; m 400 5; w 30; m 200 330; w 30; d 128; w 10; u 128;"
+                " w 40; m 500 5; w 30; m 500 300; w 30; d 129; u 129; w 40;"
+                " m 600 5; w 30; m 500 330; w 30; d 129; w 10; u 129; w 40;"
+                " m 700 5; w 30; m 600 300; w 30; d 128; u 128; w 40; m 800 5;"
+                " w 30; m 600 330; w 30; d 128; w 10; u 128; w 40; m 900 5;"
+                " w 30; w 60"
+                "' -run %s/s.im 40000000 2>&1)",
+                dir, dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                                           "F (one ) S (one ) FB (b1 ) SB (b1 )"
+                                           " FT (one ) ST (one ) FBT (b1 )"
+                                           " SBT (b1 )");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-67 (Bugs10): a click of yellow or blue made"
+                       " in one instant should choose from its menu as a slow"
+                       " one does (output in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

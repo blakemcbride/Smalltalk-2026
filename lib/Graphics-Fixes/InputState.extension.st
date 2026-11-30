@@ -36,3 +36,28 @@ InputState >> pendingClick [
 
 	^nil
 ]
+
+{ #category : '*Graphics-Fixes' }
+InputState >> pendingClick: aMask [
+	"Answer the click of a button aMask names that no controller has
+	 taken, or nil if none is known, which for a plain InputState none
+	 ever is (Bugs10 SIDE-67; EdgeInputState's class comment)."
+
+	^nil
+]
+
+{ #category : '*Graphics-Fixes' }
+InputState >> acting [
+	"Answer the click controllers are acting on, or nil, which for a plain
+	 InputState, which keeps no clicks, it always is (Bugs10 SIDE-67)."
+
+	^nil
+]
+
+{ #category : '*Graphics-Fixes' }
+InputState >> acting: anAssociation [
+	"Note the click controllers are acting on: nothing to note for a plain
+	 InputState, which keeps no clicks (Bugs10 SIDE-67)."
+
+	^self
+]

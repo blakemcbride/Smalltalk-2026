@@ -50,6 +50,18 @@ made since the menu was asked for, marked taken there, and the choice is
 the item under the place where it came up, as for a press; for
 startUpAndWaitForSelectionAt:, which waits for a press inside the menu, a
 click outside it is passed by as such a press is.
+
+And a menu opened for a click takes that click as the press that opened
+it (Bugs10 SIDE-67; InputSensor's comment in this package).  A click of
+yellow or blue is acted on by the controller in whose view it was made
+as a press of its button, and the menu its activity opens is asked for
+after the click is over, so startUp: and startUp:withHeading:, which take
+only a click made since they began, would have waited for another with
+the menu up.  They ask InputSensor>>clickActedOn: for the click the
+activity is acting on, and given one, the menu opens where it went down,
+as for the press held that opens it, takes it, and chooses the item
+under the place where it came up -- the item it put there, unless the
+edge of the screen moved it -- with no wait.
 "
 Extension { #name : 'PopUpMenu' }
 
@@ -76,16 +88,19 @@ PopUpMenu >> startUp: aSymbol [
 	 Opened where the button went down if it is down already, the press
 	 that opened the menu (Bugs10 SIDE-52; the comment above).  A click
 	 made while it waits for the button is a press and a release (Bugs10
-	 SIDE-64; the comment above)."
+	 SIDE-64; the comment above), and so is the click a controller opened
+	 it for, at once (Bugs10 SIDE-67; the comment above)."
 
 	| start click |
+	click := Sensor clickActedOn: aSymbol.
 	start := Sensor pendingClick: aSymbol.
-	self displayAt: (self openingPointFor: aSymbol)
+	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
 		during: [Sensor cursorPoint: marker center.
-				[(self buttonPressed: aSymbol)
-					or: [(click := Sensor newClick: aSymbol since: start) notNil]]
-						whileFalse: [].
-				[self buttonPressed: aSymbol] whileTrue: [self manageMarker].
+				click isNil ifTrue: [
+					[(self buttonPressed: aSymbol)
+						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
+							whileFalse: [].
+					[self buttonPressed: aSymbol] whileTrue: [self manageMarker]].
 				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection
@@ -99,17 +114,21 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 	 Opened where the button went down if it is down already, the press
 	 that opened the menu (Bugs10 SIDE-52; the comment above).  A click
 	 made while it waits for the button is a press and a release (Bugs10
-	 SIDE-64; the comment above)."
+	 SIDE-64; the comment above), and so is the click a controller opened
+	 it for, at once (Bugs10 SIDE-67; the comment above)."
 
 	| start click |
+	click := Sensor clickActedOn: aSymbol.
 	start := Sensor pendingClick: aSymbol.
-	self displayAt: (self openingPointFor: aSymbol) withHeading: aText
+	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
+		withHeading: aText
 		during: [Sensor cursorPoint: marker center.
-				[(self buttonPressed: aSymbol)
-					or: [(click := Sensor newClick: aSymbol since: start) notNil]]
-						whileFalse: [(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
-				[self buttonPressed: aSymbol]
-					whileTrue: [self manageMarker].
+				click isNil ifTrue: [
+					[(self buttonPressed: aSymbol)
+						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
+							whileFalse: [(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
+					[self buttonPressed: aSymbol]
+						whileTrue: [self manageMarker]].
 				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection

@@ -502,6 +502,24 @@ starts up and waits on (`PopUpMenu>>startUp:`, `startUp:withHeading:`,
 and asking `InputSensor>>newClick:since:` for another. They spun until they
 saw a button held and lost a click altogether, taking the next press made
 slowly; a click made before a wait began is not an answer to it.
+A click of yellow or blue is kept too, with its button (`EdgeInputState`,
+`InputSensor>>pendingClick:`), and is that button's press and release at its
+place (Bugs10 SIDE-67): `MouseMenuController>>controlActivity` and
+`ParagraphEditor>>processMouseButtons` send the button's activity for one in
+their view, inside `InputSensor>>actOnClick:by:during:`, which keeps it as the
+click being acted on so that the menu the activity opens takes it
+(`PopUpMenu>>startUp:` asking `clickActedOn:`), opening where it went down and
+choosing where it came up, and so that a controller that sends
+`controlActivity` again from its activity -- a window with no yellow menu
+passing control to its pane, a text or a list with none -- does not act on it
+twice (`clickToActOn:by:`); a controller acts on one only while it keeps
+control for it. A pane gives up control for a blue click as for a blue press,
+so that its window's menu opens (`Controller`, `ListController`,
+`ParagraphEditor`, `BitEditor`, `FormEditor` and `FormMenuController>>
+isControlActive`, with `InputSensor>>blueButtonPressedOrClicked`), and the
+desktop's menu opens for a yellow click on the desktop
+(`ScreenController>>isControlWanted` and `isControlActive`). Only red's were
+kept, so a quick click of the others opened no menu.
 A press in a scroll bar is read the same way (Bugs10 SIDE-56):
 `ScrollController>>scroll` reads whether a button is down and then the zone
 from `controlPoint`, and the `scrollAmount` of `ScrollController`,

@@ -94,9 +94,11 @@ FormEditor >> isControlActive [
 	 is not down.
 
 	 1983's, with a click taken as a button down (Bugs10 SIDE-62; the
-	 comment above)."
+	 comment above) -- a click of any button, blue's giving control up as
+	 a press of blue does, so that the window's menu is opened (Bugs10
+	 SIDE-67; InputSensor's comment)."
 
 	^(toolMenu notNil "Galley compatibility" and: [toolMenu isControlWanted])
-		or: [(sensor noButtonPressed and: [sensor pendingClick isNil])
-			or: [sensor blueButtonPressed not and: [self viewHasCursor]]]
+		or: [(sensor noButtonPressed and: [(sensor pendingClick: #anyButton) isNil])
+			or: [sensor blueButtonPressedOrClicked not and: [self viewHasCursor]]]
 ]

@@ -67,6 +67,14 @@ ends for a click as for a press.  A click on a place that no controller
 acts on is taken by the pass that knew of it, here, or dropped by
 ControlManager>>searchForActiveController if no window wants it, and is
 never kept for a controller that comes to control later.
+
+A click of yellow or blue is the same, a press and a release of its
+button (Bugs10 SIDE-67; InputSensor's comment has the fault): the window
+and the pane are asked about it where it went down, MouseMenuController>>
+controlActivity and ParagraphEditor>>processMouseButtons open the
+button's menu for it, and isControlActive here, and in the panes that
+restate it, gives control up for a blue one as for a blue press, so that
+the window's menu opens.
 "
 Extension { #name : 'Controller' }
 
@@ -102,9 +110,11 @@ Controller >> isControlActive [
 	 decided by is inside its view and the blue button is not pressed.
 
 	 1983's, asking about the place of a press not yet taken rather than
-	 the pointer as it is (Bugs10 SIDE-55; the comment above)."
+	 the pointer as it is (Bugs10 SIDE-55; the comment above), and giving
+	 control up for a click of blue as for a press of it, so that the
+	 window's menu is opened (Bugs10 SIDE-67; InputSensor's comment)."
 
-	^(view containsPoint: sensor controlPoint) & sensor blueButtonPressed not
+	^(view containsPoint: sensor controlPoint) & sensor blueButtonPressedOrClicked not
 ]
 
 { #category : '*Graphics-Fixes' }

@@ -12,8 +12,10 @@ FormMenuController >> isControlActive [
 	 button is not pressed.
 
 	 1983's, asking about the place of a press not yet taken rather than
-	 the pointer as it is (Bugs10 SIDE-55; Controller's comment)."
+	 the pointer as it is (Bugs10 SIDE-55; Controller's comment), and a
+	 click of blue counting as a press of it (Bugs10 SIDE-67;
+	 InputSensor's comment)."
 
 	^sensor keyboardPressed |
-		(view containsPoint: sensor controlPoint) & sensor blueButtonPressed not
+		(view containsPoint: sensor controlPoint) & sensor blueButtonPressedOrClicked not
 ]

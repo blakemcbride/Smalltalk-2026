@@ -37,16 +37,31 @@ as the click once it has come up, so that one let go between the
 button's question and this read is marked all the same.  ParagraphEditor>>processMouseButtons, the
 scroll loop (ScrollController>>scroll) and BitEditor>>controlActivity
 read and mark the press they act on in the same way.
+
+And a click of yellow or blue in the view is that button's activity, as
+a press of it held there is (Bugs10 SIDE-67; InputSensor's comment in
+this package has the fault).  The activity runs inside InputSensor>>
+actOnClick:by:during:, so that the menu it opens takes the click, and a
+pass sent from inside it -- a window with no yellow menu passing control
+to its pane, a list with none flashing and passing it on -- finds it
+acted on here already and does not act on it again.  And a controller
+acts on such a click only while it keeps control for it: a pane gives
+control up for a click of blue, so that its window opens its menu, and
+one that came in during the pane's pass, after the question that would
+have sent it back, was taken by the pane's empty blue activity and lost,
+where a press held there is let alone by it and seen by the window on
+the next pass.
 "
 Extension { #name : 'MouseMenuController' }
 
 { #category : '*Graphics-Fixes' }
 MouseMenuController >> controlActivity [
-	"Offer the menu of the button pressed in the view, or the red button's
-	 activity for a click in the view; otherwise pass control on.
+	"Offer the menu of the button pressed in the view, or the activity of
+	 the button that made a click in the view; otherwise pass control on.
 
 	 1983's, with the click, and with a red press marked taken once its
-	 activity has run (Bugs10 SIDE-62; the comment above)."
+	 activity has run (Bugs10 SIDE-62; the comment above); and with the
+	 clicks of yellow and blue (Bugs10 SIDE-67; the comment above)."
 
 	| press click |
 	sensor redButtonPressed & self viewHasCursor ifTrue: [
@@ -61,6 +76,12 @@ MouseMenuController >> controlActivity [
 	(click notNil and: [view containsPoint: click key]) ifTrue: [
 		self redButtonActivity.
 		^sensor pressTaken: click].
+	click := sensor clickToActOn: #yellowButton by: self.
+	(click notNil and: [(view containsPoint: click key) and: [self isControlActive]]) ifTrue: [
+		^sensor actOnClick: click by: self during: [self yellowButtonActivity]].
+	click := sensor clickToActOn: #blueButton by: self.
+	(click notNil and: [(view containsPoint: click key) and: [self isControlActive]]) ifTrue: [
+		^sensor actOnClick: click by: self during: [self blueButtonActivity]].
 	super controlActivity
 ]
 

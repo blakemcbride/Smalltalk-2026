@@ -35,6 +35,15 @@ A press that anything saw held is not a click when it comes up
 whose release was taken as it asked, Bugs10 SIDE-66), which closes that
 too; the mark stays, since the press is the editor's to let go of.
 
+And a click of yellow in the text is the yellow button's activity, the
+text's menu, as a press of it held there is (Bugs10 SIDE-67; InputSensor's
+comment in this package has the fault), sent inside InputSensor>>
+actOnClick:by:during: as MouseMenuController>>controlActivity sends it:
+the menu takes the click, and a text with no menu, which flashes and
+sends controlActivity again, does not act on it twice.  A text gives up
+control for a click of blue as for a press of it held, so that its
+window's menu is opened (isControlActive).
+
 How far a press in the top or the bottom zone of the scroll bar scrolls is
 read from the place of the press, not the pointer as it is (Bugs10
 SIDE-56; ScrollController's comment in this package), and this class has
@@ -60,7 +69,8 @@ ParagraphEditor >> processMouseButtons [
 
 	 1983's, with each button taken only when the press is in the view
 	 (Bugs10 SIDE-55), and a click in the view taken as red (Bugs10
-	 SIDE-62); the comment above has both."
+	 SIDE-62), or as yellow (Bugs10 SIDE-67); the comment above has
+	 them."
 
 	| press click |
 	(sensor redButtonPressed and: [self viewHasCursor]) ifTrue: [
@@ -74,5 +84,19 @@ ParagraphEditor >> processMouseButtons [
 	click := sensor pendingClick.
 	(click notNil and: [view containsPoint: click key]) ifTrue: [
 		self processRedButton.
-		sensor pressTaken: click]
+		sensor pressTaken: click].
+	click := sensor clickToActOn: #yellowButton by: self.
+	(click notNil and: [view containsPoint: click key]) ifTrue: [
+		sensor actOnClick: click by: self during: [self processYellowButton]]
+]
+
+{ #category : '*Graphics-Fixes' }
+ParagraphEditor >> isControlActive [
+	"Answer whether the text keeps control: while the place a press is
+	 decided by is in it or its scroll bar and the blue button is neither
+	 held nor has made a click no controller has taken.
+
+	 1983's, with the click (Bugs10 SIDE-67; the comment above)."
+
+	^super isControlActive & sensor blueButtonPressedOrClicked not
 ]

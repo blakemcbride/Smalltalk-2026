@@ -55,10 +55,11 @@ StandardSystemController >> isControlActive [
 	 went down while no controller has taken the press, rather than by the
 	 pointer as it is (Bugs10 SIDE-55; Controller's comment), and a click
 	 no controller has taken counts as a button down at its place (Bugs10
-	 SIDE-62; the comment above)."
+	 SIDE-62; the comment above), the click of any button (Bugs10
+	 SIDE-67)."
 
 	^status == #active
-		and: [(sensor anyButtonPressed or: [sensor pendingClick notNil])
+		and: [(sensor anyButtonPressed or: [(sensor pendingClick: #anyButton) notNil])
 				ifTrue: [view containsPoint: sensor controlPoint]
 				ifFalse: [true]]
 ]

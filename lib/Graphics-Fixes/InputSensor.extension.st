@@ -172,6 +172,38 @@ went down, its release is where it came up, and the wait marks it taken
 so that no controller acts on it afterwards.  A click made before the
 wait began is not an answer to it, as a press made and let go before it
 began is not: that one is left to the controllers, who drop it.
+
+And a click of yellow or blue is a press and a release of its button too
+(Bugs10 SIDE-67).  Only red's were kept, so a quick click of the others
+-- a hand that clicks before the image has looked, a script that posts
+both edges at once -- did nothing: a probe that clicked yellow so on an
+item of a list and on a text, and blue on the text of a window, had no
+menu open and nothing chosen, where a slow click of each, let go where
+it went down, chose the item the menu put there.  The click of every
+button is kept now (EdgeInputState's class comment), and pendingClick:
+answers the one its button names, pendingClick still red's alone;
+controlPress answers a click of any button, so that the windows and the
+panes are asked about it where it went down, as about a press held
+there.  The controllers whose yellow and blue activities open menus act
+on such a click as on a press of its button: MouseMenuController>>
+controlActivity and ParagraphEditor>>processMouseButtons, and a pane
+gives up control for a blue click as for a blue press, so that its
+window's menu is opened (Controller, ListController, ParagraphEditor,
+BitEditor, FormEditor and FormMenuController>>isControlActive, with
+blueButtonPressedOrClicked), and the screen's menu is opened for a
+yellow click on the desktop (ScreenController>>isControlWanted and
+isControlActive).  A controller acts on one through actOnClick:by:during:,
+which keeps it as the click being acted on while the activity runs, for
+two reasons.  The menu the activity opens is asked for after the click
+is over, and a click made before a menu was asked for is not an answer to
+it (SIDE-64), so the menu asks clickActedOn: for the one that opened it,
+opens where it went down and chooses where it came up, as for a press
+held, and takes it.  And an activity may send controlActivity again: a
+window with no yellow menu passes control to the pane under the click,
+which is to act on it, and a text or a list with no menu flashes and does
+the same, and would act on it again, for ever; clickToActOn:by: answers
+the click to a controller that is not already acting on it.  The click is
+marked taken once the outermost activity is over, as a red press is.
 "
 Extension { #name : 'InputSensor' }
 
@@ -223,15 +255,16 @@ InputSensor >> controlPoint [
 InputSensor >> controlPress [
 	"Answer the press whose place controlPoint answers, or nil: the press
 	 now held that no controller has taken yet, or, while none is, the
-	 click the red button last made that no controller has taken (Bugs10
-	 SIDE-62; the comment above).  An object to hand back to pressTaken:
-	 once a controller has had a pass with it, and nothing else.  A press
-	 puts the click before it away, so the two are never pending at once."
+	 click a button last made that no controller has taken (Bugs10
+	 SIDE-62; the comment above) -- the click of any button (Bugs10
+	 SIDE-67).  An object to hand back to pressTaken: once a controller
+	 has had a pass with it, and nothing else.  A press puts the click
+	 before it away, so the two are never pending at once."
 
 	| current |
 	current := CurrentInputState pendingPress.
 	(current notNil and: [self anyButtonPressed]) ifTrue: [^current].
-	^CurrentInputState pendingClick
+	^CurrentInputState pendingClick: 7
 ]
 
 { #category : '*Graphics-Fixes' }
@@ -259,12 +292,72 @@ InputSensor >> pendingClick: aSymbol [
 	"Answer the click no controller has taken that the button aSymbol
 	 names made -- #redButton, #yellowButton, #blueButton or #anyButton,
 	 as PopUpMenu>>buttonPressed: takes them -- or nil (Bugs10 SIDE-64;
-	 the comment above).  Only the red button's clicks are kept
-	 (EdgeInputState's class comment), so a click of any button is the
-	 red button's and the others have none."
+	 the comment above).  The click of every button is kept (Bugs10
+	 SIDE-67; EdgeInputState's class comment)."
 
-	^(aSymbol == #redButton or: [aSymbol == #anyButton])
-		ifTrue: [self pendingClick]
+	^CurrentInputState pendingClick:
+		(aSymbol == #redButton
+			ifTrue: [4]
+			ifFalse: [aSymbol == #yellowButton
+				ifTrue: [2]
+				ifFalse: [aSymbol == #blueButton ifTrue: [1] ifFalse: [7]]])
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> blueButtonPressedOrClicked [
+	"Answer whether the blue button is held or has made a click no
+	 controller has taken: what a pane gives up control for, so that its
+	 window's menu is opened (Bugs10 SIDE-67; the comment above)."
+
+	^self blueButtonPressed or: [(self pendingClick: #blueButton) notNil]
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> clickToActOn: aSymbol by: aController [
+	"Answer the click of the button aSymbol names that no controller has
+	 taken, for aController to act on as on a press of that button and its
+	 release, unless aController is acting on it already; nil otherwise
+	 (Bugs10 SIDE-67; the comment above)."
+
+	| current acting |
+	current := self pendingClick: aSymbol.
+	current isNil ifTrue: [^nil].
+	acting := CurrentInputState acting.
+	^(acting notNil and: [acting key == current
+		and: [acting value includes: aController]])
+			ifTrue: [nil]
+			ifFalse: [current]
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> actOnClick: aClick by: aController during: aBlock [
+	"Evaluate aBlock, aController's activity for the click aClick, keeping
+	 aClick as the click being acted on, and aController among those
+	 acting on it, while it runs; then mark aClick taken.  Answer what
+	 aBlock answers (Bugs10 SIDE-67; the comment above)."
+
+	| outer |
+	outer := CurrentInputState acting.
+	CurrentInputState acting: aClick ->
+		((outer notNil and: [outer key == aClick])
+			ifTrue: [outer value copyWith: aController]
+			ifFalse: [Array with: aController]).
+	^aBlock ensure: [
+		CurrentInputState acting: outer.
+		self pressTaken: aClick]
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> clickActedOn: aSymbol [
+	"Answer the click a controller is acting on, if no controller has
+	 taken it and the button aSymbol names made it, or nil: the click
+	 that opened the menu asking, which is to take it (Bugs10 SIDE-67;
+	 the comment above)."
+
+	| acting |
+	acting := CurrentInputState acting.
+	^(acting notNil and: [(self pendingClick: aSymbol) == acting key])
+		ifTrue: [acting key]
 		ifFalse: [nil]
 ]
 

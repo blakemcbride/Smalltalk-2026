@@ -175,13 +175,32 @@ noted; there is no other place for it.  That is the one interpreter of
 the desktop; under -serve, where processes run on many workers at once,
 there is no window and no edge ever comes in.
 
+And the click of every button is kept, with the button that made it, in
+button -- 4 for red, 2 for yellow, 1 for blue, as bitState has them
+(Bugs10 SIDE-67).  SIDE-61 kept red's alone, the one the controllers it
+was made for act on, so a quick click of yellow or blue in a window --
+the hand that clicks before the image has looked, the script that posts
+both edges at once -- opened no menu and did nothing at all, where a
+slow one opens the menu and, let go where it went down, chooses the item
+put under the pointer.  pendingClick still answers red's, which is what
+the controllers that act on a red press ask for, and pendingClick: the
+click of the buttons a mask names; the press is noted as seen whichever
+button holds it, a press being pending only while its button is down.
+And while a controller acts on a click of yellow or blue I keep, in
+acting, that click and the controllers acting on it, so that the menu
+the activity opens can take it, and a controller that passes control on
+from its activity -- a window with no yellow menu of its own, a text or
+a list with none, which send controlActivity again -- does not act on it
+twice (InputSensor>>actOnClick:by:during: has the reason).  Only the
+desktop's process writes acting; my process never reads it.
+
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
 "
 Class {
 	#name : 'EdgeInputState',
 	#superclass : 'InputState',
-	#instVars : [ 'edgePoint', 'press', 'click', 'seen' ],
+	#instVars : [ 'edgePoint', 'press', 'click', 'seen', 'button', 'acting' ],
 	#category : 'System-Support'
 }
 
@@ -216,15 +235,19 @@ EdgeInputState >> keyAt: index put: value [
 					click := nil.
 					press := edgePoint -> false]
 				ifFalse: [
-					"The red button -- the third code, bit 4 -- coming up
-					 on a press no controller has taken, with neither of
-					 the others held, leaves that press as a click (Bugs10
-					 SIDE-61), unless something saw it held (Bugs10
-					 SIDE-62); see the class comment."
-					(index = (BitMin + 2) and: [press notNil
+					"A button coming up on a press no controller has
+					 taken, with neither of the others held, leaves that
+					 press as a click (Bugs10 SIDE-61) -- the red button's,
+					 and the yellow's and the blue's too, with the button
+					 noted first (Bugs10 SIDE-67) -- unless something saw
+					 it held (Bugs10 SIDE-62); see the class comment.
+					 bitState still has the button down here."
+					(press notNil
 						and: [press value not and: [press ~~ seen
-						and: [(bitState bitAnd: 3) = 0]]]])
-							ifTrue: [click := press].
+						and: [(bitState bitAnd: (7 bitXor: (1 bitShift: index - BitMin))) = 0]]])
+							ifTrue: [
+								button := 1 bitShift: index - BitMin.
+								click := press].
 					press := nil]]].
 	^super keyAt: index put: value
 ]
@@ -232,9 +255,10 @@ EdgeInputState >> keyAt: index put: value [
 { #category : 'mouse' }
 EdgeInputState >> mouseButtons [
 	"Answer the status of the mouse buttons, an Integer between 0 and 7,
-	 as InputState does, noting the press pending as seen held when the
-	 red button is down, so that it is not a click when it comes up
-	 (Bugs10 SIDE-62; see the class comment).
+	 as InputState does, noting the press pending as seen held when a
+	 button is down, so that it is not a click when it comes up (Bugs10
+	 SIDE-62; see the class comment) -- any button, now that every
+	 button's click is kept (Bugs10 SIDE-67).
 
 	 The press and the buttons are read as one, and a press seen held
 	 that a release taken meanwhile has made a click is marked taken
@@ -244,7 +268,7 @@ EdgeInputState >> mouseButtons [
 	[current := press.
 	 buttons := bitState bitAnd: 7.
 	 current == press] whileFalse.
-	((buttons bitAnd: 4) ~= 0 and: [current notNil]) ifTrue: [
+	(buttons ~= 0 and: [current notNil]) ifTrue: [
 		seen := current.
 		click == current ifTrue: [current value: true]].
 	^buttons
@@ -258,9 +282,41 @@ EdgeInputState >> pendingClick [
 	 its key is the cursor point where the button went down, its value
 	 whether it has been taken."
 
-	| current |
-	current := click.
-	^(current notNil and: [current value not]) ifTrue: [current] ifFalse: [nil]
+	^self pendingClick: 4
+]
+
+{ #category : 'mouse' }
+EdgeInputState >> pendingClick: aMask [
+	"Answer the click last made that no controller has taken, if the
+	 button that made it is one of those aMask has a bit for -- 4 red, 2
+	 yellow, 1 blue -- or nil (Bugs10 SIDE-67; see the class comment).
+	 The click and its button are read as one, as mouseButtons reads the
+	 press and the buttons: my process writes both as it takes a release."
+
+	| current made |
+	[current := click.
+	 made := button.
+	 current == click] whileFalse.
+	^(current notNil and: [current value not and: [(made bitAnd: aMask) ~= 0]])
+		ifTrue: [current]
+		ifFalse: [nil]
+]
+
+{ #category : 'mouse' }
+EdgeInputState >> acting [
+	"Answer the click of yellow or blue that controllers are acting on and
+	 the controllers acting on it, an Association, or nil (Bugs10 SIDE-67;
+	 see the class comment and InputSensor>>actOnClick:by:during:)."
+
+	^acting
+]
+
+{ #category : 'mouse' }
+EdgeInputState >> acting: anAssociation [
+	"Note the click controllers are acting on and those acting on it, or
+	 nil for none (Bugs10 SIDE-67; see acting)."
+
+	acting := anAssociation
 ]
 
 { #category : 'private' }

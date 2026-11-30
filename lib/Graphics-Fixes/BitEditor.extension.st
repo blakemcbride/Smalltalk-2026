@@ -179,3 +179,15 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	[Sensor anyButtonPressed] whileTrue: [Processor yield].
 	^tempRect
 ]
+
+{ #category : '*Graphics-Fixes' }
+BitEditor >> isControlActive [
+	"Answer whether the editor keeps control: as a Controller does, and
+	 while the blue button is neither held nor has made a click no
+	 controller has taken.
+
+	 1983's, with the click of blue counting as a press of it, so that the
+	 window's menu is opened (Bugs10 SIDE-67; InputSensor's comment)."
+
+	^super isControlActive & sensor blueButtonPressedOrClicked not
+]
