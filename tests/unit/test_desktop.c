@@ -1355,15 +1355,21 @@ last_queued_position(int *x, int *y)
  *  dummy window was opened at (Bugs10 SIDE-79).
  */
 static void
-post_motion(int x, int y)
+post_motion_at(float x, float y)
 {
     SDL_Event   e;
 
     SDL_zero(e);
     e.type = SDL_EVENT_MOUSE_MOTION;
-    e.motion.x = (float) x;
-    e.motion.y = (float) y;
+    e.motion.x = x;
+    e.motion.y = y;
     (void) SDL_PushEvent(&e);
+}
+
+static void
+post_motion(int x, int y)
+{
+    post_motion_at((float) x, (float) y);
 }
 
 static void
@@ -1605,6 +1611,111 @@ check_a_warp_and_a_move_at_once(void)
         printf("  %d of %d trials of a warp and a move at once left the"
                " pointer off the place stored last (Bugs10 SIDE-76)\n",
                undone, trials);
+}
+#endif
+
+/*
+ *  Bugs10 SIDE-95: a warp's echo is told by its place in the window's
+ *  pixels, less than one of them from the place SDL was given, not by its
+ *  place on the display.  The X server warps to the whole pixel of the
+ *  window that the place is cut down to, and echoes it there, which worked
+ *  back to the display is more than a pixel off wherever the display is
+ *  shown below a scale of 1: here a 640x480 display in a 400x300 window,
+ *  letterboxed at 0.625 under ST_DISPLAY_FIT=off, as on a real X server,
+ *  where a warp to 302,203 came back at the window's 188,126 and a warp to
+ *  3,3 at 1,1.  The dummy driver echoes at the place itself, so the test
+ *  takes its echo out and sends it back cut down, as X11 does.  Before:
+ *  the pointer was left at 300,201 and at 1,1, and after a scripted move
+ *  at 300,201 too, the echo taken for the hand's.
+ */
+#ifdef ST_HAVE_SDL3
+static int
+open_below_scale_one(int width, int height)
+{
+    char    err[256];
+    int     opened;
+
+    setenv("ST_DISPLAY_FIT", "off", 1);
+    setenv("ST_DISPLAY_PRESENTATION", "letterbox", 1);
+    setenv("ST_DISPLAY_WINDOW", "400x300", 1);
+    opened = GFX_open("test_desktop", width, height, err, sizeof err) == 0;
+    unsetenv("ST_DISPLAY_FIT");
+    unsetenv("ST_DISPLAY_PRESENTATION");
+    unsetenv("ST_DISPLAY_WINDOW");
+    if (!opened) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL cannot open a 400x300 dummy window (%s)\n", err);
+    }
+    return opened;
+}
+
+/*  A warp's echo as X11 sends it: SDL's place cut down to a whole pixel.  */
+static int
+take_out_echo_as_x11(SDL_Event *echo)
+{
+    if (!take_out_newest_motion(echo))
+        return 0;
+    echo->motion.x = (float) (int) echo->motion.x;
+    echo->motion.y = (float) (int) echo->motion.y;
+    return 1;
+}
+
+static void
+check_echoes_below_scale_one(int width, int height)
+{
+    SDL_Event   echo;
+    int         taken;
+    int         x, y;
+
+    printf("---- a warp's echo is told in the window's pixels ----\n");
+    if (!open_below_scale_one(width, height))
+        return;
+    GFX_inject_mouse(50, 50);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+
+    GFX_warp_pointer(302, 203);
+    taken = take_out_echo_as_x11(&echo);
+    CHECK_EQ_INT(taken, 1);
+    CHECK(echo.motion.windowID != 0);       /*  converted, as X11's are  */
+    CHECK_EQ_INT((int) echo.motion.x, 188); /*  of 188.75,126.875  */
+    CHECK_EQ_INT((int) echo.motion.y, 126);
+    if (taken)
+        (void) SDL_PushEvent(&echo);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 302);
+    CHECK_EQ_INT(y, 203);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 302);
+    CHECK_EQ_INT(y, 203);
+
+    GFX_warp_pointer(3, 3);
+    taken = take_out_echo_as_x11(&echo);
+    CHECK_EQ_INT(taken, 1);
+    if (taken)
+        (void) SDL_PushEvent(&echo);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 3);
+    CHECK_EQ_INT(y, 3);
+
+    GFX_warp_pointer(302, 203);
+    taken = take_out_echo_as_x11(&echo);
+    CHECK_EQ_INT(taken, 1);
+    GFX_inject_mouse(100, 120);
+    if (taken)
+        (void) SDL_PushEvent(&echo);        /*  after the move  */
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 100);
+    CHECK_EQ_INT(y, 120);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 100);
+    CHECK_EQ_INT(y, 120);
+
+    GFX_close();
 }
 #endif
 
@@ -1951,7 +2062,12 @@ test_a_scripted_move_outlasts_a_warp(void)
      *  answered with the place asked for, the older echo having ended the
      *  wait, and left the pointer at 299,199; and a press at 300,201 after
      *  a move, with a warp's echo still to come, was read at the move's
-     *  place, the pointer then put back on 300,200 by the echo.
+     *  place, the pointer then put back on 300,200 by the echo.  The newer
+     *  echo comes back half a pixel of the window off, at 299.5,199.5,
+     *  which is a pixel off on the display, as X11 cuts a warp's place
+     *  down: it came a whole pixel off, which in this window, at a scale of
+     *  1, no echo is, an echo being told in the window's pixels (Bugs10
+     *  SIDE-95, below).
      */
     {
         SDL_Event   echoes[16];
@@ -1994,7 +2110,7 @@ test_a_scripted_move_outlasts_a_warp(void)
         n = take_out_motion(echoes, 16);
         CHECK_EQ_INT(n, 2);
         post_motion(200, 150);                  /*  the older warp's echo  */
-        post_motion(299, 199);                  /*  the newer's, a pixel off  */
+        post_motion_at(299.5f, 199.5f);         /*  the newer's, cut down  */
         (void) GFX_pump();
         GFX_mouse_point(&x, &y);
         CHECK_EQ_INT(x, 300);
@@ -2148,6 +2264,7 @@ test_a_scripted_move_outlasts_a_warp(void)
     CHECK_EQ_INT(y, 201);
 
     GFX_close();
+    check_echoes_below_scale_one(form.width, form.height);
     SCHED_set_input_semaphore(semaphore);
     OM_decrease_ref(semaphore);
 #endif

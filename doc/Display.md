@@ -474,7 +474,17 @@ the warps made before the move come in with it now and are thrown away. A
 motion the window system has not delivered when the move is made -- still in
 the X server, the compositor or the kernel -- comes after the move, as the
 hand's newest place; no order SDL offers puts a move the window system never
-sees after it.
+sees after it. An echo is told by its place in the window's pixels -- its
+coordinates times the window's pixel density -- less than one of them from
+the place SDL was given, on each axis (Bugs10 SIDE-95): the X server warps to
+the whole pixel of the window the place is cut down to and echoes it there,
+which below a scale of 1 is more than a pixel of the display off. On a real X
+server a 640x480 display letterboxed in a 400x300 window had a warp to 302,203
+echoed at 300,201 and one to 3,3 at 1,1, each taken for the hand's, and after
+a scripted move undoing it. Where a display pixel is a pixel of the window, as
+on the desktop fitted to its window, the test is the warp's own pixel, where it
+was that pixel and the eight around it, so a hand's motion a pixel from a
+warp's place is no longer taken for its echo.
 `fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended
