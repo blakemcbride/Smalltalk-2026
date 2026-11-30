@@ -1379,6 +1379,21 @@ post_button(int x, int y, int down)
 }
 
 /*
+ *  An event about the window, as the window system sends it: minimized,
+ *  hidden, restored or shown, which the dummy driver cannot do to a window
+ *  itself (Bugs10 SIDE-82).
+ */
+static void
+post_window_event(Uint32 type)
+{
+    SDL_Event   e;
+
+    SDL_zero(e);
+    e.type = type;
+    (void) SDL_PushEvent(&e);
+}
+
+/*
  *  Take the newest motion out of SDL's queue and answer it, leaving the
  *  older ones there in their order: the echo of a warp just made, for a
  *  check that wants it still to come, as a window system that echoes
@@ -1802,6 +1817,53 @@ test_a_scripted_move_outlasts_a_warp(void)
         CHECK_EQ_INT(x, 301);
         CHECK_EQ_INT(y, 199);
     }
+
+    /*
+     *  Bugs10 SIDE-82: an echo still outstanding when the window is
+     *  minimized or hidden is forgotten.  SDL neither warps nor echoes for
+     *  a window it has as minimized, and X11 sends no motion to a window
+     *  it has unmapped, so a warp made as the window left the screen got
+     *  no echo, and the echo was waited for until the next motion: before,
+     *  the hand's motion to 301,199 once the window was back was snapped
+     *  to the warp at 300,200, and after a scripted move, dropped.  The
+     *  dummy driver can neither minimize a window nor leave a warp
+     *  unechoed, so the test takes the echo out of the queue and sends the
+     *  window's events itself; a warp made while SDL has the window
+     *  minimized, which is not waited for at all, cannot be made under it.
+     */
+    GFX_inject_mouse(50, 50);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    GFX_warp_pointer(300, 200);
+    SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);     /*  no echo  */
+    post_window_event(SDL_EVENT_WINDOW_MINIMIZED);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    post_window_event(SDL_EVENT_WINDOW_RESTORED);
+    post_motion(301, 199);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 199);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 199);
+
+    GFX_warp_pointer(300, 200);
+    SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);     /*  no echo  */
+    post_window_event(SDL_EVENT_WINDOW_HIDDEN);
+    GFX_inject_mouse(100, 120);
+    (void) GFX_pump();
+    last_queued_position(&x, &y);
+    post_window_event(SDL_EVENT_WINDOW_SHOWN);
+    post_motion(301, 199);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 199);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 301);
+    CHECK_EQ_INT(y, 199);
 
     check_a_warp_and_a_move_at_once();
 

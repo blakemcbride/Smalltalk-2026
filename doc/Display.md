@@ -432,7 +432,12 @@ read at the scripted move's place. A motion that was in SDL's queue before
 the warp is never taken for its echo, since SDL puts the echo behind it
 (Bugs10 SIDE-81): a hand's motion there, thrown away by the move, made the
 move forget an echo X11 had still to send, and the echo then put the pointer
-back on the warp. `fromUser` was that
+back on the warp. SDL neither warps nor echoes for a window it has as
+minimized, so no echo is awaited for a warp made then, and an echo still
+awaited when the window is minimized or hidden is forgotten (Bugs10
+SIDE-82): awaited, the hand's first motion within a pixel of the warp's place
+once the window was back was snapped to it, or dropped after a scripted move.
+`fromUser` was that
 loop: 1983's `Cursor>>showGridded:` puts the pointer on its grid point on
 every pass, which for a grid of 1@1 is where it is, and a slice that ended
 between its read of the pointer and its warp put the pointer back where it

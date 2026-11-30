@@ -689,6 +689,31 @@ GFX_button_state(void)
  *  place.  test_desktop puts the hand's motion in the queue before a
  *  warp, takes the warp's echo out from behind it and sends it after a
  *  move: before, the pointer was left on the warp.
+ *
+ *  And a warp that SDL will not echo is not waited for (Bugs10 SIDE-82).
+ *  SDL_WarpMouseInWindow neither warps nor posts anything for a window
+ *  SDL has as minimized, on every driver, and the echo was noted all the
+ *  same and stayed outstanding until the next motion: the hand's first
+ *  motion within a pixel of the warp's place was snapped to it, or
+ *  dropped if a scripted move had come between.  On X11 SDL has a window
+ *  as minimized whenever it is unmapped without SDL's hiding it, as many
+ *  window managers unmap a window on another desktop.  So no echo is noted while SDL has the window minimized (warp_echoes),
+ *  and one still outstanding when the pump meets the window minimized or
+ *  hidden is forgotten: the echo of a warp the window system took while
+ *  the window was on the screen is ahead of that event in the queue, and
+ *  a warp it took after, into a window off the screen and made before
+ *  SDL had heard, gets none -- X11 sends no motion to an unmapped window.
+ *  (X11 can say a window is minimized by its state a moment before it
+ *  unmaps it, and the echo of a warp taken in that moment comes behind
+ *  the event and is taken for the hand's motion, at the warp's place.)
+ *  The dummy driver cannot minimize a window, so the first half has no
+ *  test; test_desktop sends the event for the second, after a warp whose
+ *  echo it takes out of the queue: before, the hand's motion to 301,199
+ *  was snapped to the warp at 300,200, and after a scripted move dropped.
+ *  What is left: Wayland's compositor warps only a pointer that is over
+ *  the window, and Windows none during a click on the title bar, and
+ *  nothing SDL answers says so beforehand, so such a warp's echo is
+ *  waited for until the next motion, as before.
  */
 static int  warp_echo_pending;
 static int  warp_echo_superseded;
@@ -2019,6 +2044,19 @@ GFX_open(const char *title, int width, int height, char *errbuf, size_t errlen)
     return 0;
 }
 
+/*
+ *  Forget the last warp's echo: SDL threw it away, or it is not coming
+ *  (Bugs10 SIDE-79 and SIDE-82; the note above warp_echo_pending).
+ */
+static void
+forget_warp_echo(void)
+{
+    input_enter();
+    warp_echo_pending    = 0;
+    warp_echo_superseded = 0;
+    input_leave();
+}
+
 void
 GFX_close(void)
 {
@@ -2045,10 +2083,7 @@ GFX_close(void)
      *  dropped it if a scripted move had come between (Bugs10 SIDE-79; the
      *  note above warp_echo_pending).
      */
-    input_enter();
-    warp_echo_pending    = 0;
-    warp_echo_superseded = 0;
-    input_leave();
+    forget_warp_echo();
 }
 
 int
@@ -2188,11 +2223,18 @@ GFX_inject_expose(void)
  *  the note on GFX_warp_pointer).
  */
 
-/*  Whether a warp is echoed: only with a window to warp the pointer in.  */
+/*
+ *  Whether a warp is echoed: only with a window to warp the pointer in,
+ *  and not while SDL has it minimized, when SDL_WarpMouseInWindow neither
+ *  warps nor posts anything, on every driver (Bugs10 SIDE-82; the note
+ *  above warp_echo_pending).  Read on the thread that warps, which is the
+ *  thread that pumps whenever there is a window.
+ */
 static int
 warp_echoes(void)
 {
-    return window && renderer;
+    return window && renderer
+        && !(SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED);
 }
 
 /*
@@ -3166,6 +3208,17 @@ GFX_pump(void)
         case SDL_EVENT_WINDOW_RESTORED:
         case SDL_EVENT_WINDOW_MAXIMIZED:
             GFX_damage_all();
+            break;
+
+        /*
+         *  Gone from the screen, the window is sent no echo of a warp the
+         *  window system takes now, and the echo of one it took before is
+         *  ahead of this in the queue: an echo still outstanding is not
+         *  coming (Bugs10 SIDE-82; the note above warp_echo_pending).
+         */
+        case SDL_EVENT_WINDOW_MINIMIZED:
+        case SDL_EVENT_WINDOW_HIDDEN:
+            forget_warp_echo();
             break;
 
         case SDL_EVENT_MOUSE_MOTION:
