@@ -47,8 +47,13 @@ puts the cursor point on the grid with the offset of the cursor shown,
 and leaves the new offset to currentCursor:, the one place an offset's
 change is made good, so the same press and release answer `300@270
 corner: 301@271' and leave the cursor point at 301@271.  1983's
-currentCursor: is kept as it is: every other cursor change goes through
-it alone, and moves the pointer once.
+currentCursor: was kept as it was: every other cursor change goes through
+it alone, and moves the pointer once.  It has since been restated so that
+it makes that move in one step, from wherever the pointer is as it moves,
+since its read and its warp had the race this method had (Bugs10 SIDE-71;
+InputSensor.extension.st).  The warp here is still made from its own read,
+and so still has that race where it warps at all: for a grid coarser than
+1@1, with the pointer off its grid point.
 "
 Extension { #name : 'Cursor' }
 

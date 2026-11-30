@@ -1423,6 +1423,37 @@ test_a_scripted_move_outlasts_a_warp(void)
     CHECK_EQ_INT(x, 150);
     CHECK_EQ_INT(y, 170);
 
+    /*
+     *  Bugs10 SIDE-71: primitive 216's move by a difference, which
+     *  InputSensor>>currentCursor: makes when a cursor of another offset
+     *  is shown, goes from where the pointer is when it is made -- a move
+     *  made before it is carried along, not put back -- through the same
+     *  warp as primitive 91, so its echo is answered and a move after it
+     *  stands; and it stops at the display's edge as a warp does.
+     *  test_image's SIDE-71 check has the race it closes.
+     */
+    GFX_inject_mouse(200, 150);
+    GFX_move_pointer_by(-7, -7);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 193);
+    CHECK_EQ_INT(y, 143);
+    last_queued_position(&x, &y);
+    CHECK_EQ_INT(x, 193);
+    CHECK_EQ_INT(y, 143);
+    GFX_move_pointer_by(7, 7);
+    GFX_inject_mouse(160, 180);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 160);
+    CHECK_EQ_INT(y, 180);
+    GFX_inject_mouse(3, 4);
+    GFX_move_pointer_by(-14, -14);
+    (void) GFX_pump();
+    GFX_mouse_point(&x, &y);
+    CHECK_EQ_INT(x, 0);
+    CHECK_EQ_INT(y, 0);
+
     GFX_close();
     SCHED_set_input_semaphore(semaphore);
     OM_decrease_ref(semaphore);

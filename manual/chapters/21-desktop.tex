@@ -456,7 +456,9 @@ window, putting a moved window down, \ct{Sensor waitButton} and
 buttons already as it asks answers where the pointer is. A gesture that
 shows a cursor of its own, as \ct{Rectangle fromUser} shows its corners,
 shows it with its hot spot where the pointer points, so a press made
-without a move frames from that place. A menu opens where
+without a move frames from that place, and a move made as the cursor
+changes is kept: the pointer moves by the difference of the two cursors'
+offsets from wherever it is. A menu opens where
 its button goes down, a text selection runs from where the button goes down
 to where it comes up, a list selects the item where the button comes up, a
 scroll bar's marker stops where it is let go, and a bit editor paints the cell

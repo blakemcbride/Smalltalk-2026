@@ -135,6 +135,19 @@ test_the_four_answers(void)
     CHECK_EQ_INT(ST_primitive_arity(215), 0);
 
     /*
+     *  216 moves the pointer by a Point from where it is, the read and the
+     *  warp in one step, which InputSensor>>currentCursor: sends when a
+     *  cursor of another offset is shown (Bugs10 SIDE-71).  Its fallback is
+     *  the read and the warp in two steps, which is right but for a move
+     *  made between them, and so, as with 215, a silent absence would pass
+     *  everything but test_image's SIDE-71 check.
+     */
+    name = NULL;
+    CHECK_EQ_INT(ST_primitive_status_of(216, &name), ST_PRIM_PRESENT);
+    CHECK(name != NULL && strstr(name, "primCursorLocMoveBy:") != NULL);
+    CHECK_EQ_INT(ST_primitive_arity(216), 1);
+
+    /*
      *  Every number the table claims is one the compiler will accept, so a
      *  typo'd entry cannot sit there describing a primitive no source could
      *  ever ask for.

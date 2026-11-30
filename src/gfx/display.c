@@ -666,6 +666,54 @@ GFX_inject_mouse(int x, int y)
 }
 
 /*
+ *  Move the pointer by dx,dy from where it is -- primitive 216,
+ *  InputSensor>>primCursorLocMoveBy: (Bugs10 SIDE-71).
+ *
+ *  1983's InputSensor>>currentCursor: keeps the hot spot where it is when
+ *  a cursor of another offset is shown by reading the pointer and putting
+ *  it back the difference of the two offsets away: `self primCursorLocPut:
+ *  self cursorPoint + newCursor offset', a read through primitive 90 and a
+ *  warp through primitive 91 some twenty bytecodes apart.  On the Alto
+ *  nothing moved the pointer in between that the warp could undo.  Here the
+ *  desktop's interpreter runs in slices, and the pointer moves between them
+ *  -- the pump delivers a hand's motion, -inject a script's -- so a slice
+ *  that ended after the read and before the warp put the pointer back where
+ *  it had been read, and the move made between was lost: a process that
+ *  showed the cross-hair and then the arrow in a loop while a script moved
+ *  the pointer three hundred times, two slices apart, had 87 of the moves
+ *  undone, the same 87 in three runs, and none when the two cursors had
+ *  the same offset.  Every Cursor>>show and showWhile: of a cursor whose
+ *  offset differs does this -- a scroll bar's, as the hand moves over it,
+ *  and the end of every gesture that put up a cursor of its own.  No order
+ *  of Smalltalk statements closes the gap, since a slice can end between
+ *  any two of them; this primitive reads the pointer and warps it from that
+ *  reading inside one bytecode, and a slice ends only between bytecodes.
+ *  The pump and the script run between slices on the thread that runs the
+ *  desktop's interpreter (-run is single-threaded), so nothing comes
+ *  between the read and the warp; a move made before it is moved by the
+ *  difference with the rest, and a move made after it stands.  The sums
+ *  are taken wide and brought into an int, since the primitive clamps a
+ *  SmallInteger of any size into one; the warp brings them onto the
+ *  display.
+ */
+static int
+int_from_wide(int64_t v)
+{
+    return v < INT32_MIN ? INT32_MIN : v > INT32_MAX ? INT32_MAX : (int) v;
+}
+
+void
+GFX_move_pointer_by(int dx, int dy)
+{
+    int x;
+    int y;
+
+    GFX_mouse_point(&x, &y);
+    GFX_warp_pointer(int_from_wide((int64_t) x + dx),
+                     int_from_wide((int64_t) y + dy));
+}
+
+/*
  *  What the image is able to decode, and why a code outside it must never
  *  reach the ring.
  *

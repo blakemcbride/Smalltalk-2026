@@ -423,8 +423,16 @@ nothing here -- `fromUser` framed its rectangle from two pixels above and
 left of where the pointer pointed, and showed its corner cursor twelve
 pixels above and left of the corner it was to drag. `showGridded:` puts the
 pointer on its grid for the cursor shown and leaves the change of offset to
-`currentCursor:`. A menu chooses the item under the place where its
-button was let go, wherever the pointer has gone since: it tracks the pointer
+`currentCursor:`, which makes it in one step (Bugs10 SIDE-71): primitive 216,
+`InputSensor>>primCursorLocMoveBy:`, reads the pointer and moves it by the
+difference of the two offsets from there inside one bytecode. 1983's
+`currentCursor:` read the pointer through primitive 90 and warped it through
+primitive 91 some twenty bytecodes later, and a slice that ended between the
+two put the pointer back over a move made meanwhile, a hand's or a script's,
+on every `show` and `showWhile:` of a cursor whose offset differs: a process
+that showed the cross-hair and then the arrow in a loop while a script moved
+the pointer 300 times, two slices apart, had 87 of the moves undone. A menu
+chooses the item under the place where its button was let go, wherever the pointer has gone since: it tracks the pointer
 live and the buttons as the input process has drained them, and a release with
 a move after it and no `w` between used to be taken where the pointer went
 (Bugs10 SIDE-37); once its loop sees the button change, it marks the item under

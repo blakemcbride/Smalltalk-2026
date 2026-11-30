@@ -228,8 +228,59 @@ which is to act on it, and a text or a list with no menu flashes and does
 the same, and would act on it again, for ever; clickToActOn:by: answers
 the click to a controller that is not already acting on it.  The click is
 marked taken once the outermost activity is over, as a red press is.
+
+And showing a cursor of another offset undid a move made while it was
+shown (Bugs10 SIDE-71).  1983's currentCursor: keeps the hot spot where it
+is by putting the pointer the difference of the two offsets away from where
+it reads it, `self primCursorLocPut: self cursorPoint + newCursor offset':
+a read through primitive 90 and a warp through primitive 91 some twenty
+bytecodes later.  On the Alto nothing moved the pointer in between.  Here
+the desktop's interpreter runs in slices and the pointer moves between them
+-- the pump delivers a hand's motion, -inject a script's -- so a slice that
+ended after the read and before the warp put the pointer back where it had
+been read, and the move was lost.  It is the race Cursor>>showGridded: had
+(Bugs10 SIDE-68), and every Cursor>>show and showWhile: of a cursor whose
+offset differs runs it: a scroll bar's cursors as the hand moves over it,
+and the end of every gesture that put up a cursor of its own.  A process
+that showed the cross-hair and then the arrow in a loop while a script
+moved the pointer three hundred times, two slices apart, had 87 of the
+moves undone, and none when the two cursors had the same offset.  No order
+of statements here closes the gap, since a slice can end between any two
+of them, so currentCursor: moves the pointer by the difference through
+primCursorLocMoveBy:, primitive 216, which reads the pointer and moves it
+from there inside one bytecode: a move made before it is moved by the
+difference with the rest, and one made after it stands.
 "
 Extension { #name : 'InputSensor' }
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> currentCursor: newCursor [
+	"Set newCursor to be the displayed Cursor form.
+
+	 1983's, with the pointer moved by the difference of the two offsets
+	 from wherever it is as it moves, in one step, so that a move made
+	 while this runs is kept and not put back (Bugs10 SIDE-71; the comment
+	 above).  The offset is still applied here alone, once (Bugs10
+	 SIDE-70; Cursor>>showGridded:)."
+
+	CurrentCursor offset = newCursor offset
+		ifFalse: [self primCursorLocMoveBy: newCursor offset - CurrentCursor offset].
+	CurrentCursor := newCursor.
+	Cursor currentCursor: CurrentCursor
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> primCursorLocMoveBy: delta [
+	"Move the cursor by delta, a Point, from wherever it is: the VM reads
+	 the pointer and moves it from that reading in one step, between which
+	 no slice ends and no move comes in (Bugs10 SIDE-71; the comment
+	 above).  Where the primitive fails -- a delta that is not two
+	 SmallIntegers, a VM without it -- the read and the move are two steps,
+	 as 1983's were, and a move made between them is undone."
+
+	<primitive: 216>
+	self primCursorLocPut: self primMousePt + delta rounded
+]
 
 { #category : '*Graphics-Fixes' }
 InputSensor >> buttonEdgePoint [

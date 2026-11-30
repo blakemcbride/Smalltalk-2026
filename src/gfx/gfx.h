@@ -147,6 +147,15 @@ void    GFX_set_cursor(st_oop form);
 void    GFX_warp_pointer(int x, int y);
 
 /*
+ *  Move the pointer by dx,dy from wherever it is, the read and the warp in
+ *  one step -- primitive 216, InputSensor>>primCursorLocMoveBy:, which
+ *  InputSensor>>currentCursor: sends to keep the hot spot where it is when
+ *  a cursor of another offset is shown (Bugs10 SIDE-71; the note in
+ *  display.c).
+ */
+void    GFX_move_pointer_by(int dx, int dy);
+
+/*
  *  The system's clipboard, for the text editor's copy, cut and paste.
  *  GFX_clipboard_text answers a malloc'd copy of what is on it, NULL when
  *  there is no window or nothing on it -- the caller frees it.

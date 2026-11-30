@@ -5200,6 +5200,41 @@ primitive_cursor_loc_put(void)
 }
 
 /*
+ *  primitive 216 -- InputSensor>>primCursorLocMoveBy:, this system's own
+ *
+ *  Move the pointer by a Point from wherever it is, the read and the warp
+ *  in one step (Bugs10 SIDE-71).  InputSensor>>currentCursor: keeps the
+ *  hot spot still when it shows a cursor of another offset by moving the
+ *  pointer by the difference, and 1983's read the pointer in one bytecode
+ *  and warped it from that reading some twenty later, so a slice that
+ *  ended between them put the pointer back over a move made meanwhile;
+ *  GFX_move_pointer_by has the fault and the probe.  A number free in the
+ *  table, beside 215, the other of this system's own for the pointer.  A
+ *  delta that is not two SmallIntegers fails, as 91 does, and the method's
+ *  body makes the move in two steps, as 1983's did.  The receiver is the
+ *  answer, as for 91: the warp is made by then, and a failure after it
+ *  would run the body and move the pointer twice.
+ */
+static int
+primitive_cursor_loc_move_by(void)
+{
+    st_oop  delta = ST_stack_value(0);
+    st_oop  dx;
+    st_oop  dy;
+
+    if (!OM_is_object(delta) || !OM_pointer_bit(delta)
+     || OM_fetch_word_length(delta) < 2)
+        return 0;
+    dx = OM_fetch_pointer(ST_POINT_X, delta);
+    dy = OM_fetch_pointer(ST_POINT_Y, delta);
+    if (!OM_is_int(dx) || !OM_is_int(dy))
+        return 0;
+    GFX_move_pointer_by(clamped_int_value(dx), clamped_int_value(dy));
+    ST_pop_n(1);
+    return 1;                   /*  receiver remains as the result  */
+}
+
+/*
  *  93, 100 and 136 hand the VM a semaphore to signal later, from the event
  *  queue or the timer thread, and the 1983 comments on all three say to fail
  *  if the argument is neither a Semaphore nor nil.  Nothing checked, so
@@ -10142,6 +10177,7 @@ ST_primitive_dispatch(unsigned index)
     case 230: return primitive_relinquish_processor();
     case 242: return primitive_wheel_delta();
     case 215: return primitive_location_taken();
+    case 216: return primitive_cursor_loc_move_by();
     case 210: return primitive_clipboard();
     case 219: return primitive_local_utc_offset();
     case 240: return primitive_utc_microsecond_clock();
@@ -10233,7 +10269,8 @@ static const unsigned char primitive_takes[256] = {
     [ 94] = TAKES(1), [ 98] = TAKES(1), [ 99] = TAKES(1), [110] = TAKES(1),
     [133] = TAKES(1), [164] = TAKES(1), [168] = TAKES(1), [169] = TAKES(1),
     [170] = TAKES(1), [173] = TAKES(1), [184] = TAKES(1), [195] = TAKES(1),
-    [202] = TAKES(1), [206] = TAKES(1), [222] = TAKES(1), [229] = TAKES(1),
+    [202] = TAKES(1), [206] = TAKES(1), [216] = TAKES(1), [222] = TAKES(1),
+    [229] = TAKES(1),
     [230] = TAKES(1), [231] = TAKES(1), [235] = TAKES(1), [236] = TAKES(1),
     [237] = TAKES(1), [246] = TAKES(1), [247] = TAKES(1), [248] = TAKES(1),
     [249] = TAKES(1), [252] = TAKES(1), [253] = TAKES(1),
@@ -10448,6 +10485,7 @@ static const primitive_entry primitive_table[] = {
     { 241, ST_PRIM_PRESENT,  "Processor activeProcess -- this worker's" },
     { 242, ST_PRIM_PRESENT,  "InputSensor wheelDelta -- this system's own" },
     { 215, ST_PRIM_PRESENT,  "InputState primLocationTaken -- ours" },
+    { 216, ST_PRIM_PRESENT,  "InputSensor primCursorLocMoveBy: -- ours" },
     { 210, ST_PRIM_PRESENT,  "Clipboard -- the system's, this system's own" },
     { 243, ST_PRIM_PRESENT,  "Processor activeWorkerIndex -- our own"    },
     { 244, ST_PRIM_PRESENT,  "Processor workerCount -- our own"          },

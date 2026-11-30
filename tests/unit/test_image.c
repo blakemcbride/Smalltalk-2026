@@ -1751,8 +1751,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  newClick:since: asks for, and InputSensor>>buttonMask:, which it and
  *  pendingClick: share.  The waits they change were restated already
  *  and move nothing.
+ *
+ *  4065 -> 4067 with Bugs10 SIDE-71: InputSensor>>currentCursor:
+ *  restated, to move the pointer by the change of offset in one step,
+ *  and InputSensor>>primCursorLocMoveBy:, primitive 216, new.
  */
-#define LIB_METHODS             4065
+#define LIB_METHODS             4067
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5436,8 +5440,12 @@ test_browsing(void)
      *  3904071 -> 3904234 with Bugs10 SIDE-70: Cursor>>showGridded:
      *  leaving the new cursor's offset to currentCursor:, so that the hot
      *  spot moves by it once, and its comment.
+     *
+     *  3904234 -> 3905318 with Bugs10 SIDE-71: InputSensor>>currentCursor:
+     *  restated and primCursorLocMoveBy: new, moving the pointer by the
+     *  change of offset in one step, and the comments that tell of it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3904234);
+    check_integer("(SourceFiles at: 1) contents size", 3905318);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32361,6 +32369,96 @@ test_bugs10_side(void)
                        " show its cursors with the hot spot where the"
                        " pointer points (output in %s/out.txt)\n", dir);
             }
+        }
+    }
+
+    /*
+     *  SIDE-71: showing a cursor of another offset undid a move made
+     *  meanwhile.  1983's InputSensor>>currentCursor: keeps the hot spot
+     *  still by reading the pointer and warping it the difference of the
+     *  two offsets away, a read through primitive 90 and a warp through
+     *  primitive 91 some twenty bytecodes later, and a slice that ended
+     *  between them put the pointer back where it had been read, over a
+     *  move the pump or the script had made between the slices -- the race
+     *  SIDE-68 took out of Cursor>>showGridded:.  A process forked beside
+     *  the desktop shows the cross-hair, offset -7@-7, with showWhile: in
+     *  a loop, the arrow, 0@0, put back each time round, and notes where
+     *  the pointer is after each pass, while the script moves it to a
+     *  hundred places two slices apart.  A move made while the cross-hair
+     *  is shown is seen seven pixels on, the arrow being put back with its
+     *  hot spot where the cross-hair's was; a move seen at neither place
+     *  was undone.  Before: `true 22 of 100 moves undone (3 11 12 13 14 15
+     *  30 37 38 39 40 41 51 52 57 58 76 77 86 87 92 93 )' in three runs,
+     *  and 87 of 300 in three runs of a probe that showed the cross-hair
+     *  and the arrow with show, and none of 300 when the two cursors had
+     *  the same offset.  currentCursor: moves the pointer by the
+     *  difference through primitive 216, which reads it and moves it from
+     *  that reading inside one bytecode (lib/Graphics-Fixes,
+     *  InputSensor.extension.st; src/gfx/display.c, GFX_move_pointer_by).
+     *  The `true' says the loop ran more than a thousand passes.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[8192];
+        static char inject[4096];
+        size_t      n;
+        int         failed;
+        int         i;
+        FILE       *f;
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side71")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-71\n");
+        } else {
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("| seen n cross missing t |\n"
+                      "[(Sensor mousePoint - (50@50)) abs < (1@1)]"
+                      " whileFalse: [Processor yield].\n"
+                      "Cursor normal show. cross := Cursor crossHair.\n"
+                      "seen := Set new. n := 0.\n"
+                      "[Sensor cursorPoint y < 600] whileTrue: [cross"
+                      " showWhile: [n := n + 1]. seen add: Sensor"
+                      " mousePoint].\n"
+                      "missing := (1 to: 100) reject: [:i | t := (100 + (20"
+                      " * (i \\\\ 40))) @ (100 + (20 * (i // 40))). (seen"
+                      " includes: t) or: [seen includes: t + (7@7)]].\n"
+                      "((n > 1000) printString, ' ', missing size"
+                      " printString, ' of 100 moves undone ', missing"
+                      " printString) displayNl.\n"
+                      "Smalltalk quitPrimitive\n", f);
+                fclose(f);
+            }
+            n = (size_t) snprintf(inject, sizeof inject,
+                                  "w 100; m 50 50; w 20;");
+            for (i = 1; i <= 100; ++i)
+                n += (size_t) snprintf(inject + n, sizeof inject - n,
+                    " m %d %d; w 1;", 100 + 20 * (i % 40), 100 + 20 * (i / 40));
+            snprintf(inject + n, sizeof inject - n,
+                " w 5; m 500 700; w 10; m 500 700; w 10; m 500 700; w 60");
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. ScheduledControllers restore."
+                " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+                " contentsOfEntireFile] fork. [true] whileTrue:"
+                " [ScheduledControllers searchForActiveController]\""
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject '%s' -run %s/s.im 300000000 2>&1)",
+                dir, dir, inject, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "true 0 of 100 moves undone ()");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-71 (Bugs10): a move made while a cursor"
+                       " of another offset is shown should stand (output in"
+                       " %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
         }
     }
 #endif

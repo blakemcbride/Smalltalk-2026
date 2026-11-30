@@ -150,7 +150,9 @@ A move is the pointer's newest position, and it stands against the image's own
 warps. SDL reports each warp back as a motion event, and a scripted move drops
 every one queued before it, so a script that moves, waits and then presses
 presses where it moved, even while a loop in the image warps the pointer on
-every pass.
+every pass. A move made while the image changes its cursor stands too: a
+cursor of another offset is shown by moving the pointer by the difference of
+the two offsets from wherever it is, in one step.
 
 \section{\texttt{-eval}, \texttt{-tests}, \texttt{-doctests}}
 
