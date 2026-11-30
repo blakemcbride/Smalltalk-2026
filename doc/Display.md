@@ -452,6 +452,10 @@ selects (`ParagraphEditor>>processMouseButtons`) and a bit editor paints
 (`BitEditor>>controlActivity`, Bugs10 SIDE-59) only for a press in its view,
 and the next pass sends one made elsewhere where it belongs; a bit editor used
 to paint such a press, made in another window, at the cell under the pointer.
+A form editor (`FormEditor>>controlActivity`, Bugs10 SIDE-60) reads each button
+before it asks whether the press is in its view, as those do; it asked first
+and read the buttons after, so a press that came between was taken wherever it
+was made.
 A press in a scroll bar is read the same way (Bugs10 SIDE-56):
 `ScrollController>>scroll` reads whether a button is down and then the zone
 from `controlPoint`, and the `scrollAmount` of `ScrollController`,

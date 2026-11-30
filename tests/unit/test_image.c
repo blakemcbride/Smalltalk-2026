@@ -1695,8 +1695,11 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *
  *  4023 -> 4024 with Bugs10 SIDE-59: BitEditor>>controlActivity restated
  *  to paint only for a press made in the editor's view.
+ *
+ *  4024 -> 4025 with Bugs10 SIDE-60: FormEditor>>controlActivity restated
+ *  to read each button before asking whether the press is in the view.
  */
-#define LIB_METHODS             4024
+#define LIB_METHODS             4025
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5324,8 +5327,12 @@ test_browsing(void)
      *  arming its retry in its two handlers rather than before every pass,
      *  and the comments of timingLoopOn:, resumeWhatIsDue, Delay's class and
      *  ProcessorScheduler>>signal:atTime:.
+     *
+     *  3867655 -> 3868382 with Bugs10 SIDE-60: FormEditor>>controlActivity
+     *  reading each button before asking whether the press is in the
+     *  view, and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3867655);
+    check_integer("(SourceFiles at: 1) contents size", 3868382);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -31244,6 +31251,102 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-59 (Bugs10): a bit editor should paint for"
                        " a press made in its view and not for one made"
                        " elsewhere (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-60: a form editor took a press made outside its view.  1983's
+     *  FormEditor>>controlActivity asks viewHasCursor once and then reads
+     *  the buttons, so a press that comes between the question and the
+     *  button test was decided by where the pointer had been before it.
+     *  No script can make a press come there, so the editor -- on a
+     *  64x64 Form at 100@100, built without the tool menu, whose button
+     *  forms are Xerox files the bootstrap does not read -- is given a
+     *  sensor whose controlPoint, the place viewHasCursor asks about,
+     *  waits once, after reading the place, for a press to be taken: with
+     *  no desktop running and the pointer resting at 150@150, a press at
+     *  40@300 with a move to 160@160 in one instant comes just after the
+     *  activity's first question.  Then a press at 150@150, inside the
+     *  view, with no such wait.  Each answer is the count of
+     *  black pixels in the view after the press, the view cleared between.
+     *  Before: `F1 16 F2 64' -- the first press, made outside, painted
+     *  the brush at the pointer, clipped to the view.  Each button is read
+     *  before viewHasCursor is asked now, so that the question is about
+     *  the press, and a press in the view paints as before.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed;
+        FILE       *f;
+        static const char *probe =
+            "| fv ed top cls stub box black r |\n"
+            "fv := FormHolderView new model: (Form extent: 64@64).\n"
+            "ed := FormEditor new.\n"
+            "fv controller: ed.\n"
+            "top := StandardSystemView new.\n"
+            "top addSubView: fv.\n"
+            "top translateBy: 100@100.\n"
+            "cls := InputSensor subclass: #Side60Sensor instanceVariableNames:"
+            " 'hook' classVariableNames: '' poolDictionaries: '' category:"
+            " 'Side60'.\n"
+            "cls compile: 'hook: aBlock hook := aBlock' classified: 'side60'.\n"
+            "cls compile: 'controlPoint | p h | p := super controlPoint."
+            " h := hook. hook := nil. h isNil ifFalse: [h value]. ^p'"
+            " classified: 'side60'.\n"
+            "stub := cls new.\n"
+            "ed sensor: stub.\n"
+            "box := fv insetDisplayBox.\n"
+            "black := [| f n | f := Form fromDisplay: box. n := 0.\n"
+            " 0 to: f width - 1 do: [:x | 0 to: f height - 1 do: [:y |"
+            " (f valueAt: x@y) = 1 ifTrue: [n := n + 1]]].\n"
+            " n].\n"
+            "r := WriteStream on: String new.\n"
+            "Display fill: box mask: Form white.\n"
+            "[Sensor cursorPoint = (150@150)] whileFalse: [Processor yield].\n"
+            "stub hook: [[Sensor redButtonPressed] whileFalse: [Processor"
+            " yield]].\n"
+            "ed controlActivity.\n"
+            "[Sensor anyButtonPressed] whileTrue: [Processor yield].\n"
+            "r nextPutAll: 'F1 '; print: black value.\n"
+            "Display fill: box mask: Form white.\n"
+            "[Sensor redButtonPressed] whileFalse: [Processor yield].\n"
+            "ed controlActivity.\n"
+            "r nextPutAll: ' F2 '; print: black value.\n"
+            "r contents displayNl\n";
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side60")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-60\n");
+        } else {
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. [Compiler evaluate:"
+                " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
+                " fork. [true] whileTrue: [Processor yield]\" >/dev/null 2>&1"
+                " && SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 20; m 150 150;"
+                " w 30; m 40 300; d 130; m 160 160; w 40; u 130; w 30;"
+                " m 150 150; w 10; d 130; w 40; u 130; w 40' -run %s/s.im"
+                " 40000000 2>&1)",
+                dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command, "F1 0 F2 64");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-60 (Bugs10): a form editor should take a"
+                       " press made in its view and not one made elsewhere"
+                       " (output in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

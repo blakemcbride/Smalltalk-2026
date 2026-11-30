@@ -42,7 +42,9 @@ isControlActive and the others -- ask viewHasCursor or one of those.
 ParagraphEditor>>processMouseButtons, which took any button held as a
 press in its text, asks viewHasCursor first now, as MouseMenuController>>
 controlActivity always has, and so does BitEditor>>controlActivity, which
-painted for any red button held (Bugs10 SIDE-59).
+painted for any red button held (Bugs10 SIDE-59); FormEditor>>
+controlActivity, which asked viewHasCursor before it read the buttons,
+reads them first (Bugs10 SIDE-60).
 "
 Extension { #name : 'Controller' }
 
