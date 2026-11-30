@@ -1323,9 +1323,12 @@ test_the_input_ring_takes_two_threads(void)
  *  then moved by injection, and the pump run: the move has to stand, both
  *  in the position primitive 90 reads and in the last position queued.  A
  *  warp with nothing after it still lands where it was asked to.  Last of
- *  the desktop's tests, because the window it opens is closed again but
- *  SDL is not shut down.  Under SDL3 only, as every check that reads
- *  the ring's positions is.
+ *  the desktop's tests, as the one that opens a window: under SDL's dummy
+ *  driver, with SDL_VIDEODRIVER left set to it, and closed at the end by
+ *  GFX_close, which shuts SDL down as well (SDL_Quit).  This said the
+ *  window was closed but SDL not shut down, though GFX_close has called
+ *  SDL_Quit since it was written (Bugs10 SIDE-83).  Under SDL3 only, as
+ *  every check that reads the ring's positions is.
  */
 #ifdef ST_HAVE_SDL3
 static void
