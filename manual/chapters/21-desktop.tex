@@ -470,8 +470,9 @@ does, and chooses the item under the place where it is let go, which is
 the item the menu opens with under the pointer. A click made while a program
 waits for a button---in \ct{Sensor waitButton}, \ct{Rectangle fromUser}, a
 menu it opens, or a window being moved---ends the wait as a press and a
-release at its place do; a click made before the wait begins is not an
-answer to it. A press belongs to the window and the pane where its
+release at its place do, whether the program runs in the desktop's own
+process or in one of its own beside it; a click made before the wait begins
+is not an answer to it. A press belongs to the window and the pane where its
 button goes down, wherever the pointer moves after it, and a press in a
 scroll bar scrolls by the zone and the height where it goes down; a move
 after a press, with a wait between or not, is a drag, so a script need not

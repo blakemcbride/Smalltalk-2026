@@ -47,6 +47,15 @@ InputState >> pendingClick: aMask [
 ]
 
 { #category : '*Graphics-Fixes' }
+InputState >> lastClick: aMask [
+	"Answer the click last made by a button aMask names, taken or not, or
+	 nil if none is known, which for a plain InputState none ever is
+	 (Bugs10 SIDE-69; EdgeInputState's class comment)."
+
+	^nil
+]
+
+{ #category : '*Graphics-Fixes' }
 InputState >> acting [
 	"Answer the click controllers are acting on, or nil, which for a plain
 	 InputState, which keeps no clicks, it always is (Bugs10 SIDE-67)."

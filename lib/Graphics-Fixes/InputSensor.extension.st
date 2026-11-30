@@ -173,6 +173,30 @@ so that no controller acts on it afterwards.  A click made before the
 wait began is not an answer to it, as a press made and let go before it
 began is not: that one is left to the controllers, who drop it.
 
+And the click a wait ends for is a click made since it began, whether or
+not a controller has taken it (Bugs10 SIDE-69).  The waits noted the click
+pending with pendingClick: and asked newClick:since: for another that no
+controller had taken, which is the controllers' question and not the
+wait's.  A wait in the desktop's own process runs inside a controller's
+activity, with no controller running beside it, and was answered; but a
+wait in a process forked beside the desktop's at the desktop's priority
+shares the processor with it, and the desktop looks at a click as soon as
+its turn comes -- ControlManager>>searchForActiveController marks taken a
+click no window wants, and a controller in control marks taken the click
+its pass knew of -- so a click the desktop looked at first was gone when
+the wait looked, and the wait took the next press made slowly, which both
+see held.  A probe that forked `Rectangle originFromUser: 20@10 grid:
+1@1', `Sensor waitButton' and `Rectangle fromUser' one at a time at
+priority 4 and clicked once on the bare desktop for each had five, one and
+three of ten lost, and a process that ran nine such waits in turn, three
+of each, lost five of them in one run and three in the next.  The waits
+note lastClick:, the click last made taken or not, and newClick:since:
+answers the click last made if it is not that one, so the wait ends for
+a click as for a press held, whichever process looks first.  It takes
+the click as before, so no controller acts on it after the wait has; a
+controller that looked first has acted on it already, as it acts on a
+press held while such a wait sees it too.
+
 And a click of yellow or blue is a press and a release of its button too
 (Bugs10 SIDE-67).  Only red's were kept, so a quick click of the others
 -- a hand that clicks before the image has looked, a script that posts
@@ -295,12 +319,30 @@ InputSensor >> pendingClick: aSymbol [
 	 the comment above).  The click of every button is kept (Bugs10
 	 SIDE-67; EdgeInputState's class comment)."
 
-	^CurrentInputState pendingClick:
-		(aSymbol == #redButton
-			ifTrue: [4]
-			ifFalse: [aSymbol == #yellowButton
-				ifTrue: [2]
-				ifFalse: [aSymbol == #blueButton ifTrue: [1] ifFalse: [7]]])
+	^CurrentInputState pendingClick: (self buttonMask: aSymbol)
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> lastClick: aSymbol [
+	"Answer the click last made, by the button aSymbol names as
+	 pendingClick: takes them, whether a controller has taken it or not,
+	 or nil: what a modal wait notes as it begins, to hand to
+	 newClick:since: (Bugs10 SIDE-69; the comment above)."
+
+	^CurrentInputState lastClick: (self buttonMask: aSymbol)
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> buttonMask: aSymbol [
+	"Answer the bits of the buttons aSymbol names -- #redButton 4,
+	 #yellowButton 2, #blueButton 1, #anyButton all three -- as bitState
+	 has them (Bugs10 SIDE-64 and SIDE-69)."
+
+	^aSymbol == #redButton
+		ifTrue: [4]
+		ifFalse: [aSymbol == #yellowButton
+			ifTrue: [2]
+			ifFalse: [aSymbol == #blueButton ifTrue: [1] ifFalse: [7]]]
 ]
 
 { #category : '*Graphics-Fixes' }
@@ -363,14 +405,16 @@ InputSensor >> clickActedOn: aSymbol [
 
 { #category : '*Graphics-Fixes' }
 InputSensor >> newClick: aSymbol since: aClick [
-	"Answer the click of the button aSymbol names that no controller has
-	 taken, if it is not aClick, which a modal wait noted with
-	 pendingClick: as it began; nil otherwise (Bugs10 SIDE-64; the comment
-	 above).  Every press makes a new object, so a click that is not
-	 aClick was made since."
+	"Answer the click the button aSymbol names last made, if it is not
+	 aClick, which a modal wait noted with lastClick: as it began; nil
+	 otherwise (Bugs10 SIDE-64; the comment above).  Every press makes a
+	 new object, so a click that is not aClick was made since.  It is the
+	 wait's whether or not a controller has taken it, as a press held is
+	 seen by the wait and the controllers alike (Bugs10 SIDE-69; the
+	 comment above)."
 
 	| current |
-	current := self pendingClick: aSymbol.
+	current := self lastClick: aSymbol.
 	^current == aClick ifTrue: [nil] ifFalse: [current]
 ]
 
@@ -407,14 +451,15 @@ InputSensor >> waitButton [
 	 above for why that place and not the cursor as it is, and for what
 	 happens when there is no user.  A click made while this waits -- a
 	 press and its release in one instant -- ends it as a press does, at
-	 the place where it went down (Bugs10 SIDE-64)."
+	 the place where it went down (Bugs10 SIDE-64), whether or not a
+	 controller has taken it (Bugs10 SIDE-69)."
 
 	| last place start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: waitButton would wait forever for a mouse button nothing can press'].
 	last := CurrentInputState buttonEdgePoint.
-	start := self pendingClick: #anyButton.
+	start := self lastClick: #anyButton.
 	[self anyButtonPressed
 		or: [(click := self newClick: #anyButton since: start) notNil]]
 			whileFalse: [Processor yield].

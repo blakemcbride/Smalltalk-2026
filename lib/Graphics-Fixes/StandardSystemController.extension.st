@@ -42,7 +42,9 @@ with one went on following the pointer until a press was made slowly: a
 probe that moved a window through its menu and clicked so at 640@420
 left it following the pointer for good.  The loop ends for a click made
 since it began, the window goes down where the click went down, and the
-click is taken there so that nothing acts on it again.
+click is taken there so that nothing acts on it again.  It is a click
+made since, whether or not a controller has taken it, as for every modal
+wait (Bugs10 SIDE-69; InputSensor's comment in this package).
 "
 Extension { #name : 'StandardSystemController' }
 
@@ -79,7 +81,7 @@ StandardSystemController >> move [
 	view deEmphasize.
 	form := Form fromDisplay: (view labelDisplayBox).
 	view erase.
-	start := sensor pendingClick: #anyButton.
+	start := sensor lastClick: #anyButton.
 	Cursor origin showWhile:
 		[form follow: [Sensor cursorPoint] while: [Sensor noButtonPressed
 			and: [(click := sensor newClick: #anyButton since: start) isNil]]].

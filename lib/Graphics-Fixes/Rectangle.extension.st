@@ -47,7 +47,11 @@ to see red held, and a click -- a press and its release in one instant
 made slowly was taken instead.  fromUserAspectRatio: waits with Sensor
 waitButton, which takes a click the same way, and its second loop, like
 fromUser:'s, finds the release made already and puts the corner where
-the click came up.
+the click came up.  The click is one made since the loop began, whether
+or not a controller has taken it: run in a process forked beside the
+desktop's, originFromUser:grid: lost half the clicks it was given to the
+desktop, which had dropped them first (Bugs10 SIDE-69; InputSensor's
+comment in this package).
 "
 Extension { #name : 'Rectangle' }
 
@@ -87,7 +91,7 @@ Rectangle class >> fromUser: gridPoint [
 	oldCursor := Sensor currentCursor.
 	Cursor cursorLink: false.
 	originPoint := Sensor cursorPoint grid: gridPoint.
-	start := Sensor pendingClick: #redButton.
+	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed
 		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
 			Processor yield.
@@ -183,7 +187,7 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 		^Error new signal:
 			'no display: originFromUser would wait forever for a place nobody can click'].
 	tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
-	start := Sensor pendingClick: #redButton.
+	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed
 		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse:
 			[Processor yield.

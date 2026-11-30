@@ -155,7 +155,10 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	 originFromUser:grid:'s does, the editor going where the click went
 	 down and the click taken here (Bugs10 SIDE-64; InputSensor's comment
 	 in this package).  A click lost here left the outline following the
-	 pointer until a press was made slowly."
+	 pointer until a press was made slowly.  The click is one made since
+	 the loop began, whether or not a controller has taken it, so that a
+	 wait in a process forked beside the desktop's is answered as well
+	 (Bugs10 SIDE-69; InputSensor's comment)."
 
 	| tempExtent tempRect place start click |
 	self canOpenUserInterface ifFalse: [
@@ -163,7 +166,7 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 			'no display: a BitEditor would wait forever for a place nobody can click'].
 	tempExtent := aForm extent * scaleFactor + (0 @ 50).
 	tempRect := Sensor cursorPoint extent: tempExtent.
-	start := Sensor pendingClick: #redButton.
+	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed
 		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
 			Processor yield.

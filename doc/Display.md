@@ -514,7 +514,15 @@ starts up and waits on (`PopUpMenu>>startUp:`, `startUp:withHeading:`,
 `startUpAndWaitForSelectionAt:`), each noting the click pending as it begins
 and asking `InputSensor>>newClick:since:` for another. They spun until they
 saw a button held and lost a click altogether, taking the next press made
-slowly; a click made before a wait began is not an answer to it.
+slowly; a click made before a wait began is not an answer to it. The click
+a wait ends for is one made since it began whether or not a controller has
+taken it (Bugs10 SIDE-69; `lastClick:`), as a press held is seen by the wait
+and the controllers alike: a wait in a process forked beside the desktop's,
+at its priority, asked only for a click no controller had taken, and lost
+every one the desktop looked at first -- `searchForActiveController` drops a
+click no window wants, and a controller in control takes the one its pass
+knew of -- so that `originFromUser:grid:` forked so lost half the clicks it
+was given.
 A click of yellow or blue is kept too, with its button (`EdgeInputState`,
 `InputSensor>>pendingClick:`), and is that button's press and release at its
 place (Bugs10 SIDE-67): `MouseMenuController>>controlActivity` and

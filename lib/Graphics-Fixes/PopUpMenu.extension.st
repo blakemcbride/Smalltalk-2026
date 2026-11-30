@@ -49,7 +49,10 @@ was made slowly.  The three loops end for a click of the menu's button
 made since the menu was asked for, marked taken there, and the choice is
 the item under the place where it came up, as for a press; for
 startUpAndWaitForSelectionAt:, which waits for a press inside the menu, a
-click outside it is passed by as such a press is.
+click outside it is passed by as such a press is.  A click made since is
+the menu's whether or not a controller has taken it, so that a menu a
+process forked beside the desktop's waits on is answered as well (Bugs10
+SIDE-69; InputSensor's comment in this package).
 
 And a menu opened for a click takes that click as the press that opened
 it (Bugs10 SIDE-67; InputSensor's comment in this package).  A click of
@@ -93,7 +96,7 @@ PopUpMenu >> startUp: aSymbol [
 
 	| start click |
 	click := Sensor clickActedOn: aSymbol.
-	start := Sensor pendingClick: aSymbol.
+	start := Sensor lastClick: aSymbol.
 	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
 		during: [Sensor cursorPoint: marker center.
 				click isNil ifTrue: [
@@ -119,7 +122,7 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 
 	| start click |
 	click := Sensor clickActedOn: aSymbol.
-	start := Sensor pendingClick: aSymbol.
+	start := Sensor lastClick: aSymbol.
 	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
 		withHeading: aText
 		during: [Sensor cursorPoint: marker center.
@@ -143,7 +146,7 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 	 and one outside it is passed by (Bugs10 SIDE-64; the comment above)."
 
 	| start click |
-	start := Sensor pendingClick: #anyButton.
+	start := Sensor lastClick: #anyButton.
 	self displayAt: aPoint
 		during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])
 					or: [(click := Sensor newClick: #anyButton since: start) notNil

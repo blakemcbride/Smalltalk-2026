@@ -194,6 +194,18 @@ a list with none, which send controlActivity again -- does not act on it
 twice (InputSensor>>actOnClick:by:during: has the reason).  Only the
 desktop's process writes acting; my process never reads it.
 
+And a click stays the last one made, taken or not, until the next press
+(Bugs10 SIDE-69).  Whether a controller has taken it is a question for the
+controllers; a modal wait asks another -- whether a click has been made
+since it began -- and lastClick: answers it whatever any controller has
+done.  The waits asked pendingClick:, which answers only a click no
+controller has taken, and a wait in a process of its own beside the
+desktop's, at the desktop's priority, lost every click the desktop looked
+at first: ControlManager>>searchForActiveController drops a click no window
+wants, and a controller in control takes the one its pass knew of, so the
+wait went on to the next press made slowly, where a press held is seen by
+both.  InputSensor's comment has the probe.
+
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
 "
@@ -290,14 +302,30 @@ EdgeInputState >> pendingClick: aMask [
 	"Answer the click last made that no controller has taken, if the
 	 button that made it is one of those aMask has a bit for -- 4 red, 2
 	 yellow, 1 blue -- or nil (Bugs10 SIDE-67; see the class comment).
-	 The click and its button are read as one, as mouseButtons reads the
-	 press and the buttons: my process writes both as it takes a release."
+	 The click and its button are read as one, by lastClick:."
+
+	| current |
+	current := self lastClick: aMask.
+	^(current notNil and: [current value not])
+		ifTrue: [current]
+		ifFalse: [nil]
+]
+
+{ #category : 'mouse' }
+EdgeInputState >> lastClick: aMask [
+	"Answer the click last made, if the button that made it is one of those
+	 aMask has a bit for, whether a controller has taken it or not, or nil:
+	 what a modal wait notes as it begins and asks about as it waits, a
+	 click that is not the one it noted having been made since (Bugs10
+	 SIDE-69; see the class comment).  The click and its button are read as
+	 one, as mouseButtons reads the press and the buttons: my process writes
+	 both as it takes a release."
 
 	| current made |
 	[current := click.
 	 made := button.
 	 current == click] whileFalse.
-	^(current notNil and: [current value not and: [(made bitAnd: aMask) ~= 0]])
+	^(current notNil and: [(made bitAnd: aMask) ~= 0])
 		ifTrue: [current]
 		ifFalse: [nil]
 ]

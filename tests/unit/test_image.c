@@ -1744,8 +1744,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  4060 -> 4061 with Bugs10 SIDE-68: Cursor>>showGridded: restated, so
  *  that it leaves a pointer on its grid point alone rather than warping
  *  it from a read a slice boundary may have made stale.
+ *
+ *  4061 -> 4065 with Bugs10 SIDE-69: lastClick: new in EdgeInputState,
+ *  InputState and InputSensor, the click last made whether or not a
+ *  controller has taken it, which the modal waits note as they begin and
+ *  newClick:since: asks for, and InputSensor>>buttonMask:, which it and
+ *  pendingClick: share.  The waits they change were restated already
+ *  and move nothing.
  */
-#define LIB_METHODS             4061
+#define LIB_METHODS             4065
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5420,8 +5427,13 @@ test_browsing(void)
      *  3901164 -> 3901651 with Bugs10 SIDE-68: Cursor>>showGridded:
      *  restated to warp the pointer only when it is off its grid point,
      *  and its comment.
+     *
+     *  3901651 -> 3904071 with Bugs10 SIDE-69: the modal waits ending for
+     *  a click made since they began whether or not a controller has taken
+     *  it (lastClick:, newClick:since:, InputSensor>>buttonMask:), and the
+     *  comments that tell of it.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3901651);
+    check_integer("(SourceFiles at: 1) contents size", 3904071);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32206,6 +32218,97 @@ test_bugs10_side(void)
                        " Rectangle fromUser waits should stand (output in"
                        " %s/out.txt)\n", dir);
             }
+        }
+    }
+
+    /*
+     *  SIDE-69: a modal wait in a process forked beside the desktop's, at
+     *  the desktop's priority, lost a click -- a press and its release in
+     *  one instant -- whenever the desktop looked at it first:
+     *  ControlManager>>searchForActiveController marks taken a click no
+     *  window wants, and the waits ended only for a click no controller
+     *  had taken, so they went on to the next press made slowly.  A
+     *  desktop with no windows, and a process forked by the start-up
+     *  beside it, at priority 4 as the desktop is, that runs nine waits in
+     *  turn -- Sensor waitButton, Rectangle fromUser and Rectangle
+     *  originFromUser: 20@10 grid: 1@1, three times each -- each begun
+     *  when the pointer is at its own place on the top row.  The script
+     *  gives each a click on the bare desktop, after a wait of its own
+     *  length so that the desktop's turn and the wait's fall differently,
+     *  and then a slow press 300@200 further on, which ends a wait that
+     *  lost the click; the long wait after it lets fromUser's flashing
+     *  second loop see the release before the pointer moves on.  Before:
+     *  two of the nine answered the slow press in three runs of this, the
+     *  third and the sixth, `4 150@320 202@342 corner: 203@343 550@560
+     *  corner: 570@570 ...', and three and five in two runs of a probe
+     *  that differed only in writing a file after each.
+     *  The waits note the click last made whether or not a controller has
+     *  taken it, and end for any made since (InputSensor>>lastClick: and
+     *  newClick:since:), so each answers its click.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[8192];
+        static char inject[4096];
+        static const int pause[9] = { 3, 7, 11, 5, 9, 13, 4, 8, 12 };
+        size_t      n;
+        int         failed;
+        int         i;
+        FILE       *f;
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side69")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-69\n");
+        } else {
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("| r at waits |\n"
+                      "r := WriteStream on: String new.\n"
+                      "r print: Processor activeProcess priority; space.\n"
+                      "waits := {[Sensor waitButton]. [Rectangle fromUser]."
+                      " [Rectangle originFromUser: 20@10 grid: 1@1]}.\n"
+                      "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs"
+                      " < (10@10)] whileFalse: [Processor yield]].\n"
+                      "1 to: 9 do: [:i | at value: i. r print: (waits at:"
+                      " i - 1 \\\\ 3 + 1) value; space].\n"
+                      "at value: 10.\n"
+                      "r contents displayNl.\n"
+                      "Smalltalk quitPrimitive\n", f);
+                fclose(f);
+            }
+            n = (size_t) snprintf(inject, sizeof inject, "w 100;");
+            for (i = 1; i <= 9; ++i)
+                n += (size_t) snprintf(inject + n, sizeof inject - n,
+                    " m %d 5; w 30; m %d %d; w %d; d 130; u 130; w 30;"
+                    " m %d %d; w 10; d 130; w 10; u 130; w 200;",
+                    i * 100, 100 + 50 * i, 300 + 20 * i, pause[i - 1],
+                    400 + 50 * i, 500 + 20 * i);
+            snprintf(inject + n, sizeof inject - n, " m 1000 5; w 60");
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. ScheduledControllers restore."
+                " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+                " contentsOfEntireFile] fork. [true] whileTrue:"
+                " [ScheduledControllers searchForActiveController]\""
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject '%s' -run %s/s.im 300000000 2>&1)",
+                dir, dir, inject, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "4 150@320 202@342 corner: 203@343 250@360 corner: 270@370"
+                " 300@380 352@402 corner: 353@403 400@420 corner: 420@430"
+                " 450@440 502@462 corner: 503@463 550@480 corner: 570@490");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-69 (Bugs10): a modal wait in a process"
+                       " beside the desktop's should end for a click as for"
+                       " a slow press (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
         }
     }
 #endif
