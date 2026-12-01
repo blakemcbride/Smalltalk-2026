@@ -1910,8 +1910,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  new, the wait and the yield that end a pass of every loop that waits
  *  for the person -- waitButton, a menu, a frame being dragged out --
  *  which went round a pass and a yield at a time and held a core.
+ *
+ *  4141 -> 4142 with Bugs10 SIDE-124: EdgeInputState>>changeWaiters:,
+ *  new, the compare-and-swap every change to the waiters is made by, so
+ *  that a loop's Semaphore put in between another's read and store is
+ *  not stored over.
  */
-#define LIB_METHODS             4141
+#define LIB_METHODS             4142
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5770,8 +5775,13 @@ test_browsing(void)
      *  method's comment that says why (an extension file's own comment is
      *  not among the sources, so InputSensor's, PopUpMenu's, FormEditor's
      *  and Controller's move nothing).
+     *
+     *  3993109 -> 3996002 with Bugs10 SIDE-124: EdgeInputState>>
+     *  changeWaiters:, wordTaken and waitForInputSince:within: changing
+     *  the waiters through it, and the comments of the three and of the
+     *  class that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3993109);
+    check_integer("(SourceFiles at: 1) contents size", 3996002);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -34609,6 +34619,97 @@ test_bugs10_side(void)
         }
     }
 #endif
+    /*
+     *  SIDE-124: EdgeInputState's waiters were read and stored in two
+     *  steps, by each loop putting its Semaphore in or taking it out and by
+     *  the input process taking them all, so a loop in a process above
+     *  another, woken between the other's read and its store, put its own
+     *  in and lost it to the other's store, and waited out its time for a
+     *  word already taken.  Every change is a compare-and-swap now
+     *  (EdgeInputState>>changeWaiters:).  The interleaving is made to
+     *  happen every time: waiters holds an object whose copyWith: wakes a
+     *  process at user-interrupt priority, which then waits for input
+     *  within 1000 ms on the same EdgeInputState; the process below it,
+     *  whose copyWith: that was, waits too, and a word is taken at 30 ms.
+     *  Each says whether it was woken by the word or by its timer, then
+     *  how many waiters are left and whether waiters is the instance
+     *  variable changeWaiters: swaps, EdgeInputState instSize.  Before:
+     *  `SIDE-124 lost woken 0 true' (the higher one's wait ended at its
+     *  timer, 1000 ms); after: `SIDE-124 woken woken 0 true', both at
+     *  about 30 ms.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed = 0;
+        FILE       *f;
+        static const char probe[] =
+            "| cls s go done high low t0 h0 slot r |\n"
+            "cls := Object subclass: #Bugs10Side124Hook"
+            " instanceVariableNames: 'wake'\n"
+            "\tclassVariableNames: '' poolDictionaries: ''"
+            " category: 'Bugs10'.\n"
+            "cls compile: 'wake: aSemaphore wake := aSemaphore'"
+            " classified: 'x' notifying: nil.\n"
+            "cls compile: 'copyWith: anObject | w | w := wake. wake := nil."
+            " w isNil ifFalse: [w signal]. ^Array with: anObject'\n"
+            "\tclassified: 'x' notifying: nil.\n"
+            "slot := EdgeInputState allInstVarNames indexOf: 'waiters'.\n"
+            "s := EdgeInputState new.\n"
+            "s initState.\n"
+            "go := Semaphore new.\n"
+            "done := Semaphore new.\n"
+            "[go wait.\n"
+            " h0 := Time millisecondClockValue.\n"
+            " s waitForInputSince: s wordsTaken within: 1000.\n"
+            " high := Time millisecondClockValue - h0.\n"
+            " done signal] forkAt: Processor userInterruptPriority.\n"
+            "[(Delay forMilliseconds: 30) wait. s wordTaken]"
+            " forkAt: Processor userInterruptPriority.\n"
+            "s instVarAt: slot put: (cls new wake: go).\n"
+            "t0 := Time millisecondClockValue.\n"
+            "s waitForInputSince: s wordsTaken within: 1000.\n"
+            "low := Time millisecondClockValue - t0.\n"
+            "done wait.\n"
+            "r := 'SIDE-124 ', (high < 500 ifTrue: ['woken']"
+            " ifFalse: ['lost']), ' ',\n"
+            "\t(low < 500 ifTrue: ['woken'] ifFalse: ['lost']), ' ',\n"
+            "\t(s instVarAt: slot) size printString, ' ',\n"
+            "\t(slot = EdgeInputState instSize) printString, ' ',\n"
+            "\thigh printString, ' ', low printString.\n"
+            "cls removeFromSystem.\n"
+            "r displayNl.\n"
+            "^r\n";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side124")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-124\n");
+        } else {
+            snprintf(path, sizeof path, "%s/p.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                "(" ST_TEST_TIMEOUT " 60 \"$ST2026\" -bootstrap -profile "
+                PROFILE " -eval \"Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/p.st') contentsOfEntireFile\" 2>&1)",
+                dir);
+            if (!bugs5_sys_output_has(dir, command,
+                                      "SIDE-124 woken woken 0 true")) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-124 (Bugs10): a loop above another that"
+                       " puts its Semaphore among the waiters between the"
+                       " other's read and store should be woken by the word"
+                       " (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
     test_dialect = saved;
 }
 

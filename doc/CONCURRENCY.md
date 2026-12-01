@@ -702,9 +702,16 @@ that process takes another or a 16 ms `Delay` signals it, unless one was
 taken during the pass. The Semaphore is put among the input state's waiters
 before the count is looked at the last time, so a word is never slept
 through; the waiters are an Array replaced, never changed in place, by the
-input process and by each waiter, and the one loss a preemption between a
-read and a store can make -- with two loops waiting at once, the Semaphore
-of the one at the higher priority -- costs that loop its frame. A process forked at the
+input process and by each waiter, and every replacement is a
+compare-and-swap (`EdgeInputState>>changeWaiters:`, Bugs10 SIDE-124). A read
+and a store made in two steps let a loop at a higher priority, woken
+between a lower one's read and its store -- two loops waiting at once, the
+desktop's and a `confirm:` asked from above it -- put its Semaphore in and
+lose it to that store, and wait out its frame for a word already taken; a
+change now made again on the Array another process put there loses neither,
+and the input process, which takes every word, never waits on a lock a loop
+holds. test_image's SIDE-124 check makes that interleaving happen every
+time: `lost woken` before, `woken woken` after. A process forked at the
 desktop's priority, which before ran between the desktop's passes, runs
 while the desktop waits, and one below it runs at all. The VM allows the
 wait only under `-run` with no bytecode limit, no `-wiggle` and no

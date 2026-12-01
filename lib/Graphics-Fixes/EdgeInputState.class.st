@@ -231,17 +231,33 @@ time is a Delay told to signal the same Semaphore (Delay>>
 delaySemaphore:), so the waiter waits once, for whichever comes first, as
 Monitor>>waitForChangeWithin: does.  waiters is never changed in place:
 I put an empty Array in its place and signal the old one's, and a waiter
-puts a copy with its own added, or taken out; one that is preempted by me
-between its read and its store puts back Semaphores already signalled,
-whose next signal wakes nobody, and its own is still there.  My process
-outranks every loop that waits, and runs on the desktop's one thread.
-Two loops waiting at once in processes of two priorities -- the
-desktop's, and a confirm: asked by a process above it -- can lose the
-higher one's Semaphore, when it stores its copy between the lower's read
-and the lower's store over it; that loop then waits out its frame, as
-for anything no word announces, and nothing waits longer.  Whether a loop
-waits at all is the VM's to say (InputSensor>>waitForInputSince:): under
--run, unless the run is timed in bytecodes.
+puts a copy with its own added, or taken out.  Whether a loop waits at
+all is the VM's to say (InputSensor>>waitForInputSince:): under -run,
+unless the run is timed in bytecodes.
+
+And every change to waiters is a compare-and-swap (Bugs10 SIDE-124).  A
+waiter read the Array and stored its copy, and I read it and stored the
+empty one, each in two steps, and a process that ran between another's
+two lost what that one stored.  My process outranks every loop that
+waits and runs on the desktop's one thread, so a waiter I preempted only
+put back Semaphores already signalled; but two loops waiting at once in
+processes of two priorities -- the desktop's, and a confirm: asked by a
+process above it, or a menu's beside a probe at user-interrupt priority
+-- lost the higher one's Semaphore whenever it was woken between the
+lower one's read and store: it put its own copy there, and the lower one
+then stored its copy, made before, over it.  The higher loop then waited
+out its frame for a word already taken; and a waiter taking itself out
+in the same window put back the other's Semaphore, or lost one put in
+meanwhile.  test_image's SIDE-124 check makes that interleaving happen
+every time -- waiters holds an object whose copyWith: wakes the higher
+process -- and its wait, which a word taken at 30 ms should end, ended
+at its 1000 ms timer: `lost woken'.  Each change now reads the Array,
+makes the new one and puts it in place only if the Array read is still
+there (Object>>compareAndSwapSlot:from:to:, changeWaiters:), and makes
+it again from the one another process put there if not, so neither is
+lost: `woken woken'.  Lock-free rather than under a Mutex because my
+process, which takes every word, must never wait on a loop that holds a
+lock.
 
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
@@ -458,14 +474,45 @@ EdgeInputState >> run [
 EdgeInputState >> wordTaken [
 	"Count a word taken, and wake every loop waiting for one (Bugs10
 	 SIDE-121; see the class comment).  Sent by my process, which an error
-	 would end, and every input with it: nothing here can fail."
+	 would end, and every input with it: nothing here can fail.
+
+	 The waiters are taken by compare-and-swap, as every change to them is
+	 made (Bugs10 SIDE-124; see the class comment), so that a Semaphore
+	 put in between the read and the store is taken and signalled with
+	 the rest, and never stored over.  On the desktop's one thread my
+	 process outranks every loop and nothing comes between; the swap does
+	 not count on it.  Only my process writes wordsTaken."
 
 	| list |
 	wordsTaken := wordsTaken isNil ifTrue: [1] ifFalse: [wordsTaken + 1].
 	list := waiters.
 	(list isNil or: [list isEmpty]) ifTrue: [^self].
-	waiters := Array new: 0.
+	list := self changeWaiters: [:each | Array new: 0].
 	list do: [:each | each signal]
+]
+
+{ #category : 'private' }
+EdgeInputState >> changeWaiters: aBlock [
+	"Put in waiters the Array aBlock answers for the one there, an empty
+	 one taken for nil, and answer the Array replaced; when another process
+	 has put one of its own there since it was read, make the change again
+	 on that one, so that neither change is lost (Bugs10 SIDE-124; see the
+	 class comment).  aBlock may be evaluated more than once and must
+	 change nothing: the Array it is given is never changed in place.
+
+	 waiters is given by its number, as ControlManager>>
+	 changeScheduledControllers: gives its field: it is my last instance
+	 variable, so EdgeInputState instSize, which test_image's SIDE-124
+	 check holds to its name -- looked up by name it would cost each word
+	 my process takes a search of some twenty Strings.  Sent by my process
+	 from wordTaken, which an error would end: nothing here can fail."
+
+	| old list |
+	[old := waiters.
+	 list := old isNil ifTrue: [Array new: 0] ifFalse: [old].
+	 self compareAndSwapSlot: EdgeInputState instSize from: old to: (aBlock value: list)]
+		whileFalse.
+	^list
 ]
 
 { #category : 'waiting' }
@@ -489,18 +536,26 @@ EdgeInputState >> waitForInputSince: aCount within: milliseconds [
 	 comes, so the one wait ends at a word or at the time, whichever is
 	 first.  The Delay is retired, and the Semaphore taken out of my
 	 waiters, on the way out however the wait ends: by a word, by the time,
-	 which leaves the Delay nothing to retire, or by a terminate."
+	 which leaves the Delay nothing to retire, or by a terminate.
+
+	 The Semaphore goes in, and comes out, by compare-and-swap
+	 (changeWaiters:), so that another loop's going in or out meanwhile,
+	 or my taking the waiters, is not stored over: a loop in a process
+	 above this one, woken between this one's read and its store, put its
+	 own in and lost it to this one's store, and waited out its time for a
+	 word already taken (Bugs10 SIDE-124; see the class comment)."
 
 	| mine timer |
 	wordsTaken = aCount ifFalse: [^self].
 	mine := Semaphore new.
 	timer := Delay forMilliseconds: milliseconds.
 	timer delaySemaphore: mine.
-	[waiters := (waiters isNil ifTrue: [Array new: 0] ifFalse: [waiters]) copyWith: mine.
+	[self changeWaiters: [:list | list copyWith: mine].
 	 wordsTaken = aCount ifTrue: [
 		timer schedule.
 		mine wait]]
 		ensure: [
 			timer retire.
-			waiters isNil ifFalse: [waiters := waiters copyWithout: mine]]
+			self changeWaiters: [:list |
+				(list includes: mine) ifTrue: [list copyWithout: mine] ifFalse: [list]]]
 ]
