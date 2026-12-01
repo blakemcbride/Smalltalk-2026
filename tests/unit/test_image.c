@@ -5706,8 +5706,14 @@ test_browsing(void)
      *  forkEmergencyEvaluatorAt:, restated to wait for each key in the
      *  keyboard queue rather than spin, and the comment of the new
      *  lib/Graphics-Fixes/Object.extension.st that says why.
+     *
+     *  3970639 -> 3971727 with Bugs10 SIDE-116: Form class>>
+     *  exampleMagnify and exampleShrink and DisplayText class>>example
+     *  ending for a click made since they began, exampleSketch beginning
+     *  where waitButton says and drawing its dot there, and the
+     *  paragraphs of Form's and DisplayText's comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3970639);
+    check_integer("(SourceFiles at: 1) contents size", 3971727);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32912,6 +32918,107 @@ test_bugs10_side(void)
                        " process between the store and the show should not"
                        " be left on the screen (output in %s/out.txt)\n",
                        dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+
+    /*
+     *  SIDE-116: SIDE-111's restated Form class>>exampleMagnify and
+     *  exampleShrink, which run until the red button goes down, and
+     *  DisplayText class>>example, until any button does, ended only for a
+     *  button seen held when they looked, so a click -- a press and its
+     *  release in one instant, which nothing sees held -- was lost, and
+     *  each ran on until a press made slowly: SIDE-64's fault in waits it
+     *  had not reached.  And Form class>>exampleSketch, whose wait is
+     *  waitButton, began its pen where the pointer was rather than where
+     *  the click went down and drew only while a button was held, so a
+     *  slow click left a dot and a quick one none.  A desktop with no
+     *  windows, and a process forked by the start-up beside it, at its
+     *  priority, as for SIDE-69's check, that whitens a stretch of the
+     *  screen and runs the five in turn -- the sketch twice -- each begun
+     *  when the pointer is at its own place on the top row, and writes
+     *  where the pointer is as each ends, and after each sketch whether the
+     *  pixel where it was clicked is black.  The script gives the first
+     *  three a click in one instant, red for the two Forms and blue for
+     *  the text, and thirty slices later a press made slowly elsewhere,
+     *  which ends one that lost the click; the first sketch a click in one
+     *  instant and the second one made slowly.  Before: `450@520 550@540
+     *  650@560 400@350 0 500@350 1' -- each ended at the slow press, and
+     *  the quick click left no dot.  Each example notes the click last made
+     *  as it begins and ends for one made since (InputSensor>>lastClick:
+     *  and newClick:since:), and the sketch begins where waitButton says
+     *  and draws its dot there first (lib/Graphics-Fixes, Form's and
+     *  DisplayText's comments).
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[8192];
+        int         failed;
+        FILE       *f;
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side116")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-116\n");
+        } else {
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs("| r at |\n"
+                      "r := WriteStream on: String new.\n"
+                      "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs"
+                      " < (10@10)] whileFalse: [Processor yield]].\n"
+                      "Display white: (300@300 extent: 400@200).\n"
+                      "at value: 1. Form exampleMagnify."
+                      " r print: Sensor mousePoint; space.\n"
+                      "at value: 2. Form exampleShrink."
+                      " r print: Sensor mousePoint; space.\n"
+                      "at value: 3. DisplayText example."
+                      " r print: Sensor mousePoint; space.\n"
+                      "Display white: (300@300 extent: 400@200).\n"
+                      "at value: 4. Form exampleSketch."
+                      " r print: Sensor mousePoint; space;"
+                      " print: (Display valueAt: 400@350); space.\n"
+                      "at value: 5. Form exampleSketch."
+                      " r print: Sensor mousePoint; space;"
+                      " print: (Display valueAt: 500@350); space.\n"
+                      "at value: 6.\n"
+                      "('SIDE-116 ', r contents) displayNl.\n"
+                      "Smalltalk quitPrimitive\n", f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. ScheduledControllers restore."
+                " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+                " contentsOfEntireFile] fork. [true] whileTrue:"
+                " [ScheduledControllers searchForActiveController]\""
+                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+                " \"$ST2026\" -inject 'w 100;"
+                " m 100 5; w 30; m 150 320; w 3; d 130; u 130; w 30;"
+                " m 450 520; w 10; d 130; w 10; u 130; w 200;"
+                " m 200 5; w 30; m 250 340; w 7; d 130; u 130; w 30;"
+                " m 550 540; w 10; d 130; w 10; u 130; w 200;"
+                " m 300 5; w 30; m 350 360; w 5; d 128; u 128; w 30;"
+                " m 650 560; w 10; d 128; w 10; u 128; w 200;"
+                " m 400 5; w 30; m 400 350; w 5; d 130; u 130; w 30;"
+                " m 750 580; w 10; d 130; w 10; u 130; w 200;"
+                " m 500 5; w 30; m 500 350; w 5; d 130; w 10; u 130; w 30;"
+                " m 760 590; w 10; d 130; w 10; u 130; w 200;"
+                " m 600 5; w 60' -run %s/s.im 300000000 2>&1)",
+                dir, dir, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "SIDE-116 150@320 250@340 350@360 400@350 1 500@350 1");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-116 (Bugs10): a click made in one instant"
+                       " should end the Form and DisplayText examples, and"
+                       " leave the sketch's dot, as a slow one does (output"
+                       " in %s/out.txt)\n", dir);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

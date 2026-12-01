@@ -672,7 +672,13 @@ at its priority, asked only for a click no controller had taken, and lost
 every one the desktop looked at first -- `searchForActiveController` drops a
 click no window wants, and a controller in control takes the one its pass
 knew of -- so that `originFromUser:grid:` forked so lost half the clicks it
-was given.
+was given. 1983's `Form exampleMagnify` and `exampleShrink`, which run
+until red goes down, and `DisplayText example`, until any button does, end
+for a click made since they began in the same way, and take it (Bugs10
+SIDE-116); they ran on past one until a press made slowly. And `Form
+exampleSketch` begins its pen where `waitButton` says the button went
+down and draws its dot there before it follows the pointer, so a click
+leaves the dot a slow click does, where it left none.
 A click of yellow or blue is kept too, with its button (`EdgeInputState`,
 `InputSensor>>pendingClick:`), and is that button's press and release at its
 place (Bugs10 SIDE-67): `MouseMenuController>>controlActivity` and

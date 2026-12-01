@@ -89,6 +89,28 @@ did not wait, since waitButton raises, but it said so in waitButton's
 words, after making its Pen; it asks first now and names itself, as the
 other examples do.  The finalization process's work is handed on by
 waitButton, the sketch's first wait.
+
+And a click ends exampleMagnify and exampleShrink as a press does (Bugs10
+SIDE-116).  They ended only for the red button seen held when they
+looked, and a click -- a press and its release in one instant, a hand
+that clicks before the image has looked or a script that posts both at
+once -- is taken in whole by the input process between two looks, so
+nothing saw it held: the example ran on until a press made slowly, which
+is the fault SIDE-64 mended in every other wait for a button (InputSensor's
+comment in this package).  Each notes as it begins the click last made,
+with Sensor lastClick:, and ends for a click of red made since, whether
+or not a controller has taken it (newClick:since:, SIDE-69), taking it so
+that no controller acts on it afterwards.  On a desktop with a process
+beside it at the desktop's priority, each was given a click in one
+instant and, thirty slices later, a slow press elsewhere: both ended at
+the slow press, and end at the click now.  exampleSketch's wait is
+waitButton, which ends for a click already, but it then placed its pen
+where the pointer was rather than where waitButton said the button went
+down (SIDE-50), and drew only from inside the loop that runs while a
+button is held, so a slow click left a dot where it was made and a quick
+one none; it begins at the place waitButton answers and draws the dot
+there before it follows the pointer, so a click leaves the dot a slow
+click does.
 "
 Extension { #name : 'Form' }
 
@@ -206,17 +228,23 @@ Form class >> exampleMagnify [
 
 	 1983's, raising with no desktop, handing the finalization process's
 	 work on and yielding each time round (Bugs10 SIDE-111; the comment
-	 above)."
+	 above), and ending for a click of red made since it began as for a
+	 press, taking it (Bugs10 SIDE-116; the comment above)."
 
+	| start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: exampleMagnify would run forever, waiting for a red button nothing can press'].
 	Finalizer handOverBeforeWaiting.
-	[Sensor redButtonPressed] whileFalse:
-		[((Form fromDisplay: (Sensor cursorPoint extent: 50@50))
-			magnifyBy: 3 @ 3)
-				displayAt: 0 @ 0.
-		 Processor yield]
+	start := Sensor lastClick: #redButton.
+	[Sensor redButtonPressed
+		or: [(click := Sensor newClick: #redButton since: start) notNil]]
+			whileFalse:
+				[((Form fromDisplay: (Sensor cursorPoint extent: 50@50))
+					magnifyBy: 3 @ 3)
+						displayAt: 0 @ 0.
+				 Processor yield].
+	Sensor pressTaken: click
 
 	"Form exampleMagnify."
 ]
@@ -229,17 +257,23 @@ Form class >> exampleShrink [
 
 	 1983's, raising with no desktop, handing the finalization process's
 	 work on and yielding each time round (Bugs10 SIDE-111; the comment
-	 above)."
+	 above), and ending for a click of red made since it began as for a
+	 press, taking it (Bugs10 SIDE-116; the comment above)."
 
+	| start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: exampleShrink would run forever, waiting for a red button nothing can press'].
 	Finalizer handOverBeforeWaiting.
-	[Sensor redButtonPressed] whileFalse:
-		[((Form fromDisplay: (Sensor cursorPoint extent: 150@150))
-			shrinkBy: 3 @ 3)
-				displayAt: 0 @ 0.
-		 Processor yield]
+	start := Sensor lastClick: #redButton.
+	[Sensor redButtonPressed
+		or: [(click := Sensor newClick: #redButton since: start) notNil]]
+			whileFalse:
+				[((Form fromDisplay: (Sensor cursorPoint extent: 150@150))
+					shrinkBy: 3 @ 3)
+						displayAt: 0 @ 0.
+				 Processor yield].
+	Sensor pressTaken: click
 
 	"Form exampleShrink."
 ]
@@ -253,16 +287,21 @@ Form class >> exampleSketch [
 	 1983's, raising with no desktop before it makes its Pen, and yielding
 	 each time round the loop that follows the pointer while a button is
 	 held (Bugs10 SIDE-114; the comment above).  waitButton hands the
-	 finalization process's work on (Bugs10 SIDE-104)."
+	 finalization process's work on (Bugs10 SIDE-104).  The pen begins
+	 where waitButton says the button went down, a click's place for a
+	 click, and draws its dot there before it follows the pointer, so that
+	 a click leaves the dot a slow click does (Bugs10 SIDE-116; the comment
+	 above)."
 
-	| aPen |
+	| aPen place |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: exampleSketch would wait forever for a mouse button nothing can press'].
 	aPen := Pen new.
-	Sensor waitButton.
-	aPen place: Sensor cursorPoint.
+	place := Sensor waitButton.
+	aPen place: place.
 	aPen down.
+	aPen goto: place.
 	[Sensor anyButtonPressed]
 		whileTrue:
 			[aPen goto: Sensor cursorPoint.

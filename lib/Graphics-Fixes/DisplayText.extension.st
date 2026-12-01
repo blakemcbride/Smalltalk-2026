@@ -15,6 +15,16 @@ raises an Error, as Sensor waitButton and Rectangle fromUser do
 process's work on as every wait for the person does (Bugs10 SIDE-104),
 and yields each time round.  Form class>>exampleMagnify and
 exampleShrink, the same loop, are restated beside Form's other repairs.
+
+And a click ends it as a press does (Bugs10 SIDE-116).  It ended only for
+a button seen held when it looked, and a click -- a press and its release
+in one instant -- is taken in whole by the input process between two
+looks, so nothing saw it held and the example ran on until a press made
+slowly: the fault SIDE-64 mended in every other wait for a button.  It
+notes the click last made as it begins (Sensor lastClick:) and ends for a
+click of any button made since, taken by a controller or not (newClick:
+since:, SIDE-69), and takes it, as Sensor waitButton does; Form's comment
+in this package has the probe.
 "
 Extension { #name : 'DisplayText' }
 
@@ -25,19 +35,23 @@ DisplayText class >> example [
 
 	 1983's, raising with no desktop, handing the finalization process's
 	 work on and yielding each time round (Bugs10 SIDE-111; the comment
-	 above)."
+	 above), and ending for a click of any button made since it began as
+	 for a press, taking it (Bugs10 SIDE-116; the comment above)."
 
-	| t |
+	| t start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: DisplayText example would run forever, waiting for a button nothing can press'].
 	Finalizer handOverBeforeWaiting.
 	t := 'this is a line of characters and
 this is the second line.' asDisplayText.
-	[Sensor anyButtonPressed]
-		whileFalse:
-			[t displayOn: Display at: Sensor cursorPoint.
-			 Processor yield]
+	start := Sensor lastClick: #anyButton.
+	[Sensor anyButtonPressed
+		or: [(click := Sensor newClick: #anyButton since: start) notNil]]
+			whileFalse:
+				[t displayOn: Display at: Sensor cursorPoint.
+				 Processor yield].
+	Sensor pressTaken: click
 
 	"DisplayText example."
 ]
