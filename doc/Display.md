@@ -350,6 +350,10 @@ whole of the VM's part — is there a window, what is on it, put this on it —
 and it calls SDL only from the thread that runs the window, which under
 `-run` is the one running bytecodes; under `-serve` there is no window and
 the image is told so, and the editor is left with its own buffer as in 1983.
+Its first question, whether there is a window, is `InputSensor>>hasWindow`'s
+too: `Object>>canAskUser` asks it, so that under `-run` a menu, a prompt or a
+wait for a click asked before the desktop's first search waits for the person
+(Bugs10 SIDE-113 and SIDE-118).
 Line ends are translated in the image (CR in, LF out); bytes are otherwise
 as they come, so a non-ASCII character arrives as its UTF-8. The image's own
 copy is recognised by what it comes back as after both translations, kept

@@ -7711,14 +7711,27 @@ primitive_local_utc_offset(void)
 }
 
 /*
- *  primitive 210 -- Clipboard class>>primCommand:with:
+ *  primitive 210 -- Clipboard class>>primCommand:with: and
+ *  InputSensor>>primWindowCommand:with:
  *
- *  The system's clipboard, three ways: 0 answers whether there is one (a
- *  window is open), 1 answers its text as a String or nil when there is
- *  none, 2 puts a String on it and answers whether it could.  The
- *  editor's copy and cut send 2 and its paste sends 1, so that text moves
- *  between a workspace and the rest of the desktop -- which the 1983
- *  editor, whose clipboard was a class variable, could not do.
+ *  The window's, four ways.  Three are the system's clipboard: 0 answers
+ *  whether there is one (a window is open), 1 answers its text as a
+ *  String or nil when there is none, 2 puts a String on it and answers
+ *  whether it could.  The editor's copy and cut send 2 and its paste
+ *  sends 1, so that text moves between a workspace and the rest of the
+ *  desktop -- which the 1983 editor, whose clipboard was a class
+ *  variable, could not do.  The fourth, 3, is below.
+ *
+ *  Two classes send it, and a change to a command has to suit both.
+ *  Clipboard class>>primCommand:with: sends 0, 1 and 2, its isAvailable
+ *  being 0.  InputSensor>>primWindowCommand:with: sends 0 and 3: its
+ *  hasWindow is 0, which Object>>canAskUser asks, so that under -run a
+ *  menu, a prompt, confirm: or a wait for a click asked before the
+ *  desktop's first search waits for the person (Bugs10 SIDE-113); and its
+ *  canHaveUser is 3.  This comment named the Clipboard's alone (Bugs10
+ *  SIDE-118), and command 0 changed for the clipboard's sake -- answering
+ *  whether the system's clipboard can be reached, say -- would have
+ *  changed every question the image puts to a person.
  *
  *  Bytes cross as they are.  The image's strings are bytes and the
  *  system's clipboard is UTF-8, and translating between them is a job for
@@ -10562,7 +10575,8 @@ static const primitive_entry primitive_table[] = {
     { 215, ST_PRIM_PRESENT,  "InputState primLocationTaken -- ours" },
     { 216, ST_PRIM_PRESENT,  "InputSensor primCursorLocMoveBy: -- ours" },
     { 217, ST_PRIM_PRESENT,  "InputSensor primCursorLocGrid:offset: -- ours" },
-    { 210, ST_PRIM_PRESENT,  "Clipboard -- the system's, this system's own" },
+    { 210, ST_PRIM_PRESENT,  "Clipboard and the window -- the system's, "
+                             "this system's own"                },
     { 243, ST_PRIM_PRESENT,  "Processor activeWorkerIndex -- our own"    },
     { 244, ST_PRIM_PRESENT,  "Processor workerCount -- our own"          },
     { 245, ST_PRIM_PRESENT,  "Object compareAndSwapSlot:from:to: -- ours" },
