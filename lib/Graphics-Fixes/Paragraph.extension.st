@@ -101,7 +101,11 @@ Paragraph >> mouseSelect: previousStartBlock to: previousStopBlock [
 	 comment) -- has come up before this begins, so the last edge is its
 	 release; the pivot is put where it went down, which the click keeps
 	 (InputSensor>>pendingClick), and the end where it came up, by the
-	 statement after the loop, which does not run."
+	 statement after the loop, which does not run.
+
+	 And the loop yields at the end of each pass, so that a process
+	 beside the desktop's at its priority runs while the button is held
+	 (Bugs10 SIDE-112; Controller's comment in this package)."
 
 	| pivotBlock startBlock stopBlock showingCaret dy pt okToScroll scrollDelay word place click |
 	click := Sensor pendingClick.
@@ -135,7 +139,8 @@ Paragraph >> mouseSelect: previousStartBlock to: previousStopBlock [
 			showingCaret ifTrue: [
 				self displayCaretForBlock: pivotBlock. showingCaret := false].
 			self reverseFrom: startBlock to: stopBlock.
-			startBlock := stopBlock] ].
+			startBlock := stopBlock].
+		Processor yield].
 	place := Sensor buttonEdgePoint.
 	(place notNil and: [clippingRectangle containsPoint: place]) ifTrue: [
 		stopBlock := self characterBlockAtPoint: place.

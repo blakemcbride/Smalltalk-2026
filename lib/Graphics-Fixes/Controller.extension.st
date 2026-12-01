@@ -75,6 +75,37 @@ controlActivity and ParagraphEditor>>processMouseButtons open the
 button's menu for it, and isControlActive here, and in the panes that
 restate it, gives control up for a blue one as for a blue press, so that
 the window's menu opens.
+
+The loops that follow the hand yield on each pass (Bugs10 SIDE-112).
+controlLoop yields once a pass, as 1983's does, but a pass's activity
+can be a loop of its own that runs until the person lets a button go or
+presses one, and 1983 wrote most of those as bare backward jumps: a list
+following a held button (ListController>>redButtonActivity and
+SelectionInListController's), a text selection being dragged (Paragraph>>
+mouseSelect:to:), a scroll-bar marker being dragged (ScrollController>>
+scrollAbsolute), a bit editor painting (BitEditor>>controlActivity), a
+form editor's brush following the pointer, copying or rubber-banding
+(FormEditor>>dragForm, trackFormUntil:, repeatCopy, rubberBandFrom:until:
+and rubberBandCurve:to:until:), a window being moved (DisplayObject>>
+follow:while:, which StandardSystemController>>move sends), and Rectangle
+class>>fromUserAspectRatio:'s corner.  -run runs every process on one
+thread, and a process is not preempted by one of its own priority, so
+for as long as the person held the button -- or, in a form editor, merely
+rested the pointer in it -- no other process at the desktop's priority
+ran, a do-it's `[...] fork' among them.  On a desktop of seven windows a
+counter forked beside it, at its priority and yielding on every pass,
+ran three times in the 6,000,000 bytecodes a list was held for, and no
+more than five in any of the others (test_image's SIDE-112 check).
+Each yields now, as 1983's own Rectangle class>>fromUser: and
+StandardSystemView>>getFrame always did and as the menus' loops do
+(Bugs10 SIDE-107).  The yield is the last thing in each pass, after the
+pointer has been read, so that the loop's question about the button and
+its read of the pointer stay as close together as they were (SIDE-52's
+race, ListController's comment); and it is in the loops and not in
+Sensor's questions about the buttons, which every isControlWanted and
+isControlActive asks too: a yield there would hand the processor to a
+busy process beside the desktop several times in each pass of its
+search, where once a pass is 1983's rule.
 "
 Extension { #name : 'Controller' }
 

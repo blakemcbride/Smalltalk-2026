@@ -66,7 +66,10 @@ FormEditor >> dragForm [
 	 decided by leaves the view; answer the cursor point it was left at.
 
 	 1983's, with a click taken as a button down (Bugs10 SIDE-62; the
-	 comment above)."
+	 comment above).  The block tool's loop, 1983's `whileFalse: []',
+	 yields on each pass, and so does trackFormUntil:'s, so that a process
+	 beside the desktop's at its priority runs while the pointer rests in
+	 the editor (Bugs10 SIDE-112; Controller's comment in this package)."
 
 	tool = #block
 		ifTrue:
@@ -75,7 +78,7 @@ FormEditor >> dragForm [
 				or: [sensor pendingClick notNil
 				or: [sensor keyboardPressed
 				or: [self viewHasCursor not]]]]
-				whileFalse: []].
+				whileFalse: [Processor yield]].
 			^ self cursorPoint]
 		ifFalse:
 			[^Cursor blank showWhile:
@@ -101,4 +104,127 @@ FormEditor >> isControlActive [
 	^(toolMenu notNil "Galley compatibility" and: [toolMenu isControlWanted])
 		or: [(sensor noButtonPressed and: [(sensor pendingClick: #anyButton) isNil])
 			or: [sensor blueButtonPressedOrClicked not and: [self viewHasCursor]]]
+]
+
+{ #category : '*Graphics-Fixes' }
+FormEditor >> trackFormUntil: aBlock [
+	"Move the brush, reversed onto the screen, with the gridded pointer
+	 until aBlock answers true; take it off the screen and answer the
+	 point it was left at.
+
+	 1983's, with a yield at the end of each pass (Bugs10 SIDE-112;
+	 Controller's comment in this package): it is what dragForm runs for
+	 as long as the pointer rests in the editor with no button down, and
+	 what the curve tool runs while its first button is held, and it was
+	 a bare backward jump that held the desktop's priority from every
+	 other process at it."
+
+	| previousPoint cursorPoint |
+	previousPoint := self cursorPoint.
+	form displayOn: Display at: previousPoint rule: Form reverse.
+	[aBlock value] whileFalse:
+		[cursorPoint := self cursorPoint.
+		(FlashCursor or: [cursorPoint ~= previousPoint])
+			ifTrue:
+			[form displayOn: Display at: previousPoint rule: Form reverse.
+			form displayOn: Display at: cursorPoint rule: Form reverse.
+			previousPoint := cursorPoint].
+		Processor yield].
+	form displayOn: Display at: previousPoint rule: Form reverse.
+	^ previousPoint
+]
+
+{ #category : '*Graphics-Fixes' }
+FormEditor >> repeatCopy [
+	"As long as the red button is pressed, copy the source form onto the
+	 display screen.
+
+	 1983's, with a yield at the end of each pass (Bugs10 SIDE-112;
+	 Controller's comment in this package)."
+
+	[sensor redButtonPressed]
+		whileTrue:
+			[form
+				displayOn: Display
+				at: self cursorPoint
+				clippingBox: view insetDisplayBox
+				rule: mode
+				mask: color.
+			Processor yield]
+]
+
+{ #category : '*Graphics-Fixes' }
+FormEditor >> rubberBandFrom: startPoint until: aBlock [
+	"Show an xor line from startPoint to the cursor point until aBlock
+	 evaluates to true, then remove the line and answer the endPoint.
+
+	 1983's, with a yield at the end of each pass (Bugs10 SIDE-112;
+	 Controller's comment in this package): the line tool runs it for as
+	 long as the button is held."
+
+	| line endPoint |
+	line := Line from: startPoint to: startPoint withForm: form.
+	line displayOn: Display at: 0@0 clippingBox: view insetDisplayBox
+		rule: Form reverse mask: nil.		"display"
+	[aBlock value] whileFalse:
+		[(endPoint := self cursorPoint) = line endPoint ifFalse:
+			[line displayOn: Display at: 0@0 clippingBox: view insetDisplayBox
+				rule: Form reverse mask: nil.		"erase"
+			line endPoint: endPoint.
+			line displayOn: Display at: 0@0 clippingBox: view insetDisplayBox
+				rule: Form reverse mask: nil.		"display"
+			].
+		Processor yield].
+	line displayOn: Display at: 0@0 clippingBox: view insetDisplayBox
+		rule: Form reverse mask: nil.		"erase"
+	^line endPoint
+]
+
+{ #category : '*Graphics-Fixes' }
+FormEditor >> rubberBandCurve: startPoint to: endPoint until: aBlock [
+	"Show a reversed curve from startPoint to endPoint through the
+	 gridded pointer until aBlock answers true; take it off the screen and
+	 answer it.
+
+	 1983's, with a yield at the end of each pass (Bugs10 SIDE-112;
+	 Controller's comment in this package): the curve tool runs it, with
+	 no button down, until the red button is pressed for the apex."
+
+	| curve previousApex apex |
+	curve := Curve new.
+	curve firstPoint: startPoint.
+	curve secondPoint: (previousApex := self cursorPoint).
+	curve thirdPoint: endPoint.
+	curve form: form.
+	curve
+		displayOn: Display
+		at: 0 @ 0
+		clippingBox: view insetDisplayBox
+		rule: Form reverse
+		mask: Form black.
+	[aBlock value] whileFalse:
+		[(apex := self cursorPoint) = previousApex
+			ifFalse:
+			[curve
+				displayOn: Display
+				at: 0 @ 0
+				clippingBox: view insetDisplayBox
+				rule: Form reverse
+				mask: Form black.
+			curve secondPoint: apex.
+			curve
+				displayOn: Display
+				at: 0 @ 0
+				clippingBox: view insetDisplayBox
+				rule: Form reverse
+				mask: Form black.
+			previousApex := apex].
+		Processor yield].
+	curve
+		displayOn: Display
+		at: 0 @ 0
+		clippingBox: view insetDisplayBox
+		rule: Form reverse
+		mask: Form black.
+	^ curve
 ]

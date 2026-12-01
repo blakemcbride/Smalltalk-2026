@@ -86,6 +86,13 @@ a primitive here: it parks the process at the end of its ready list and lets
 whatever is ready run. 1983's forked a helper process on every call, which was
 fine on one thread and not on thirty-one.
 
+Under \ct{-run} the desktop's process and everything forked from a workspace
+share one thread, at priority 4 unless told otherwise, and a process is not
+preempted by another of its own priority. The desktop yields on each pass of
+every wait for the person---a held button in a list, a text selection, a
+scroll-bar drag, a menu, a window being framed or moved, a form or bit
+editor---so a process at its priority runs while the person works.
+
 \section{Process protocol}
 
 \begin{center}

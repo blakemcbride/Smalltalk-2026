@@ -17,7 +17,9 @@ SelectionInListController >> redButtonActivity [
 	 1983's, with one statement after the loop: the item under the place of
 	 the release is the last trial, not the item under the pointer when the
 	 loop last read it (Bugs10 SIDE-52; ListController's comment in this
-	 package)."
+	 package).  And the loop yields at the end of each pass, so that a
+	 process beside the desktop's at its priority runs while the button
+	 is held (Bugs10 SIDE-112; Controller's comment in this package)."
 
 	| selectionMovement oldSelection trialSelection nextSelection place |
 	selectionMovement := false.
@@ -29,7 +31,8 @@ SelectionInListController >> redButtonActivity [
 				ifTrue:
 					[nextSelection := trialSelection.
 					view moveSelectionBox: nextSelection.
-					nextSelection ~= oldSelection ifTrue: [selectionMovement := true]]].
+					nextSelection ~= oldSelection ifTrue: [selectionMovement := true]].
+			Processor yield].
 	place := sensor buttonEdgePoint.
 	(place notNil and: [(trialSelection := view findSelection: place) notNil])
 		ifTrue:

@@ -146,7 +146,10 @@ ScrollController >> scrollAbsolute [
 	 once more after the loop, to the height of the release rather than of
 	 wherever the loop last read the pointer (Bugs10 SIDE-52; the comment
 	 above), and a click in the bar taken as a button down, let go where
-	 it came up (Bugs10 SIDE-62)."
+	 it came up (Bugs10 SIDE-62).  And the loop yields at the end of each
+	 pass, so that a process beside the desktop's at its priority runs
+	 while the marker is dragged (Bugs10 SIDE-112; Controller's comment in
+	 this package)."
 
 	| oldMarker moveTo place |
 	self changeCursor: Cursor marker.
@@ -158,7 +161,7 @@ ScrollController >> scrollAbsolute [
 		(oldMarker areasOutside: marker), (marker areasOutside: oldMarker) do:
 			[:region | Display fill: region rule: Form reverse mask: Form gray]].
 	self canScroll & (sensor anyButtonPressed or: [sensor pendingClick notNil]) ifTrue:
-		[[sensor anyButtonPressed] whileTrue: [moveTo value: sensor cursorPoint y].
+		[[sensor anyButtonPressed] whileTrue: [moveTo value: sensor cursorPoint y. Processor yield].
 		place := sensor buttonEdgePoint.
 		place isNil ifFalse: [moveTo value: place y].
 		self scrollView.

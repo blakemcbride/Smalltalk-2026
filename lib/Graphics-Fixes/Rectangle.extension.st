@@ -137,7 +137,10 @@ Rectangle class >> fromUserAspectRatio: aspectPoint [
 	 applied once more after the loop, to the place where the button came
 	 up rather than to wherever the loop last read the pointer (Bugs10
 	 SIDE-50; the comment above).  The origin is Sensor waitButton's,
-	 which answers the place of the press."
+	 which answers the place of the press.  And the loop that follows the
+	 corner yields at the end of each pass, as fromUser:'s do, so that a
+	 process beside this one at its priority runs while the button is
+	 held (Bugs10 SIDE-112; Controller's comment in this package)."
 
 	| rectangle ratio place constrainTo |
 	Cursor origin showWhile:
@@ -153,7 +156,8 @@ Rectangle class >> fromUserAspectRatio: aspectPoint [
 		[Sensor cursorPoint: rectangle corner.
 		[Sensor anyButtonPressed] whileTrue:
 			[constrainTo value: Sensor cursorPoint.
-			Display flash: rectangle].
+			Display flash: rectangle.
+			Processor yield].
 		place := Sensor buttonEdgePoint.
 		place isNil ifFalse: [constrainTo value: place]].
 	^rectangle

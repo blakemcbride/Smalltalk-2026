@@ -1860,8 +1860,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  exampleShrink and DisplayText class>>example, 1983's restated, so
  *  that with no desktop they raise an Error, where they waited for ever
  *  for a button nothing can press, and so that their loops yield.
+ *
+ *  4118 -> 4123 with Bugs10 SIDE-112: FormEditor>>trackFormUntil:,
+ *  repeatCopy, rubberBandFrom:until: and rubberBandCurve:to:until: and
+ *  DisplayObject>>follow:while:, 1983's restated, so that a loop that
+ *  follows the hand yields on each pass and a process beside the
+ *  desktop's at its priority runs while it does.  The other loops the
+ *  finding names were restated already and yield in place.
  */
-#define LIB_METHODS             4118
+#define LIB_METHODS             4123
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5656,8 +5663,18 @@ test_browsing(void)
      *  exampleMagnify and exampleShrink and DisplayText class>>example,
      *  restated to raise with no desktop and to yield, and the comments
      *  that say why, DisplayText's new class comment among them.
+     *
+     *  3959374 -> 3965680 with Bugs10 SIDE-112: the yield at the end of
+     *  each pass of the loops that follow the hand -- ListController's and
+     *  SelectionInListController's redButtonActivity, ScrollController>>
+     *  scrollAbsolute, Paragraph>>mouseSelect:to:, BitEditor>>
+     *  controlActivity, Rectangle class>>fromUserAspectRatio:, FormEditor>>
+     *  dragForm -- and the five methods restated for it (FormEditor>>
+     *  trackFormUntil:, repeatCopy, rubberBandFrom:until: and
+     *  rubberBandCurve:to:until:, DisplayObject>>follow:while:), with the
+     *  comments that tell of it, Controller's in Graphics-Fixes among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3959374);
+    check_integer("(SourceFiles at: 1) contents size", 3965680);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -33530,6 +33547,222 @@ test_bugs10_side(void)
             bugs_run_dir_give_up(dir, failed);
         }
     }
+#ifdef ST_HAVE_SDL3
+    /*
+     *  SIDE-112: the loops that follow the hand on the desktop's process
+     *  never yielded.  -run runs every process on one thread and a process
+     *  is not preempted by one of its own priority, so while a list
+     *  followed a held button, a text selection or a scroll-bar marker was
+     *  dragged, a bit editor painted, a form editor copied or rubber-banded
+     *  -- or merely had the pointer resting in it, its brush following --
+     *  or a window was being moved, no other process at the desktop's
+     *  priority ran.  A desktop of seven windows made by the start-up (a
+     *  text, A; a pluggable list, B; a text of sixty lines, C; a plain
+     *  ListView, D; a form editor with the block tool, a second with its
+     *  first tool, repeated copy, and a bit editor), and a process beside
+     *  the desktop's that forks a counter at the same priority, yielding
+     *  on every pass, which counts its passes by the region the pointer is
+     *  in and whether a button is held, and notes which window had control
+     *  when it first counted there.  The process runs follow:while: and the
+     *  form editor's trackFormUntil:, rubberBandFrom:until: and
+     *  rubberBandCurve:to:until: itself, three hundred passes each, and
+     *  counts the counter's passes meanwhile; the script holds the red
+     *  button 300 slices in D's list, in B's, in A's text, on C's scroll-bar
+     *  marker with a drag, in the second form editor and in the bit
+     *  editor, and rests the pointer 300 slices in the first form editor,
+     *  each followed by a click on the bare desktop that takes control
+     *  away.  A count over a hundred is `runs'.  Before: `starved' for
+     *  every one, a gesture of 6,000,000 bytecodes giving the counter
+     *  between none and five passes.  Each loop yields at the end of its
+     *  pass now (lib/Graphics-Fixes, Controller's comment).
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed;
+        FILE       *f;
+        static const char probe[] =
+            "| m p |\n"
+            "m := Object subclass: #S112Model instanceVariableNames: 'log"
+            " sel'\n"
+            " classVariableNames: '' poolDictionaries: '' category: 'S112'.\n"
+            "m compile: 'log ^log isNil ifTrue: [log := OrderedCollection"
+            " new] ifFalse: [log]' classified: 'x'.\n"
+            "m compile: 'toggleListIndex: i self log add: i' classified: 'x'.\n"
+            "m compile: 'items ^#(''alpha'' ''beta'' ''gamma'' ''delta''"
+            " ''epsilon'' ''zeta'')' classified: 'x'.\n"
+            "m compile: 'item ^sel' classified: 'x'.\n"
+            "m compile: 'item: x sel := x. self log add: x' classified: 'x'.\n"
+            "p := Object subclass: #S112Probe instanceVariableNames: 'held"
+            " free seen direct regions'\n"
+            " classVariableNames: '' poolDictionaries: '' category: 'S112'.\n"
+            "p compile: 'windows: m\n"
+            " | ta va tb tc vc td text |\n"
+            " ta := StandardSystemView new. ta label: ''A''. ta borderWidth:"
+            " 1.\n"
+            " va := StringHolderView container: (StringHolder new contents:"
+            " ''alpha beta gamma delta''; yourself).\n"
+            " ta model: va model. ta addSubView: va.\n"
+            " ta window: (0@0 extent: 400@160) viewport: (40@40 extent:"
+            " 400@160).\n"
+            " tb := StandardSystemView new. tb label: ''B''. tb borderWidth:"
+            " 1. tb model: m.\n"
+            " tb addSubView: (SelectionInListView on: m printItems: false"
+            " oneItem: false aspect: #item\n"
+            "  change: #item: list: #items menu: nil initialSelection:"
+            " #item).\n"
+            " tb window: (0@0 extent: 300@240) viewport: (560@40 extent:"
+            " 300@240).\n"
+            " td := StandardSystemView new. td label: ''D''. td borderWidth:"
+            " 1. td model: m.\n"
+            " td addSubView: (ListView new model: m; list: m items;"
+            " yourself).\n"
+            " td window: (0@0 extent: 300@200) viewport: (560@330 extent:"
+            " 300@200).\n"
+            " text := WriteStream on: String new.\n"
+            " 1 to: 60 do: [:i | text nextPutAll: ''line '', i printString;"
+            " cr].\n"
+            " tc := StandardSystemView new. tc label: ''C''. tc borderWidth:"
+            " 1.\n"
+            " vc := StringHolderView container: (StringHolder new contents:"
+            " text contents; yourself).\n"
+            " tc model: vc model. tc addSubView: vc.\n"
+            " tc window: (0@0 extent: 400@200) viewport: (80@360 extent:"
+            " 400@200).\n"
+            " ^{ta. tb. tc. td}' classified: 'x'.\n"
+            "p compile: 'editors\n"
+            " | te tf te2 n |\n"
+            " te := FormEditor createOnForm: (Form extent: 100@80).\n"
+            " te align: te viewport topLeft with: 620@570.\n"
+            " n := FormEditor allInstVarNames indexOf: ''tool''.\n"
+            " te subViews first controller instVarAt: n put: #block.\n"
+            " te2 := FormEditor createOnForm: (Form extent: 100@80).\n"
+            " te2 align: te2 viewport topLeft with: 900@570.\n"
+            " tf := BitEditor bitEdit: (Form extent: 16@16) at: 900@40"
+            " scale: 4@4 remoteView: nil.\n"
+            " Smalltalk at: #S112E put: te2 subViews first controller.\n"
+            " ^{te. te2. tf}' classified: 'x'.\n";
+        static const char probe2[] =
+            "p compile: 'count\n"
+            " | r d |\n"
+            " [true] whileTrue: [\n"
+            "  direct isNil\n"
+            "   ifTrue: [\n"
+            "    r := regions detect: [:each | each value containsPoint:"
+            " Sensor cursorPoint] ifNone: [nil].\n"
+            "    r isNil ifFalse: [\n"
+            "     d := Sensor anyButtonPressed ifTrue: [held] ifFalse:"
+            " [free].\n"
+            "     d at: r key put: (d at: r key ifAbsent: [0]) + 1.\n"
+            "     d := ScheduledControllers activeController.\n"
+            "     (d isNil or: [seen includesKey: r key]) ifFalse: [seen at:"
+            " r key put: d view label]]]\n"
+            "   ifFalse: [free at: direct put: (free at: direct ifAbsent:"
+            " [0]) + 1].\n"
+            "  Processor yield]' classified: 'x'.\n"
+            "p compile: 'direct: name do: aBlock\n"
+            " | k |\n"
+            " k := 0. direct := name.\n"
+            " aBlock value: [(k := k + 1) > 300].\n"
+            " direct := nil' classified: 'x'.\n"
+            "p compile: 'report: names in: counts on: r\n"
+            " names do: [:k |\n"
+            "  r nextPutAll: k; space;\n"
+            "   nextPutAll: ((counts at: k ifAbsent: [0]) > 100 ifTrue:"
+            " [''runs''] ifFalse: [''starved'']); space.\n"
+            "  (seen at: k ifAbsent: [nil]) isNil ifFalse: [r nextPutAll:"
+            " (seen at: k); space]]' classified: 'x'.\n"
+            "p compile: 'regions\n"
+            " regions := {#list -> (600@360 corner: 840@520). #sel ->"
+            " (580@60 corner: 840@260).\n"
+            "  #text -> (45@45 corner: 430@190). #bar -> (40@365 corner:"
+            " 79@555).\n"
+            "  #block -> (625@575 corner: 715@645). #copy -> (905@575"
+            " corner: 995@645).\n"
+            "  #paint -> (902@42 corner: 960@100)}' classified: 'x'.\n"
+            "p compile: 'run\n"
+            " | counter fe r |\n"
+            " fe := Smalltalk at: #S112E.\n"
+            " held := Dictionary new. free := Dictionary new. seen :="
+            " Dictionary new.\n"
+            " self regions.\n"
+            " counter := [self count] fork.\n"
+            " self direct: #follow do: [:done | (Form extent: 16@16) follow:"
+            " [Sensor cursorPoint] while: [done value not]].\n"
+            " self direct: #track do: [:done | fe trackFormUntil: done].\n"
+            " self direct: #rubber do: [:done | fe rubberBandFrom: 200@300"
+            " until: done].\n"
+            " self direct: #curve do: [:done | fe rubberBandCurve: 200@300"
+            " to: 300@300 until: done].\n"
+            " [Sensor mousePoint = (9@9)] whileFalse: [Processor yield].\n"
+            " counter terminate.\n"
+            " r := WriteStream on: String new.\n"
+            " r nextPutAll: ''SIDE-112 ''.\n"
+            " self report: #(#list #sel #text #bar #copy #paint) in: held"
+            " on: r.\n"
+            " self report: #(#block #follow #track #rubber #curve) in: free"
+            " on: r.\n"
+            " r contents displayNl.\n"
+            " Smalltalk quitPrimitive' classified: 'x'.\n"
+            "(p new windows: m new), p new editors do: [:v |"
+            " ScheduledControllers schedulePassive: v controller].\n"
+            "^nil\n";
+#define S112_FREE " m 5 5; w 10; d 130; w 5; u 130; w 20;"
+        static const char inject[] =
+            "w 40; m 5 5; w 20;"
+            " m 700 396; w 10; d 130; w 300; u 130; w 10;" S112_FREE
+            " m 600 107; w 10; d 130; w 300; u 130; w 10;" S112_FREE
+            " m 52 55; w 10; d 130; w 300; u 130; w 10;" S112_FREE
+            " m 300 450; w 150; m 65 380; w 10; d 130; w 5; m 65 480;"
+            " w 300; u 130; w 10;" S112_FREE
+            " m 670 610; w 300;" S112_FREE
+            " m 950 610; w 30; d 130; w 300; u 130; w 10;" S112_FREE
+            " m 920 60; w 10; d 130; w 300; u 130; w 10;" S112_FREE
+            " m 9 9; w 300";
+#undef S112_FREE
+
+        ++st_test_checks;
+        failed = 1;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side112")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-112\n");
+        } else {
+            snprintf(path, sizeof path, "%s/c.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fputs(probe2, f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+                " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
+                " oldFileNamed: '%s/c.st') contentsOfEntireFile."
+                " ScheduledControllers restore. [(Smalltalk at: #S112Probe)"
+                " new run] fork. [true] whileTrue: [ScheduledControllers"
+                " searchForActiveController]\" >/dev/null 2>&1 &&"
+                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject '%s' -run %s/s.im"
+                " 300000000 2>&1)",
+                dir, dir, inject, dir);
+            failed = !bugs5_sys_output_has(dir, command,
+                "SIDE-112 list runs D sel runs B text runs A bar runs C"
+                " copy runs Form Editor paint runs Bit Editor block runs"
+                " Form Editor follow runs track runs rubber runs curve runs ");
+            if (failed) {
+                ++st_test_failures;
+                printf("  FAIL SIDE-112 (Bugs10): a process beside the"
+                       " desktop's at its priority should run while a"
+                       " button is held in a list, a text, a scroll bar, a"
+                       " form editor or a bit editor, while the pointer"
+                       " rests in a form editor, and while a window moves"
+                       " (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+#endif
     test_dialect = saved;
 }
 

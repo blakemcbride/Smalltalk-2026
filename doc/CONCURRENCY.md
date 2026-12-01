@@ -638,6 +638,27 @@ jumps, so on a desktop each held its worker from every other process at
 its priority while it ran. They raise an `Error` with no desktop, as
 `waitButton` does, and yield each time round (Bugs10 SIDE-111).
 
+The desktop's own loops that follow the hand yield on each pass too
+(Bugs10 SIDE-112). `-run` runs every process on one thread, and 1983 wrote
+most of the loops that run until the person lets a button go as bare
+backward jumps: a list following a held button (`ListController` and
+`SelectionInListController>>redButtonActivity`), a text selection or a
+scroll-bar marker being dragged (`Paragraph>>mouseSelect:to:`,
+`ScrollController>>scrollAbsolute`), a bit editor painting, a form editor's
+brush following the pointer, copying or rubber-banding, a window being
+moved (`DisplayObject>>follow:while:`), and `Rectangle
+class>>fromUserAspectRatio:`'s corner. For as long as the button was held
+-- in a form editor, for as long as the pointer rested in it -- no other
+process at the desktop's priority ran, a do-it's `[...] fork` among them:
+a counter beside the desktop ran between none and five times in each
+gesture of 6,000,000 bytecodes. Each yields as the last thing in its pass,
+after the pointer is read, so the loop's question about the button and its
+read of the pointer stay together (SIDE-52); the yield is not in `Sensor`'s
+button questions, which every `isControlWanted` asks too and which would
+then give a busy process several turns in each pass of the desktop's
+search (`lib/Graphics-Fixes/Controller.extension.st`; held by
+test_image's SIDE-112 check).
+
 And a weak dictionary's rebuild at the end of a drain asks its live keys
 for their `hash` outside the weak dictionaries' lock (Bugs10 SIDE-103 and
 SIDE-105): a halt there stops the process outside the lock, so a proceeded

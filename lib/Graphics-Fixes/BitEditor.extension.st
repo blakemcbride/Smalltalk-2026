@@ -65,7 +65,10 @@ BitEditor >> controlActivity [
 	 redButtonActivity, which for an editor only passes control on to
 	 subviews it has none of -- so a click that came while this ran was
 	 taken there and never painted (test_image's SIDE-61 check, run in
-	 full, lost its click so)."
+	 full, lost its click so).  And the painting loop yields at the end of
+	 each pass, so that a process beside the desktop's at its priority
+	 runs while the button is held (Bugs10 SIDE-112; Controller's comment
+	 in this package)."
 
 	| press click |
 	click := sensor pendingClick.
@@ -76,7 +79,7 @@ BitEditor >> controlActivity [
 		press := sensor pendingPress.
 		self paintAt: (press isNil ifTrue: [sensor cursorPoint] ifFalse: [press key]).
 		sensor pressTaken: press.
-		[sensor redButtonPressed] whileTrue: [self paintAt: sensor cursorPoint].
+		[sensor redButtonPressed] whileTrue: [self paintAt: sensor cursorPoint. Processor yield].
 		^self].
 	(sensor yellowButtonPressed and: [self viewHasCursor])
 		ifTrue: [^self yellowButtonActivity].
