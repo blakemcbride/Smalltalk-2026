@@ -12289,6 +12289,63 @@ bugs10_side111(void)
 }
 
 /*
+ *  Bugs10 SIDE-115: Object>>forkEmergencyEvaluatorAt:, the evaluator
+ *  control-shift-C forks at user-interrupt priority, waited for each key
+ *  with `[Sensor keyboardPressed] whileFalse.', a bare backward jump
+ *  above every user process, so it held a core at full speed while it
+ *  waited and nothing below it there ran.  It waits in the keyboard
+ *  queue now (Sensor keyboard, SharedQueue>>next), holding nothing, and
+ *  is woken as a key comes (lib/Graphics-Fixes, Object's comment).  On
+ *  one worker the evaluator is forked beside a process at the user
+ *  priority that counts its turns and takes every key it finds in the
+ *  queue; after 200 ms the count has to be above nought, and then an
+ *  expression and Escape are put in the queue a key at a time, two
+ *  milliseconds apart, and the expression has to have been evaluated
+ *  with no key taken by the other process and none left.  The driver is
+ *  at low-I/O priority, above the evaluator, so that it runs before the
+ *  fix too.  Before: `SIDE-115 starved 7 0 0'; an evaluator that looked
+ *  every ten milliseconds instead runs beside it, and lost 37 of the 40
+ *  keys to it in a probe, `runs nil 37 0'.
+ */
+static void
+bugs10_side115(void)
+{
+    bugs7_probe("bugs10-side115.st",
+        "| q r thief count stolen done |\n"
+        "q := (InputSensor classPool at: #CurrentInputState) instVarAt: "
+        "(InputState allInstVarNames indexOf: 'keyboardQueue').\n"
+        "r := WriteStream on: String new.\n"
+        "done := Semaphore new.\n"
+        "count := 0. stolen := 0.\n"
+        "Smalltalk at: #Bugs10Side115 put: nil.\n"
+        "[[thief := [[true] whileTrue: [count := count + 1.\n"
+        "\t\tSensor keyboardPressed ifTrue: [q nextOrNil isNil "
+        "ifFalse: [stolen := stolen + 1]].\n"
+        "\t\tProcessor yield]]\n"
+        "\tforkAt: Processor userSchedulingPriority.\n"
+        " nil forkEmergencyEvaluatorAt: Processor userInterruptPriority.\n"
+        " (Delay forMilliseconds: 200) wait.\n"
+        " r nextPutAll: (count > 0 ifTrue: ['runs'] "
+        "ifFalse: ['starved']); space.\n"
+        " 'Smalltalk at: #Bugs10Side115 put: 3 + 4' do: [:c |\n"
+        "\tq nextPut: (KeyboardEvent code: c asciiValue meta: 0).\n"
+        "\t(Delay forMilliseconds: 2) wait].\n"
+        " q nextPut: (KeyboardEvent code: 27 meta: 0).\n"
+        " (Delay forMilliseconds: 200) wait.\n"
+        " r print: (Smalltalk at: #Bugs10Side115); space; print: stolen; "
+        "space; print: q size]\n"
+        "\tensure: [thief terminate.\n"
+        "\t\tSmalltalk removeKey: #Bugs10Side115 ifAbsent: [].\n"
+        "\t\tdone signal]]\n"
+        "\t\tforkAt: Processor lowIOPriority.\n"
+        "done wait.\n"
+        "^'SIDE-115 ', r contents\n",
+        1, "==> 'SIDE-115 runs 7 0 0'",
+        "Bugs10 SIDE-115 the emergency evaluator waits for a key without "
+        "starving what is below it, and loses none");
+}
+
+/*
  *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
  *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
  *  on top of the stack the error was raised on, before anything unwinds
@@ -13472,6 +13529,7 @@ main(void)
     bugs10_side107();
     bugs10_side109();
     bugs10_side111();
+    bugs10_side115();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

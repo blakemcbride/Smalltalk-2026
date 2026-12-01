@@ -1880,8 +1880,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  restated, so that the loop that follows the pointer while a button is
  *  held yields, where it held its worker from every process at its
  *  priority, and so that with no desktop it raises naming itself.
+ *
+ *  4127 -> 4128 with Bugs10 SIDE-115: Object>>
+ *  forkEmergencyEvaluatorAt:, 1983's restated, so that the evaluator
+ *  waits for each key in the keyboard queue, where it spun at
+ *  user-interrupt priority and starved every process below it.
  */
-#define LIB_METHODS             4127
+#define LIB_METHODS             4128
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5696,8 +5701,13 @@ test_browsing(void)
      *  3968756 -> 3969565 with Bugs10 SIDE-114: Form class>>exampleSketch,
      *  restated to yield while it follows the pointer and to raise with
      *  no desktop, and the paragraph of Form's comment that says why.
+     *
+     *  3969565 -> 3970639 with Bugs10 SIDE-115: Object>>
+     *  forkEmergencyEvaluatorAt:, restated to wait for each key in the
+     *  keyboard queue rather than spin, and the comment of the new
+     *  lib/Graphics-Fixes/Object.extension.st that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3969565);
+    check_integer("(SourceFiles at: 1) contents size", 3970639);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

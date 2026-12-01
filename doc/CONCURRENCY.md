@@ -675,6 +675,17 @@ then give a busy process several turns in each pass of the desktop's
 search (`lib/Graphics-Fixes/Controller.extension.st`; held by
 test_image's SIDE-112 check).
 
+The emergency evaluator control-shift-C forks (`Object>>
+forkEmergencyEvaluatorAt:`, at user-interrupt priority) waits for each
+key in the keyboard queue, `Sensor keyboard`, which holds nothing while
+it waits and is woken as the key comes (Bugs10 SIDE-115). 1983's asked
+`Sensor keyboardPressed` in a bare loop, and a yield would not have
+helped: nothing else runs at that priority, and every process below it
+on its core was starved for as long as the person took to type. Woken
+at once and above the desktop, it still takes each key before anything
+below it can; a look every few milliseconds would let the desktop's
+text editor take keys typed for the evaluator.
+
 And a weak dictionary's rebuild at the end of a drain asks its live keys
 for their `hash` outside the weak dictionaries' lock (Bugs10 SIDE-103 and
 SIDE-105): a halt there stops the process outside the lock, so a proceeded
