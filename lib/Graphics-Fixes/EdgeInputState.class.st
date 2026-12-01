@@ -206,13 +206,50 @@ wants, and a controller in control takes the one its pass knew of, so the
 wait went on to the next press made slowly, where a press held is seen by
 both.  InputSensor's comment has the probe.
 
+And I count the words I take, and wake the loops that wait for one
+(Bugs10 SIDE-121).  The desktop's loops -- ControlManager>>
+searchForActiveController's, and Controller>>controlLoop's while a window
+holds control -- went round a pass and a yield at a time whether anything
+had happened or not, and an idle desktop under -run held a core at full
+speed for as long as its window was up: 3.98 s of processor in 4 s, the
+pointer resting on the bare desktop.  Nothing a pass asks about changes
+but by input -- the buttons, the pointer, the keys, every one of them a
+word I take -- or by another process, which changes the windows and the
+models itself and draws what it changes.  So a pass notes my count as it
+begins (wordsTaken), and when it ends a loop asks
+waitForInputSince:within: with it: if I have taken a word since, it goes
+round at once, as before; if not, it waits until I take one, or until
+the time it gives -- a frame -- has passed, so that what no word
+announces is still seen within a frame: the wheel, which the VM counts
+apart from the queue, a window opened or moved by another process, a
+pointer warped by one, and a controller that does something of its own
+each pass.  A waiter puts a Semaphore of its own in waiters before it
+looks at the count for the last time, and I signal every one there each
+time I take a word, so a word taken between its look and its wait ends
+the wait at once, and a word taken in a pass is never slept through.  The
+time is a Delay told to signal the same Semaphore (Delay>>
+delaySemaphore:), so the waiter waits once, for whichever comes first, as
+Monitor>>waitForChangeWithin: does.  waiters is never changed in place:
+I put an empty Array in its place and signal the old one's, and a waiter
+puts a copy with its own added, or taken out; one that is preempted by me
+between its read and its store puts back Semaphores already signalled,
+whose next signal wakes nobody, and its own is still there.  My process
+outranks every loop that waits, and runs on the desktop's one thread.
+Two loops waiting at once in processes of two priorities -- the
+desktop's, and a confirm: asked by a process above it -- can lose the
+higher one's Semaphore, when it stores its copy between the lower's read
+and the lower's store over it; that loop then waits out its frame, as
+for anything no word announces, and nothing waits longer.  Whether a loop
+waits at all is the VM's to say (InputSensor>>waitForInputSince:): under
+-run, unless the run is timed in bytecodes.
+
 InputSensor class>>install makes one of me rather than a plain
 InputState, and it is what the bootstrap and every image after it run.
 "
 Class {
 	#name : 'EdgeInputState',
 	#superclass : 'InputState',
-	#instVars : [ 'edgePoint', 'press', 'click', 'seen', 'button', 'acting' ],
+	#instVars : [ 'edgePoint', 'press', 'click', 'seen', 'button', 'acting', 'wordsTaken', 'waiters' ],
 	#category : 'System-Support'
 }
 
@@ -381,4 +418,89 @@ EdgeInputState >> primLocationTaken [
 
 	<primitive: 215>
 	^x @ y
+]
+
+{ #category : 'initialize-release' }
+EdgeInputState >> initState [
+	"InputState's, with no word taken yet and no loop waiting for one
+	 (Bugs10 SIDE-121; see the class comment)."
+
+	super initState.
+	wordsTaken := 0.
+	waiters := Array new: 0
+]
+
+{ #category : 'private' }
+EdgeInputState >> run [
+	"This is the loop that actually processes input events.
+
+	 1983's InputState>>run, counting each word once it is taken and
+	 waking the loops that wait for one (Bugs10 SIDE-121; see the class
+	 comment)."
+
+	| word type param |
+	[true] whileTrue: [
+		InputSemaphore wait.
+		"Test for mouse X/Y events here to avoid an activation."
+		word := self primInputWord.
+		type := word bitShift: -12.
+		param := word bitAnd: 4095.
+		type = 1
+			ifTrue: [x := param "Mouse X"]
+			ifFalse: [
+				type = 2
+					ifTrue: [y := param "Mouse Y"]
+					ifFalse: [self nextEvent: type with: param]].
+		self wordTaken]
+]
+
+{ #category : 'private' }
+EdgeInputState >> wordTaken [
+	"Count a word taken, and wake every loop waiting for one (Bugs10
+	 SIDE-121; see the class comment).  Sent by my process, which an error
+	 would end, and every input with it: nothing here can fail."
+
+	| list |
+	wordsTaken := wordsTaken isNil ifTrue: [1] ifFalse: [wordsTaken + 1].
+	list := waiters.
+	(list isNil or: [list isEmpty]) ifTrue: [^self].
+	waiters := Array new: 0.
+	list do: [:each | each signal]
+]
+
+{ #category : 'waiting' }
+EdgeInputState >> wordsTaken [
+	"Answer how many input words I have taken, for waitForInputSince:
+	 within: (Bugs10 SIDE-121; see the class comment)."
+
+	^wordsTaken
+]
+
+{ #category : 'waiting' }
+EdgeInputState >> waitForInputSince: aCount within: milliseconds [
+	"Wait until I take an input word, or until milliseconds have passed;
+	 answer at once if I have taken one since wordsTaken answered aCount
+	 (Bugs10 SIDE-121; see the class comment).
+
+	 The Semaphore waited on is put among my waiters before the count is
+	 looked at the last time, so that a word I take after that look
+	 signals it and the wait ends at once, and one taken before it is
+	 seen by the look.  The Delay signals the same Semaphore when its time
+	 comes, so the one wait ends at a word or at the time, whichever is
+	 first.  The Delay is retired, and the Semaphore taken out of my
+	 waiters, on the way out however the wait ends: by a word, by the time,
+	 which leaves the Delay nothing to retire, or by a terminate."
+
+	| mine timer |
+	wordsTaken = aCount ifFalse: [^self].
+	mine := Semaphore new.
+	timer := Delay forMilliseconds: milliseconds.
+	timer delaySemaphore: mine.
+	[waiters := (waiters isNil ifTrue: [Array new: 0] ifFalse: [waiters]) copyWith: mine.
+	 wordsTaken = aCount ifTrue: [
+		timer schedule.
+		mine wait]]
+		ensure: [
+			timer retire.
+			waiters isNil ifFalse: [waiters := waiters copyWithout: mine]]
 ]

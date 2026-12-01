@@ -65,7 +65,7 @@
 \ctp{\ \ -tests} & run every SUnit test; exit non-zero if any failed or an error went unhandled\\
 \ctp{\ \ -doctests f.st} & run the \ctp{expr >>> value} examples in a file\\
 \midrule
-\ctp{-run <image> [n]} & run the image, opening a window. \ctp{n} is a bytecode limit, not a worker count\\
+\ctp{-run <image> [n]} & run the image, opening a window. \ctp{n} is a bytecode limit, not a worker count. The desktop waits for input while nothing happens, except in a run timed in bytecodes---one given \ctp{n}, \ctp{-wiggle}, or an \ctp{-inject} script still to post---where it goes round its loop between slices\\
 \ctp{-serve <image> [-workers n] [args]} & run the image on \ctp{n} native threads (four per CPU by default, and never more than 63), no window, until SIGINT, SIGTERM or \ctp{Smalltalk quitPrimitive}; \ctp{args} are what \ctp{Smalltalk arguments} answers. The image's startup is what \ctp{-bootstrap -startup} gave it---Chapter~\ref{ch:serving}\\
 \ctp{-screenshot f.pbm} & with \ctp{-run} or \ctp{-bootstrap}, write the
   display as a PBM; after \ctp{-run}, the text's antialiasing coverage goes

@@ -130,17 +130,28 @@ Controller >> controlLoop [
 	 suspendWhileNobodyCanBeHere): an image saved from a running desktop
 	 with a window holding control resumes its desktop's process here,
 	 and under -serve this loop went round with nobody at it for the life
-	 of the server, the window's activity and a yield at a time."
+	 of the server, the window's activity and a yield at a time.
 
-	| press current |
-	[press := sensor controlPress.
+	 And each pass ends waiting for the next input word, or a frame,
+	 unless one was taken since the pass began (Bugs10 SIDE-121;
+	 ControlManager's comment in this package): this loop went round as
+	 fast as the processor would let it while the pointer rested in a
+	 window and nothing happened.  The mark is taken before the first
+	 question of the pass, so whatever the pass saw came before it, and a
+	 word taken while it ran -- while its activity ran a loop of its own
+	 until a button came up, say -- sends it round again at once."
+
+	| press current mark |
+	[mark := sensor inputMark.
+	 press := sensor controlPress.
 	 self isControlActive] whileTrue: [
 		ScheduledControllers suspendWhileNobodyCanBeHere.
 		Processor yield.
 		current := sensor controlPress.
 		(current isNil or: [current == press]) ifTrue: [
 			self controlActivity.
-			sensor pressTaken: press]]
+			sensor pressTaken: press].
+		sensor waitForInputSince: mark]
 ]
 
 { #category : '*Graphics-Fixes' }

@@ -602,6 +602,28 @@ static const char *inject_script;
 static int         wiggle;
 
 /*
+ *  Whether this -run may let the desktop's loops wait for input once any
+ *  -inject script is done (Bugs10 SIDE-121; GFX_set_desktop_may_wait in
+ *  gfx.h).  An idle desktop used a whole core: 1983's search for an active
+ *  controller, and a controller's loop while it holds control, go round a
+ *  pass and a yield at a time whether or not anything has happened, and
+ *  an idle -run under SDL's dummy driver took 3.98 s of processor in 4 s.
+ *  A pass that sees no input taken while it ran now waits for the next
+ *  word, or a frame, before the next pass -- but not in a run timed in
+ *  bytecodes.  A bytecode limit is reached only by running bytecodes, and
+ *  a desktop that waits runs few: every -run in the test suites gives one
+ *  and would run on until its timeout killed it.  -inject's `w N' counts
+ *  slices of SLICE_BYTECODES, and a slice of a waiting desktop is many
+ *  frames of wall-clock time, decided by the clock rather than by the
+ *  image -- a script timed in slices would be neither the length nor the
+ *  run it was.  And -wiggle posts a move a slice, standing in for a hand
+ *  that never rests.  So a run with a limit or -wiggle polls throughout,
+ *  and one with a script polls until the script has posted its last; the
+ *  scripts are exactly what they were, and a person's run waits.
+ */
+static int         run_may_wait;
+
+/*
  *  ----------  Telling the image its screen changed size  ----------
  *
  *  Growing the display Form is not enough, and the way it fails is worth
@@ -1716,8 +1738,16 @@ static void         run_inject_script(void);
  *  scheduler never returns to it, so the window would close on a VM that
  *  went on waiting.  Asking the scheduler to stop is what returns control:
  *  it gives up with no verdict, and the run loop then sees the close and
- *  ends the run as `the window was closed'.  With a delay armed the close
- *  waits for the delay, as it always has, because the delay will return.
+ *  ends the run as `the window was closed'.  With a delay armed too (Bugs10
+ *  SIDE-121).  The close used to wait for the delay, on the grounds that
+ *  the delay would return; but what returns to the run loop is the end of
+ *  a slice, 20,000 bytecodes, and an image that wakes on a delay to run a
+ *  few hundred of them and then waits on another -- the desktop waiting
+ *  for input a frame at a time, which is what an idle desktop now does --
+ *  took the close in only when the slice was done: a desktop that waited
+ *  on a one-second Delay in a loop was closed (by the SIGTERM SDL turns
+ *  into a close) 21 seconds after it was asked.  The run is over once the
+ *  window is closed, whatever the delay was for.
  *
  *  A script.  -inject posts its events between slices, and with nothing to
  *  run there are no slices, so a script that does a blocking do-it could
@@ -1736,8 +1766,7 @@ pump_while_idle(void)
         return;
     if (!GFX_pump()) {
         idle_saw_close = 1;
-        if (!SCHED_outside_wait_pending())
-            SCHED_request_stop();
+        SCHED_request_stop();
         return;
     }
     if (inject_script && !SCHED_outside_wait_pending())
@@ -1967,6 +1996,9 @@ run_inject_script(void)
             ++p;
     }
     inject_script = NULL;
+    /*  The script is done: from here the desktop waits as a person's does
+     *  (Bugs10 SIDE-121; run_may_wait).  */
+    GFX_set_desktop_may_wait(run_may_wait);
 }
 
 static int write_screenshot(void);
@@ -2012,6 +2044,9 @@ do_run(const char *path, uint64_t max_cycles)
                                                SCHED_scheduler()));
     SCHED_set_idle_hook(pump_while_idle);
     SCHED_set_window_wait_hook(window_can_end_a_wait);
+    /*  Timed in bytecodes, or not (Bugs10 SIDE-121; run_may_wait).  */
+    run_may_wait = max_cycles == 0 && !wiggle;
+    GFX_set_desktop_may_wait(run_may_wait && inject_script == NULL);
     while (st_vm.running) {
         total += ST_interp_run(SLICE_BYTECODES);
         /*

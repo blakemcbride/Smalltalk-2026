@@ -15,6 +15,13 @@ control passes to whichever window's rectangle contains the cursor. There is
 no focus to click into. Move the pointer over a window and that window is
 listening.
 
+Listening is asking. The desktop finds the window under the pointer, and the
+window the pane, by asking each in turn on every pass of a loop, as in 1983.
+A pass that sees no input while it runs waits for the next mouse or keyboard
+event, or for a sixtieth of a second, before the next: an idle desktop goes
+round some sixty times a second and takes a percent or so of one core, and a
+process forked from a workspace has the processor to itself meanwhile.
+
 \section{The three buttons, again}
 
 The colours the library calls them by are in Section~\ref{sec:buttons}; this
@@ -452,7 +459,10 @@ than typed:
 (128 right, 129 middle, 130 left) or hold a shift, control or lock key
 (136 to 139; \ct{d 138; k 99; u 138} is control-c), \ct{k} types a key,
 \ct{w N} waits N bytecode slices so the image has time to respond, and \ct{x}
-posts a window-exposed event. That script opens the desktop menu, chooses \ct{browser}, frames a
+posts a window-exposed event. A slice is 20,000 bytecodes of the image: while a
+script is still to post, and in a run given a bytecode limit, the desktop goes
+round its loop without waiting for input, as it does for nobody else, so that a
+script is timed by what the image runs and not by the clock. That script opens the desktop menu, chooses \ct{browser}, frames a
 window, and screenshots the result. The menu's items are 26 pixels apart,
 and \ct{browser} is the fifth; a menu that has been opened before opens with
 its last choice under the pointer, so a script that opens one twice has to

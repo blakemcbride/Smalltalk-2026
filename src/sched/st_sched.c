@@ -2052,18 +2052,13 @@ SCHED_wake_highest_priority(void)
  *  is the promise WORKER_enter_native asks for, and it takes the worker
  *  out of the reclamation epoch as well; WORKER_leave_native waits for a
  *  safepoint begun meanwhile to end, and puts it back in.
+ *
+ *  Every idle sleep is idle_wait's, below, which waits on the bell.  The
+ *  plain sleep of IDLE_WAIT_SLICE_NS that was here, idle_sleep, was left
+ *  only to the pump of -run's window, which went round it ten thousand
+ *  times a second for as long as every process waited (Bugs10 SIDE-121;
+ *  IDLE_PUMP_WAIT_NS).
  */
-static void
-idle_sleep(void)
-{
-#ifdef ST_OM_MT
-    WORKER_enter_native();
-    ST_sleep_ns(IDLE_WAIT_SLICE_NS);
-    WORKER_leave_native();
-#else
-    ST_sleep_ns(IDLE_WAIT_SLICE_NS);
-#endif
-}
 
 /*
  *  The idle workers' bell (Bugs08 SCHED-9).
@@ -2102,6 +2097,24 @@ idle_sleep(void)
  *  drain).
  */
 #define IDLE_WAIT_LONGEST_NS    INT64_C(20000000)       /*  20 ms  */
+
+/*
+ *  How long -run's thread waits on the bell between turns of the window's
+ *  pump while every process waits (Bugs10 SIDE-121).
+ *
+ *  The pump is the idle hook, and a turn of it is the only way input from
+ *  the window reaches a waiting image: SDL rings no bell.  It went round a
+ *  plain sleep of IDLE_WAIT_SLICE_NS, ten thousand turns a second, which
+ *  was little beside a desktop that never waited -- 1983's loops went round
+ *  between every two slices -- and was most of what an idle desktop cost
+ *  once its loops waited for input: 2.4% of a core under SDL's dummy
+ *  driver with every process asleep on a Delay, more where a turn asks a
+ *  real window system.  A millisecond on the bell instead: a Delay, a
+ *  socket or anything else that queues a signal rings it and ends the wait
+ *  at once, so they are as punctual as they were, and input waits at most
+ *  a millisecond, a sixteenth of a frame, to be read.
+ */
+#define IDLE_PUMP_WAIT_NS       INT64_C(1000000)        /*  1 ms  */
 
 static st_mutex         bell_lock;
 static st_cond          bell;
@@ -2149,8 +2162,8 @@ bell_listen(int delta)
 }
 
 /*
- *  Wait up to `ns', parked as idle_sleep is, unless the bell has rung
- *  since `seen' was read.
+ *  Wait up to `ns', parked and out of the reclamation epoch (the comment
+ *  above the bell), unless the bell has rung since `seen' was read.
  */
 static void
 idle_wait(int64_t ns, unsigned seen)
@@ -2470,7 +2483,7 @@ SCHED_suspend_active(void)
             WORKER_poll();
             if (idle_hook) {
                 idle_hook();
-                idle_sleep();           /*  the pump's pace, as it was  */
+                idle_wait(IDLE_PUMP_WAIT_NS, seen); /*  Bugs10 SIDE-121  */
             }  else  {
                 idle_wait(wait_ns, seen);
                 wait_ns = longer_wait(wait_ns);
@@ -3359,7 +3372,7 @@ SCHED_enter_native(void)
  *  its own process's priority holds anything, as it would have looked
  *  had it been asked.  Called by WORKER_leave_native once the worker is
  *  back in the object memory.  Not for an idle worker, whose sleeps are
- *  native regions too (idle_sleep) and whose process is given up: it
+ *  native regions too (idle_wait) and whose process is given up: it
  *  takes the highest ready process when it wakes, asked or not.
  */
 void

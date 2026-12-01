@@ -70,3 +70,14 @@ InputState >> acting: anAssociation [
 
 	^self
 ]
+
+{ #category : '*Graphics-Fixes' }
+InputState >> wordsTaken [
+	"Answer how many input words I have taken, or nil if I do not count
+	 them, which a plain InputState does not: it wakes nobody when it
+	 takes one, so InputSensor>>waitForInputSince: does not wait on it,
+	 and the desktop's loops go round as in 1983 (Bugs10 SIDE-121;
+	 EdgeInputState's class comment)."
+
+	^nil
+]

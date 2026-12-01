@@ -45,6 +45,30 @@ person is at: SystemDictionary>>snapshotAs:thenQuit: asks
 wakeDesktopSuspendedBeforeResume there, and the desktop goes on where it
 stopped.  Only the desktop's process is suspended; anything else that
 runs a controller's loop with nobody there runs it as before.
+
+And where somebody can be at the run, the loops wait for the person (Bugs10
+SIDE-121).  They went round a pass and a yield at a time whether anything
+had happened or not, so an idle desktop under -run held a core at full
+speed for as long as its window was up: 3.98 s of processor in 4 s with
+the pointer on the bare desktop, and the same with it resting in a
+workspace, where Controller>>controlLoop goes round instead.  What a pass
+asks about changes only with input -- every button, key and move a word
+the input process takes -- or by another process, which changes and draws
+the windows itself.  So a pass notes Sensor inputMark as it begins, and a
+pass of the search that finds nobody wanting control, like every pass of
+a controller's loop, ends with Sensor waitForInputSince: the mark: round
+again at once if a word was taken since, and otherwise a wait for the
+next word, or for a frame, which bounds how late a pass sees what no word
+announces (InputSensor's comment, and EdgeInputState's, have the rest).
+The first pass of a loop never waits, so a controller given control runs
+at once, and a window and the pane under it take control in the instant
+the word that sends them there is taken.  The VM says where the loops may
+wait: under -run, unless the run is timed in bytecodes, by a bytecode
+limit, -wiggle or an -inject script still to post, whose slices a waiting
+desktop would stretch to seconds; everywhere else they go round as
+before.  An idle desktop goes round some sixty times a second, and took
+0.16 s of processor in 13 s under SDL's dummy driver, the VM's own turns
+of the window's pump included (src/sched/st_sched.c, IDLE_PUMP_WAIT_NS).
 "
 Extension { #name : 'ControlManager' }
 
@@ -59,20 +83,28 @@ ControlManager >> searchForActiveController [
 	 And each pass first suspends this process for as long as nobody can
 	 be at the run (Bugs10 SIDE-120; suspendWhileNobodyCanBeHere): first
 	 in the pass and not before the loop, because an image saved from a
-	 running desktop resumes its desktop's process inside the loop."
+	 running desktop resumes its desktop's process inside the loop.  And
+	 a pass that finds no controller wanting control waits for the next
+	 input word, or a frame, unless one was taken while it ran (Bugs10
+	 SIDE-121; the comment above): the mark is taken after the yield and
+	 before the first question, so that whatever the questions saw came
+	 before it."
 
-	| aController press |
+	| aController press mark |
 	activeController := nil.
 	activeControllerProcess := Processor activeProcess.
 	[self suspendWhileNobodyCanBeHere.
 	 Processor yield.
+	 mark := Sensor inputMark.
 	 press := Sensor controlPress.
 	 aController := scheduledControllers
 		detect: [:each | each isControlWanted and: [each ~~ screenController]]
 		ifNone: [screenController isControlWanted
 					ifTrue: [screenController]
 					ifFalse: [nil]].
-	 aController isNil ifTrue: [Sensor pressTaken: press].
+	 aController isNil ifTrue: [
+		Sensor pressTaken: press.
+		Sensor waitForInputSince: mark].
 	 aController isNil]
 		whileTrue.
 	self activeController: aController.

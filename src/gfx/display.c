@@ -68,6 +68,26 @@ GFX_is_windowless(void)
     return windowless;
 }
 
+/*
+ *  Whether the desktop's loops may wait for input between passes (Bugs10
+ *  SIDE-121; gfx.h).  Set by -run on the thread that runs the desktop,
+ *  and read there by primitive 210, so a plain int.  Asked with the
+ *  window open, since until it is no input can come to end a wait.
+ */
+static int      desktop_may_wait;
+
+void
+GFX_set_desktop_may_wait(int may)
+{
+    desktop_may_wait = may;
+}
+
+int
+GFX_desktop_may_wait(void)
+{
+    return desktop_may_wait && GFX_is_open();
+}
+
 /*  Defined by whichever half of this file is compiled; see GFX_set_display. */
 static void     adopt_display_extent(void);
 static int      damage_valid;

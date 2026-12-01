@@ -7714,22 +7714,23 @@ primitive_local_utc_offset(void)
  *  primitive 210 -- Clipboard class>>primCommand:with: and
  *  InputSensor>>primWindowCommand:with:
  *
- *  The window's, four ways.  Three are the system's clipboard: 0 answers
+ *  The window's, five ways.  Three are the system's clipboard: 0 answers
  *  whether there is one (a window is open), 1 answers its text as a
  *  String or nil when there is none, 2 puts a String on it and answers
  *  whether it could.  The editor's copy and cut send 2 and its paste
  *  sends 1, so that text moves between a workspace and the rest of the
  *  desktop -- which the 1983 editor, whose clipboard was a class
- *  variable, could not do.  The fourth, 3, is below.
+ *  variable, could not do.  The fourth and fifth, 3 and 4, are below.
  *
  *  Two classes send it, and a change to a command has to suit both.
  *  Clipboard class>>primCommand:with: sends 0, 1 and 2, its isAvailable
- *  being 0.  InputSensor>>primWindowCommand:with: sends 0 and 3: its
+ *  being 0.  InputSensor>>primWindowCommand:with: sends 0, 3 and 4: its
  *  hasWindow is 0, which Object>>canAskUser asks, so that under -run a
  *  menu, a prompt, confirm: or a wait for a click asked before the
- *  desktop's first search waits for the person (Bugs10 SIDE-113); and its
- *  canHaveUser is 3.  This comment named the Clipboard's alone (Bugs10
- *  SIDE-118), and command 0 changed for the clipboard's sake -- answering
+ *  desktop's first search waits for the person (Bugs10 SIDE-113); its
+ *  canHaveUser is 3; and its mayWaitForInput is 4 (Bugs10 SIDE-121).
+ *  This comment named the Clipboard's alone (Bugs10 SIDE-118), and
+ *  command 0 changed for the clipboard's sake -- answering
  *  whether the system's clipboard can be reached, say -- would have
  *  changed every question the image puts to a person.
  *
@@ -7754,6 +7755,15 @@ primitive_local_utc_offset(void)
  *  suspendWhileNobodyCanBeHere asks it at each pass of the desktop's
  *  loops, which went round headless on a worker for as long as the server
  *  ran, and suspends the desktop's process at a no (Bugs10 SIDE-120).
+ *
+ *  And 4 answers whether the desktop's loops may wait for input between
+ *  passes (GFX_desktop_may_wait): true under -run with its window open,
+ *  unless the run is timed in bytecodes -- a bytecode limit, -wiggle, or
+ *  an -inject script still to post.  InputSensor>>waitForInputSince: asks
+ *  it at the end of each pass of ControlManager>>searchForActiveController
+ *  and Controller>>controlLoop, which went round a pass and a yield at a
+ *  time while nothing happened and held a core at full speed for as long
+ *  as an idle desktop was up (Bugs10 SIDE-121).
  */
 static int
 primitive_clipboard(void)
@@ -7773,6 +7783,11 @@ primitive_clipboard(void)
     case 3:
         ST_pop_n(3);
         ST_push(GFX_is_windowless() ? ST_FALSE : ST_TRUE);
+        return 1;
+
+    case 4:
+        ST_pop_n(3);
+        ST_push(GFX_desktop_may_wait() ? ST_TRUE : ST_FALSE);
         return 1;
 
     case 1: {

@@ -239,6 +239,25 @@ int     GFX_is_open(void);
 void    GFX_set_windowless(void);
 int     GFX_is_windowless(void);
 
+/*
+ *  Say whether the desktop's loops may wait for input between passes, and
+ *  ask it: primitive 210's command 4 answers GFX_desktop_may_wait, which
+ *  is the flag with the window open (Bugs10 SIDE-121).  An idle desktop's
+ *  loops -- ControlManager>>searchForActiveController's and
+ *  Controller>>controlLoop's -- went round a pass and a yield at a time
+ *  while nothing happened, a core at full speed for as long as the window
+ *  was up; where this says yes, a pass that sees no input taken while it
+ *  ran waits for the next, or for a frame, before the next pass.  -run
+ *  says yes unless the run is timed in bytecodes: given a bytecode limit,
+ *  -wiggle, or an -inject script still to post, whose `w N' counts slices
+ *  of 20,000 bytecodes, a desktop that waited would take wall-clock time
+ *  over every slice and never reach the limit.  Nothing else says it, so
+ *  -serve, a bootstrap and the test suites that drive the image
+ *  themselves keep the loops as they were.
+ */
+void    GFX_set_desktop_may_wait(int may);
+int     GFX_desktop_may_wait(void);
+
 /*  ----------  Input  ----------
  *
  *  The image reads events as a stream of 16-bit words through primitive 95,

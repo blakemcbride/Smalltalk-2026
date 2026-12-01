@@ -308,6 +308,17 @@ What this does not do is make Cursor>>showWhile: right for two blocks
 that overlap without nesting: each puts back the cursor it found, and
 the one that ends last puts back a cursor the other put up, as in 1983;
 no lock mends that without holding it across the block.
+
+And the desktop's loops wait for input between passes where nothing has
+happened (Bugs10 SIDE-121).  ControlManager>>searchForActiveController
+and Controller>>controlLoop note inputMark as a pass begins and send
+waitForInputSince: with it as the pass ends, which waits until the next
+input word is taken, or a frame, unless one has been taken since the mark
+-- EdgeInputState's class comment has the fault and the wait -- and only
+where the VM says this run may wait (mayWaitForInput, primitive 210's
+command 4): under -run, unless the run is timed in bytecodes, by a
+bytecode limit, -wiggle or an -inject script still to post.  Everywhere
+else the loops go round a pass and a yield at a time, as 1983's did.
 "
 Extension { #name : 'InputSensor' }
 
@@ -643,4 +654,48 @@ InputSensor >> waitNoButton [
 		ifTrue: [nil]
 		ifFalse: [self buttonEdgePoint].
 	^place isNil ifTrue: [self cursorPoint] ifFalse: [place]
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> inputMark [
+	"Answer the mark a pass of the desktop's loops notes as it begins and
+	 hands to waitForInputSince: as it ends: the count of input words
+	 taken so far, or nil where the InputState does not count them
+	 (Bugs10 SIDE-121; the comment above)."
+
+	^CurrentInputState wordsTaken
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> waitForInputSince: aMark [
+	"Wait until the next input word is taken, or a frame has passed --
+	 sixteen milliseconds -- unless one has been taken since inputMark
+	 answered aMark; sent as a pass of the desktop's loops ends (Bugs10
+	 SIDE-121; the comment above).  Answer at once where the VM says this
+	 run does not wait (mayWaitForInput) or the InputState does not count
+	 its words, and the loop goes round as 1983's did.
+
+	 A frame is the longest a pass waits for what no word announces: the
+	 wheel, which the VM counts apart from the queue, a window another
+	 process opens, moves or closes, a pointer another process warps, a
+	 controller that does something of its own each pass.  An idle desktop
+	 goes round sixty times a second and no more, where it went round as
+	 fast as the processor would let it."
+
+	aMark isNil ifTrue: [^self].
+	self mayWaitForInput ifFalse: [^self].
+	CurrentInputState waitForInputSince: aMark within: 16
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> mayWaitForInput [
+	"Whether the desktop's loops may wait for input between passes: the
+	 VM's primitive 210, command 4, says yes under -run with its window
+	 open, unless the run is timed in bytecodes -- given a bytecode limit,
+	 -wiggle, or an -inject script still to post, whose waits count
+	 slices of bytecodes a waiting desktop would take seconds to run
+	 (Bugs10 SIDE-121; the comment above).  A failed primitive is nil,
+	 which reads as no."
+
+	^(self primWindowCommand: 4 with: nil) == true
 ]

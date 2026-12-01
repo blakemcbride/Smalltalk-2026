@@ -1898,8 +1898,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  -serve runs; and ControlManager>>wakeDesktopSuspendedBeforeResume,
  *  new, which the run that resumes an image saved so asks, so that under
  *  -run it comes up as a desktop.
+ *
+ *  4131 -> 4140 with Bugs10 SIDE-121: EdgeInputState>>initState, run,
+ *  wordTaken, wordsTaken and waitForInputSince:within:, InputState>>
+ *  wordsTaken, and InputSensor>>inputMark, waitForInputSince: and
+ *  mayWaitForInput, new, so that a pass of the desktop's loops that sees
+ *  no input taken while it ran waits for the next word, or a frame, where
+ *  it went round at once and an idle desktop held a core.
  */
-#define LIB_METHODS             4131
+#define LIB_METHODS             4140
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5738,8 +5745,16 @@ test_browsing(void)
      *  send of the second, ControlManager's comment that says why, and
      *  canHaveUser's and canOpenUserInterface's comments, which said the
      *  desktop's loop went on running headless under -serve.
+     *
+     *  3977679 -> 3985937 with Bugs10 SIDE-121: EdgeInputState's count of
+     *  the words it takes, its restated run and its waitForInputSince:
+     *  within:, InputSensor>>inputMark, waitForInputSince: and
+     *  mayWaitForInput, InputState>>wordsTaken, the wait at the end of a
+     *  pass of searchForActiveController and Controller>>controlLoop, and
+     *  the comments of EdgeInputState, InputSensor, ControlManager and
+     *  primWindowCommand:with: that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3977679);
+    check_integer("(SourceFiles at: 1) contents size", 3985937);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -34282,6 +34297,167 @@ test_bugs10_side(void)
             bugs_run_dir_give_up(dir, failed);
         }
     }
+    /*
+     *  SIDE-121: an idle desktop under -run took a whole core -- 3.98 s of
+     *  processor in 4 s -- because the desktop's loops,
+     *  searchForActiveController's and Controller>>controlLoop's, went
+     *  round a pass and a yield at a time whether anything had happened or
+     *  not.  A pass that sees no input word taken while it ran now waits
+     *  for the next, or a frame (EdgeInputState>>
+     *  waitForInputSince:within:), where the VM says the run may wait:
+     *  -run with no bytecode limit, no -wiggle and no -inject script still
+     *  to post (primitive 210's command 4), which is why every other -run
+     *  in this suite, each with a limit, polls as it did.
+     *
+     *  First the wait itself, in this image, where nothing waits on input:
+     *  an EdgeInputState of its own, never installed, is waited on with no
+     *  word taken (the wait ends at its time), with a word taken by a
+     *  process above at 30 ms (the wait ends then, not at its second),
+     *  and with a word taken between the mark and the wait (it does not
+     *  wait); and Sensor here says the loops do not wait.  Before: `doesNot
+     *  Understand: #wordsTaken'.
+     */
+    check_string("| s mark t0 timed woken atOnce |\n"
+                 "s := EdgeInputState new.\n"
+                 "s initState.\n"
+                 "t0 := Time millisecondClockValue.\n"
+                 "s waitForInputSince: s wordsTaken within: 60.\n"
+                 "timed := Time millisecondClockValue - t0.\n"
+                 "[(Delay forMilliseconds: 30) wait. s wordTaken]"
+                 " forkAt: Processor userInterruptPriority.\n"
+                 "t0 := Time millisecondClockValue.\n"
+                 "s waitForInputSince: s wordsTaken within: 1000.\n"
+                 "woken := Time millisecondClockValue - t0.\n"
+                 "mark := s wordsTaken.\n"
+                 "s wordTaken.\n"
+                 "t0 := Time millisecondClockValue.\n"
+                 "s waitForInputSince: mark within: 1000.\n"
+                 "atOnce := Time millisecondClockValue - t0.\n"
+                 "^(timed >= 50 ifTrue: ['timed'] ifFalse: ['short ',"
+                 " timed printString]), ' ',"
+                 " (woken < 500 ifTrue: ['woken'] ifFalse: ['slept']), ' ',"
+                 " (atOnce < 500 ifTrue: ['at-once'] ifFalse: ['slept']), ' ',"
+                 " s wordsTaken printString, ' ',"
+                 " (s instVarAt: (s class allInstVarNames indexOf: 'waiters'))"
+                 " size printString, ' ',"
+                 " Sensor mayWaitForInput printString",
+                 "timed woken at-once 2 0 false");
+#ifdef ST_HAVE_SDL3
+    /*
+     *  And the desktop.  A desktop image whose start-up forks a probe at
+     *  user-interrupt priority runs under -run with no limit and no
+     *  script, the window open under SDL's dummy driver and nothing to do:
+     *  the probe lets it idle for two seconds, then looks five times, 100
+     *  ms apart, at whether the desktop's process waits on a Semaphore
+     *  (`waits') or stands ready to go round again (`polls') and at how
+     *  late each 100 ms Delay was, then counts a process at the
+     *  user-background priority for 100 ms and one at the desktop's own
+     *  for 100 ms (SIDE-112's do-it beside the desktop), and quits.  The
+     *  run's processor time is read from this process's children's usage
+     *  once it is reaped: about 2.8 s of wall time, 0.2 s of it the two
+     *  counters' own spinning.  Before: `SIDE-121 polls punctual starved
+     *  runs' and 2.8 s of processor; after: `SIDE-121 waits punctual runs
+     *  runs' and about 0.3 s, which is held to under half the run.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        char        startup[1024];
+        int         failed = 0;
+        FILE       *f;
+        struct rusage before;
+        struct rusage after;
+        double      cpu;
+        static const char probe[] =
+            "| r p seen late t0 count |\n"
+            "r := WriteStream on: String new.\n"
+            "r nextPutAll: 'SIDE-121'.\n"
+            "seen := false.\n"
+            "late := 0.\n"
+            "5 timesRepeat: [\n"
+            "\tp := ScheduledControllers activeControllerProcess.\n"
+            "\t(p notNil and: [p suspendingList isKindOf: Semaphore])"
+            " ifTrue: [seen := true].\n"
+            "\tt0 := Time millisecondClockValue.\n"
+            "\t(Delay forMilliseconds: 100) wait.\n"
+            "\tlate := late max: Time millisecondClockValue - t0 - 100].\n"
+            "r space; nextPutAll: (seen ifTrue: ['waits'] ifFalse: ['polls']).\n"
+            "r space; nextPutAll: (late < 100 ifTrue: ['punctual']"
+            " ifFalse: ['late ', late printString]).\n"
+            "count := 0.\n"
+            "p := [[true] whileTrue: [count := count + 1]]"
+            " forkAt: Processor userBackgroundPriority.\n"
+            "(Delay forMilliseconds: 100) wait.\n"
+            "p terminate.\n"
+            "r space; nextPutAll: (count > 0 ifTrue: ['runs']"
+            " ifFalse: ['starved']).\n"
+            "count := 0.\n"
+            "p := [[true] whileTrue: [count := count + 1. Processor yield]]"
+            " forkAt: Processor userSchedulingPriority.\n"
+            "(Delay forMilliseconds: 100) wait.\n"
+            "p terminate.\n"
+            "r space; nextPutAll: (count > 0 ifTrue: ['runs']"
+            " ifFalse: ['starved']).\n"
+            "r contents displayNl.\n"
+            "Smalltalk quitPrimitive.\n"
+            "^nil\n";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side121")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-121\n");
+        } else {
+            snprintf(path, sizeof path, "%s/m.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(startup, sizeof startup,
+                     "Display beDisplay. ScheduledControllers restore."
+                     " [(Delay forMilliseconds: 2000) wait."
+                     " Compiler evaluate: (FileStream oldFileNamed:"
+                     " '%s/m.st') contentsOfEntireFile]"
+                     " forkAt: Processor userInterruptPriority."
+                     " [true] whileTrue: [ScheduledControllers"
+                     " searchForActiveController]", dir);
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE
+                " -o %s/s.im -startup \"%s\" >/dev/null 2>&1",
+                dir, startup);
+            (void) bugs5_sys_output_has(dir, command, "");
+            snprintf(command, sizeof command,
+                "(SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=640x480 "
+                ST_TEST_TIMEOUT " 60 \"$ST2026\" -run %s/s.im 2>&1)", dir);
+            getrusage(RUSAGE_CHILDREN, &before);
+            if (!bugs5_sys_output_has(dir, command,
+                                      "SIDE-121 waits punctual runs runs")) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-121 (Bugs10): an idle -run desktop should"
+                       " wait for input, Delays still on time, a process"
+                       " below it and one beside it running (output in"
+                       " %s/out.txt)\n", dir);
+            }
+            getrusage(RUSAGE_CHILDREN, &after);
+            cpu = (double) (after.ru_utime.tv_sec - before.ru_utime.tv_sec)
+                + (double) (after.ru_utime.tv_usec - before.ru_utime.tv_usec) / 1e6
+                + (double) (after.ru_stime.tv_sec - before.ru_stime.tv_sec)
+                + (double) (after.ru_stime.tv_usec - before.ru_stime.tv_usec) / 1e6;
+            printf("  SIDE-121: an idle desktop's run of about 2.8 s took"
+                   " %.2f s of processor\n", cpu);
+            ++st_test_checks;
+            if (cpu > 1.4) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-121 (Bugs10): the run took %.2f s of"
+                       " processor, want under 1.4, half its length\n", cpu);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+#endif
     test_dialect = saved;
 }
 

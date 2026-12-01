@@ -52,8 +52,11 @@ InputSensor >> primWindowCommand: commandInteger with: anObject [
 	"Primitive 210, Clipboard class>>primCommand:with:'s, which hasWindow
 	 asks for its command 0: whether the window is open; and canHaveUser
 	 for its command 3: whether a window can ever open in this run (Bugs10
-	 SIDE-117).  A failed primitive is nil, which hasWindow reads as no
-	 window and canHaveUser as a run a person can be at."
+	 SIDE-117); and Graphics-Fixes' mayWaitForInput for its command 4:
+	 whether the desktop's loops may wait for input between passes (Bugs10
+	 SIDE-121).  A failed primitive is nil, which hasWindow reads as no
+	 window, canHaveUser as a run a person can be at, and mayWaitForInput
+	 as a run whose loops do not wait."
 
 	<primitive: 210>
 	^nil

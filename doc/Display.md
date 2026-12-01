@@ -368,6 +368,53 @@ resumed under `-serve`, does not take itself for a desktop there (Bugs10
 SIDE-117). The desktop's loops ask it too, at each pass, and suspend the
 desktop's process where the answer is no, rather than go round headless on a
 worker for as long as the server runs (Bugs10 SIDE-120; doc/CONCURRENCY.md).
+And command 4 answers whether the desktop's loops may wait for input between
+passes, below.
+
+## An idle desktop waits for input
+
+1983's desktop is two polling loops: `ControlManager>>searchForActiveController`
+asks every window whether it wants control, and `Controller>>controlLoop` runs
+the activity of the window, and the pane, that has it. Each went round a pass
+and a yield at a time whether anything had happened or not, so an idle desktop
+held a core at full speed for as long as the window was up -- 3.98 s of
+processor in 4 s under SDL's dummy driver with the pointer on the bare desktop,
+4.97 s in 5 with it resting in a workspace (Bugs10 SIDE-121).
+
+What a pass asks about changes with input, and every button, key and move is a
+word the input process takes; another process that opens, closes or moves a
+window, or changes a model, does it and draws it itself. So `EdgeInputState`
+counts the words it takes, a pass notes the count as it begins
+(`InputSensor>>inputMark`), and a pass that finds nothing wanting control, like
+every pass of a controller's loop, ends with `InputSensor>>waitForInputSince:`:
+round again at once if a word was taken since, and otherwise a wait on a
+Semaphore of its own that the input process signals as it takes the next word,
+or a `Delay` of 16 ms signals, whichever is first. The frame bounds how late a
+pass sees what no word announces: a notch of the wheel, which the VM counts
+apart from the queue, a window another process opens, a pointer another process
+warps, a controller that does something of its own each pass. A click or a key
+is acted on as soon as it is taken, as before.
+
+The VM says where the loops may wait: primitive 210's command 4, which is yes
+under `-run` with the window open unless the run is timed in bytecodes -- given
+a bytecode limit, `-wiggle`, or an `-inject` script still to post. A script's
+`w N` counts slices of 20,000 bytecodes, and a desktop that waited would stretch
+each slice to as many frames as it took to run them, so the script would be
+timed by the clock rather than by the image; a limit is reached only by running
+bytecodes. So those runs poll as they always did, and every scripted check in
+the suites is the run it was; a script's run waits once its last line is
+posted. `-serve`, a bootstrap and the suites that drive the image themselves
+never wait.
+
+And the VM idles with it. While every process waits, `-run`'s thread pumps the
+window between waits on the scheduler's bell of at most a millisecond
+(`IDLE_PUMP_WAIT_NS` in src/sched/st_sched.c), where it slept a tenth of one
+between pumps, ten thousand pumps a second: a `Delay`, a socket and anything
+else that queues a signal ring the bell, so they are as punctual as before, and
+the window's input is read within a millisecond. A close of the window ends the
+run at once even with a `Delay` armed: it waited for the slice to end, and a
+desktop that wakes a few hundred bytecodes at a time took 21 s to close on a
+`Delay` loop of a second. An idle desktop took 0.16 s of processor in 13 s.
 
 ## The rubber band is a flash, not a drawing
 
@@ -439,7 +486,9 @@ Scripted, the whole gesture is:
 ```
 
 `m X Y` moves, `d`/`u` press and release a button (128 blue, 129 yellow, 130 red), `k`
-types a key, and `w N` waits N bytecode slices so the image has time to respond.
+types a key, and `w N` waits N bytecode slices so the image has time to respond;
+while a script is still to post the desktop polls rather than wait for input, so
+a slice is 20,000 bytecodes of the image's (Bugs10 SIDE-121, above).
 The menu's items are 26 pixels apart and `browser` is the fifth; a menu opened
 before opens with its last choice under the pointer, so a script that opens one
 twice has to allow for where the first choice left it. Everything up to the

@@ -692,6 +692,33 @@ snapshotAs:thenQuit:`), which resumes it where somebody can be at the run,
 so under `-run` the image comes up as a desktop. test_serve_faults'
 SIDE-120 check and test_image's hold both.
 
+Where somebody can be at the run, the same loops wait for input when nothing
+happens (Bugs10 SIDE-121). They went round a pass and a yield at a time
+under `-run` too, and an idle desktop held its one thread at full speed for
+as long as the window was up (3.98 s of processor in 4 s). A pass notes how
+many input words `EdgeInputState`'s process has taken as it begins, and
+ends, where nothing wanted control, waiting on a Semaphore of its own until
+that process takes another or a 16 ms `Delay` signals it, unless one was
+taken during the pass. The Semaphore is put among the input state's waiters
+before the count is looked at the last time, so a word is never slept
+through; the waiters are an Array replaced, never changed in place, by the
+input process and by each waiter, and the one loss a preemption between a
+read and a store can make -- with two loops waiting at once, the Semaphore
+of the one at the higher priority -- costs that loop its frame. A process forked at the
+desktop's priority, which before ran between the desktop's passes, runs
+while the desktop waits, and one below it runs at all. The VM allows the
+wait only under `-run` with no bytecode limit, no `-wiggle` and no
+`-inject` script still to post (primitive 210's command 4): those runs are
+timed in slices, and a desktop that waited would stretch them by the clock.
+And while every process waits, `-run`'s thread pumps the window between
+waits on the scheduler's bell of at most a millisecond rather than ten
+thousand sleeps a second, so a `Delay` still ends the wait as it fires
+(`IDLE_PUMP_WAIT_NS`); a close of the window ends the run at once with a
+`Delay` armed, where it waited for the slice to end. test_image's SIDE-121
+check holds the wait, and the run: `waits punctual runs runs` and about
+0.3 s of processor in 2.8 s, against `polls punctual starved runs` and
+2.7 s before.
+
 The desktop's own loops that follow the hand yield on each pass too
 (Bugs10 SIDE-112). `-run` runs every process on one thread, and 1983 wrote
 most of the loops that run until the person lets a button go as bare
