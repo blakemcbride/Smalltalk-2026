@@ -34618,6 +34618,54 @@ test_bugs10_side(void)
             bugs_run_dir_give_up(dir, failed);
         }
     }
+    /*
+     *  SIDE-125: the window opened only as a slice ended, so a start-up
+     *  that waited within its first slice of 20,000 bytecodes had no
+     *  window for as long as it waited, and one that waited for input
+     *  never had one: nothing could post it, and the run ended `every
+     *  process was blocked' with the window never shown.  The idle pump
+     *  opens it now, and a window still to open is a wait the window can
+     *  end.  A desktop image whose start-up is `Display beDisplay', a
+     *  Delay of 300 ms, Sensor hasWindow and then Sensor keyboard, with a
+     *  script that types an x: before, the run ended at the keyboard with
+     *  `every process was blocked', the window opened only once the
+     *  verdict had ended the slice, and the line was never written
+     *  (hasWindow answered false, seen by hand); after, `SIDE-125 true $x'
+     *  and the image quits.
+     */
+    {
+        char        dir[64];
+        static char command[4096];
+        int         failed = 0;
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side125")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-125\n");
+        } else {
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE
+                " -o %s/s.im -startup \"Display beDisplay."
+                " (Delay forMilliseconds: 300) wait."
+                " ('SIDE-125 ', Sensor hasWindow printString, ' ',"
+                " Sensor keyboard printString) displayNl."
+                " Smalltalk quitPrimitive\" >/dev/null 2>&1", dir);
+            (void) bugs5_sys_output_has(dir, command, "");
+            snprintf(command, sizeof command,
+                "(SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=640x480 "
+                ST_TEST_TIMEOUT " 60 \"$ST2026\" -inject 'k 120'"
+                " -run %s/s.im 2>&1)", dir);
+            if (!bugs5_sys_output_has(dir, command, "SIDE-125 true $x")) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-125 (Bugs10): a start-up waiting in its"
+                       " first slice should have its window, and a key"
+                       " typed in it (output in %s/out.txt)\n", dir);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
 #endif
     /*
      *  SIDE-124: EdgeInputState's waiters were read and stored in two

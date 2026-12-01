@@ -1728,6 +1728,83 @@ static int          idle_saw_close;
 static void         run_inject_script(void);
 
 /*
+ *  The window, opened -- or tried -- when the image first has a display
+ *  Form.  The run loop opened it as a slice ended, and only there, so a
+ *  start-up that waited within its first slice of 20,000 bytecodes -- on a
+ *  Delay, on a Semaphore, on the input it was about to ask for -- had no
+ *  window for as long as it waited: `Display beDisplay' and a Delay of
+ *  300 ms answered `Sensor hasWindow' false after it, and a start-up that
+ *  then waited for good ended `every process was blocked; nothing could
+ *  run' with no window ever shown, the window being the one thing that
+ *  could have ended the wait (Bugs10 SIDE-125).  So the idle pump opens it
+ *  too (pump_while_idle), and a window still to open is a wait the window
+ *  can end (window_can_end_a_wait), and the scheduler idles for it rather
+ *  than give its verdict.  The two places share this: window_tried, which
+ *  the injection below asks, and window_failed with its reason, which a
+ *  failed open in the idle pump leaves for the run loop to say and end the
+ *  run on, as a failed open in the run loop does.
+ */
+static int          window_tried;
+static int          window_failed;
+static char         window_error[256];
+
+/*  A display Form to open a window on, and no window yet (Bugs10 SIDE-125).  */
+static int
+window_to_open(void)
+{
+    gfx_form    form;
+
+    return !GFX_is_open() && !window_failed && !idle_saw_close
+        && GFX_display_form() != ST_NIL
+        && GFX_form_from_oop(GFX_display_form(), &form);
+}
+
+/*
+ *  Open the window on the display Form, and say how it came out: -1, with
+ *  window_error set, if it could not be opened; 0 otherwise, open or with
+ *  no Form to open it on yet.  From the run loop between slices, and from
+ *  the idle pump while every process waits (Bugs10 SIDE-125).
+ */
+static int
+open_the_window(void)
+{
+    gfx_form    form;
+
+    if (GFX_is_open() || GFX_display_form() == ST_NIL)
+        return 0;
+    window_tried = 1;
+    if (!GFX_form_from_oop(GFX_display_form(), &form))
+        return 0;
+    if (GFX_open("Smalltalk-2026", form.width, form.height,
+                 window_error, sizeof window_error) != 0) {
+        window_failed = 1;
+        return -1;
+    }
+    {
+        int ww = 0, wh = 0;
+
+        /*  Opening may have resized the screen to the window.  */
+        GFX_form_from_oop(GFX_display_form(), &form);
+        GFX_window_size(&ww, &wh);
+        char    geom[256];
+
+        fprintf(stderr, "st2026: display %dx%d at %dx in a %dx%d "
+                        "window, %s\n",
+                form.width, form.height, GFX_scale(), ww, wh,
+                GFX_presentation());
+        /*
+         *  The numbers behind that line.  A halftone that comes
+         *  out uneven means two of these disagree and the scale
+         *  believed the wrong one; printing them turns a round
+         *  trip of screenshots into one line of a paste.
+         */
+        GFX_geometry(geom, sizeof geom);
+        fprintf(stderr, "st2026: %s\n", geom);
+    }
+    return 0;
+}
+
+/*
  *  The window holds the image when it is the only thing that can end a
  *  wait: no delay armed, no socket outstanding, and the image waiting on
  *  its input.  Then the scheduler stays in its idle loop until the window
@@ -1762,6 +1839,17 @@ pump_while_idle(void)
 {
     if (!ST_thread_id_equal(ST_thread_self(), run_thread))
         return;
+    /*
+     *  A window still to open is opened here, where the run waits, and not
+     *  only as a slice ends (Bugs10 SIDE-125; the comment above
+     *  window_tried).  Here as safely as there: no process is running, and
+     *  the resize that may follow the open is the one a pump makes here.
+     *  One that fails stops the run, and the run loop says why.
+     */
+    if (window_to_open() && open_the_window() != 0) {
+        SCHED_request_stop();
+        return;
+    }
     if (!GFX_is_open())
         return;
     if (!GFX_pump()) {
@@ -1782,10 +1870,17 @@ pump_while_idle(void)
  *
  *  Asked by the scheduler from the run's own thread -- `-run' starts no
  *  workers -- so reading the window here is reading it where it lives.
+ *
+ *  And a window still to open can end one, by being opened (Bugs10
+ *  SIDE-125): the idle pump opens it, and from then on the window answers
+ *  as above.  Without this a start-up that waited for good within its
+ *  first slice was given the verdict before its window was ever opened.
  */
 static int
 window_can_end_a_wait(void)
 {
+    if (window_to_open())
+        return 1;
     return GFX_is_open() && !idle_saw_close && SCHED_input_is_awaited();
 }
 
@@ -2018,7 +2113,6 @@ do_run(const char *path, uint64_t max_cycles)
      *  the one case where the reason is the whole of what you want to know.
      */
     const char *why = "the image stopped";
-    int         window_tried = 0;       /*  see the injection below  */
     int         shot_failed = 0;        /*  see the screenshot below  */
 
     if (!hold_the_changes_file(path))
@@ -2049,6 +2143,11 @@ do_run(const char *path, uint64_t max_cycles)
     GFX_set_desktop_may_wait(run_may_wait && inject_script == NULL);
     while (st_vm.running) {
         total += ST_interp_run(SLICE_BYTECODES);
+        /*  The idle pump could not open the window (Bugs10 SIDE-125).  */
+        if (window_failed) {
+            fprintf(stderr, "st2026: %s\n", window_error);
+            return 1;
+        }
         /*
          *  Scripted input goes in after the first slice, by which time the
          *  image has started its input process and can drain it.  Posting it
@@ -2093,38 +2192,10 @@ do_run(const char *path, uint64_t max_cycles)
             break;
         }
 
-        if (!GFX_is_open() && GFX_display_form() != ST_NIL) {
-            gfx_form    form;
-
-            window_tried = 1;
-            if (GFX_form_from_oop(GFX_display_form(), &form)) {
-                if (GFX_open("Smalltalk-2026", form.width, form.height,
-                             err, sizeof err) != 0) {
-                    fprintf(stderr, "st2026: %s\n", err);
-                    return 1;
-                }
-                {
-                    int ww = 0, wh = 0;
-
-                    /*  Opening may have resized the screen to the window.  */
-                    GFX_form_from_oop(GFX_display_form(), &form);
-                    GFX_window_size(&ww, &wh);
-                    char    geom[256];
-
-                    fprintf(stderr, "st2026: display %dx%d at %dx in a %dx%d "
-                                    "window, %s\n",
-                            form.width, form.height, GFX_scale(), ww, wh,
-                            GFX_presentation());
-                    /*
-                     *  The numbers behind that line.  A halftone that comes
-                     *  out uneven means two of these disagree and the scale
-                     *  believed the wrong one; printing them turns a round
-                     *  trip of screenshots into one line of a paste.
-                     */
-                    GFX_geometry(geom, sizeof geom);
-                    fprintf(stderr, "st2026: %s\n", geom);
-                }
-            }
+        /*  And here as a slice ends, as ever (Bugs10 SIDE-125: there too).  */
+        if (open_the_window() != 0) {
+            fprintf(stderr, "st2026: %s\n", window_error);
+            return 1;
         }
         if (GFX_is_open() && (idle_saw_close || !GFX_pump())) {
             why = "the window was closed";

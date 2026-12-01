@@ -200,6 +200,11 @@ force that shape, and it also avoids a real deadlock: a thread parked in a GC
 safepoint at the moment the window server wants a response would hang the
 compositor.
 
+The window opens as soon as the image has a display Form: at the end of the
+slice that made it, or, when every process waits before then, during the wait.
+A start-up that sets the display and then waits for a key has its window, and
+the key.
+
 The display Form is the authoritative pixel store; the window is a view of it.
 Thread 0 copies damaged regions out and presents them, and never writes back.
 

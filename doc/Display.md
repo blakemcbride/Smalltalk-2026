@@ -19,6 +19,19 @@ were; the new space is desktop. `ScheduledControllers restore` then re-reads
 `Display boundingBox` on its own, which is why "restore display" does the right thing
 afterwards without being told.
 
+The window opens as soon as the image has a display Form: at the end of the slice that
+made it, and, when every process waits before that slice ends, in the wait (Bugs10
+SIDE-125). `-run` opened it only between slices, and a slice is 20,000 bytecodes, so a
+start-up that set the display and then waited within its first slice — on a `Delay`, a
+`Semaphore`, the key it was about to ask for — had no window for as long as it waited:
+`Display beDisplay` and a `Delay` of 300 ms answered `Sensor hasWindow` false, and a
+start-up that then waited for a key ended `every process was blocked` before any window
+was shown, the window being the one thing that could have ended the wait. The idle pump
+(`pump_while_idle` in src/main.c) opens it now, and a window still to open counts as a
+wait the window can end, so the scheduler idles for it rather than give its verdict; a
+window that cannot be opened ends the run there as it does between slices. test_image's
+SIDE-125 check types a key at such a start-up.
+
 This matters most under a **tiling window manager**. i3 answers a request for 1280x960 with
 its tile — 956x1557 here. 4:3 does not fit a 0.61 aspect at any scale, so better than half
 the tile stayed border however the fitting was done. Now the desktop is 956x1557 and there
