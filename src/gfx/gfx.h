@@ -229,10 +229,12 @@ int     GFX_is_open(void);
  *  a bootstrap's, from before their first bytecode.  Primitive 210's
  *  command 3 answers it to the image, whose Object>>canOpenUserInterface
  *  then answers no whatever desktop the image brought with it -- one saved
- *  running, or one its startup starts -- since that desktop runs headless
- *  with nobody at it (Bugs10 SIDE-117).  -run never says it, and nor does a
- *  program that drives the image itself, as the test suites do, posting the
- *  input a window would.
+ *  running, or one its startup starts -- since nobody is ever at that
+ *  desktop (Bugs10 SIDE-117); and the desktop's loops ask it at each pass
+ *  and suspend the desktop's process at a no, rather than run headless on
+ *  a worker for as long as the run lasts (Bugs10 SIDE-120).  -run never
+ *  says it, and nor does a program that drives the image itself, as the
+ *  test suites do, posting the input a window would.
  */
 void    GFX_set_windowless(void);
 int     GFX_is_windowless(void);

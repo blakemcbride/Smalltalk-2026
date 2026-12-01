@@ -123,11 +123,19 @@ Controller >> controlLoop [
 	 it from the beginning.  What is noted is controlPress, so a click no
 	 controller has taken is noted, asked about and marked the same way
 	 (Bugs10 SIDE-62): the pass that knew of it from the beginning is the
-	 last it is kept for."
+	 last it is kept for.
+
+	 And a pass in the desktop's own process first suspends it for as long
+	 as nobody can be at the run (Bugs10 SIDE-120; ControlManager>>
+	 suspendWhileNobodyCanBeHere): an image saved from a running desktop
+	 with a window holding control resumes its desktop's process here,
+	 and under -serve this loop went round with nobody at it for the life
+	 of the server, the window's activity and a yield at a time."
 
 	| press current |
 	[press := sensor controlPress.
 	 self isControlActive] whileTrue: [
+		ScheduledControllers suspendWhileNobodyCanBeHere.
 		Processor yield.
 		current := sensor controlPress.
 		(current isNil or: [current == press]) ifTrue: [

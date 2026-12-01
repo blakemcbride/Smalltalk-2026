@@ -33,9 +33,12 @@ InputSensor >> canHaveUser [
 	 at -run's even before its window is open (Bugs10 SIDE-117;
 	 Object>>canOpenUserInterface).  An image saved from a running desktop
 	 brings the desktop's process with it, recorded as the desktop's, and
-	 under -serve that process goes on running its loop headless, as a
-	 desktop image's own startup does there: the image took itself for a
-	 desktop with nobody at it.
+	 under -serve that process is resumed into its loop, as a desktop
+	 image's own startup is there: the image took itself for a desktop
+	 with nobody at it.  The desktop's loop asks this too, at each pass,
+	 and suspends the desktop's process where the answer is no: the loop
+	 went round with nobody at it for the life of the server (Bugs10
+	 SIDE-120; ControlManager>>suspendWhileNobodyCanBeHere).
 
 	 Only a no from the VM is believed: a failed primitive is nil, which
 	 reads as yes, so that -run's desktop is never taken away by a

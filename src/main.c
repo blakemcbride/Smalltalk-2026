@@ -2292,8 +2292,12 @@ do_run(const char *path, uint64_t max_cycles)
  *  words after its options, which the image reads back with
  *  `Smalltalk arguments' -- a configuration file's name, typically.
  *
- *  A desktop image run this way executes its display loop headless on one
- *  worker and serves nothing.  usage() says so.
+ *  A desktop image run this way serves nothing.  usage() says so.  Its
+ *  display loop, resumed with nobody at it, suspends the desktop's process
+ *  at its first pass, where it went round headless on one worker for as
+ *  long as the server ran (Bugs10 SIDE-120; ControlManager>>
+ *  suspendWhileNobodyCanBeHere); with nothing else to run, the scheduler
+ *  then finds every process waiting and the run stops.
  */
 
 static st_atomic_int    serve_ready;        /*  worker 0 has the image up  */
@@ -2576,13 +2580,15 @@ do_serve(const char *path, unsigned workers, int argc, char **argv)
     /*
      *  Nobody is ever at a server: no window opens and no input comes.  An
      *  image saved from a running desktop brings the desktop's process with
-     *  it, recorded as the desktop's, and here it goes on running its loop
-     *  headless, as a desktop image's own startup does; so the image took
-     *  itself for a desktop, and a menu waited for ever for a click and an
-     *  error or a halt opened a notifier nobody could see and stopped its
-     *  process in it.  Said before the first bytecode, so that
+     *  it, recorded as the desktop's, and here it is resumed into its loop,
+     *  as a desktop image's own startup is; so the image took itself for a
+     *  desktop, and a menu waited for ever for a click and an error or a
+     *  halt opened a notifier nobody could see and stopped its process in
+     *  it.  Said before the first bytecode, so that
      *  Object>>canOpenUserInterface answers no whatever the image brought
-     *  (Bugs10 SIDE-117; gfx.h).
+     *  (Bugs10 SIDE-117; gfx.h), and so that the loop suspends the
+     *  desktop's process at its first pass rather than go round headless
+     *  on a worker for as long as the server runs (Bugs10 SIDE-120).
      */
     GFX_set_windowless();
     SCHED_reset();
@@ -3386,8 +3392,9 @@ do_bootstrap(const char *const *sources, const int *dialects, unsigned count,
     /*
      *  A bootstrap opens no window and reads no input, for its -eval,
      *  -tests and -doctests as for the build, so a desktop loop one of them
-     *  starts runs with nobody at it, as one does under -serve (Bugs10
-     *  SIDE-117; do_serve, gfx.h).
+     *  starts has nobody at it, as one under -serve has (Bugs10 SIDE-117;
+     *  do_serve, gfx.h), and suspends its process at its first pass
+     *  (Bugs10 SIDE-120).
      */
     GFX_set_windowless();
     if (BOOT_build_dialects(sources, dialects, count, &result) != 0) {
@@ -4465,8 +4472,9 @@ count_argument(const char *text, uint64_t *out)
  *  posted no input and exited 0.  Bugs10 FILES-3 refused the screenshot
  *  for -trace2 and -trace3, which draw nothing either; this is that rule
  *  for every other command, and for the other two options (Bugs10 FILES-3,
- *  other options).  -serve runs no window: a desktop image under it
- *  executes its display loop headless, and nothing reads or shows it.
+ *  other options).  -serve runs no window: a desktop image under it has
+ *  its display loop suspend the desktop's process at its first pass
+ *  (Bugs10 SIDE-120), and nothing reads or shows it.
  */
 static int
 refuse_desktop_setup(const char *argv0, const char *option)

@@ -1890,8 +1890,16 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  which asks the VM whether anybody can ever be at this run, so that
  *  Object>>canOpenUserInterface answers no under -serve and a bootstrap
  *  whatever desktop the image brought with it.
+ *
+ *  4129 -> 4131 with Bugs10 SIDE-120: ControlManager>>
+ *  suspendWhileNobodyCanBeHere, new, which each pass of the desktop's
+ *  loops asks, so that the desktop's process waits where nobody can be at
+ *  the run instead of going round headless on a worker for as long as a
+ *  -serve runs; and ControlManager>>wakeDesktopSuspendedBeforeResume,
+ *  new, which the run that resumes an image saved so asks, so that under
+ *  -run it comes up as a desktop.
  */
-#define LIB_METHODS             4129
+#define LIB_METHODS             4131
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5722,8 +5730,16 @@ test_browsing(void)
      *  the question canOpenUserInterface asks it, and the comments that
      *  tell of it, primWindowCommand:with:'s and Clipboard class>>
      *  primCommand:with:'s among them.
+     *
+     *  3973657 -> 3977679 with Bugs10 SIDE-120: ControlManager>>
+     *  suspendWhileNobodyCanBeHere and wakeDesktopSuspendedBeforeResume,
+     *  the pass of searchForActiveController and Controller>>controlLoop
+     *  that asks the first and SystemDictionary>>snapshotAs:thenQuit:'s
+     *  send of the second, ControlManager's comment that says why, and
+     *  canHaveUser's and canOpenUserInterface's comments, which said the
+     *  desktop's loop went on running headless under -serve.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3973657);
+    check_integer("(SourceFiles at: 1) contents size", 3977679);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -34145,6 +34161,118 @@ test_bugs10_side(void)
                            " for the person, an error and a halt open a"
                            " notifier each, a window is opened (output in"
                            " %s/out.txt)\n", dir);
+                }
+            }
+#endif
+            if (failed)
+                ++st_test_failures;
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+    /*
+     *  SIDE-120: under -serve the desktop's loop went round with nobody at
+     *  it for as long as the server ran, and each pass of it suspends the
+     *  desktop's process now while nobody can be at the run (ControlManager>>
+     *  suspendWhileNobodyCanBeHere; test_serve_faults' SIDE-120 check has
+     *  the loops).  Suspended and not ended, because the image can still be
+     *  saved from that run, and an image saved so has to come up as a
+     *  desktop under -run: the run that resumes it wakes the desktop where
+     *  somebody can be at it (ControlManager>>
+     *  wakeDesktopSuspendedBeforeResume, from SystemDictionary>>
+     *  snapshotAs:thenQuit:).  A desktop image whose start-up forks a saver
+     *  is served on two workers; the saver saves it once the desktop has
+     *  had 300 ms to wait, and the process that saved it, resumed, says
+     *  whether the desktop's process stands suspended in that method, again
+     *  300 ms later, whether a process at the user-background priority
+     *  beside it ran meanwhile (on -run's one thread a desktop that is up
+     *  goes round its loop and leaves it none), and canOpenUserInterface.
+     *  Under -serve on one worker the desktop waits on: before, `SIDE-120
+     *  resumed up up starved false', the desktop going round its loop
+     *  there too.  Under -run it is up; with the wake taken out, `SIDE-120
+     *  resumed parked parked runs true', an image with no desktop running.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        char        startup[1024];
+        int         failed = 0;
+        FILE       *f;
+        static const char probe[] =
+            "| r p count bg parked |\n"
+            "r := WriteStream on: String new.\n"
+            "r nextPutAll: 'SIDE-120 resumed'.\n"
+            "parked := [p := ScheduledControllers activeControllerProcess.\n"
+            "\tp notNil and: [p suspendingList isNil\n"
+            "\t\tand: [p suspendedContext notNil\n"
+            "\t\tand: [p suspendedContext method == (ControlManager"
+            " compiledMethodAt: #suspendWhileNobodyCanBeHere)]]]].\n"
+            "r space; nextPutAll: (parked value ifTrue: ['parked']"
+            " ifFalse: ['up']).\n"
+            "count := 0.\n"
+            "bg := [[true] whileTrue: [count := count + 1]]"
+            " forkAt: Processor userBackgroundPriority.\n"
+            "(Delay forMilliseconds: 300) wait.\n"
+            "r space; nextPutAll: (parked value ifTrue: ['parked']"
+            " ifFalse: ['up']).\n"
+            "r space; nextPutAll: (count > 0 ifTrue: ['runs']"
+            " ifFalse: ['starved']).\n"
+            "r space; print: nil canOpenUserInterface.\n"
+            "bg terminate.\n"
+            "r contents displayNl.\n"
+            "Smalltalk quitPrimitive.\n"
+            "^nil\n";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side120")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-120\n");
+        } else {
+            snprintf(path, sizeof path, "%s/m.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(startup, sizeof startup,
+                     "Display beDisplay. ScheduledControllers restore."
+                     " [(Delay forMilliseconds: 300) wait."
+                     " (Smalltalk snapshotAs: '%s/saved' thenQuit: true)"
+                     " ifFalse: [Compiler evaluate: (FileStream oldFileNamed:"
+                     " '%s/m.st') contentsOfEntireFile]]"
+                     " forkAt: Processor userSchedulingPriority."
+                     " [true] whileTrue: [ScheduledControllers"
+                     " searchForActiveController]", dir, dir);
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE
+                " -o %s/s.im -startup \"%s\" >/dev/null 2>&1 && "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve %s/s.im -workers 2"
+                " >/dev/null 2>&1 && " ST_TEST_TIMEOUT
+                " 120 \"$ST2026\" -serve %s/saved.im -workers 1 2>&1)",
+                dir, startup, dir, dir);
+            if (!bugs5_sys_output_has(dir, command,
+                                      "SIDE-120 resumed parked parked runs"
+                                      " false")) {
+                failed = 1;
+                printf("  FAIL SIDE-120 (Bugs10): under -serve, a desktop"
+                       " image's desktop should wait for a person, saved"
+                       " and resumed so, and leave a process below it"
+                       " room to run (output in %s/out.txt)\n", dir);
+            }
+#ifdef ST_HAVE_SDL3
+            if (!failed) {
+                snprintf(command, sizeof command,
+                    "(SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                    ST_TEST_TIMEOUT " 120 \"$ST2026\" -run %s/saved.im"
+                    " 300000000 2>&1)", dir);
+                if (!bugs5_sys_output_has(dir, command,
+                                          "SIDE-120 resumed up up starved"
+                                          " true")) {
+                    failed = 1;
+                    printf("  FAIL SIDE-120 (Bugs10): under -run, an image"
+                           " saved while its desktop waited for a person"
+                           " under -serve should come up as a desktop"
+                           " (output in %s/out.txt)\n", dir);
                 }
             }
 #endif

@@ -12381,6 +12381,122 @@ bugs10_side115(void)
 }
 
 /*
+ *  Bugs10 SIDE-120: the desktop's loop went round with nobody at it under
+ *  -serve.  An image saved from a running desktop brings the desktop's
+ *  process with it, and a bootstrapped desktop image's start-up is the
+ *  desktop's loop; under -serve either is resumed into ControlManager>>
+ *  searchForActiveController's loop, or into Controller>>controlLoop's
+ *  while a window holds control, and each goes round a pass and a yield
+ *  at a time until a person does something, which at a server nobody
+ *  can.  SIDE-117 stopped the image taking itself for a desktop there,
+ *  but the loop held a worker for as long as the server ran: a desktop
+ *  image served alone took 3.99 s of processor in 4 s and served
+ *  nothing, and on one worker nothing below the desktop's priority ever
+ *  ran.  Each pass suspends the desktop's process now for as long as
+ *  InputSensor>>canHaveUser says no (ControlManager>>
+ *  suspendWhileNobodyCanBeHere).
+ *
+ *  On one worker a process at the user-background priority counts while
+ *  the desktop's search runs, and then while a window's loop runs, its
+ *  controller keeping control for ever and counting its passes, given
+ *  the desktop's process by the desktop's own hand-over
+ *  (ScheduledControllers activeController:).  Before: `SIDE-120 search
+ *  starved loop starved false'.  Then a desktop image whose start-up
+ *  forks the same count and then runs the desktop's loop, as the default
+ *  start-up does, is served on one worker.  Before: `SIDE-120 startup
+ *  starved', and the server went round its loop until it was killed;
+ *  after, the count runs, and once it has ended nothing is left to run,
+ *  so the server stops on its own, the desktop's process waiting in
+ *  suspendWhileNobodyCanBeHere.  test_image's SIDE-120 check has an image
+ *  saved while its desktop waited come up as a desktop under -run.
+ */
+static void
+bugs10_side120(void)
+{
+    static char out[65536];
+    const char *image = fixture("bugs10-side120.im");
+    const char *startup = fixture("bugs10-side120-startup.st");
+    char        command[2048];
+
+    bugs7_probe("bugs10-side120.st",
+        "| r count bg desk cls ctl verdict |\n"
+        "r := WriteStream on: String new.\n"
+        "r nextPutAll: 'SIDE-120'.\n"
+        "verdict := [count > 0 ifTrue: [' runs'] ifFalse: [' starved']].\n"
+        "count := 0.\n"
+        "bg := [[true] whileTrue: [count := count + 1]]\n"
+        "\tforkAt: Processor userBackgroundPriority.\n"
+        "desk := [ScheduledControllers searchForActiveController]\n"
+        "\tforkAt: Processor userSchedulingPriority.\n"
+        "(Delay forMilliseconds: 300) wait.\n"
+        "r nextPutAll: ' search'; nextPutAll: verdict value.\n"
+        "desk terminate.\n"
+        "ScheduledControllers deactivate.\n"
+        "cls := Controller subclass: #Bugs10Side120Ctl\n"
+        "\tinstanceVariableNames: 'passes' classVariableNames: ''\n"
+        "\tpoolDictionaries: '' category: 'Interface-Framework'.\n"
+        "cls compile: 'isControlActive ^true' classified: 'probe'.\n"
+        "cls compile: 'controlActivity passes := (passes ifNil: [0]) + 1'"
+        " classified: 'probe'.\n"
+        "cls compile: 'passes ^passes ifNil: [0]' classified: 'probe'.\n"
+        "ctl := cls new.\n"
+        "count := 0.\n"
+        "ScheduledControllers schedulePassive: ctl; activeController: ctl.\n"
+        "(Delay forMilliseconds: 300) wait.\n"
+        "r nextPutAll: ' loop'; nextPutAll: verdict value; space;"
+        " print: ctl passes = 0.\n"
+        "ScheduledControllers activeControllerProcess terminate.\n"
+        "ScheduledControllers unschedule: ctl; deactivate.\n"
+        "bg terminate.\n"
+        "cls removeFromSystem.\n"
+        "^r contents\n",
+        1, "==> 'SIDE-120 search runs loop runs true'",
+        "Bugs10 SIDE-120 the desktop's search and a window's loop wait"
+        " with nobody at the run, and what is below them runs");
+
+    ++st_test_checks;
+    if (write_file(startup,
+            "[| count bg |\n"
+            " count := 0.\n"
+            " bg := [[true] whileTrue: [count := count + 1]]\n"
+            "\tforkAt: Processor userBackgroundPriority.\n"
+            " (Delay forMilliseconds: 500) wait.\n"
+            " bg terminate.\n"
+            " ('SIDE-120 startup ', (count > 0 ifTrue: ['runs']"
+            " ifFalse: ['starved'])) displayNl]\n"
+            "\tforkAt: Processor userSchedulingPriority.\n"
+            "Display beDisplay. ScheduledControllers restore.\n"
+            "[true] whileTrue: [ScheduledControllers"
+            " searchForActiveController]\n") != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-120: could not write the start-up\n");
+        return;
+    }
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 300 %s -bootstrap -profile "
+             "profiles/st2026.profile -startup \"$(cat %s)\" -o %s 2>&1",
+             st2026, startup, image);
+    if (run(command, out, sizeof out) != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs10 SIDE-120: the desktop image's build failed:"
+               "\n%s\n", out);
+        return;
+    }
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s -serve %s"
+             " -workers 1 2>&1", st2026, image);
+    run(command, out, sizeof out);
+    expect(out, "\nSIDE-120 startup runs\n",
+           "Bugs10 SIDE-120 a desktop image's start-up loop waits under"
+           " -serve, and what is below it runs");
+    expect(out, "every process is blocked",
+           "Bugs10 SIDE-120 a desktop image with nothing else to run"
+           " stops on its own under -serve");
+    expect(out, "in ControlManager>>suspendWhileNobodyCanBeHere",
+           "Bugs10 SIDE-120 the desktop's process waits for a person");
+}
+
+/*
  *  Bugs10 SIDE-20: a handler of an error the VM raised inside a section
  *  of one of LibraryLocks' locks ran with that lock held -- a handler runs
  *  on top of the stack the error was raised on, before anything unwinds
@@ -13565,6 +13681,7 @@ main(void)
     bugs10_side109();
     bugs10_side111();
     bugs10_side115();
+    bugs10_side120();
     bugs9_kernb2();
     bugs9_docs2();
     bugs8_sched9();

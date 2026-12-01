@@ -657,8 +657,8 @@ start-up and the desktop would never come up.
 And a `-serve` or a bootstrap has no desktop, whatever the image holds
 (Bugs10 SIDE-117). The process `canOpenUserInterface` asked for travels with
 the image: one saved from a running desktop resumes with it recorded, and
-under `-serve` the saved desktop goes on running its loop headless on a
-worker, as a desktop image's own startup does there. So such an image took
+under `-serve` the saved desktop's process is resumed into its loop, as a
+desktop image's own startup is there. So such an image took
 itself for a desktop with nobody at it: a menu or `confirm:` waited for ever
 for a click, an error, a `halt` or a `notify:` -- in a request, say --
 opened a notifier nobody could see and stopped its process in it for good,
@@ -670,6 +670,27 @@ program's that drives the image itself as the test suites do, is a desktop
 as before. A test that fakes a desktop under `-serve` (test_serve_faults'
 SIDE-97 check and the ones after it) makes `canHaveUser` answer yes for its
 length.
+
+Nor does the desktop's loop go round there (Bugs10 SIDE-120). Its two
+loops -- `ControlManager>>searchForActiveController`'s, and
+`Controller>>controlLoop`'s while a window holds control -- run a pass and
+a yield at a time until the person does something, and at a `-serve`
+nobody ever does: the resumed desktop held a worker for as long as the
+server ran (a desktop image served alone took 3.99 s of processor in 4 s
+and served nothing), and on one worker nothing below the desktop's
+priority ever ran. Each pass asks `ControlManager>>
+suspendWhileNobodyCanBeHere` first, which suspends the desktop's process
+-- only the desktop's, the one `activeControllerProcess` records -- for as
+long as `canHaveUser` says no; the run gives the worker to everything
+else, and a desktop image with nothing else to run stops at once, as any
+run whose every process waits does (`every process is blocked`). The
+process is suspended and not ended, and stays recorded as the desktop's,
+because the image can still be saved from that run, by a request say: the
+run that resumes such an image asks `ControlManager>>
+wakeDesktopSuspendedBeforeResume` (from `SystemDictionary>>
+snapshotAs:thenQuit:`), which resumes it where somebody can be at the run,
+so under `-run` the image comes up as a desktop. test_serve_faults'
+SIDE-120 check and test_image's hold both.
 
 The desktop's own loops that follow the hand yield on each pass too
 (Bugs10 SIDE-112). `-run` runs every process on one thread, and 1983 wrote

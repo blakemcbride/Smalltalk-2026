@@ -268,8 +268,9 @@ Object >> canOpenUserInterface [
 	 InputSensor>>canHaveUser).  The process recorded travels with the
 	 image: one saved from a running desktop -- from a workspace, or by a
 	 process the desktop forked -- resumes holding it, and under -serve
-	 that process goes on running the desktop's loop headless, on one
-	 worker, as a desktop image's own startup does there.  So a -serve of
+	 that process is resumed into the desktop's loop, as a desktop
+	 image's own startup is there, where it now suspends itself at its
+	 first pass (Bugs10 SIDE-120) and is still recorded.  So a -serve of
 	 such an image took itself for a desktop: a menu, a prompt or
 	 confirm: waited for ever for a click that cannot come, an error, a
 	 halt or a notify: in a request opened a notifier nobody could see and

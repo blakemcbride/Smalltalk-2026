@@ -708,7 +708,7 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 	 on disk as it was.  Between the image's rename and the copy's there
 	 is still an instant in which the pair disagree; it is two renames in
 	 one directory, where it was the whole of the image's write."
-	| justSnapped imageFile finalizer socket clocks stamps copy aside inherited |
+	| justSnapped imageFile finalizer socket clocks stamps copy aside inherited desktop |
 	Cursor execute show.
 	"Holding the sources lock from before the copy until primitive 97 has
 	 answered, in the run that writes the image and in the run that
@@ -797,7 +797,17 @@ SystemDictionary >> snapshotAs: imageFilePrefix thenQuit: quitIfTrue [
 		socket isNil ifFalse: [socket forgetHandlesFromBeforeResume].
 		"And every file that was open when the image was written is
 		 closed image-side, unwritten (Bugs10 FILES-15; see above)."
-		FileDirectory forgetReferencesFromBeforeResume: inherited].
+		FileDirectory forgetReferencesFromBeforeResume: inherited.
+		"And the desktop's process, suspended in the run that wrote the
+		 image because nobody could ever be at that run -- a -serve, the
+		 image saved by a request -- goes on if somebody can be at this one
+		 (Bugs10 SIDE-120; ControlManager>>suspendWhileNobodyCanBeHere):
+		 nothing else would ever resume it, and under -run the image would
+		 have no desktop.  Looked up and asked, like Finalizer, because a
+		 profile with this package need not have the desktop's fixes."
+		desktop := self at: #ScheduledControllers ifAbsent: [nil].
+		(desktop notNil and: [desktop respondsTo: #wakeDesktopSuspendedBeforeResume])
+			ifTrue: [desktop wakeDesktopSuspendedBeforeResume]].
 	Cursor normal show.
 	^justSnapped
 ]

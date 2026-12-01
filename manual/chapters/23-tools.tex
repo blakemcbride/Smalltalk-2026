@@ -147,8 +147,8 @@ window: \ct{BrowserView openOn: SystemOrganization} there raises an
 \ct{Error} saying there is no desktop to open it on, before anything is
 drawn, and a process that does not handle it is not ended by it. A
 \ct{-serve} has no desktop even when its image was saved from one: the
-saved desktop's loop runs on there with nobody at it, and an error, a
-question or a window is answered as in any other \ct{-serve}.
+saved desktop's loop stops there and waits, holding no worker, and an
+error, a question or a window is answered as in any other \ct{-serve}.
 
 Under \ct{-run} the window is there from the first bytecode, and a question
 waits for the person even when it is asked before the desktop's control loop

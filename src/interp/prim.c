@@ -7746,11 +7746,14 @@ primitive_local_utc_offset(void)
  *  (GFX_set_windowless), true otherwise.  InputSensor>>canHaveUser asks
  *  it for Object>>canOpenUserInterface: an image saved from a running
  *  desktop brings the desktop's process with it, recorded as the
- *  desktop's, and under -serve that process goes on running its loop
- *  headless, as a desktop image's startup does there, so the image took
- *  itself for a desktop -- a menu waited for ever for a click, and an
- *  error, a halt or a notify: opened a notifier nobody could see and
- *  stopped its process in it (Bugs10 SIDE-117).
+ *  desktop's, and under -serve that process is resumed into its loop, as
+ *  a desktop image's startup is there, so the image took itself for a
+ *  desktop -- a menu waited for ever for a click, and an error, a halt or
+ *  a notify: opened a notifier nobody could see and stopped its process
+ *  in it (Bugs10 SIDE-117).  And ControlManager>>
+ *  suspendWhileNobodyCanBeHere asks it at each pass of the desktop's
+ *  loops, which went round headless on a worker for as long as the server
+ *  ran, and suspends the desktop's process at a no (Bugs10 SIDE-120).
  */
 static int
 primitive_clipboard(void)

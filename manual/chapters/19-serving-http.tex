@@ -630,10 +630,13 @@ it with the same services' source; Chapter~\ref{ch:keeping} says more.
 \begin{stnote}
 The startup is baked in at bootstrap and not given to \ct{-serve}, because
 the bootstrap's compiler resolves globals through tables a loaded image does
-not have. A desktop image run under \ct{-serve} executes its display loop
-headless on one worker and serves nothing. Nobody is at that loop: an image
-saved from the desktop answers errors, questions and windows under
-\ct{-serve} as any server does, on standard error.
+not have. A desktop image run under \ct{-serve} serves nothing. Nobody can
+be at its desktop there, so the desktop's control loop stops at its first
+turn and waits, holding no worker; with nothing else to run, the server
+stops and says that every process is blocked. An image saved from the
+desktop answers errors, questions and windows under \ct{-serve} as any
+server does, on standard error, while its desktop waits. An image such a
+server saves comes up as a desktop under \ct{-run}.
 \end{stnote}
 
 \section{An HTTP client}

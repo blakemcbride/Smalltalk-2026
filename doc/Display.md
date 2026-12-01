@@ -363,9 +363,11 @@ from a file or a socket — pastes back as it was and not as CR CR or CR.
 The same primitive's command 3 answers whether a window can ever open in
 this run: no under `-serve` and a bootstrap, which never open one nor read
 input. `InputSensor>>canHaveUser` asks it for `Object>>canOpenUserInterface`,
-so that an image saved from a running desktop, whose desktop's loop goes on
-running headless under `-serve`, does not take itself for a desktop there
-(Bugs10 SIDE-117; doc/CONCURRENCY.md).
+so that an image saved from a running desktop, whose desktop's process is
+resumed under `-serve`, does not take itself for a desktop there (Bugs10
+SIDE-117). The desktop's loops ask it too, at each pass, and suspend the
+desktop's process where the answer is no, rather than go round headless on a
+worker for as long as the server runs (Bugs10 SIDE-120; doc/CONCURRENCY.md).
 
 ## The rubber band is a flash, not a drawing
 
