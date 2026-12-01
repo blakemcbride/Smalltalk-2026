@@ -166,7 +166,7 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	 fromUser:'s is (Bugs10 SIDE-104)."
 
 	| tempExtent tempRect place start click |
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: a BitEditor would wait forever for a place nobody can click'].
 	Finalizer handOverBeforeWaiting.

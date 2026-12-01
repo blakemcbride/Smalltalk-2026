@@ -1867,8 +1867,16 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  follows the hand yields on each pass and a process beside the
  *  desktop's at its priority runs while it does.  The other loops the
  *  finding names were restated already and yield in place.
+ *
+ *  4123 -> 4126 with Bugs10 SIDE-113: Object>>canAskUser, new, which
+ *  the questions that take control themselves -- menus, prompts,
+ *  BinaryChoice, confirm:, waitButton and the waits for a click or a
+ *  rectangle -- ask in place of canOpenUserInterface, and InputSensor>>
+ *  hasWindow and primWindowCommand:with:, new, which ask the VM whether
+ *  -run's window is open, so that such a question asked under -run
+ *  before the desktop's first search waits for the person.
  */
-#define LIB_METHODS             4123
+#define LIB_METHODS             4126
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5673,8 +5681,14 @@ test_browsing(void)
      *  trackFormUntil:, repeatCopy, rubberBandFrom:until: and
      *  rubberBandCurve:to:until:, DisplayObject>>follow:while:), with the
      *  comments that tell of it, Controller's in Graphics-Fixes among them.
+     *
+     *  3965680 -> 3968756 with Bugs10 SIDE-113: Object>>canAskUser,
+     *  InputSensor>>hasWindow and primWindowCommand:with:, the eleven
+     *  guards that ask canAskUser now, and the comments that tell of it,
+     *  InputSensor's, PopUpMenu's, FillInTheBlank's and BinaryChoice's
+     *  among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3965680);
+    check_integer("(SourceFiles at: 1) contents size", 3968756);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -33763,6 +33777,119 @@ test_bugs10_side(void)
         }
     }
 #endif
+    /*
+     *  SIDE-113: a question asked under -run before the desktop's first
+     *  searchForActiveController was taken for one with nobody to ask.
+     *  SIDE-107's menus, prompts and BinaryChoice, confirm: and Sensor
+     *  waitButton asked canOpenUserInterface, whose desktop is the process
+     *  the first search records, so a start-up that asked before its
+     *  control loop -- or a process it forked at a priority above the
+     *  desktop's -- had waitButton raise `no display' and the menu, the
+     *  prompt and confirm: signal their Warnings, with the window up and
+     *  the person at it.  The questions take control themselves and need
+     *  only a screen, so they ask Object>>canAskUser, which is that
+     *  desktop or a window open for -run.  The probe asks waitButton and
+     *  waitNoButton, a menu of three, a request: and a confirm:, each
+     *  with its Warning or Error caught, in a start-up before its loop
+     *  and in a process forked from it at userInterruptPriority, and the
+     *  script clicks, clicks, types `abc' and Return, and clicks yes.
+     *  Before: `SIDE-113 error warned warned warned' in both.  The same
+     *  probe under -eval, which opens no window, answers that still.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        int         failed = 0;
+        FILE       *f;
+        static const char probe[] =
+            "| r |\n"
+            "r := WriteStream on: String new.\n"
+            "r nextPutAll: 'SIDE-113'.\n"
+            "r space; print: ([Sensor waitButton. Sensor waitNoButton."
+            " #pressed] on: Error do: [:e | #error]).\n"
+            "r space; print: ([(PopUpMenu labels: 'one\ntwo\nthree')"
+            " startUp] on: Warning do: [:e | e return: #warned]).\n"
+            "r space; print: ([FillInTheBlank request: 'name?']"
+            " on: Warning do: [:e | e return: #warned]).\n"
+            "r space; print: ([nil confirm: 'sure?']"
+            " on: Warning do: [:e | e return: #warned]).\n"
+            "r contents displayNl.\n"
+            "Smalltalk quitPrimitive.\n"
+            "^nil\n";
+#ifdef ST_HAVE_SDL3
+        static const char *const how[2][2] = {
+            { "start-up", "%s" },
+            { "fork", "[%s] forkAt: Processor userInterruptPriority." }
+        };
+        char        ask[256];
+        char        startup[512];
+        int         i;
+#endif
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side113")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-113\n");
+        } else {
+            snprintf(path, sizeof path, "%s/m.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(ask, sizeof ask, "Compiler evaluate: (FileStream"
+                     " oldFileNamed: '%s/m.st') contentsOfEntireFile", dir);
+#ifdef ST_HAVE_SDL3
+            for (i = 0; i < 2; ++i) {
+                char    body[320];
+
+                snprintf(body, sizeof body, how[i][1], ask);
+                snprintf(startup, sizeof startup,
+                         "Display beDisplay. ScheduledControllers restore."
+                         " %s. [true] whileTrue: [ScheduledControllers"
+                         " searchForActiveController]", body);
+                snprintf(command, sizeof command,
+                    "(\"$ST2026\" -bootstrap -profile " PROFILE
+                    " -o %s/s%d.im -startup \"%s\" >/dev/null 2>&1 &&"
+                    " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                    ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 40;"
+                    " m 300 300; w 20; d 130; w 20; u 130; w 40; d 130;"
+                    " w 20; u 130; w 40; k 97; w 5; k 98; w 5; k 99; w 5;"
+                    " k 13; w 40; m 290 300; w 20; d 130; w 20; u 130;"
+                    " w 100' -run %s/s%d.im 100000000 2>&1)",
+                    dir, i, startup, dir, i);
+                if (!bugs5_sys_output_has(dir, command,
+                                          "SIDE-113 pressed 1 'abc' true")) {
+                    failed = 1;
+                    printf("  FAIL SIDE-113 (Bugs10): under -run, a %s"
+                           " that asks before the desktop's first search"
+                           " should wait for the person, not answer as"
+                           " though nobody were there (output in"
+                           " %s/out.txt)\n", how[i][0], dir);
+                    break;
+                }
+            }
+#endif
+            if (!failed) {
+                snprintf(command, sizeof command,
+                    "(\"$ST2026\" -bootstrap -profile " PROFILE
+                    " -eval \"%s\" 2>&1)", ask);
+                if (!bugs5_sys_output_has(dir, command,
+                                          "SIDE-113 error warned warned"
+                                          " warned")) {
+                    failed = 1;
+                    printf("  FAIL SIDE-113 (Bugs10): under -eval, with no"
+                           " window, the questions should still be answered"
+                           " as though nobody were there (output in"
+                           " %s/out.txt)\n", dir);
+                }
+            }
+            if (failed)
+                ++st_test_failures;
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
     test_dialect = saved;
 }
 

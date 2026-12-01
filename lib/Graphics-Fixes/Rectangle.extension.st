@@ -89,7 +89,7 @@ Rectangle class >> fromUser: gridPoint [
 	 class>>handOverBeforeWaiting)."
 
 	| originPoint newSelf minCorner oldCursor place start click |
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: fromUser would wait forever for a rectangle nobody can drag out'].
 	Finalizer handOverBeforeWaiting.
@@ -194,7 +194,7 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 	 fromUser:'s is (Bugs10 SIDE-104)."
 
 	| tempRect place start click |
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: originFromUser would wait forever for a place nobody can click'].
 	Finalizer handOverBeforeWaiting.

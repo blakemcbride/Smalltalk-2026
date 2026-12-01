@@ -15,6 +15,11 @@ Warning with true has said yes and the true alternative is run, and
 anything else -- an unhandled Warning resumes with nil -- is no, the
 false alternative, which is confirm:'s false.  Each is run as a person's
 press runs it, through BinaryChoice>>selectTrue and selectFalse.
+
+`No desktop' is Object>>canAskUser's no, as it is confirm:'s (Bugs10
+SIDE-113): the choice takes control itself and needs only a screen, so a
+window open for -run is enough to ask on, before the desktop's first
+searchForActiveController as after it.
 "
 Extension { #name : 'BinaryChoice' }
 
@@ -27,13 +32,13 @@ BinaryChoice class >> message: messageString displayAt: aPoint centered: centere
 	 it with its center at aPoint.
 
 	 1983's, with the question asked as confirm: asks it when there is no
-	 desktop (Bugs10 SIDE-107; the comment above)."
+	 desktop (Bugs10 SIDE-107 and SIDE-113; the comment above)."
 
 	| newChoice |
 	newChoice := self new initialize.
 	newChoice trueAction: trueAlternative.
 	newChoice falseAction: falseAlternative.
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		(Warning new signal: messageString) == true
 			ifTrue: [newChoice selectTrue]
 			ifFalse: [newChoice selectFalse].

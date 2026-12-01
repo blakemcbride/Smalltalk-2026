@@ -32,6 +32,14 @@ SIDE-107; PopUpMenu's, FillInTheBlank's and BinaryChoice's comments in
 this package).  They spun with no desktop, waiting for a button or a
 key nothing can press, until then.
 
+Both families ask Object>>canAskUser, which is canOpenUserInterface's
+desktop or a window open for -run (Bugs10 SIDE-113): each of these waits
+reads Sensor in a loop of its own and needs no desktop, only a screen
+with the person at it, and asked under -run before the desktop's first
+searchForActiveController -- by a start-up before its control loop --
+waitButton raised `no display' and a menu answered 0 with the window up.
+hasWindow is the question about the window, primitive 210's command 0.
+
 The display path also gained a `Processor yield' inside the spin, which
 1983's does not have.  Its loop compiles to a bare backwards jump, and with
 native workers that is one core held at 100% for as long as the person
@@ -572,6 +580,27 @@ InputSensor class >> install [
 ]
 
 { #category : '*Graphics-Fixes' }
+InputSensor >> hasWindow [
+	"Whether this run shows a window a person can work: -run's, and not a
+	 bootstrap's, an -eval's or a -serve worker's, which open none, nor a
+	 build with no SDL (Bugs10 SIDE-113; Object>>canAskUser).  The VM
+	 answers it, as it answers Clipboard class>>isAvailable, which asks
+	 the same primitive the same question: the clipboard is the window's."
+
+	^(self primWindowCommand: 0 with: nil) == true
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> primWindowCommand: commandInteger with: anObject [
+	"Primitive 210, Clipboard class>>primCommand:with:'s, which hasWindow
+	 asks for its command 0 alone: whether the window is open.  A failed
+	 primitive is nil, which hasWindow reads as no window."
+
+	<primitive: 210>
+	^nil
+]
+
+{ #category : '*Graphics-Fixes' }
 InputSensor >> waitButton [
 	"Wait for the user to press any mouse button and then answer the place
 	 where the cursor was when it went down (Bugs10 SIDE-50), or where it
@@ -583,10 +612,12 @@ InputSensor >> waitButton [
 	 the place where it went down (Bugs10 SIDE-64), whether or not a
 	 controller has taken it (Bugs10 SIDE-69).  A wait for the person, so
 	 the finalization process's work is handed on first if this is it
-	 (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting)."
+	 (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting).  Under
+	 -run it waits before the desktop has started too (Bugs10 SIDE-113;
+	 Object>>canAskUser)."
 
 	| last place start click |
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: waitButton would wait forever for a mouse button nothing can press'].
 	Finalizer handOverBeforeWaiting.
@@ -616,10 +647,11 @@ InputSensor >> waitNoButton [
 
 	 waitClickButton is waitButton followed by this one, so it needs no
 	 repair of its own.  The finalization process's work is handed on
-	 first, as waitButton does (Bugs10 SIDE-104)."
+	 first, as waitButton does (Bugs10 SIDE-104), and it waits under -run
+	 before the desktop has started, as waitButton does (Bugs10 SIDE-113)."
 
 	| last place |
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: waitNoButton would wait forever for a mouse button nothing can release'].
 	Finalizer handOverBeforeWaiting.

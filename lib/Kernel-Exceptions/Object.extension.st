@@ -259,10 +259,45 @@ Object >> canOpenUserInterface [
 	 Error>>canOpenNotifier is this method under its own name.  The methods
 	 below, Dictionary>>inspect and the debugger all have to agree about
 	 what `there is a screen' means, and agreeing by being one method is the
-	 only way that stays true."
+	 only way that stays true.  The questions that take control themselves
+	 -- confirm: below, the menus, the prompts, Sensor waitButton -- ask
+	 canAskUser, which is this or a window open for -run: they need no
+	 desktop, only a screen (Bugs10 SIDE-113; canAskUser)."
 	^Sensor notNil
 		and: [ScheduledControllers notNil
 		and: [ScheduledControllers activeControllerProcess notNil]]
+]
+
+{ #category : '*Kernel-Exceptions' }
+Object >> canAskUser [
+	"Whether a question can be put to a person on the screen and answered
+	 there: a menu, a prompt, a yes or no, a wait for a click or for a
+	 rectangle -- the questions that take control themselves until they
+	 are answered, rather than handing a window to the desktop to run.
+
+	 Those need a screen and the input process, not a desktop.  Each one
+	 draws itself, reads Sensor in a loop of its own and puts back what it
+	 covered, and none of them asks ScheduledControllers for anything; so
+	 beside canOpenUserInterface's desktop, a window open for -run is
+	 enough.  They asked canOpenUserInterface alone until Bugs10 SIDE-113,
+	 and a question asked under -run before the desktop's first
+	 searchForActiveController -- by a start-up before it reached its
+	 control loop, or by a process at a priority above the desktop's that
+	 the start-up had made -- was taken for one with nobody to ask, on a
+	 screen with the person at it: a menu answered 0, a prompt the empty
+	 String and confirm: false, each with a Warning on standard error, and
+	 Sensor waitButton raised `no display'.
+
+	 The windows that are scheduled -- a notifier, an inspector,
+	 FillInTheBlank's message:displayAt:centered:action:initialAnswer:
+	 -- still ask canOpenUserInterface.  One opened before the desktop
+	 runs is handed to a control loop that has not started yet, and from
+	 a start-up that has not reached its loop it is one that never will:
+	 the start-up stops in the notifier, or is terminated by the hand-over,
+	 and the desktop never comes up.  Standard error is the better place
+	 for that error."
+	^self canOpenUserInterface
+		or: [Sensor notNil and: [Sensor hasWindow]]
 ]
 
 { #category : '*Kernel-Exceptions' }
@@ -326,9 +361,14 @@ Object >> confirm: aString [
 	 resumes with nil and this answers false, which is the safe reading of
 	 an unanswered question -- and which is a great deal safer than 1983's
 	 behaviour here, which was to read Sensor cursorPoint, open a
-	 BinaryChoice and wait for a click for ever."
+	 BinaryChoice and wait for a click for ever.
+
+	 `Headless' is canAskUser's no, not canOpenUserInterface's: the
+	 BinaryChoice takes control itself and needs no desktop, so under
+	 -run it is asked before the desktop has started too, where it was
+	 answered false with a Warning (Bugs10 SIDE-113; canAskUser)."
 	| answer |
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		^(Warning new signal: aString) == true].
 	answer := false.
 	BinaryChoice

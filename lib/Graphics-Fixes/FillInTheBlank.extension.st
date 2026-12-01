@@ -28,6 +28,15 @@ it -- not with the initial answer, which a person would have had to
 accept, and which an unanswered question has not.  Anything that is not
 a String is the empty String too.
 
+request: asks Object>>canAskUser (Bugs10 SIDE-113): its prompt runs its
+own controller's loop until the answer is accepted and needs only a
+screen, so a window open for -run is enough to ask on, and a request:
+under -run before the desktop's first searchForActiveController -- by a
+start-up before its control loop -- answered the empty String with a
+Warning while the person sat at the window.  message:...  hands its
+window to the desktop, and still asks canOpenUserInterface: before the
+desktop runs there is nobody to hand it to.
+
 1983's bodies follow the test unchanged.
 "
 Extension { #name : 'FillInTheBlank' }
@@ -40,10 +49,10 @@ FillInTheBlank class >> request: messageString displayAt: aPoint centered: cente
 	 otherwise display it with its center at aPoint.
 
 	 1983's, after asking whether there is anybody to answer (Bugs10
-	 SIDE-107; the comment above)."
+	 SIDE-107 and SIDE-113; the comment above)."
 
 	| newBlank fillInView savedArea |
-	self canOpenUserInterface ifFalse: [
+	self canAskUser ifFalse: [
 		^self answerWithoutUser: messageString action: aBlock].
 	newBlank := self new initialize.
 	newBlank action: aBlock.

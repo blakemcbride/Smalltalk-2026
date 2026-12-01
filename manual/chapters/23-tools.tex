@@ -146,6 +146,11 @@ the empty string for a prompt. A wait for a click---\ct{Sensor waitButton},
 window: \ct{BrowserView openOn: SystemOrganization} there raises an
 \ct{Error} saying there is no desktop to open it on, before anything is
 drawn, and a process that does not handle it is not ended by it.
+
+Under \ct{-run} the window is there from the first bytecode, and a question
+waits for the person even when it is asked before the desktop's control loop
+starts---by a \ct{-startup} expression, say. An error there is still reported
+on standard error: a notifier needs the desktop's loop to run in.
 \end{stnote}
 
 \section{The File List}

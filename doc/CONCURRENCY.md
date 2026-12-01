@@ -638,6 +638,18 @@ jumps, so on a desktop each held its worker from every other process at
 its priority while it ran. They raise an `Error` with no desktop, as
 `waitButton` does, and yield each time round (Bugs10 SIDE-111).
 
+`No desktop` for these questions is `Object>>canAskUser`'s no, not
+`canOpenUserInterface`'s (Bugs10 SIDE-113). Each takes control itself and
+needs only a screen, so a window open for `-run` is enough; asking for a
+desktop, which is the process the desktop's first `searchForActiveController`
+records, a menu, a prompt, `confirm:` and `waitButton` asked under `-run`
+before that -- by a start-up before its control loop, or a process it forked
+above the desktop's priority -- answered as though nobody were there, with
+the window up. A notifier, an inspector and `FillInTheBlank`'s `message:...`
+are handed to the desktop's loop and still ask `canOpenUserInterface`: from
+a start-up that has not reached its loop, that hand-over would stop the
+start-up and the desktop would never come up.
+
 The desktop's own loops that follow the hand yield on each pass too
 (Bugs10 SIDE-112). `-run` runs every process on one thread, and 1983 wrote
 most of the loops that run until the person lets a button go as bare

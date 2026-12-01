@@ -82,6 +82,13 @@ before it draws or waits (selectionWithoutUser:), a handler that resumes
 it with an item's index has chosen that item, and unhandled the Warning
 says so on standard error and the menu answers 0.
 
+`With no desktop' is Object>>canAskUser's no (Bugs10 SIDE-113): a menu
+draws itself and reads Sensor in its own loops, so a window open for -run
+is enough to ask on, and one started under -run before the desktop's
+first searchForActiveController -- by a start-up before its control loop
+-- was answered 0 with a Warning on standard error while the person sat
+at the window, where it now waits for them as it does after.
+
 And the loops yield (Bugs10 SIDE-107).  1983's `whileFalse: []' and
 `whileTrue: [self manageMarker]' compile to bare backward jumps, and with
 native workers that is one core held at full speed for as long as the
@@ -121,10 +128,11 @@ PopUpMenu >> startUp: aSymbol [
 	 person, so the finalization process's work is handed on first if
 	 this is it (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting).
 	 With no desktop it is asked as confirm: asks, and its loops yield
-	 (Bugs10 SIDE-107; the comment above)."
+	 (Bugs10 SIDE-107; the comment above); a window open for -run is a
+	 desktop to ask on, started or not (Bugs10 SIDE-113)."
 
 	| start click |
-	self canOpenUserInterface ifFalse: [^self selectionWithoutUser: nil].
+	self canAskUser ifFalse: [^self selectionWithoutUser: nil].
 	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
 	start := Sensor lastClick: aSymbol.
@@ -153,10 +161,10 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 	 it for, at once (Bugs10 SIDE-67; the comment above).  The
 	 finalization process's work is handed on first, as startUp: does
 	 (Bugs10 SIDE-104), and with no desktop it is asked as startUp: asks
-	 it, the heading saying what (Bugs10 SIDE-107)."
+	 it, the heading saying what (Bugs10 SIDE-107 and SIDE-113)."
 
 	| start click |
-	self canOpenUserInterface ifFalse: [^self selectionWithoutUser: aText].
+	self canAskUser ifFalse: [^self selectionWithoutUser: aText].
 	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
 	start := Sensor lastClick: aSymbol.
@@ -185,10 +193,10 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 	 and one outside it is passed by (Bugs10 SIDE-64; the comment above).
 	 The finalization process's work is handed on first, as startUp:
 	 does (Bugs10 SIDE-104), and with no desktop it is asked as startUp:
-	 asks it (Bugs10 SIDE-107)."
+	 asks it (Bugs10 SIDE-107 and SIDE-113)."
 
 	| start click |
-	self canOpenUserInterface ifFalse: [^self selectionWithoutUser: nil].
+	self canAskUser ifFalse: [^self selectionWithoutUser: nil].
 	Finalizer handOverBeforeWaiting.
 	start := Sensor lastClick: #anyButton.
 	self displayAt: aPoint
