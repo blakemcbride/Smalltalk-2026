@@ -36,6 +36,17 @@ control for as long as no button is down, wherever the pointer is, so a
 click on another window was taken by the editor's pass and the window
 clicked never had control; a click counts as a button down there, so
 the editor gives control up for one outside its view and its tool menu.
+
+And the editor's loops wait for input between passes (Bugs10 SIDE-123).
+dragForm, trackFormUntil:, repeatCopy, rubberBandFrom:until: and
+rubberBandCurve:to:until: each go round until the person presses, lets
+go, types or leaves the view, and SIDE-112 gave them a yield, which gives
+way only to a process at the same priority: with the pointer resting in
+an editor the brush's loop went round as fast as the processor would let
+it for as long as it rested there.  Each pass ends in Sensor
+yieldUntilInputSince: instead, which waits for the next input word, or a
+frame, and then yields (InputSensor's comment in this package); the
+blocks the three that take one are given all ask about the person.
 "
 Extension { #name : 'FormEditor' }
 
@@ -69,8 +80,11 @@ FormEditor >> dragForm [
 	 comment above).  The block tool's loop, 1983's `whileFalse: []',
 	 yields on each pass, and so does trackFormUntil:'s, so that a process
 	 beside the desktop's at its priority runs while the pointer rests in
-	 the editor (Bugs10 SIDE-112; Controller's comment in this package)."
+	 the editor (Bugs10 SIDE-112; Controller's comment in this package),
+	 waiting for the next input word, or a frame, as it does (Bugs10
+	 SIDE-123; the comment above)."
 
+	| mark |
 	tool = #block
 		ifTrue:
 			[Cursor origin showWhile:
@@ -78,7 +92,7 @@ FormEditor >> dragForm [
 				or: [sensor pendingClick notNil
 				or: [sensor keyboardPressed
 				or: [self viewHasCursor not]]]]
-				whileFalse: [Processor yield]].
+				whileFalse: [mark := sensor yieldUntilInputSince: mark]].
 			^ self cursorPoint]
 		ifFalse:
 			[^Cursor blank showWhile:
@@ -117,9 +131,11 @@ FormEditor >> trackFormUntil: aBlock [
 	 as long as the pointer rests in the editor with no button down, and
 	 what the curve tool runs while its first button is held, and it was
 	 a bare backward jump that held the desktop's priority from every
-	 other process at it."
+	 other process at it.  The yield is Sensor yieldUntilInputSince:,
+	 which waits for the next input word, or a frame, first (Bugs10
+	 SIDE-123; the comment above)."
 
-	| previousPoint cursorPoint |
+	| previousPoint cursorPoint mark |
 	previousPoint := self cursorPoint.
 	form displayOn: Display at: previousPoint rule: Form reverse.
 	[aBlock value] whileFalse:
@@ -129,7 +145,7 @@ FormEditor >> trackFormUntil: aBlock [
 			[form displayOn: Display at: previousPoint rule: Form reverse.
 			form displayOn: Display at: cursorPoint rule: Form reverse.
 			previousPoint := cursorPoint].
-		Processor yield].
+		mark := Sensor yieldUntilInputSince: mark].
 	form displayOn: Display at: previousPoint rule: Form reverse.
 	^ previousPoint
 ]
@@ -140,8 +156,10 @@ FormEditor >> repeatCopy [
 	 display screen.
 
 	 1983's, with a yield at the end of each pass (Bugs10 SIDE-112;
-	 Controller's comment in this package)."
+	 Controller's comment in this package), which waits for the next
+	 input word, or a frame, first (Bugs10 SIDE-123; the comment above)."
 
+	| mark |
 	[sensor redButtonPressed]
 		whileTrue:
 			[form
@@ -150,7 +168,7 @@ FormEditor >> repeatCopy [
 				clippingBox: view insetDisplayBox
 				rule: mode
 				mask: color.
-			Processor yield]
+			mark := sensor yieldUntilInputSince: mark]
 ]
 
 { #category : '*Graphics-Fixes' }
@@ -160,9 +178,10 @@ FormEditor >> rubberBandFrom: startPoint until: aBlock [
 
 	 1983's, with a yield at the end of each pass (Bugs10 SIDE-112;
 	 Controller's comment in this package): the line tool runs it for as
-	 long as the button is held."
+	 long as the button is held.  The yield waits for the next input
+	 word, or a frame, first (Bugs10 SIDE-123; the comment above)."
 
-	| line endPoint |
+	| line endPoint mark |
 	line := Line from: startPoint to: startPoint withForm: form.
 	line displayOn: Display at: 0@0 clippingBox: view insetDisplayBox
 		rule: Form reverse mask: nil.		"display"
@@ -174,7 +193,7 @@ FormEditor >> rubberBandFrom: startPoint until: aBlock [
 			line displayOn: Display at: 0@0 clippingBox: view insetDisplayBox
 				rule: Form reverse mask: nil.		"display"
 			].
-		Processor yield].
+		mark := Sensor yieldUntilInputSince: mark].
 	line displayOn: Display at: 0@0 clippingBox: view insetDisplayBox
 		rule: Form reverse mask: nil.		"erase"
 	^line endPoint
@@ -188,9 +207,11 @@ FormEditor >> rubberBandCurve: startPoint to: endPoint until: aBlock [
 
 	 1983's, with a yield at the end of each pass (Bugs10 SIDE-112;
 	 Controller's comment in this package): the curve tool runs it, with
-	 no button down, until the red button is pressed for the apex."
+	 no button down, until the red button is pressed for the apex.  The
+	 yield waits for the next input word, or a frame, first (Bugs10
+	 SIDE-123; the comment above)."
 
-	| curve previousApex apex |
+	| curve previousApex apex mark |
 	curve := Curve new.
 	curve firstPoint: startPoint.
 	curve secondPoint: (previousApex := self cursorPoint).
@@ -219,7 +240,7 @@ FormEditor >> rubberBandCurve: startPoint to: endPoint until: aBlock [
 				rule: Form reverse
 				mask: Form black.
 			previousApex := apex].
-		Processor yield].
+		mark := Sensor yieldUntilInputSince: mark].
 	curve
 		displayOn: Display
 		at: 0 @ 0

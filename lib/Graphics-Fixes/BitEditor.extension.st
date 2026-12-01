@@ -68,9 +68,13 @@ BitEditor >> controlActivity [
 	 full, lost its click so).  And the painting loop yields at the end of
 	 each pass, so that a process beside the desktop's at its priority
 	 runs while the button is held (Bugs10 SIDE-112; Controller's comment
-	 in this package)."
+	 in this package).  The yield is Sensor yieldUntilInputSince:, which
+	 waits for the next input word, or a frame, while the button rests and
+	 nothing moves, where the loop went round as fast as the processor
+	 would let it (Bugs10 SIDE-123; InputSensor's comment in this
+	 package)."
 
-	| press click |
+	| press click mark |
 	click := sensor pendingClick.
 	(click notNil and: [view containsPoint: click key]) ifTrue: [
 		sensor pressTaken: click.
@@ -79,7 +83,9 @@ BitEditor >> controlActivity [
 		press := sensor pendingPress.
 		self paintAt: (press isNil ifTrue: [sensor cursorPoint] ifFalse: [press key]).
 		sensor pressTaken: press.
-		[sensor redButtonPressed] whileTrue: [self paintAt: sensor cursorPoint. Processor yield].
+		[sensor redButtonPressed] whileTrue: [
+			self paintAt: sensor cursorPoint.
+			mark := sensor yieldUntilInputSince: mark].
 		^self].
 	(sensor yellowButtonPressed and: [self viewHasCursor])
 		ifTrue: [^self yellowButtonActivity].
@@ -163,9 +169,15 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	 wait in a process forked beside the desktop's is answered as well
 	 (Bugs10 SIDE-69; InputSensor's comment).  And the finalization
 	 process's work is handed on before the wait, as Rectangle class>>
-	 fromUser:'s is (Bugs10 SIDE-104)."
+	 fromUser:'s is (Bugs10 SIDE-104).
 
-	| tempExtent tempRect place start click |
+	 And both loops end each pass in Sensor yieldUntilInputSince: rather
+	 than a bare yield, so that while the person decides where the editor
+	 goes, and then lets go, they wait for the next input word, or a
+	 frame, where they went round as fast as the processor would let them
+	 (Bugs10 SIDE-123; InputSensor's comment in this package)."
+
+	| tempExtent tempRect place start click mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: a BitEditor would wait forever for a place nobody can click'].
@@ -175,7 +187,7 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed
 		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
-			Processor yield.
+			mark := Sensor yieldUntilInputSince: mark.
 			Display reverse: tempRect.
 			Display reverse: tempRect.
 			tempRect := (Sensor cursorPoint grid: scaleFactor) extent: tempExtent].
@@ -185,7 +197,7 @@ BitEditor class >> locateMagnifiedView: aForm scale: scaleFactor [
 			Sensor pressTaken: click.
 			place := click key copy].
 	place isNil ifFalse: [tempRect := (place grid: scaleFactor asPoint) extent: tempExtent].
-	[Sensor anyButtonPressed] whileTrue: [Processor yield].
+	[Sensor anyButtonPressed] whileTrue: [mark := Sensor yieldUntilInputSince: mark].
 	^tempRect
 ]
 

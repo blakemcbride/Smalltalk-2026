@@ -2397,6 +2397,85 @@ test_a_scripted_move_outlasts_a_warp(void)
 #endif
 }
 
+/*
+ *  Bugs10 SIDE-123: where the desktop's loops wait for input, a move of the
+ *  hand is put into the stream by the pump that saw it, so a loop waiting
+ *  for the next word -- a menu following its button, a bit editor painting
+ *  -- goes round for it, rather than at the end of its frame of 16 ms, a
+ *  bit editor's stroke being sampled sixty times a second.  Where they
+ *  poll the move is held as it always was, until a transition or a read
+ *  takes it; and a warp of the image's own wakes nothing, or a loop that
+ *  warps each pass would wake itself.  GFX_words_queued counts the stream
+ *  without putting the held move into it.  Before: 0 words after the move
+ *  where the loops wait, as where they poll.
+ */
+static void
+test_a_move_is_a_word_where_the_desktop_waits(void)
+{
+#ifdef ST_HAVE_SDL3
+    st_oop      semaphore = SCHED_input_semaphore();
+    gfx_form    form;
+    char        err[256];
+    uint16_t    word;
+    uint16_t    second;
+
+    printf("---- a move is a word where the desktop waits for one ----\n");
+    if (!GFX_form_from_oop(GFX_display_form(), &form)) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL no display Form to open a window on\n");
+        return;
+    }
+    setenv("SDL_VIDEODRIVER", "dummy", 1);
+    if (GFX_open("test_desktop", form.width, form.height, err, sizeof err)
+            != 0) {
+        printf("  skipped: no dummy window (%s)\n", err);
+        return;
+    }
+    OM_increase_ref(semaphore);
+    SCHED_set_input_semaphore(ST_NIL);
+    (void) GFX_pump();
+    while (GFX_next_event_word(&word))
+        ;
+
+    /*  Polling, as under -inject: the move is held.  */
+    GFX_set_desktop_may_wait(0);
+    post_motion(100, 100);
+    (void) GFX_pump();
+    CHECK_EQ_INT((int) GFX_words_queued(), 0);
+    while (GFX_next_event_word(&word))
+        ;
+
+    /*  Waiting: the move is a pair of words, its place.  */
+    GFX_set_desktop_may_wait(1);
+    post_motion(140, 120);
+    (void) GFX_pump();
+    CHECK_EQ_INT((int) GFX_words_queued(), 2);
+    CHECK(GFX_peek_event_word(0, &word) && GFX_peek_event_word(1, &second));
+    CHECK_EQ_INT((int) (word >> ST_EVENT_TYPE_SHIFT), ST_EVENT_XLOCATION);
+    CHECK_EQ_INT((int) (word & ST_EVENT_VALUE_MASK), 140);
+    CHECK_EQ_INT((int) (second >> ST_EVENT_TYPE_SHIFT), ST_EVENT_YLOCATION);
+    CHECK_EQ_INT((int) (second & ST_EVENT_VALUE_MASK), 120);
+    while (GFX_next_event_word(&word))
+        ;
+
+    /*  A pump that saw no move puts nothing there, nor does a warp.  */
+    (void) GFX_pump();
+    CHECK_EQ_INT((int) GFX_words_queued(), 0);
+    GFX_warp_pointer(200, 150);
+    (void) GFX_pump();
+    (void) GFX_pump();
+    CHECK_EQ_INT((int) GFX_words_queued(), 0);
+    while (GFX_next_event_word(&word))
+        ;
+
+    GFX_set_desktop_may_wait(0);
+    GFX_close();
+    SCHED_set_input_semaphore(semaphore);
+    OM_decrease_ref(semaphore);
+#endif
+}
+
 int
 main(void)
 {
@@ -2429,6 +2508,7 @@ main(void)
     test_no_button_is_left_held();
     test_a_switch_at_the_end_of_a_slice_is_kept();
     test_a_scripted_move_outlasts_a_warp();
+    test_a_move_is_a_word_where_the_desktop_waits();
 
     return ST_TEST_END();
 }

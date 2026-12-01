@@ -21,6 +21,11 @@ A pass that sees no input while it runs waits for the next mouse or keyboard
 event, or for a sixtieth of a second, before the next: an idle desktop goes
 round some sixty times a second and takes a percent or so of one core, and a
 process forked from a workspace has the processor to itself meanwhile.
+The waits for the person wait the same way: a menu that is up, a window's
+frame being placed or dragged out, \ct{Sensor waitButton}, a list or a scroll
+bar following a held button. Each looks again when the mouse moves, a button
+or a key changes, or a sixtieth of a second passes, and holds no processor
+between.
 
 \section{The three buttons, again}
 

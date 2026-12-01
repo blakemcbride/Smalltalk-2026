@@ -416,6 +416,35 @@ run at once even with a `Delay` armed: it waited for the slice to end, and a
 desktop that wakes a few hundred bytecodes at a time took 21 s to close on a
 `Delay` loop of a second. An idle desktop took 0.16 s of processor in 13 s.
 
+The waits for the person wait the same way (Bugs10 SIDE-123). `Sensor
+waitButton` and `waitNoButton`, a menu waiting for its button and following it,
+a window's frame being placed and dragged out, a list, a text selection, a
+scroll bar or a bit editor following a held button, a form editor's brush, a
+window's label following the pointer: each is a loop of its own that goes round
+until the person presses, moves or lets go, and each went round a pass and a
+yield at a time (the yield is SIDE-112's), so a desktop sitting in one held a
+core for as long as the person took. A desktop image whose start-up forked, at
+the desktop's priority, `waitButton`, `waitNoButton` with a button held, a menu
+waiting and then following, and a window being framed took 2.13 s of processor
+in 3.3 s. Each pass of those loops ends in `InputSensor>>yieldUntilInputSince:`,
+the desktop's wait and the yield in one -- wait for the next word, or a frame,
+unless one was taken while the pass ran, then yield, then note the mark for the
+next pass -- and the same run takes 0.07 s. What each pass asks is unchanged, so
+a click made while one waits ends it as before, and where the run polls the pass
+is the yield it was. The loops whose pass flashes a rectangle
+(`DisplayScreen>>flash:` sleeps 120 ms) are left as they were.
+
+And a move of the hand is a word where the loops wait. Motion is held out of
+the stream until a transition or a read takes it (the note above `pending_motion`
+in src/gfx/display.c), so a waiting loop was woken by no move at all and saw the
+pointer only when its frame ran out: a bit editor painting a stroke, sixty
+samples a second, skips a cell of eight pixels at 500 pixels a second. Where the
+loops may wait, the pump that sees the window's motion move the pointer puts its
+place into the stream as it ends, a pair of words a pump at most, and the loop
+goes round once for it; a warp of the image's own, and its echo, wake nothing,
+or a loop that warps each pass would wake itself. Where the loops poll the
+stream is as it was.
+
 ## The rubber band is a flash, not a drawing
 
 Dragging out a new window's size runs this, once per turn of the tracking loop:

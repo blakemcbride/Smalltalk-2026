@@ -740,6 +740,22 @@ then give a busy process several turns in each pass of the desktop's
 search (`lib/Graphics-Fixes/Controller.extension.st`; held by
 test_image's SIDE-112 check).
 
+A yield gives way only to a process at its own priority, so each of those
+loops, and the waits for the person beside them -- `Sensor waitButton` and
+`waitNoButton`, a menu, a window's frame being placed and dragged out --
+still held the desktop's one thread at full speed while it waited, and a
+process below the desktop's priority never ran (Bugs10 SIDE-123). The yield
+in each is `InputSensor>>yieldUntilInputSince:`: the SIDE-121 wait for the
+next input word or a frame, unless one was taken while the pass ran, then
+the yield, then the mark for the next pass. The yield stays where SIDE-112
+put it, and a process beside the loop still runs between its passes; one
+below it runs while it waits. Where the loops may wait, a move of the
+hand is put into the input stream by the pump that sees it, so a loop that
+follows the pointer is woken by the move rather than at its frame's end
+(src/gfx/display.c, `GFX_pump`). test_image's SIDE-123 check holds four of
+the waits: `waits` for each, and 0.07 s of processor in 3.3 s, against
+`polls` and 2.13 s before.
+
 The emergency evaluator control-shift-C forks (`Object>>
 forkEmergencyEvaluatorAt:`, at user-interrupt priority) waits for each
 key in the keyboard queue, `Sensor keyboard`, which holds nothing while

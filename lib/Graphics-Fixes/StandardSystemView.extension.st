@@ -46,9 +46,16 @@ StandardSystemView >> getFrame [
 
 	 1983's, with a statement after each tracking loop that takes the place
 	 where the button changed (see the comment above), and with no desktop
-	 an Error and no wait (Bugs10 SIDE-110; the comment above)."
+	 an Error and no wait (Bugs10 SIDE-110; the comment above).  And each
+	 loop's yield is Sensor yieldUntilInputSince:, which waits for the next
+	 input word, or a frame, while the person decides where the window
+	 goes and while the corner is dragged out, where the loops went round
+	 as fast as the processor would let them and held a core for as long
+	 as the person took (Bugs10 SIDE-123; InputSensor's comment in this
+	 package).  The rubber band is drawn a frame at a time, the rate the
+	 window is presented at."
 
-	| origin minimumCorner maximumCorner frame corner place |
+	| origin minimumCorner maximumCorner frame corner place mark |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: getFrame would wait forever for a frame nobody can drag out'].
@@ -57,7 +64,7 @@ StandardSystemView >> getFrame [
 		showWhile:
 			[origin := Sensor cursorPoint.
 			[Sensor redButtonPressed]
-				whileFalse: [Processor yield.
+				whileFalse: [mark := Sensor yieldUntilInputSince: mark.
 							 origin := Sensor cursorPoint].
 			place := Sensor buttonEdgePoint.
 			place isNil ifFalse: [origin := place]].
@@ -74,7 +81,7 @@ StandardSystemView >> getFrame [
 					[corner := Sensor cursorPoint.
 					[Sensor redButtonPressed]
 						whileTrue:
-							[Processor yield.
+							[mark := Sensor yieldUntilInputSince: mark.
 							frame := origin corner:
 										((corner max: minimumCorner)
 											min: maximumCorner).

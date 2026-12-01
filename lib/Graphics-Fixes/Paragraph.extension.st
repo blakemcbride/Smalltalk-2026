@@ -105,9 +105,14 @@ Paragraph >> mouseSelect: previousStartBlock to: previousStopBlock [
 
 	 And the loop yields at the end of each pass, so that a process
 	 beside the desktop's at its priority runs while the button is held
-	 (Bugs10 SIDE-112; Controller's comment in this package)."
+	 (Bugs10 SIDE-112; Controller's comment in this package): Sensor
+	 yieldUntilInputSince:, which waits for the next input word, or a
+	 frame, first, where the loop went round as fast as the processor
+	 would let it while the button was held (Bugs10 SIDE-123;
+	 InputSensor's comment in this package).  Scrolling past the text's
+	 edge goes on at its own pace, a step each 250 ms."
 
-	| pivotBlock startBlock stopBlock showingCaret dy pt okToScroll scrollDelay word place click |
+	| pivotBlock startBlock stopBlock showingCaret dy pt okToScroll scrollDelay word place click mark |
 	click := Sensor pendingClick.
 	place := click isNil ifTrue: [Sensor buttonEdgePoint] ifFalse: [click key].
 	(place notNil and: [clippingRectangle containsPoint: place])
@@ -140,7 +145,7 @@ Paragraph >> mouseSelect: previousStartBlock to: previousStopBlock [
 				self displayCaretForBlock: pivotBlock. showingCaret := false].
 			self reverseFrom: startBlock to: stopBlock.
 			startBlock := stopBlock].
-		Processor yield].
+		mark := Sensor yieldUntilInputSince: mark].
 	place := Sensor buttonEdgePoint.
 	(place notNil and: [clippingRectangle containsPoint: place]) ifTrue: [
 		stopBlock := self characterBlockAtPoint: place.

@@ -254,6 +254,11 @@ int     GFX_is_windowless(void);
  *  over every slice and never reach the limit.  Nothing else says it, so
  *  -serve, a bootstrap and the test suites that drive the image
  *  themselves keep the loops as they were.
+ *
+ *  Where it says yes, a move of the hand is put into the input stream at
+ *  the end of the pump that saw it, so a loop waiting for the next word --
+ *  the desktop's, and every wait for the person -- is woken by it rather
+ *  than at the end of its frame (Bugs10 SIDE-123; GFX_pump).
  */
 void    GFX_set_desktop_may_wait(int may);
 int     GFX_desktop_may_wait(void);
@@ -286,6 +291,13 @@ int     GFX_next_event_word(uint16_t *word);
  *  which takes a word only once it has made the image's answer for it.
  */
 int     GFX_peek_event_word(unsigned i, uint16_t *word);
+/*
+ *  How many words are in the stream, the held motion not among them: the
+ *  one look at the stream that does not first put a held move into it, for
+ *  test_desktop's check that the pump does where the loops wait (Bugs10
+ *  SIDE-123).
+ */
+unsigned GFX_words_queued(void);
 void    GFX_mouse_point(int *x, int *y);
 /*
  *  The whole x and y of the last location words primitive 95 has handed

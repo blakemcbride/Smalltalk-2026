@@ -319,6 +319,42 @@ where the VM says this run may wait (mayWaitForInput, primitive 210's
 command 4): under -run, unless the run is timed in bytecodes, by a
 bytecode limit, -wiggle or an -inject script still to post.  Everywhere
 else the loops go round a pass and a yield at a time, as 1983's did.
+
+And so do the waits for the person (Bugs10 SIDE-123).  waitButton and
+waitNoButton, a menu waiting for its button and then following it, a
+window's frame being placed and dragged out, a list, a text selection or
+a scroll bar following a held button, a bit editor or a form editor at
+work, a window's label following the pointer -- every loop that goes
+round until the person presses, moves or lets go -- went round a pass
+and a yield at a time while it waited, as the desktop's loops had, so a
+desktop sitting in one held a core at full speed for as long as the
+person took.  A desktop image whose start-up forked, at the desktop's
+priority, waitButton, waitNoButton with a button held, a menu waiting
+for its button and then following it, and a window's frame being
+placed and then dragged out took 2.13 s of processor in 3.3 s, each
+wait found ready to go round again every time it was looked at.  Each
+such loop ends its pass with yieldUntilInputSince: instead, the
+desktop's wait and SIDE-112's yield in one: it waits for the next input
+word, or a frame, unless a word has been taken since the mark it is
+given, where the run may wait (waitForInputSince:); then gives the
+processes at its priority a turn, as the yield did, so a process forked
+beside the loop still runs between its passes; and answers the mark for
+the next pass, taken before the next pass asks its first question, so a
+word taken while a pass runs sends the loop round again at once.  A
+loop begins with no mark, nil, and its first pass goes round at once,
+as the desktop's first pass does.  What a pass asks is unchanged, so a
+click made while one waits ends it as before, at the place it went down
+(Bugs10 SIDE-64 and SIDE-69); and where the run may not wait -- an
+-inject script still to post, a bytecode limit, -wiggle, -serve -- the
+pass is the yield it was.  A loop that follows the pointer while the
+person moves it with a button held is woken by each move: where the
+loops wait, the pump that sees the hand move the pointer puts its place
+in the stream (GFX_pump in src/gfx/display.c), where the VM held a move
+until the next edge or key and such a loop, woken only by its frame, saw
+the pointer sixty times a second.  The loops whose pass flashes -- Rectangle
+class>>fromUser:'s corner, fromUserAspectRatio:'s, and a menu with a
+heading while the pointer is outside it -- sleep 120 ms in
+DisplayScreen>>flash: each pass already, and are left as they were.
 "
 Extension { #name : 'InputSensor' }
 
@@ -607,9 +643,11 @@ InputSensor >> waitButton [
 	 the finalization process's work is handed on first if this is it
 	 (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting).  Under
 	 -run it waits before the desktop has started too (Bugs10 SIDE-113;
-	 Object>>canAskUser)."
+	 Object>>canAskUser).  And it waits for the next input word, or a
+	 frame, between looks, where it went round as fast as the processor
+	 would let it (Bugs10 SIDE-123; yieldUntilInputSince:)."
 
-	| last place start click |
+	| last place start click mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: waitButton would wait forever for a mouse button nothing can press'].
@@ -618,7 +656,7 @@ InputSensor >> waitButton [
 	start := self lastClick: #anyButton.
 	[self anyButtonPressed
 		or: [(click := self newClick: #anyButton since: start) notNil]]
-			whileFalse: [Processor yield].
+			whileFalse: [mark := self yieldUntilInputSince: mark].
 	"A click made while this waited is a press at its own place, and is
 	 taken here so that no controller acts on it after (Bugs10 SIDE-64;
 	 the comment above)."
@@ -641,15 +679,16 @@ InputSensor >> waitNoButton [
 	 waitClickButton is waitButton followed by this one, so it needs no
 	 repair of its own.  The finalization process's work is handed on
 	 first, as waitButton does (Bugs10 SIDE-104), and it waits under -run
-	 before the desktop has started, as waitButton does (Bugs10 SIDE-113)."
+	 before the desktop has started, as waitButton does (Bugs10 SIDE-113),
+	 and waits between looks as waitButton does (Bugs10 SIDE-123)."
 
-	| last place |
+	| last place mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: waitNoButton would wait forever for a mouse button nothing can release'].
 	Finalizer handOverBeforeWaiting.
 	last := CurrentInputState buttonEdgePoint.
-	[self anyButtonPressed] whileTrue: [Processor yield].
+	[self anyButtonPressed] whileTrue: [mark := self yieldUntilInputSince: mark].
 	place := CurrentInputState buttonEdgePoint == last
 		ifTrue: [nil]
 		ifFalse: [self buttonEdgePoint].
@@ -685,6 +724,28 @@ InputSensor >> waitForInputSince: aMark [
 	aMark isNil ifTrue: [^self].
 	self mayWaitForInput ifFalse: [^self].
 	CurrentInputState waitForInputSince: aMark within: 16
+]
+
+{ #category : '*Graphics-Fixes' }
+InputSensor >> yieldUntilInputSince: aMark [
+	"End a pass of a loop that waits for the person -- waitButton, a menu,
+	 a frame being dragged out -- and answer the mark for its next pass
+	 (Bugs10 SIDE-123; the comment above).  Wait for the next input word,
+	 or a frame, unless one has been taken since inputMark answered aMark,
+	 as the desktop's loops wait (waitForInputSince:); then give the
+	 processes at this priority a turn, the yield these loops had (Bugs10
+	 SIDE-112); then note the mark, before the next pass asks anything.
+
+	 A loop begins with nil, so its first pass does not wait; nor does a
+	 pass where the VM says this run may not wait, or the InputState does
+	 not count its words, and the pass is then the yield it was.  A loop
+	 that does not wait for the person -- one that waits for anything
+	 else, or none -- has no business here: a pass would be held up to a
+	 frame for nothing."
+
+	self waitForInputSince: aMark.
+	Processor yield.
+	^self inputMark
 ]
 
 { #category : '*Graphics-Fixes' }

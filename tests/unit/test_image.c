@@ -1905,8 +1905,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  mayWaitForInput, new, so that a pass of the desktop's loops that sees
  *  no input taken while it ran waits for the next word, or a frame, where
  *  it went round at once and an idle desktop held a core.
+ *
+ *  4140 -> 4141 with Bugs10 SIDE-123: InputSensor>>yieldUntilInputSince:,
+ *  new, the wait and the yield that end a pass of every loop that waits
+ *  for the person -- waitButton, a menu, a frame being dragged out --
+ *  which went round a pass and a yield at a time and held a core.
  */
-#define LIB_METHODS             4140
+#define LIB_METHODS             4141
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5753,8 +5758,20 @@ test_browsing(void)
      *  pass of searchForActiveController and Controller>>controlLoop, and
      *  the comments of EdgeInputState, InputSensor, ControlManager and
      *  primWindowCommand:with: that say why.
+     *
+     *  3985937 -> 3993109 with Bugs10 SIDE-123: InputSensor>>
+     *  yieldUntilInputSince:, the pass of every wait for the person ending
+     *  in it rather than in a bare yield (waitButton, waitNoButton, the
+     *  menus' three startUps, getFrame, Rectangle class>>fromUser: and
+     *  originFromUser:grid:, BitEditor's two, DisplayObject>>follow:while:,
+     *  the two lists', ScrollController>>scroll and scrollAbsolute,
+     *  Paragraph>>mouseSelect:to:, FormEditor's five, Form's three examples
+     *  and DisplayText's), a temporary for its mark in each, and each
+     *  method's comment that says why (an extension file's own comment is
+     *  not among the sources, so InputSensor's, PopUpMenu's, FormEditor's
+     *  and Controller's move nothing).
      */
-    check_integer("(SourceFiles at: 1) contents size", 3985937);
+    check_integer("(SourceFiles at: 1) contents size", 3993109);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -34452,6 +34469,140 @@ test_bugs10_side(void)
                 ++st_test_failures;
                 printf("  FAIL SIDE-121 (Bugs10): the run took %.2f s of"
                        " processor, want under 1.4, half its length\n", cpu);
+            }
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+    /*
+     *  SIDE-123: and the waits for the person.  SIDE-121 made the desktop's
+     *  own loops wait, but waitButton, waitNoButton, a menu, a frame being
+     *  dragged out and every other loop that goes round until the person
+     *  presses, moves or lets go went round a pass and a yield at a time,
+     *  so a desktop sitting in one held a core.  Each pass of those loops
+     *  ends in InputSensor>>yieldUntilInputSince: now, the same wait.  A
+     *  desktop image whose start-up runs the desktop's search, with no
+     *  limit and no script so that it may wait, forks a probe at
+     *  user-interrupt priority, which after a second forks at the desktop's
+     *  priority in turn Sensor waitButton, waitNoButton with the red button
+     *  held, a menu waiting for its button and then following it held, and
+     *  a StandardSystemView's getFrame placing its origin and then dragging
+     *  its corner -- the button held and let go by writing the input
+     *  state's bitState, as no word comes under SDL's dummy driver -- and
+     *  looks five times at each whether its process waits on a Semaphore
+     *  (`waits') or stands ready to go round again (`polls'), then says
+     *  whether the frame was finished and quits: about 3.3 s of wall time.
+     *  Before: `SIDE-123 polls polls polls polls polls polls done' and
+     *  2.13 s of processor; after: `SIDE-123 waits waits waits waits waits
+     *  waits done' and 0.07 s, which is held to under 1.0.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        char        startup[1024];
+        int         failed = 0;
+        FILE       *f;
+        struct rusage before;
+        struct rusage after;
+        double      cpu;
+        static const char probe[] =
+            "| r state bits p look v done |\n"
+            "r := WriteStream on: String new.\n"
+            "r nextPutAll: 'SIDE-123'.\n"
+            "state := InputSensor classPool at: #CurrentInputState.\n"
+            "bits := state class allInstVarNames indexOf: 'bitState'.\n"
+            "look := [:proc | | seen |\n"
+            "\tseen := false.\n"
+            "\t(Delay forMilliseconds: 100) wait.\n"
+            "\t5 timesRepeat: [\n"
+            "\t\t(proc suspendingList isKindOf: Semaphore)"
+            " ifTrue: [seen := true].\n"
+            "\t\t(Delay forMilliseconds: 50) wait].\n"
+            "\tr space; nextPutAll: (seen ifTrue: ['waits']"
+            " ifFalse: ['polls'])].\n"
+            "p := [Sensor waitButton]"
+            " forkAt: Processor userSchedulingPriority.\n"
+            "look value: p.\n"
+            "state instVarAt: bits put: 4.\n"
+            "(Delay forMilliseconds: 50) wait.\n"
+            "state instVarAt: bits put: 0.\n"
+            "state instVarAt: bits put: 4.\n"
+            "p := [Sensor waitNoButton]"
+            " forkAt: Processor userSchedulingPriority.\n"
+            "look value: p.\n"
+            "state instVarAt: bits put: 0.\n"
+            "(Delay forMilliseconds: 50) wait.\n"
+            "p := [(PopUpMenu labels: 'one\\two' withCRs) startUp: #redButton]"
+            " forkAt: Processor userSchedulingPriority.\n"
+            "look value: p.\n"
+            "state instVarAt: bits put: 4.\n"
+            "look value: p.\n"
+            "state instVarAt: bits put: 0.\n"
+            "(Delay forMilliseconds: 50) wait.\n"
+            "v := StandardSystemView new.\n"
+            "v minimumSize: 50 @ 50; maximumSize: 400 @ 400.\n"
+            "done := false.\n"
+            "p := [v getFrame. done := true]"
+            " forkAt: Processor userSchedulingPriority.\n"
+            "look value: p.\n"
+            "state instVarAt: bits put: 4.\n"
+            "look value: p.\n"
+            "state instVarAt: bits put: 0.\n"
+            "(Delay forMilliseconds: 50) wait.\n"
+            "r space; nextPutAll: (done ifTrue: ['done'] ifFalse: ['stuck']).\n"
+            "r contents displayNl.\n"
+            "Smalltalk quitPrimitive.\n"
+            "^nil\n";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side123")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-123\n");
+        } else {
+            snprintf(path, sizeof path, "%s/m.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(startup, sizeof startup,
+                     "Display beDisplay. ScheduledControllers restore."
+                     " [(Delay forMilliseconds: 1000) wait."
+                     " Compiler evaluate: (FileStream oldFileNamed:"
+                     " '%s/m.st') contentsOfEntireFile]"
+                     " forkAt: Processor userInterruptPriority."
+                     " [true] whileTrue: [ScheduledControllers"
+                     " searchForActiveController]", dir);
+            snprintf(command, sizeof command,
+                "\"$ST2026\" -bootstrap -profile " PROFILE
+                " -o %s/s.im -startup \"%s\" >/dev/null 2>&1",
+                dir, startup);
+            (void) bugs5_sys_output_has(dir, command, "");
+            snprintf(command, sizeof command,
+                "(SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=640x480 "
+                ST_TEST_TIMEOUT " 60 \"$ST2026\" -run %s/s.im 2>&1)", dir);
+            getrusage(RUSAGE_CHILDREN, &before);
+            if (!bugs5_sys_output_has(dir, command,
+                    "SIDE-123 waits waits waits waits waits waits done")) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-123 (Bugs10): waitButton, waitNoButton, a"
+                       " menu and getFrame on an idle -run desktop should"
+                       " wait for input (output in %s/out.txt)\n", dir);
+            }
+            getrusage(RUSAGE_CHILDREN, &after);
+            cpu = (double) (after.ru_utime.tv_sec - before.ru_utime.tv_sec)
+                + (double) (after.ru_utime.tv_usec - before.ru_utime.tv_usec) / 1e6
+                + (double) (after.ru_stime.tv_sec - before.ru_stime.tv_sec)
+                + (double) (after.ru_stime.tv_usec - before.ru_stime.tv_usec) / 1e6;
+            printf("  SIDE-123: a desktop's run of about 3.3 s in waits for"
+                   " the person took %.2f s of processor\n", cpu);
+            ++st_test_checks;
+            if (cpu > 1.0) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-123 (Bugs10): the run took %.2f s of"
+                       " processor, want under 1.0\n", cpu);
             }
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);

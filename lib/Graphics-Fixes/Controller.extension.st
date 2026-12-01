@@ -106,6 +106,15 @@ Sensor's questions about the buttons, which every isControlWanted and
 isControlActive asks too: a yield there would hand the processor to a
 busy process beside the desktop several times in each pass of its
 search, where once a pass is 1983's rule.
+
+A yield gives way only to a process at the same priority, so each of
+those loops, with the waits for the person beside them -- waitButton,
+waitNoButton, a menu, a window's frame -- still held a core at full speed
+while it waited, and a process below the desktop's priority did not run
+at all.  The yield in each is Sensor yieldUntilInputSince: now, which
+waits for the next input word, or a frame, and then yields, so the pass
+and the yield stay where SIDE-112 put them (Bugs10 SIDE-123;
+InputSensor's comment in this package).
 "
 Extension { #name : 'Controller' }
 

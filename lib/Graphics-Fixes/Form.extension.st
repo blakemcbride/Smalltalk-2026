@@ -229,9 +229,11 @@ Form class >> exampleMagnify [
 	 1983's, raising with no desktop, handing the finalization process's
 	 work on and yielding each time round (Bugs10 SIDE-111; the comment
 	 above), and ending for a click of red made since it began as for a
-	 press, taking it (Bugs10 SIDE-116; the comment above)."
+	 press, taking it (Bugs10 SIDE-116; the comment above).  Each time
+	 round waits for the next input word, or a frame, before it yields
+	 (Bugs10 SIDE-123; InputSensor's comment in this package)."
 
-	| start click |
+	| start click mark |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: exampleMagnify would run forever, waiting for a red button nothing can press'].
@@ -243,7 +245,7 @@ Form class >> exampleMagnify [
 				[((Form fromDisplay: (Sensor cursorPoint extent: 50@50))
 					magnifyBy: 3 @ 3)
 						displayAt: 0 @ 0.
-				 Processor yield].
+				 mark := Sensor yieldUntilInputSince: mark].
 	Sensor pressTaken: click
 
 	"Form exampleMagnify."
@@ -258,9 +260,11 @@ Form class >> exampleShrink [
 	 1983's, raising with no desktop, handing the finalization process's
 	 work on and yielding each time round (Bugs10 SIDE-111; the comment
 	 above), and ending for a click of red made since it began as for a
-	 press, taking it (Bugs10 SIDE-116; the comment above)."
+	 press, taking it (Bugs10 SIDE-116; the comment above).  Each time
+	 round waits for the next input word, or a frame, before it yields
+	 (Bugs10 SIDE-123; InputSensor's comment in this package)."
 
-	| start click |
+	| start click mark |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: exampleShrink would run forever, waiting for a red button nothing can press'].
@@ -272,7 +276,7 @@ Form class >> exampleShrink [
 				[((Form fromDisplay: (Sensor cursorPoint extent: 150@150))
 					shrinkBy: 3 @ 3)
 						displayAt: 0 @ 0.
-				 Processor yield].
+				 mark := Sensor yieldUntilInputSince: mark].
 	Sensor pressTaken: click
 
 	"Form exampleShrink."
@@ -291,9 +295,12 @@ Form class >> exampleSketch [
 	 where waitButton says the button went down, a click's place for a
 	 click, and draws its dot there before it follows the pointer, so that
 	 a click leaves the dot a slow click does (Bugs10 SIDE-116; the comment
-	 above)."
+	 above).  Each time round the loop waits for the next input word, or a
+	 frame, before it yields (Bugs10 SIDE-123; InputSensor's comment in
+	 this package); the pen draws a line to each place it is given, so a
+	 move between two passes leaves no gap."
 
-	| aPen place |
+	| aPen place mark |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: exampleSketch would wait forever for a mouse button nothing can press'].
@@ -305,7 +312,7 @@ Form class >> exampleSketch [
 	[Sensor anyButtonPressed]
 		whileTrue:
 			[aPen goto: Sensor cursorPoint.
-			 Processor yield]
+			 mark := Sensor yieldUntilInputSince: mark]
 
 	"Form exampleSketch."
 ]

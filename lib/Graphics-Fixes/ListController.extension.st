@@ -68,9 +68,13 @@ ListController >> redButtonActivity [
 	 loop last read it (Bugs10 SIDE-52; the comment above).  And the loop
 	 yields at the end of each pass, so that a process beside the
 	 desktop's at its priority runs while the button is held (Bugs10
-	 SIDE-112; Controller's comment in this package)."
+	 SIDE-112; Controller's comment in this package): Sensor
+	 yieldUntilInputSince:, which waits for the next input word, or a
+	 frame, first, where the loop went round as fast as the processor
+	 would let it for as long as the button was held (Bugs10 SIDE-123;
+	 InputSensor's comment in this package)."
 
-	| noSelectionMovement oldSelection trialSelection nextSelection place |
+	| noSelectionMovement oldSelection trialSelection nextSelection place mark |
 	noSelectionMovement := true.
 	oldSelection := view selection.
 	[sensor redButtonPressed]
@@ -81,7 +85,7 @@ ListController >> redButtonActivity [
 					[nextSelection := trialSelection.
 					view moveSelectionBox: nextSelection.
 					nextSelection ~= oldSelection ifTrue: [noSelectionMovement := false]].
-			Processor yield].
+			mark := sensor yieldUntilInputSince: mark].
 	place := sensor buttonEdgePoint.
 	(place notNil and: [(trialSelection := view findSelection: place) notNil])
 		ifTrue:

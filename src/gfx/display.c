@@ -434,14 +434,56 @@ queue_motion_locked(int x, int y)
 }
 
 #ifdef ST_HAVE_SDL3
+/*
+ *  Whether the window's own motion has moved the pointer since the pump last
+ *  looked (Bugs10 SIDE-123; the end of GFX_pump has the reason).  Set and
+ *  cleared only on the thread that pumps the window, the one sender of
+ *  queue_motion, so a plain int.
+ */
+static int      hand_moved;
+
 static void
 queue_motion(int x, int y)
 {
     input_enter();
+    if (x != mouse_x || y != mouse_y)
+        hand_moved = 1;
     queue_motion_locked(x, y);
     input_leave();
 }
+
+/*
+ *  Put the held position into the stream now, and tell the image, as a
+ *  transition or a read would (Bugs10 SIDE-123; the end of GFX_pump).
+ */
+static void
+flush_motion(void)
+{
+    int queued;
+
+    input_enter();
+    queued = flush_motion_locked();
+    input_leave();
+    signal_input(queued);
+}
 #endif
+
+/*
+ *  How many words wait in the stream for the image, the held motion not
+ *  among them: whether a move has been put there yet, for test_desktop's
+ *  check of the pump's flush (Bugs10 SIDE-123).  Reads only.
+ */
+unsigned
+GFX_words_queued(void)
+{
+    unsigned    words;
+
+    input_enter();
+    words = (unsigned) ((event_tail + EVENT_QUEUE_SIZE - event_head)
+                        % EVENT_QUEUE_SIZE);
+    input_leave();
+    return words;
+}
 
 /*
  *  Anything that is not a position.  The held motion goes first, so a click
@@ -3939,6 +3981,30 @@ GFX_pump(void)
         }
     }
     pump_ends_for_echoes();
+    /*
+     *  A move of the hand is a word where the desktop's loops wait for one
+     *  (Bugs10 SIDE-123).  Motion is held out of the stream until a
+     *  transition or a read takes it (the comment above pending_motion),
+     *  and a loop that waits for the next word -- the desktop's (SIDE-121),
+     *  and a menu following its button, a list or a bit editor following
+     *  the hand, every wait for the person -- was woken by no move at all,
+     *  and saw the pointer, read live, only when its frame of 16 ms ran out:
+     *  a bit editor painting a stroke at sixty samples a second skips a
+     *  cell of eight pixels at 500 pixels a second.  So where the loops
+     *  wait, the pointer's new place goes into the stream at the end of
+     *  the pump that saw the hand move it, a pair of words a pump at most
+     *  -- a turn of the idle pump is a millisecond -- and the waiting loop
+     *  goes round once for it.  The window's own motion only: a warp of
+     *  the image's, and its echo, wake nothing, or a loop that warps on
+     *  each pass would wake itself.  Where the loops poll -- an -inject
+     *  script still to post, a bytecode limit, -wiggle -- the stream is as
+     *  it was.
+     */
+    if (hand_moved) {
+        hand_moved = 0;
+        if (GFX_desktop_may_wait())
+            flush_motion();
+    }
     if (!flash_owns_screen())
         present();
     return 1;

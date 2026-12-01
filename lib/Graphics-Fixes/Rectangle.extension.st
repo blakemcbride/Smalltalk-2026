@@ -86,9 +86,16 @@ Rectangle class >> fromUser: gridPoint [
 
 	 And a wait for the person, so the finalization process's work is
 	 handed on before it, as waitButton's is (Bugs10 SIDE-104; Finalizer
-	 class>>handOverBeforeWaiting)."
+	 class>>handOverBeforeWaiting).
 
-	| originPoint newSelf minCorner oldCursor place start click |
+	 The first loop's yield is Sensor yieldUntilInputSince:, which waits
+	 for the next input word, or a frame, while the person decides where
+	 the origin goes, where the loop went round as fast as the processor
+	 would let it (Bugs10 SIDE-123; InputSensor's comment in this
+	 package).  The second loop flashes the rectangle each pass, which
+	 sleeps 120 ms in DisplayScreen>>flash:, and is left as it was."
+
+	| originPoint newSelf minCorner oldCursor place start click mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: fromUser would wait forever for a rectangle nobody can drag out'].
@@ -99,7 +106,7 @@ Rectangle class >> fromUser: gridPoint [
 	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed
 		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
-			Processor yield.
+			mark := Sensor yieldUntilInputSince: mark.
 			Cursor origin showGridded: gridPoint.
 			originPoint := Sensor cursorPoint grid: gridPoint].
 	"A click is a press at its own place and a release where it came up,
@@ -191,9 +198,13 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 	 held at full speed for as long as the person takes to click even
 	 where there is a screen; it yields as fromUser:'s loops do.  And the
 	 finalization process's work is handed on before the wait, as
-	 fromUser:'s is (Bugs10 SIDE-104)."
+	 fromUser:'s is (Bugs10 SIDE-104).  And the yield is Sensor
+	 yieldUntilInputSince:, which waits for the next input word, or a
+	 frame, between passes, where a yield let the loop go round as fast as
+	 the processor would let it (Bugs10 SIDE-123; InputSensor's comment
+	 in this package)."
 
-	| tempRect place start click |
+	| tempRect place start click mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: originFromUser would wait forever for a place nobody can click'].
@@ -202,7 +213,7 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 	start := Sensor lastClick: #redButton.
 	[Sensor redButtonPressed
 		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse:
-			[Processor yield.
+			[mark := Sensor yieldUntilInputSince: mark.
 			Display reverse: tempRect.
 			Display reverse: tempRect.
 			tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint].

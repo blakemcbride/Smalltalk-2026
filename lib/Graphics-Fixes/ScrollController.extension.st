@@ -94,13 +94,18 @@ ScrollController >> scroll [
 	 after the button, and a pass that saw no button down only shows the
 	 zone's cursor (Bugs10 SIDE-56); a click in the bar is a button down
 	 there, and the press or the click a pass has scrolled for is marked
-	 taken (Bugs10 SIDE-62); the comment above has both."
+	 taken (Bugs10 SIDE-62); the comment above has both.  And the yield
+	 that begins each pass is Sensor yieldUntilInputSince:, which waits for
+	 the next input word, or a frame: with the pointer resting in the bar
+	 the loop went round as fast as the processor would let it, one more
+	 wait for the person that held a core while it waited (Bugs10 SIDE-123;
+	 InputSensor's comment in this package)."
 
-	| savedCursor regionPercent pressed place press |
+	| savedCursor regionPercent pressed place press mark |
 	savedCursor := sensor currentCursor.
 	[self scrollBarContainsCursor]
 		whileTrue:
-			[Processor yield.
+			[mark := sensor yieldUntilInputSince: mark.
 			pressed := sensor anyButtonPressed.
 			press := sensor controlPress.
 			pressed := pressed or: [press notNil].
@@ -149,9 +154,12 @@ ScrollController >> scrollAbsolute [
 	 it came up (Bugs10 SIDE-62).  And the loop yields at the end of each
 	 pass, so that a process beside the desktop's at its priority runs
 	 while the marker is dragged (Bugs10 SIDE-112; Controller's comment in
+	 this package): Sensor yieldUntilInputSince:, which waits for the next
+	 input word, or a frame, first, where the loop went round as fast as
+	 the processor would let it (Bugs10 SIDE-123; InputSensor's comment in
 	 this package)."
 
-	| oldMarker moveTo place |
+	| oldMarker moveTo place mark |
 	self changeCursor: Cursor marker.
 	moveTo := [:y |
 		oldMarker := marker.
@@ -161,7 +169,9 @@ ScrollController >> scrollAbsolute [
 		(oldMarker areasOutside: marker), (marker areasOutside: oldMarker) do:
 			[:region | Display fill: region rule: Form reverse mask: Form gray]].
 	self canScroll & (sensor anyButtonPressed or: [sensor pendingClick notNil]) ifTrue:
-		[[sensor anyButtonPressed] whileTrue: [moveTo value: sensor cursorPoint y. Processor yield].
+		[[sensor anyButtonPressed] whileTrue: [
+			moveTo value: sensor cursorPoint y.
+			mark := sensor yieldUntilInputSince: mark].
 		place := sensor buttonEdgePoint.
 		place isNil ifFalse: [moveTo value: place y].
 		self scrollView.

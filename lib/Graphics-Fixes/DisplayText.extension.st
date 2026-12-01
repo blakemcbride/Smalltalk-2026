@@ -36,9 +36,11 @@ DisplayText class >> example [
 	 1983's, raising with no desktop, handing the finalization process's
 	 work on and yielding each time round (Bugs10 SIDE-111; the comment
 	 above), and ending for a click of any button made since it began as
-	 for a press, taking it (Bugs10 SIDE-116; the comment above)."
+	 for a press, taking it (Bugs10 SIDE-116; the comment above).  Each
+	 time round waits for the next input word, or a frame, before it
+	 yields (Bugs10 SIDE-123; InputSensor's comment in this package)."
 
-	| t start click |
+	| t start click mark |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: DisplayText example would run forever, waiting for a button nothing can press'].
@@ -50,7 +52,7 @@ this is the second line.' asDisplayText.
 		or: [(click := Sensor newClick: #anyButton since: start) notNil]]
 			whileFalse:
 				[t displayOn: Display at: Sensor cursorPoint.
-				 Processor yield].
+				 mark := Sensor yieldUntilInputSince: mark].
 	Sensor pressTaken: click
 
 	"DisplayText example."

@@ -97,6 +97,19 @@ with one worker held that worker from every other process at its
 priority: a probe with a menu up and a counter at the same priority on
 one worker had the counter never run.  waitButton's loop and every
 other wait for the person in this package yield on each pass already.
+
+And the loops wait for input between passes (Bugs10 SIDE-123).  A yield
+gives way only to a process at the same priority, so a menu up on the
+desktop -- waiting for its button, or following it while it is held --
+still went round as fast as the processor would let it, a core held at
+full speed until the person chose.  Each pass ends in Sensor
+yieldUntilInputSince:, which waits for the next input word, or a frame,
+unless one was taken while the pass ran, and yields as before
+(InputSensor's comment in this package).  startUp:withHeading:'s wait
+for its button flashes the menu while the pointer is outside it, which
+sleeps 120 ms a pass; with the pointer inside, it went round flat out
+as the others did, and it waits as they do now, before it looks where
+the pointer is.
 "
 Extension { #name : 'PopUpMenu' }
 
@@ -129,9 +142,10 @@ PopUpMenu >> startUp: aSymbol [
 	 this is it (Bugs10 SIDE-104; Finalizer class>>handOverBeforeWaiting).
 	 With no desktop it is asked as confirm: asks, and its loops yield
 	 (Bugs10 SIDE-107; the comment above); a window open for -run is a
-	 desktop to ask on, started or not (Bugs10 SIDE-113)."
+	 desktop to ask on, started or not (Bugs10 SIDE-113).  Its loops wait
+	 for input between passes (Bugs10 SIDE-123; the comment above)."
 
-	| start click |
+	| start click mark |
 	self canAskUser ifFalse: [^self selectionWithoutUser: nil].
 	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
@@ -141,9 +155,11 @@ PopUpMenu >> startUp: aSymbol [
 				click isNil ifTrue: [
 					[(self buttonPressed: aSymbol)
 						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
-							whileFalse: [Processor yield].
+							whileFalse: [mark := Sensor yieldUntilInputSince: mark].
 					[self buttonPressed: aSymbol]
-						whileTrue: [Processor yield. self manageMarker]].
+						whileTrue: [
+							mark := Sensor yieldUntilInputSince: mark.
+							self manageMarker]].
 				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection
@@ -161,9 +177,11 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 	 it for, at once (Bugs10 SIDE-67; the comment above).  The
 	 finalization process's work is handed on first, as startUp: does
 	 (Bugs10 SIDE-104), and with no desktop it is asked as startUp: asks
-	 it, the heading saying what (Bugs10 SIDE-107 and SIDE-113)."
+	 it, the heading saying what (Bugs10 SIDE-107 and SIDE-113).  Its
+	 loops wait for input between passes as startUp:'s do (Bugs10
+	 SIDE-123; the comment above)."
 
-	| start click |
+	| start click mark |
 	self canAskUser ifFalse: [^self selectionWithoutUser: aText].
 	Finalizer handOverBeforeWaiting.
 	click := Sensor clickActedOn: aSymbol.
@@ -175,10 +193,12 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 					[(self buttonPressed: aSymbol)
 						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
 							whileFalse: [
-								Processor yield.
+								mark := Sensor yieldUntilInputSince: mark.
 								(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
 					[self buttonPressed: aSymbol]
-						whileTrue: [Processor yield. self manageMarker]].
+						whileTrue: [
+							mark := Sensor yieldUntilInputSince: mark.
+							self manageMarker]].
 				Sensor pressTaken: click.
 				self markAtButtonEdge].
 	^selection
@@ -193,9 +213,11 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 	 and one outside it is passed by (Bugs10 SIDE-64; the comment above).
 	 The finalization process's work is handed on first, as startUp:
 	 does (Bugs10 SIDE-104), and with no desktop it is asked as startUp:
-	 asks it (Bugs10 SIDE-107 and SIDE-113)."
+	 asks it (Bugs10 SIDE-107 and SIDE-113).  Its loops wait for input
+	 between passes as startUp:'s do (Bugs10 SIDE-123; the comment
+	 above)."
 
-	| start click |
+	| start click mark |
 	self canAskUser ifFalse: [^self selectionWithoutUser: nil].
 	Finalizer handOverBeforeWaiting.
 	start := Sensor lastClick: #anyButton.
@@ -203,9 +225,11 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 		during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])
 					or: [(click := Sensor newClick: #anyButton since: start) notNil
 						and: [frame inside containsPoint: click key]]]
-					whileFalse: [Processor yield].
+					whileFalse: [mark := Sensor yieldUntilInputSince: mark].
 				[self buttonPressed: #anyButton]
-					whileTrue: [Processor yield. self manageMarker].
+					whileTrue: [
+						mark := Sensor yieldUntilInputSince: mark.
+						self manageMarker].
 				(click notNil and: [frame inside containsPoint: click key])
 					ifTrue: [Sensor pressTaken: click].
 				self markAtButtonEdge].
