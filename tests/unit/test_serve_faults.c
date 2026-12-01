@@ -12209,6 +12209,17 @@ bugs10_side109(void)
  *  a counter at its priority, and the counter has to have run.  Before:
  *  `SIDE-111 spin spin spin' and `SIDE-111 yields magnify starved shrink
  *  starved text starved'.
+ *
+ *  Bugs10 SIDE-114: 1983's Form class>>exampleSketch follows the pointer
+ *  with `[Sensor anyButtonPressed] whileTrue: [...]', the same bare
+ *  backward jump, for as long as a button is held, so it held its worker
+ *  from every process at its priority while the person drew.  It yields
+ *  each time round now, and with no desktop it raises before making its
+ *  Pen, naming itself, where waitButton raised for it.  It is tried with
+ *  the others, its Error's text whole, and runs beside the counter with
+ *  the red button held, CurrentInputState's bitState set for it and put
+ *  back.  Before: `no display: waitButton would wait forever for a mouse
+ *  button nothing can press' and `sketch starved'.
  */
 static void
 bugs10_side111(void)
@@ -12232,22 +12243,30 @@ bugs10_side111(void)
         "\ton: Error do: [:e | e messageText copyUpTo: $:]].\n"
         "try value: [[DisplayText example. 'done']\n"
         "\ton: Error do: [:e | e messageText copyUpTo: $:]].\n"
+        "try value: [[Form exampleSketch. 'done']\n"
+        "\ton: Error do: [:e | e messageText]].\n"
         "^'SIDE-111 ', r contents\n",
-        4, "==> 'SIDE-111 no display no display no display '",
-        "Bugs10 SIDE-111 the examples raise with no desktop");
+        4, "==> 'SIDE-111 no display no display no display no display: "
+        "exampleSketch would wait forever for a mouse button nothing can "
+        "press '",
+        "Bugs10 SIDE-111 and SIDE-114 the examples raise with no desktop");
 
     bugs7_probe("bugs10-side111-yields.st",
-        "| i r ex counter count done |\n"
+        "| i b st r ex counter count done |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
+        "b := InputState allInstVarNames indexOf: 'bitState'.\n"
+        "st := InputSensor classPool at: #CurrentInputState.\n"
         "r := WriteStream on: String new.\n"
         "done := Semaphore new.\n"
         "[[ScheduledControllers instVarAt: i put: [] newProcess.\n"
-        " #(#magnify #shrink #text) do: [:how |\n"
+        " #(#magnify #shrink #text #sketch) do: [:how |\n"
         "\tcount := 0.\n"
+        "\thow == #sketch ifTrue: [st instVarAt: b put: 4].\n"
         "\tex := [how == #magnify ifTrue: [Form exampleMagnify].\n"
         "\t\thow == #shrink ifTrue: [Form exampleShrink].\n"
-        "\t\thow == #text ifTrue: [DisplayText example]]\n"
+        "\t\thow == #text ifTrue: [DisplayText example].\n"
+        "\t\thow == #sketch ifTrue: [Form exampleSketch]]\n"
         "\t\t\tforkAt: Processor userSchedulingPriority.\n"
         "\tcounter := [[true] whileTrue: [count := count + 1. "
         "Processor yield]]\n"
@@ -12255,14 +12274,18 @@ bugs10_side111(void)
         "\t(Delay forMilliseconds: 200) wait.\n"
         "\tr nextPutAll: how; space; nextPutAll: (count > 0 "
         "ifTrue: ['runs'] ifFalse: ['starved']); space.\n"
-        "\tex terminate. counter terminate]]\n"
+        "\tex terminate. counter terminate.\n"
+        "\tst instVarAt: b put: 0]]\n"
         "\tensure: [ScheduledControllers instVarAt: i put: nil.\n"
+        "\t\tst instVarAt: b put: 0.\n"
         "\t\tdone signal]]\n"
         "\t\tforkAt: Processor userInterruptPriority.\n"
         "done wait.\n"
         "^'SIDE-111 yields ', r contents\n",
-        1, "==> 'SIDE-111 yields magnify runs shrink runs text runs '",
-        "Bugs10 SIDE-111 the examples' loops yield to a process beside them");
+        1, "==> 'SIDE-111 yields magnify runs shrink runs text runs "
+        "sketch runs '",
+        "Bugs10 SIDE-111 and SIDE-114 the examples' loops yield to a "
+        "process beside them");
 }
 
 /*

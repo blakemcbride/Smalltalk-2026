@@ -636,7 +636,11 @@ example` run until a mouse button goes down, and with no desktop held
 their worker for as long as the server ran; their loops were bare backward
 jumps, so on a desktop each held its worker from every other process at
 its priority while it ran. They raise an `Error` with no desktop, as
-`waitButton` does, and yield each time round (Bugs10 SIDE-111).
+`waitButton` does, and yield each time round (Bugs10 SIDE-111). `Form
+exampleSketch` follows the pointer for as long as a button is held, in
+the same bare loop, and held its worker so while the person drew; it
+yields each time round too, and with no desktop raises before it makes
+its pen (Bugs10 SIDE-114).
 
 `No desktop` for these questions is `Object>>canAskUser`'s no, not
 `canOpenUserInterface`'s (Bugs10 SIDE-113). Each takes control itself and

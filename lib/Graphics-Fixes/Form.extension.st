@@ -76,6 +76,19 @@ Error, as Sensor waitButton and Rectangle fromUser do (InputSensor's
 comment in this package), hands the finalization process's work on as
 every wait for the person does (Bugs10 SIDE-104), and yields each time
 round, as getFrame's and fromUser:'s loops do.
+
+Form class>>exampleSketch is here for the second half of that (Bugs10
+SIDE-114).  1983's waits for a button with Sensor waitButton and then
+draws after the pointer for as long as a button is held, `[Sensor
+anyButtonPressed] whileTrue: [aPen goto: Sensor cursorPoint]', a bare
+backward jump: where there is a desktop the sketch held its worker from
+every other process at its priority for as long as the button was down
+-- on one worker, with the red button held, a counter beside it never
+ran.  The loop yields each time round now.  With no desktop the sketch
+did not wait, since waitButton raises, but it said so in waitButton's
+words, after making its Pen; it asks first now and names itself, as the
+other examples do.  The finalization process's work is handed on by
+waitButton, the sketch's first wait.
 "
 Extension { #name : 'Form' }
 
@@ -229,4 +242,31 @@ Form class >> exampleShrink [
 		 Processor yield]
 
 	"Form exampleShrink."
+]
+
+{ #category : '*Graphics-Fixes' }
+Form class >> exampleSketch [
+	"This is a simple drawing algorithm to get a sketch on the display
+	 screen.  After executing, just keep the mouse button depressed and a
+	 pen will let you scribble.
+
+	 1983's, raising with no desktop before it makes its Pen, and yielding
+	 each time round the loop that follows the pointer while a button is
+	 held (Bugs10 SIDE-114; the comment above).  waitButton hands the
+	 finalization process's work on (Bugs10 SIDE-104)."
+
+	| aPen |
+	self canOpenUserInterface ifFalse: [
+		^Error new signal:
+			'no display: exampleSketch would wait forever for a mouse button nothing can press'].
+	aPen := Pen new.
+	Sensor waitButton.
+	aPen place: Sensor cursorPoint.
+	aPen down.
+	[Sensor anyButtonPressed]
+		whileTrue:
+			[aPen goto: Sensor cursorPoint.
+			 Processor yield]
+
+	"Form exampleSketch."
 ]
