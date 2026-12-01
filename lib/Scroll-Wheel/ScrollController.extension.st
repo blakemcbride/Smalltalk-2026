@@ -5,7 +5,10 @@ A scroll bar in this system is not furniture on the edge of a window: it is
 drawn when a controller takes control and taken away again when it gives it
 up, and it is driven by holding a button down inside it.  Which means the
 view under the pointer is already the view whose controller is running, and
-its control loop is already spinning on `Processor yield'.  So the wheel
+its control loop is already going round.  A pass that sees no input waits
+for the next input event or 16 ms, whichever comes first (Bugs10 SIDE-121),
+and a notch is not an input event, so the wheel is read within 16 ms of
+turning; the 16 ms bound is there for it (Bugs10 SIDE-126).  So the wheel
 needs no route of its own through the input ring and no view to be told
 about it -- the controller that would have read the scroll bar reads the
 wheel instead, at the top of the activity it was going to do anyway.
