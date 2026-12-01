@@ -49,6 +49,25 @@ static st_oop   display_form = ST_NIL;
  */
 static int    (*screen_hook)(int width, int height);
 
+/*
+ *  Set once, before the run's first bytecode and before any worker thread
+ *  is started, and only read after: so a plain int, which the thread
+ *  creation orders.  See gfx.h (Bugs10 SIDE-117).
+ */
+static int      windowless;
+
+void
+GFX_set_windowless(void)
+{
+    windowless = 1;
+}
+
+int
+GFX_is_windowless(void)
+{
+    return windowless;
+}
+
 /*  Defined by whichever half of this file is compiled; see GFX_set_display. */
 static void     adopt_display_extent(void);
 static int      damage_valid;

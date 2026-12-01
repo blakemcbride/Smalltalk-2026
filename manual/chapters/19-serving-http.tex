@@ -631,7 +631,9 @@ it with the same services' source; Chapter~\ref{ch:keeping} says more.
 The startup is baked in at bootstrap and not given to \ct{-serve}, because
 the bootstrap's compiler resolves globals through tables a loaded image does
 not have. A desktop image run under \ct{-serve} executes its display loop
-headless on one worker and serves nothing.
+headless on one worker and serves nothing. Nobody is at that loop: an image
+saved from the desktop answers errors, questions and windows under
+\ct{-serve} as any server does, on standard error.
 \end{stnote}
 
 \section{An HTTP client}

@@ -7727,6 +7727,17 @@ primitive_local_utc_offset(void)
  *  answers nil or false when there is no window -- headless, or -serve --
  *  so the editor's own buffer is what is left, as before.  2 answers false
  *  too for a String holding a NUL, which a C string cannot carry.
+ *
+ *  And 3 answers whether a person can ever be at this run: false under
+ *  -serve and a bootstrap, which never open a window nor read input
+ *  (GFX_set_windowless), true otherwise.  InputSensor>>canHaveUser asks
+ *  it for Object>>canOpenUserInterface: an image saved from a running
+ *  desktop brings the desktop's process with it, recorded as the
+ *  desktop's, and under -serve that process goes on running its loop
+ *  headless, as a desktop image's startup does there, so the image took
+ *  itself for a desktop -- a menu waited for ever for a click, and an
+ *  error, a halt or a notify: opened a notifier nobody could see and
+ *  stopped its process in it (Bugs10 SIDE-117).
  */
 static int
 primitive_clipboard(void)
@@ -7741,6 +7752,11 @@ primitive_clipboard(void)
     case 0:
         ST_pop_n(3);
         ST_push(GFX_is_open() ? ST_TRUE : ST_FALSE);
+        return 1;
+
+    case 3:
+        ST_pop_n(3);
+        ST_push(GFX_is_windowless() ? ST_FALSE : ST_TRUE);
         return 1;
 
     case 1: {

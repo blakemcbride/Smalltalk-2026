@@ -224,6 +224,19 @@ int     GFX_pump(void);
 /*  Is a window open?  Headless builds and tests run with none.  */
 int     GFX_is_open(void);
 
+/*
+ *  Say that this run will never open a window nor read input: -serve's and
+ *  a bootstrap's, from before their first bytecode.  Primitive 210's
+ *  command 3 answers it to the image, whose Object>>canOpenUserInterface
+ *  then answers no whatever desktop the image brought with it -- one saved
+ *  running, or one its startup starts -- since that desktop runs headless
+ *  with nobody at it (Bugs10 SIDE-117).  -run never says it, and nor does a
+ *  program that drives the image itself, as the test suites do, posting the
+ *  input a window would.
+ */
+void    GFX_set_windowless(void);
+int     GFX_is_windowless(void);
+
 /*  ----------  Input  ----------
  *
  *  The image reads events as a stream of 16-bit words through primitive 95,

@@ -1885,8 +1885,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  forkEmergencyEvaluatorAt:, 1983's restated, so that the evaluator
  *  waits for each key in the keyboard queue, where it spun at
  *  user-interrupt priority and starved every process below it.
+ *
+ *  4128 -> 4129 with Bugs10 SIDE-117: InputSensor>>canHaveUser, new,
+ *  which asks the VM whether anybody can ever be at this run, so that
+ *  Object>>canOpenUserInterface answers no under -serve and a bootstrap
+ *  whatever desktop the image brought with it.
  */
-#define LIB_METHODS             4128
+#define LIB_METHODS             4129
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5712,8 +5717,13 @@ test_browsing(void)
      *  ending for a click made since they began, exampleSketch beginning
      *  where waitButton says and drawing its dot there, and the
      *  paragraphs of Form's and DisplayText's comments that say why.
+     *
+     *  3971727 -> 3973657 with Bugs10 SIDE-117: InputSensor>>canHaveUser,
+     *  the question canOpenUserInterface asks it, and the comments that
+     *  tell of it, primWindowCommand:with:'s and Clipboard class>>
+     *  primCommand:with:'s among them.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3971727);
+    check_integer("(SourceFiles at: 1) contents size", 3973657);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -34010,6 +34020,134 @@ test_bugs10_side(void)
                            " %s/out.txt)\n", dir);
                 }
             }
+            if (failed)
+                ++st_test_failures;
+            /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+            bugs_run_dir_give_up(dir, failed);
+        }
+    }
+    /*
+     *  SIDE-117: an image saved from a running desktop took itself for a
+     *  desktop under -serve.  The process Object>>canOpenUserInterface
+     *  asks for, ScheduledControllers' activeControllerProcess, travels
+     *  with the image, and under -serve the saved desktop goes on running
+     *  its loop headless on a worker, so a menu and confirm: waited for
+     *  ever for a click, an error and a halt opened a notifier nobody could
+     *  see and stopped their process in it, and opening a window ended the
+     *  process that opened it.  The VM says which runs nobody can be at
+     *  now (primitive 210's command 3, InputSensor>>canHaveUser), and they
+     *  have no desktop whatever the image brought.  The image is built to
+     *  save itself from the desktop once its first search has recorded it
+     *  -- from -run's window where there is SDL, from -serve's headless
+     *  loop where there is not -- and the process that saved it, resumed,
+     *  asks canOpenUserInterface and canAskUser, then a menu, confirm:, an
+     *  error, a halt and a window open, each in a process of its own given
+     *  a second, and counts the notifiers.  Under -serve, before: `SIDE-117
+     *  true true spin spin spin spin ended 2'.  The same image under -run
+     *  answers that still: there the desktop is the person's.
+     */
+    {
+        char        dir[64];
+        char        path[128];
+        static char command[4096];
+        char        startup[1024];
+        int         failed = 0;
+        FILE       *f;
+        /*  What saves the image: -run's desktop, or -serve's headless one.  */
+#ifdef ST_HAVE_SDL3
+        static const char saver[] = "SDL_VIDEODRIVER=dummy"
+            " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120 \"$ST2026\""
+            " -run";
+        static const char saver_tail[] = "100000000";
+#else
+        static const char saver[] = ST_TEST_TIMEOUT " 120 \"$ST2026\" -serve";
+        static const char saver_tail[] = "-workers 2";
+#endif
+        static const char probe[] =
+            "| r try |\n"
+            "r := WriteStream on: String new.\n"
+            "r nextPutAll: 'SIDE-117'.\n"
+            "r space; print: nil canOpenUserInterface; space;"
+            " print: nil canAskUser.\n"
+            "try := [:block | | p res |\n"
+            "\tres := nil.\n"
+            "\tp := [res := block value] fork.\n"
+            "\t1 to: 50 do: [:k | res isNil ifTrue:"
+            " [(Delay forMilliseconds: 20) wait]].\n"
+            "\tres isNil ifTrue: [\n"
+            "\t\tres := p suspendedContext isNil ifTrue: ['ended']"
+            " ifFalse: ['spin'].\n"
+            "\t\tp terminate].\n"
+            "\tr space; nextPutAll: res].\n"
+            "try value: [[(PopUpMenu labels: 'one\ntwo') startUp printString]"
+            " on: Warning do: [:e | 'warned']].\n"
+            "try value: [[nil confirm: 'sure?'] on: Warning do:"
+            " [:e | 'warned']].\n"
+            "try value: [nil bugs10Side117. 'went-on'].\n"
+            "try value: [nil halt. 'went-on'].\n"
+            "try value: [[(StandardSystemView new label: 'x';"
+            " minimumSize: 50@50; yourself) controller openDisplayAt: 100@100."
+            " 'opened'] on: Error do: [:e | e messageText copyUpTo: $:]].\n"
+            "r space; print: (ScheduledControllers scheduledControllers"
+            " select: [:c | c isKindOf: NotifierController]) size.\n"
+            "r contents displayNl.\n"
+            "Smalltalk quitPrimitive.\n"
+            "^nil\n";
+
+        ++st_test_checks;
+        if (!bugs_tmp_dir(dir, sizeof dir, "side117")) {
+            ++st_test_failures;
+            printf("  FAIL cannot make a scratch directory for SIDE-117\n");
+        } else {
+            snprintf(path, sizeof path, "%s/m.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(probe, f);
+                fclose(f);
+            }
+            snprintf(startup, sizeof startup,
+                     "Display beDisplay. ScheduledControllers restore."
+                     " [[ScheduledControllers activeControllerProcess isNil]"
+                     " whileTrue: [(Delay forMilliseconds: 10) wait]."
+                     " (Smalltalk snapshotAs: '%s/saved' thenQuit: true)"
+                     " ifFalse: [Compiler evaluate: (FileStream oldFileNamed:"
+                     " '%s/m.st') contentsOfEntireFile]]"
+                     " forkAt: Processor userSchedulingPriority."
+                     " [true] whileTrue: [ScheduledControllers"
+                     " searchForActiveController]", dir, dir);
+            snprintf(command, sizeof command,
+                "(\"$ST2026\" -bootstrap -profile " PROFILE
+                " -o %s/s.im -startup \"%s\" >/dev/null 2>&1 &&"
+                " %s %s/s.im %s >/dev/null 2>&1 && " ST_TEST_TIMEOUT
+                " 120 \"$ST2026\" -serve %s/saved.im -workers 2 2>&1)",
+                dir, startup, saver, dir, saver_tail, dir);
+            if (!bugs5_sys_output_has(dir, command,
+                                      "SIDE-117 false false warned warned"
+                                      " went-on went-on no desktop 0")) {
+                failed = 1;
+                printf("  FAIL SIDE-117 (Bugs10): under -serve, an image saved"
+                       " from a running desktop should have no desktop --"
+                       " a menu and confirm: answered, an error and a halt"
+                       " reported and gone on from, a window refused"
+                       " (output in %s/out.txt)\n", dir);
+            }
+#ifdef ST_HAVE_SDL3
+            if (!failed) {
+                snprintf(command, sizeof command,
+                    "(SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                    ST_TEST_TIMEOUT " 120 \"$ST2026\" -run %s/saved.im"
+                    " 300000000 2>&1)", dir);
+                if (!bugs5_sys_output_has(dir, command,
+                                          "SIDE-117 true true spin spin spin"
+                                          " spin ended 2")) {
+                    failed = 1;
+                    printf("  FAIL SIDE-117 (Bugs10): under -run, the same"
+                           " image is a desktop: a menu and confirm: wait"
+                           " for the person, an error and a halt open a"
+                           " notifier each, a window is opened (output in"
+                           " %s/out.txt)\n", dir);
+                }
+            }
+#endif
             if (failed)
                 ++st_test_failures;
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */

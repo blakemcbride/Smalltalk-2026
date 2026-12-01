@@ -262,10 +262,25 @@ Object >> canOpenUserInterface [
 	 only way that stays true.  The questions that take control themselves
 	 -- confirm: below, the menus, the prompts, Sensor waitButton -- ask
 	 canAskUser, which is this or a window open for -run: they need no
-	 desktop, only a screen (Bugs10 SIDE-113; canAskUser)."
+	 desktop, only a screen (Bugs10 SIDE-113; canAskUser).
+
+	 And a desktop with somebody who can be at it (Bugs10 SIDE-117;
+	 InputSensor>>canHaveUser).  The process recorded travels with the
+	 image: one saved from a running desktop -- from a workspace, or by a
+	 process the desktop forked -- resumes holding it, and under -serve
+	 that process goes on running the desktop's loop headless, on one
+	 worker, as a desktop image's own startup does there.  So a -serve of
+	 such an image took itself for a desktop: a menu, a prompt or
+	 confirm: waited for ever for a click that cannot come, an error, a
+	 halt or a notify: in a request opened a notifier nobody could see and
+	 stopped its process in it for good, and opening a window ended the
+	 process that opened it.  The VM says which runs nobody can be at --
+	 -serve and a bootstrap -- and they have no desktop, whatever the image
+	 brought; -run's is a desktop as before, from the first bytecode."
 	^Sensor notNil
+		and: [Sensor canHaveUser
 		and: [ScheduledControllers notNil
-		and: [ScheduledControllers activeControllerProcess notNil]]
+		and: [ScheduledControllers activeControllerProcess notNil]]]
 ]
 
 { #category : '*Kernel-Exceptions' }

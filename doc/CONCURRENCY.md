@@ -654,6 +654,23 @@ are handed to the desktop's loop and still ask `canOpenUserInterface`: from
 a start-up that has not reached its loop, that hand-over would stop the
 start-up and the desktop would never come up.
 
+And a `-serve` or a bootstrap has no desktop, whatever the image holds
+(Bugs10 SIDE-117). The process `canOpenUserInterface` asked for travels with
+the image: one saved from a running desktop resumes with it recorded, and
+under `-serve` the saved desktop goes on running its loop headless on a
+worker, as a desktop image's own startup does there. So such an image took
+itself for a desktop with nobody at it: a menu or `confirm:` waited for ever
+for a click, an error, a `halt` or a `notify:` -- in a request, say --
+opened a notifier nobody could see and stopped its process in it for good,
+and opening a window ended the process that opened it. The VM says which
+runs nobody can ever be at (`GFX_set_windowless`, primitive 210's command
+3, `InputSensor>>canHaveUser`), and `canOpenUserInterface` answers no in
+them, so they answer as any headless run does; `-run`'s desktop, and a
+program's that drives the image itself as the test suites do, is a desktop
+as before. A test that fakes a desktop under `-serve` (test_serve_faults'
+SIDE-97 check and the ones after it) makes `canHaveUser` answer yes for its
+length.
+
 The desktop's own loops that follow the hand yield on each pass too
 (Bugs10 SIDE-112). `-run` runs every process on one thread, and 1983 wrote
 most of the loops that run until the person lets a button go as bare

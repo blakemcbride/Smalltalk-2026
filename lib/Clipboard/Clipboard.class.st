@@ -51,7 +51,9 @@ Class {
 Clipboard class >> primCommand: commandInteger with: anObject [
 	"The one primitive: 0 is there a window, 1 the text or nil, 2 put a
 	 String.  A failed primitive -- an argument of the wrong kind -- is
-	 nil, which every sender reads as `not available'."
+	 nil, which every sender reads as `not available'.  Its 3, whether a
+	 window can ever open in this run, is InputSensor>>canHaveUser's and
+	 not the clipboard's (Bugs10 SIDE-117)."
 
 	<primitive: 210>
 	^nil

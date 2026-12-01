@@ -356,6 +356,13 @@ copy is recognised by what it comes back as after both translations, kept
 beside it when it is put, so a copy holding CR LF or a lone LF — text read
 from a file or a socket — pastes back as it was and not as CR CR or CR.
 
+The same primitive's command 3 answers whether a window can ever open in
+this run: no under `-serve` and a bootstrap, which never open one nor read
+input. `InputSensor>>canHaveUser` asks it for `Object>>canOpenUserInterface`,
+so that an image saved from a running desktop, whose desktop's loop goes on
+running headless under `-serve`, does not take itself for a desktop there
+(Bugs10 SIDE-117; doc/CONCURRENCY.md).
+
 ## The rubber band is a flash, not a drawing
 
 Dragging out a new window's size runs this, once per turn of the tracking loop:

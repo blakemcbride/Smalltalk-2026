@@ -39,6 +39,9 @@ with the person at it, and asked under -run before the desktop's first
 searchForActiveController -- by a start-up before its control loop --
 waitButton raised `no display' and a menu answered 0 with the window up.
 hasWindow is the question about the window, primitive 210's command 0.
+It is Kernel-Exceptions', with canHaveUser, beside the canAskUser and
+canOpenUserInterface that ask them, since a profile without this package
+asks them too (Bugs10 SIDE-117).
 
 The display path also gained a `Processor yield' inside the spin, which
 1983's does not have.  Its loop compiles to a bare backwards jump, and with
@@ -577,27 +580,6 @@ InputSensor class >> install [
 
 	CurrentInputState := EdgeInputState new.
 	CurrentInputState install
-]
-
-{ #category : '*Graphics-Fixes' }
-InputSensor >> hasWindow [
-	"Whether this run shows a window a person can work: -run's, and not a
-	 bootstrap's, an -eval's or a -serve worker's, which open none, nor a
-	 build with no SDL (Bugs10 SIDE-113; Object>>canAskUser).  The VM
-	 answers it, as it answers Clipboard class>>isAvailable, which asks
-	 the same primitive the same question: the clipboard is the window's."
-
-	^(self primWindowCommand: 0 with: nil) == true
-]
-
-{ #category : '*Graphics-Fixes' }
-InputSensor >> primWindowCommand: commandInteger with: anObject [
-	"Primitive 210, Clipboard class>>primCommand:with:'s, which hasWindow
-	 asks for its command 0 alone: whether the window is open.  A failed
-	 primitive is nil, which hasWindow reads as no window."
-
-	<primitive: 210>
-	^nil
 ]
 
 { #category : '*Graphics-Fixes' }

@@ -3701,8 +3701,9 @@ bugs7b_sched(void)
  *  dictionaries are the pharo-weak profile's.
  */
 static void
-bugs7c_probe_on(const char *image, const char *name, const char *text,
-                unsigned workers, const char *wanted, const char *what)
+bugs7c_probe_after(const char *image, const char *prelude, const char *name,
+                   const char *text, unsigned workers, const char *wanted,
+                   const char *what)
 {
     static char out[65536];
     const char *probe = fixture(name);
@@ -3717,8 +3718,8 @@ bugs7c_probe_on(const char *image, const char *name, const char *text,
         return;
     }
     snprintf(batch, sizeof batch,
-             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
-             "contentsOfEntireFile\n3 + 4\n", probe);
+             "%sCompiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n3 + 4\n", prelude, probe);
     if (write_file(BATCH, batch) != 0) {
         ++st_test_failures;
         printf("  FAIL %s: could not write the batch\n", what);
@@ -3737,6 +3738,35 @@ bugs7c_probe_on(const char *image, const char *name, const char *text,
         expect(out, "3 + 4 ==> 7", what);
     }
     unlink(probe);
+}
+
+static void
+bugs7c_probe_on(const char *image, const char *name, const char *text,
+                unsigned workers, const char *wanted, const char *what)
+{
+    bugs7c_probe_after(image, "", name, text, workers, wanted, what);
+}
+
+/*
+ *  As bugs7c_probe_on, for a probe that stands a desktop up under -serve
+ *  by giving ScheduledControllers an activeControllerProcess that never
+ *  runs (Bugs10 SIDE-97's check and the ones after it).  A -serve is a run
+ *  nobody can ever be at, and has no desktop whatever the image holds
+ *  (Bugs10 SIDE-117), so InputSensor>>canHaveUser is made to answer yes
+ *  first, on a line of the batch of its own: the probes have no literal
+ *  to spare for it, two of them using all sixty-three a method has.  It
+ *  stays so for the rest of the server's run, which ends with the probe;
+ *  the probe's own clean-up, which puts the activeControllerProcess back
+ *  to nil, is what takes the desktop away again.
+ */
+static void
+bugs10_on_a_desktop(const char *image, const char *name, const char *text,
+                    unsigned workers, const char *wanted, const char *what)
+{
+    bugs7c_probe_after(image,
+                       "InputSensor compile: 'canHaveUser ^true' "
+                       "classified: 'probe'\n",
+                       name, text, workers, wanted, what);
 }
 
 /*
@@ -3957,13 +3987,16 @@ bugs7c_sched(void)
      *  given back now before the notifier is built (LibraryLocks class>>
      *  releaseHeldBeforeWaiting).  A notifier opens only on a desktop, so
      *  ScheduledControllers is given an activeControllerProcess that never
-     *  runs, as test_image's GUI-15 and SIDE-92 checks do.  For each way
+     *  runs, as test_image's GUI-15 and SIDE-92 checks do; and since
+     *  nobody can be at a -serve, which has no desktop whatever the image
+     *  holds (Bugs10 SIDE-117), InputSensor>>canHaveUser is made to answer
+     *  yes before the probe runs (bugs10_on_a_desktop).  For each way
      *  of failing: whether the stopped writer holds the lock, whether
      *  another process's at:put: got through, and whether a key dead
      *  meanwhile was mourned.  Before: `hash true false false eq true
      *  false false halt true false false'.
      */
-    bugs7c_probe_on(wimg, "bugs10-side97.st",
+    bugs10_on_a_desktop(wimg, "bugs10-side97.st",
         "| i mon own cls d d2 k writer done p r |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
@@ -4025,7 +4058,7 @@ bugs7c_sched(void)
      *  false false 1 close 1 false false 2 true false 0 terminated false
      *  false 0'.
      */
-    bugs7c_probe_on(wimg, "bugs10-side102.st",
+    bugs10_on_a_desktop(wimg, "bugs10-side102.st",
         "| i cls d k fin r notes mk dead alive |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
@@ -4146,7 +4179,7 @@ bugs7c_sched(void)
      *  notifier's count, the size after the proceed, and the two keys'
      *  values.  Before (with SIDE-102's hand-over): `1 1 lost 1'.
      */
-    bugs7c_probe_on(wimg, "bugs10-side103-proceed.st",
+    bugs10_on_a_desktop(wimg, "bugs10-side103-proceed.st",
         "| i cls d k z fin r notes |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
@@ -4203,7 +4236,7 @@ bugs7c_sched(void)
      *  terminating the process that asked.  Before: `confirm 1 false
      *  false true false 1 menu false false none 1'.
      */
-    bugs7c_probe_on(wimg, "bugs10-side104.st",
+    bugs10_on_a_desktop(wimg, "bugs10-side104.st",
         "| i cls fin r answer told q alive reg |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
@@ -4273,7 +4306,7 @@ bugs7c_sched(void)
      *  after the proceed, and the values of the key put meanwhile, the
      *  first key and the second.  Before: `1 2 lost 1 7'.
      */
-    bugs7c_probe_on(wimg, "bugs10-side105.st",
+    bugs10_on_a_desktop(wimg, "bugs10-side105.st",
         "| i cls d k b z fin r notes |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
@@ -4334,7 +4367,7 @@ bugs7c_sched(void)
      *  key that hash put there, in a slot the walk had passed, so the
      *  chain went no further: `0 2 3 3 1 (8 lost lost lost )'.
      */
-    bugs7c_probe_on(wimg, "bugs10-side105-looks.st",
+    bugs10_on_a_desktop(wimg, "bugs10-side105-looks.st",
         "| i cls d k bs z fin r notes hs |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
@@ -11953,7 +11986,8 @@ bugs10_side74(void)
  *  `whileTrue: [self manageMarker]' are bare backward jumps, so a menu up
  *  held its worker from every other process at its priority.  On one
  *  worker, with a desktop as for SIDE-97 (an activeControllerProcess that
- *  never runs), a menu waits -- startUp:, startUp:withHeading: and
+ *  never runs, and InputSensor>>canHaveUser answering yes, Bugs10
+ *  SIDE-117), a menu waits -- startUp:, startUp:withHeading: and
  *  startUpAndWaitForSelectionAt:, and the first two again with its
  *  button held, a subclass's buttonPressed: answering true, so that it
  *  tracks -- beside a counter at the same priority, and the counter has
@@ -12024,7 +12058,7 @@ bugs10_side107(void)
         "Bugs10 SIDE-107 a prompt or a choice with no desktop is asked as "
         "confirm: is");
 
-    bugs7_probe("bugs10-side107-yields.st",
+    bugs10_on_a_desktop(IMAGE, "bugs10-side107-yields.st",
         "| i r cls menu counter count done |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
@@ -12205,8 +12239,9 @@ bugs10_side109(void)
  *  (lib/Graphics-Fixes, Form's and DisplayText's comments).  Each is
  *  tried in a process of its own given a second, its Error's text up to
  *  the colon taken; then, on one worker with a desktop as for SIDE-107's
- *  check (an activeControllerProcess that never runs), each runs beside
- *  a counter at its priority, and the counter has to have run.  Before:
+ *  check (an activeControllerProcess that never runs, and
+ *  InputSensor>>canHaveUser answering yes, Bugs10 SIDE-117), each runs
+ *  beside a counter at its priority, and the counter has to have run.  Before:
  *  `SIDE-111 spin spin spin' and `SIDE-111 yields magnify starved shrink
  *  starved text starved'.
  *
@@ -12251,7 +12286,7 @@ bugs10_side111(void)
         "press '",
         "Bugs10 SIDE-111 and SIDE-114 the examples raise with no desktop");
 
-    bugs7_probe("bugs10-side111-yields.st",
+    bugs10_on_a_desktop(IMAGE, "bugs10-side111-yields.st",
         "| i b st r ex counter count done |\n"
         "i := ControlManager allInstVarNames indexOf: "
         "'activeControllerProcess'.\n"
