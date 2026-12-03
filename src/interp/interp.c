@@ -4029,37 +4029,89 @@ do_return(st_oop result, st_oop to_context, int from_block)
  *  Neither stores the outgoing registers, for the same reason do_return
  *  does not: the context they are leaving is not coming back.
  */
+static int frames_through(st_oop from, st_oop home);
+
+/*
+ *  How many frames a jump to `ctx' takes off the top of the stack, `ctx'
+ *  itself counted, or -1 when the count cannot be had from here: a sender
+ *  written anywhere since st_vm.call_depth was last counted (the chain
+ *  epoch, as the depth memo trusts it; Bugs10 INTERP-4), or `ctx' not
+ *  found on the chain.  Asked before the jump, which nils the sender of
+ *  the frame it leaves.
+ */
+static int
+frames_to_jump(st_oop ctx)
+{
+    if (st_vm.depth_epoch != (unsigned) ST_load_relaxed(&chain_epoch))
+        return -1;
+    return frames_through(st_vm.active_context, ctx);
+}
+
+/*
+ *  The depth after a jump that landed on `landed' having taken `gone'
+ *  frames off the counter's value (frames_to_jump less what do_return took
+ *  itself), or -1 for a count to be made again; and the ceiling's flag.
+ *
+ *  One jump, however many frames it skipped, and nobody counted them:
+ *  the counter drifted upward for ever after the first caught exception,
+ *  and the depth ceiling fired on a stack three frames deep (Bugs4
+ *  PROC-1).  So every jump recounted, walking the whole stack to its
+ *  bottom -- which made a jump cost the depth of the stack under it and
+ *  not the frames it left (Bugs11 INTERP-7).  A jump is not rare: a `^'
+ *  out of a critical:, an ensure: or an ifCurtailed: is one (through
+ *  aboutToReturn:through: and return:), and so is every exception handled
+ *  by return: or by falling off its handler.  A recursion that left a
+ *  critical: or an ensure: by `^' at every level was quadratic -- 20,000
+ *  levels took 8.6 s against 59 ms for the same recursion answering
+ *  through the block's value -- and 2,000 handled exceptions 50,000 frames
+ *  down took 631 ms against 85 at the top.  The jumps already know the
+ *  frames they leave, a walk from the top that stops at the target, so
+ *  those are taken off; the whole stack is walked again only when a
+ *  sender has been written since the count, as the depth memo trusts it
+ *  (Bugs09 INTERP-7), or when the jump did not land where it was going --
+ *  a return off the bottom that ended the process, a sender that is no
+ *  context.
+ *
+ *  And the flag cleared only once the stack is back at the ceiling or
+ *  under it, as an ordinary return clears it (rearm_depth_ceiling; Bugs11
+ *  INTERP-2).  The jumps cleared it whatever the count said, and a jump
+ *  made by a RecursionDepthExceeded handler's own code -- an inner
+ *  on:do: handling a ZeroDivide by return:, a Warning resumed, a retry --
+ *  lands well over the ceiling: the stack was over it, untold, and the
+ *  handler's very next send was refused and a second RecursionDepthExceeded
+ *  sent in its place, which nobody handled (its handler is the one
+ *  running), was reported, and answered nil -- `12 printString' in the
+ *  handler answered nil.  A handler's own return: lands at its on:do:,
+ *  under the ceiling, and still re-arms it.
+ */
+static void
+settle_depth_after_jump(int gone, st_oop landed)
+{
+    if (gone < 0 || st_vm.active_context != landed) {
+        st_vm.depth_epoch = (unsigned) ST_load_relaxed(&chain_epoch);
+        st_vm.call_depth  = ST_stack_depth();
+    } else {
+        st_vm.call_depth -= gone;
+        if (st_vm.call_depth < 0)
+            st_vm.call_depth = 0;
+    }
+    rearm_depth_ceiling();
+    forget_put_off();
+}
+
 void
 ST_return_to(st_oop value, st_oop ctx)
 {
     st_oop  sender;
+    int     frames;
 
     if (!OM_is_object(ctx))
         return;
+    frames = frames_to_jump(ctx);
     sender = OM_fetch_pointer(ST_CTX_SENDER, ctx);
     do_return(value, sender, 0);
-    /*
-     *  One jump, however many frames it skipped: do_return counted the one
-     *  it was handed.  Recount, or the counter drifts upward for ever after
-     *  the first caught exception and the depth ceiling fires on a stack
-     *  three frames deep.
-     *
-     *  And the flag cleared only once the stack is back at the ceiling or
-     *  under it, as an ordinary return clears it (rearm_depth_ceiling;
-     *  Bugs11 INTERP-2).  The jumps cleared it whatever the count said,
-     *  and a jump made by a RecursionDepthExceeded handler's own code --
-     *  an inner on:do: handling a ZeroDivide by return:, a Warning
-     *  resumed, a retry -- lands well over the ceiling: the stack was over
-     *  it, untold, and the handler's very next send was refused and a
-     *  second RecursionDepthExceeded sent in its place, which nobody
-     *  handled (its handler is the one running), was reported, and
-     *  answered nil -- `12 printString' in the handler answered nil.  A
-     *  handler's own return: lands at its on:do:, under the ceiling, and
-     *  still re-arms it.  ST_restart_at and ST_resume_at the same.
-     */
-    st_vm.call_depth      = ST_stack_depth();
-    rearm_depth_ceiling();
-    forget_put_off();               /*  Bugs11 INTERP-3  */
+    /*  do_return took one; `ctx' and everything above it are gone.  */
+    settle_depth_after_jump(frames < 0 ? -1 : frames - 1, sender);
 }
 
 /*
@@ -4165,6 +4217,7 @@ ST_restart_at(st_oop ctx)
 {
     st_oop  method;
     st_oop  closure;
+    int     frames;
 
     if (!OM_is_object(ctx))
         return 0;
@@ -4205,6 +4258,7 @@ ST_restart_at(st_oop ctx)
             OM_store_pointer(ST_CTX_TEMP_FRAME_START + i, ctx, ST_NIL);
     }
   restarted:
+    frames = frames_to_jump(ctx);
     if (ctx == st_vm.active_context)
         fetch_context_registers();      /*  see leave_for  */
     else
@@ -4227,23 +4281,27 @@ ST_restart_at(st_oop ctx)
      *  handler and no ensure:, the counter is put right by the process
      *  switches that happen anyway.  Nesting the loop inside any other
      *  on:do: or ensure: is what makes it reproducible.
+     *
+     *  The frames above `ctx' are what it leaves; `ctx' stays (Bugs11
+     *  INTERP-7, and the flag as INTERP-2 says; see
+     *  settle_depth_after_jump).
      */
-    st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
-    rearm_depth_ceiling();
-    forget_put_off();
+    settle_depth_after_jump(frames < 0 ? -1 : frames - 1, ctx);
     return 1;
 }
 
 void
 ST_resume_at(st_oop value, st_oop ctx)
 {
+    int     frames;
+
     if (!OM_is_object(ctx))
         return;
+    frames = frames_to_jump(ctx);
     leave_for(ctx);
     ST_push(value);
-    st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
-    rearm_depth_ceiling();
-    forget_put_off();
+    /*  `ctx' stays; the frames above it are gone (Bugs11 INTERP-7).  */
+    settle_depth_after_jump(frames < 0 ? -1 : frames - 1, ctx);
 }
 
 /*
@@ -4342,12 +4400,12 @@ frames_through(st_oop from, st_oop home)
  *  mixed-type arithmetic -- so `1 to: 200000 do: [:i | 1 + 1.0]' raised
  *  RecursionDepthExceeded on a stack three frames deep, and the count
  *  carried across evaluations in one Process because nothing ever reset
- *  it.  ST_return_to and ST_resume_at recount by walking the whole stack;
- *  that is right for them and would make deep recursion with a non-local
- *  return at every level quadratic here, so the frames are counted during
- *  the walk the return already makes and subtracted, and the whole-stack
- *  walk is kept only for the case where the home was not found on the
- *  chain.
+ *  it.  A recount by walking the whole stack would make deep recursion
+ *  with a non-local return at every level quadratic here, so the frames
+ *  are counted during the walk the return already makes and subtracted,
+ *  and the whole-stack walk is kept only for the case where the home was
+ *  not found on the chain.  The jumps do the same now (Bugs11 INTERP-7;
+ *  see settle_depth_after_jump).
  *
  *  The ceiling's flag is re-armed only when the stack is genuinely under
  *  the ceiling again.  Re-arming it unconditionally, as the jumps once

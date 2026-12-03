@@ -382,11 +382,14 @@ typedef struct {
      *  Kept accurate rather than approximately: activation adds one, an
      *  ordinary return takes one away, and every NON-LOCAL move -- a
      *  handler returning past a million frames in a single jump, a resume,
-     *  a process switch -- recounts, because those move the top of the
-     *  stack by an amount nobody counted.  It used to drift upward for ever
-     *  after the first caught exception, which mattered only to a trace's
-     *  indentation and now decides whether ST_MAX_CALL_DEPTH has been
-     *  reached.
+     *  a `^' out of a block -- takes away the frames it leaves, counted on
+     *  the walk that finds its target, and a process switch takes the
+     *  depth the process parked with or walks its stack.  A jump made after
+     *  a sender was written anywhere recounts the whole stack (Bugs11
+     *  INTERP-7; see settle_depth_after_jump).  It used to drift upward for
+     *  ever after the first caught exception, which mattered only to a
+     *  trace's indentation and now decides whether ST_MAX_CALL_DEPTH has
+     *  been reached.
      */
     int         call_depth;
     /*

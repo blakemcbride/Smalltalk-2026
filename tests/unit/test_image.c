@@ -34964,6 +34964,47 @@ test_bugs11_depth(void)
                      "((7 '12' ) (8 '13' ) (3 '14' ) )");
         ST_interp_set_max_call_depth(depth);
     }
+    /*
+     *  INTERP-7.  Every jump -- a handler's return:, and a `^' out of an
+     *  ensure: or a critical:, which aboutToReturn:through: finishes with
+     *  return: -- recounted the depth by walking the whole stack, so a
+     *  jump cost the depth of the stack under it.  The frames it leaves
+     *  are taken off now.  Counted in frames walked, as Bugs09 INTERP-7's
+     *  check is: two hundred of each at the bottom of 20,000 frames walked
+     *  some twelve million before; the chain is walked again only after a
+     *  sender is written somewhere, which nothing here does.
+     */
+    {
+        unsigned    before;
+        unsigned    walked;
+
+        check_string("| c | c := Object subclass: #Bugs11I7"
+                     "  instanceVariableNames: '' classVariableNames: ''"
+                     "  poolDictionaries: '' category: 'Bugs11'."
+                     " c compile: 'down: n do: aBlock n = 0 ifTrue: [^aBlock"
+                     "  value]. ^(self down: n - 1 do: aBlock) + 0'"
+                     "  classified: 'probe' notifying: nil."
+                     " c compile: 'ens [^1] ensure: [nil]. ^2'"
+                     "  classified: 'probe' notifying: nil."
+                     " c compile: 'crit: m m critical: [^1]. ^2'"
+                     "  classified: 'probe' notifying: nil."
+                     " ^c name", "Bugs11I7");
+        before = ST_frames_walked();
+        check_integer("| o m | o := (Smalltalk at: #Bugs11I7) new."
+                      " m := Mutex new."
+                      " ^o down: 20000 do: [| s | s := 0. 200 timesRepeat:"
+                      "  [s := s + ([1/0] on: ZeroDivide do: [:e | e return:"
+                      "  1]) + o ens + (o crit: m)]. s]", 600);
+        walked = ST_frames_walked() - before;
+        ++st_test_checks;
+        if (walked > 100000) {
+            ++st_test_failures;
+            printf("  FAIL INTERP-7: six hundred jumps at the bottom of"
+                   " 20,000 frames walked %u frames, want under 100,000\n",
+                   walked);
+        }
+        evaluate("Smalltalk removeClassNamed: #Bugs11I7. ^nil");
+    }
     test_dialect = saved;
 }
 

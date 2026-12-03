@@ -722,6 +722,12 @@ or under it (Bugs11 INTERP-2): the jumps cleared it wherever they landed, and a
 `RecursionDepthExceeded` handler that handled a `ZeroDivide` of its own had
 its next send refused and a second, unhandled `RecursionDepthExceeded` raised
 in its place.
+A jump takes the frames it leaves off the count -- the walk that finds its
+target counts them -- and the whole stack is walked again only after a sender
+has been written somewhere (Bugs11 INTERP-7). Recounted at every jump, a `^'
+out of a `critical:` or an `ensure:` at every level of a recursion was
+quadratic: 20,000 levels took 8.6 s against 59 ms for the same recursion
+answering through the block's value.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).
