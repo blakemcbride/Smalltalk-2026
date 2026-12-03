@@ -62,9 +62,24 @@ st_oop      st_om_vm_state[ST_VM_STATE_SLOTS];
  *  clock, and the loader leaves it as it was, which is what every image
  *  had before.
  */
-#define IMAGE_VERSION   8
+/*
+ *  8 -> 9: after the last object, the reserve's holders: a 32-bit count
+ *  and, for each, the process and the frame it was lifted in (64 bits
+ *  each) and whether the lift was silent (32 bits), for the loader to
+ *  lift again before anything runs (OM_reserve_lift_loaded; Bugs11
+ *  OM-2).  A process saved inside its OutOfMemory handler was resumed
+ *  with no lift in a full table and ended there.  After the objects, and
+ *  not in the header, so that the objects begin where they began in
+ *  format 8.  Images of versions 6 to 8 are still read, with no holders.
+ *  At most IMAGE_RESERVE_HOLDERS, more than the reserve's list ever has
+ *  (OM_RESERVE_LIFTS, 16): a count above it is a bad file, not a long
+ *  list.
+ */
+#define IMAGE_VERSION   9
+#define IMAGE_VERSION_NO_LIFTS      8
 #define IMAGE_VERSION_NO_CLOCK      7
 #define IMAGE_VERSION_SEVEN_SLOTS   6
+#define IMAGE_RESERVE_HOLDERS       64
 
 static void
 fail(char *errbuf, size_t errlen, const char *fmt, ...)
@@ -336,6 +351,26 @@ write_objects(const char *tmp, const char *path, char *errbuf, size_t errlen)
                 fclose(f);
                 return -1;
             }
+        }
+    }
+    /*  The reserve's holders (Bugs11 OM-2; see IMAGE_VERSION).  */
+    {
+        st_oop      process[IMAGE_RESERVE_HOLDERS];
+        st_oop      context[IMAGE_RESERVE_HOLDERS];
+        int         silent[IMAGE_RESERVE_HOLDERS];
+        uint32_t    n = OM_reserve_holders(process, context, silent,
+                                           IMAGE_RESERVE_HOLDERS);
+        uint32_t    i;
+        int         bad = write_u32(f, n) != 0;
+
+        for (i = 0; i < n && !bad; ++i)
+            bad = write_u64(f, (uint64_t) process[i]) != 0
+               || write_u64(f, (uint64_t) context[i]) != 0
+               || write_u32(f, silent[i] ? 1u : 0u) != 0;
+        if (bad) {
+            fail(errbuf, errlen, "%s: short write", path);
+            fclose(f);
+            return -1;
         }
     }
     /*
@@ -734,6 +769,10 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
     uint64_t    saved_ms      = 0;
     uint64_t    saved_wall_ms = 0;
     int         has_clock     = 0;
+    uint32_t    holders       = 0;
+    uint64_t    holder_process[IMAGE_RESERVE_HOLDERS];
+    uint64_t    holder_context[IMAGE_RESERVE_HOLDERS];
+    uint32_t    holder_silent[IMAGE_RESERVE_HOLDERS];
 
     if (errbuf && errlen)
         errbuf[0] = '\0';
@@ -752,7 +791,8 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
     }
     version = 0;
     if (read_u32(f, &version) != 0
-     || (version != IMAGE_VERSION && version != IMAGE_VERSION_NO_CLOCK
+     || (version != IMAGE_VERSION && version != IMAGE_VERSION_NO_LIFTS
+      && version != IMAGE_VERSION_NO_CLOCK
       && version != IMAGE_VERSION_SEVEN_SLOTS)) {
         fail(errbuf, errlen, "%s: image version %u, expected %u", path,
              version, IMAGE_VERSION);
@@ -783,7 +823,7 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
             st_om_vm_state[slot] = (st_oop) value;
         }
     }
-    if (version >= IMAGE_VERSION) {
+    if (version >= IMAGE_VERSION_NO_LIFTS) {
         if (read_u64(f, &saved_ms) != 0 || read_u64(f, &saved_wall_ms) != 0) {
             fail(errbuf, errlen, "%s: truncated header", path);
             fclose(f);
@@ -902,6 +942,31 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
         }
         OM_table_set(index, head);
     }
+    /*  The reserve's holders (Bugs11 OM-2; see IMAGE_VERSION).  */
+    if (version >= IMAGE_VERSION) {
+        uint32_t    i;
+
+        if (read_u32(f, &holders) != 0) {
+            fail(errbuf, errlen, "%s: truncated after the objects", path);
+            fclose(f);
+            return -1;
+        }
+        if (holders > IMAGE_RESERVE_HOLDERS) {
+            fail(errbuf, errlen, "%s: %u reserve holders, more than %u",
+                 path, holders, (unsigned) IMAGE_RESERVE_HOLDERS);
+            fclose(f);
+            return -1;
+        }
+        for (i = 0; i < holders; ++i)
+            if (read_u64(f, &holder_process[i]) != 0
+             || read_u64(f, &holder_context[i]) != 0
+             || read_u32(f, &holder_silent[i]) != 0) {
+                fail(errbuf, errlen, "%s: truncated after the objects",
+                     path);
+                fclose(f);
+                return -1;
+            }
+    }
     fclose(f);
 
     /*
@@ -943,6 +1008,22 @@ OM_image_load(const char *path, char *errbuf, size_t errlen)
      *  out -- see OM_rebuild_free_chain (Bugs5 OM-8, found alongside).
      */
     OM_rebuild_free_chain();
+    /*
+     *  And the reserve lifted again for each process the run that wrote
+     *  the file had lifted it for (Bugs11 OM-2), once the image is known
+     *  to be whole and before the collection, which keeps a holder its
+     *  walk reaches and drops one it does not (reserve_prune), and
+     *  re-arms the reserve at once if the image fits under this run's
+     *  ceiling.
+     */
+    {
+        uint32_t    i;
+
+        for (i = 0; i < holders; ++i)
+            (void) OM_reserve_lift_loaded((st_oop) holder_process[i],
+                                          (st_oop) holder_context[i],
+                                          (int) holder_silent[i]);
+    }
     OM_collect();
     /*
      *  Last, once the image is known to be whole: a load that fails leaves

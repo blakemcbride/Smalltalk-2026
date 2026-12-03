@@ -2207,6 +2207,75 @@ OM_release_table_reserve(st_oop process, st_oop context)
 }
 
 /*
+ *  The holders, copied out for the image writer, which saves them after
+ *  the objects (Bugs11 OM-2).  The list lives in C and nothing else
+ *  carried it: OM_init on load starts with no lift, so a process saved
+ *  inside its OutOfMemory handler -- told, its frame still on its stack,
+ *  the table still at the ceiling -- was resumed holding nothing in a
+ *  table that was full.  Its handler's first allocations were refused,
+ *  it was told OutOfMemory again inside its own handler, where its on:do:
+ *  is no longer active, and was ended (Bugs10 SIDE-16), while the run
+ *  that wrote the file finished the same handler; a process waiting for
+ *  it waited for good.  And with no lift held, every other process near
+ *  the ceiling was no bystander to a holder's handler and was told at
+ *  once (Bugs09 OM-2): the process the handler waits for was told
+ *  OutOfMemory for a context of its own.
+ *  As Bugs08 SCHED-6 carries the scheduler's holds,
+ *  so this carries the reserve's.  Asked at the writer's safepoint, after
+ *  the collection that pruned the list, so each is a process still inside
+ *  the frame it was lifted in, and both are written with the image.
+ */
+uint32_t
+OM_reserve_holders(st_oop *process, st_oop *context, int *silent,
+                   uint32_t max)
+{
+    uint32_t    i;
+    uint32_t    n = 0;
+
+    ST_mutex_lock(&table_lock);
+    for (i = 0; i < reserve_lifts && n < max; ++i, ++n) {
+        process[n] = reserve_holders[i].process;
+        context[n] = reserve_holders[i].context;
+        silent[n]  = reserve_holders[i].silent;
+    }
+    ST_mutex_unlock(&table_lock);
+    return n;
+}
+
+/*
+ *  A holder an image file names, lifted again by the loader once the
+ *  objects are in and before anything runs (Bugs11 OM-2): from this
+ *  run's ceiling, as a lift is made at run time, so the process has the
+ *  reserve a process told now would have, above what the image holds.  A
+ *  run with a ceiling the image fits under is re-armed by the load's own
+ *  collection (OM_rearm_table_reserve), and the lifts go with it, as they
+ *  would have in the run that wrote the file.  What the file names is
+ *  checked first, as the scheduler checks the holds it carries: a
+ *  process is a pointer object with room for the four fields the judge
+ *  and the scheduler read, and a frame a MethodContext or BlockContext;
+ *  anything else -- which our own writer never writes -- is passed over.
+ */
+int
+OM_reserve_lift_loaded(st_oop process, st_oop context, int silent)
+{
+    st_oop  drop;
+    int     lifted;
+
+    if (!OM_is_object(process) || !OM_pointer_bit(process)
+     || OM_fetch_word_length(process) < 4
+     || !OM_is_object(context)
+     || (OM_fetch_class(context) != ST_CLASS_METHOD_CONTEXT
+      && OM_fetch_class(context) != ST_CLASS_BLOCK_CONTEXT))
+        return 0;
+    ST_mutex_lock(&table_lock);
+    lifted = reserve_lift_locked(process, context, silent ? 1 : 0, &drop);
+    ST_mutex_unlock(&table_lock);
+    if (OM_is_object(drop))
+        OM_decrease_ref(drop);
+    return lifted;
+}
+
+/*
  *  A lift for the running process, given without telling it, because it
  *  is running an unwind block -- the side find of Bugs10 OM-2 (the
  *  Symbols lock left held by an OutOfMemory).  Under the table lock, in

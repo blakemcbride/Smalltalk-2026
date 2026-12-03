@@ -333,6 +333,19 @@ void    OM_set_reserve_hooks(om_reserve_judge judge, st_oop (*current)(void));
 void    OM_set_cleanup_hooks(st_oop (*frame)(void),
                              int (*running)(st_oop context));
 void    OM_set_stack_hook(om_stack_walker walk);
+
+/*
+ *  The lifts a snapshot carries (Bugs11 OM-2; see om_mt.c).
+ *  OM_reserve_holders copies at most `max' of the holders into the three
+ *  arrays and answers how many it copied, for the image writer at its
+ *  safepoint; OM_reserve_lift_loaded lifts the reserve again for one the
+ *  file names, for the loader once the objects are in and before
+ *  anything runs, and answers whether it did.
+ */
+uint32_t    OM_reserve_holders(st_oop *process, st_oop *context, int *silent,
+                               uint32_t max);
+int         OM_reserve_lift_loaded(st_oop process, st_oop context,
+                                   int silent);
 extern st_atomic_uint   st_om_table_limit;  /*  first index past the used range */
 
 static inline om_header *

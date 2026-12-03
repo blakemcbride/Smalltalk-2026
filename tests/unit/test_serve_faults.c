@@ -12955,6 +12955,81 @@ bugs11_om1(void)
     unlink(changes);
 }
 
+/*
+ *  Bugs11 OM-2.  A snapshot carried none of the reserve's lifts: a
+ *  process saved inside its OutOfMemory handler, the table still at the
+ *  ceiling, was resumed holding nothing, told OutOfMemory again inside
+ *  its own handler and ended there, and the process waiting for it waited
+ *  for good.  A forked process runs out of room under a ceiling of
+ *  262,144, signals from its handler and waits; the batch's process saves
+ *  the image and quits; the resumed run lets the handler go on to make
+ *  2,000 Arrays and answer, and waits for it.  The tree before answered
+ *  `ERR OutOfMemory: out of room: no object table entry for a method's
+ *  context' in the batch's own process: with no lift held in the resumed
+ *  run it is no bystander to a holder's handler, and was told at once
+ *  near the ceiling (Bugs09 OM-2), as the holder would have been after.
+ */
+static void
+bugs11_om2(void)
+{
+    static char out[65536];
+    const char *snap  = fixture("bugs11-om2");
+    const char *probe = fixture("bugs11-om2.st");
+    char        saved[1100];
+    char        changes[1100];
+    char        text[2048];
+    char        batch[1024];
+    char        command[2048];
+
+    snprintf(saved, sizeof saved, "%s.im", snap);
+    snprintf(changes, sizeof changes, "%s.changes", saved);
+    unlink(saved);
+    unlink(changes);
+    snprintf(text, sizeof text,
+        "| a sem done res |\n"
+        "sem := Semaphore new. done := Semaphore new.\n"
+        "[a := OrderedCollection new.\n"
+        " res := [[a add: (Array new: 1)] repeat] on: OutOfMemory do: "
+        "[:e | | more |\n"
+        "   sem signal. done wait.\n"
+        "   more := (1 to: 2000) collect: [:i | Array new: 1].\n"
+        "   e return: more size].\n"
+        " a := nil. sem signal] fork.\n"
+        "sem wait.\n"
+        "(Smalltalk snapshotAs: '%s' thenQuit: true) ifTrue: [^'saved'].\n"
+        "done signal. sem wait.\n"
+        "^'handler answered ', res printString\n", snap);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL OM-2: cannot write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    if (write_file(BATCH, batch) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL OM-2: cannot write the batch\n");
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_MAX_OBJECTS=262144 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    run(command, out, sizeof out);
+    expect(out, "wrote ", "OM-2 the image is saved inside the handler");
+    snprintf(command, sizeof command,
+             "ST_MAX_OBJECTS=262144 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 2>&1", st2026, saved);
+    run(command, out, sizeof out);
+    expect(out, "==> 'handler answered 2000'",
+           "OM-2 the resumed handler has the room it had");
+    unlink(saved);
+    unlink(changes);
+}
+
 int
 main(void)
 {
@@ -13745,6 +13820,7 @@ main(void)
     bugs8_interp7();
     bugs8l_comp24();
     bugs11_om1();
+    bugs11_om2();
 
     unlink(IMAGE);
     unlink(BATCH);

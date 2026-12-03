@@ -500,7 +500,15 @@ of what is in use if that is higher, so a lift whose holder has gone is given
 back at once: a runaway whose handler keeps what it built leaves the table
 resting just under its ceiling, where no re-arm comes, and each lift used to
 start from the top of the last -- the sixteenth process told after that could
-not be told at all, and was ended inside its own handler (Bugs10 OM-3). A
+not be told at all, and was ended inside its own handler (Bugs10 OM-3). The
+list goes into a snapshot, after the objects (image format 9), and the run
+that loads the image lifts the reserve again for each holder before anything
+runs, from its own ceiling, as Bugs08 SCHED-6 carries the scheduler's holds
+(Bugs11 OM-2): resumed with no lift in a full table, a process saved inside
+its handler was told again inside it, where its `on:do:` is no longer active,
+and ended, while the run that wrote the file finished the same handler; and
+with no lift held, the process the handler waited for was no bystander and was
+told at once for a context of its own. A
 process that ignores the error and allocates on keeps the table full, reaches
 the raised ceiling with its reserve spent, and that is where the process
 stops.
