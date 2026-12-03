@@ -145,11 +145,31 @@ static const char *st2026;
  */
 static struct { char *name; char *path; } fixtures_made[512];
 
+/*
+ *  A name the table cannot hold -- it is full, or the memory for its copy
+ *  could not be had -- is still made under the test directory with this
+ *  run's pid, and the check that asked for it is failed aloud (Bugs11
+ *  SIDE-2).  The full table counted a failure and answered the bare name;
+ *  a malloc that failed answered the bare name with no failure at all, the
+ *  fault Bugs11 TESTS-1 took out of st_test_path: the fixture went into
+ *  the directory the run started in, the tree's root under `make test',
+ *  shared by two runs at once, and nothing said so.  Under the directory
+ *  and with the pid, fixtures_left finds such a file at the end and
+ *  removes it.  A ring of buffers, not one, because a check asks for its
+ *  image, its batch and its changes one after another, and one buffer
+ *  would have answered all three with the last.  fixture_refuse_memory is
+ *  bugs11_side2's, which checks the second way in without having to run
+ *  this process out of memory.
+ */
+static char fixture_spill[8][1024];
+static unsigned fixture_spills;
+static int fixture_refuse_memory;
+
 static const char *
 fixture(const char *name)
 {
     size_t  i;
-    size_t  n;
+    size_t  n = 0;
     size_t  len = strlen(name);
 
     for (i = 0; i < sizeof fixtures_made / sizeof fixtures_made[0]
@@ -167,23 +187,31 @@ fixture(const char *name)
             }
             return path;
         }
-    if (i == sizeof fixtures_made / sizeof fixtures_made[0]) {
+    if (i < sizeof fixtures_made / sizeof fixtures_made[0]) {
+        n = strlen(st_test_dir()) + len + 32;
+        fixtures_made[i].path = fixture_refuse_memory ? NULL : (char *) malloc(n);
+        fixtures_made[i].name = fixture_refuse_memory ? NULL : (char *) malloc(len + 1);
+    }
+    if (i == sizeof fixtures_made / sizeof fixtures_made[0]
+     || !fixtures_made[i].path || !fixtures_made[i].name) {
+        char   *spill = fixture_spill[fixture_spills++ % 8];
+
+        if (i < sizeof fixtures_made / sizeof fixtures_made[0]) {
+            free(fixtures_made[i].path);
+            free(fixtures_made[i].name);
+            fixtures_made[i].path = NULL;
+            fixtures_made[i].name = NULL;
+        }
         ++st_test_checks;
         ++st_test_failures;
-        printf("  FAIL fixture %s: the table of fixtures is full, so it is"
-               " made where the run started; make fixtures_made longer\n",
-               name);
-        return name;
-    }
-    n = strlen(st_test_dir()) + len + 32;
-    fixtures_made[i].path = (char *) malloc(n);
-    fixtures_made[i].name = (char *) malloc(len + 1);
-    if (!fixtures_made[i].path || !fixtures_made[i].name) {
-        free(fixtures_made[i].path);
-        free(fixtures_made[i].name);
-        fixtures_made[i].path = NULL;
-        fixtures_made[i].name = NULL;
-        return name;
+        if (i == sizeof fixtures_made / sizeof fixtures_made[0])
+            printf("  FAIL fixture %s: the table of fixtures is full; make"
+                   " fixtures_made longer\n", name);
+        else
+            printf("  FAIL fixture %s: no memory for its name\n", name);
+        snprintf(spill, sizeof fixture_spill[0], "%s/%ld-%s", st_test_dir(),
+                 st_test_pid(), name);
+        return spill;
     }
     snprintf(fixtures_made[i].path, n, "%s/%ld-%s", st_test_dir(),
              st_test_pid(), name);
@@ -279,6 +307,62 @@ fixtures_left(void)
     ++st_test_checks;
     if (left)
         ++st_test_failures;
+}
+
+/*
+ *  Bugs11 SIDE-2.  fixture() answered the bare name when the memory for a
+ *  name's copy could not be had, and counted nothing, so the fixture was
+ *  written where the run started, with no pid; and the full table, which
+ *  did count a failure, answered the bare name too.  Both now fail aloud
+ *  and answer a path under the test directory with the pid.  Run last,
+ *  before fixtures_remove: a name refused its memory, then the table
+ *  filled to its first name it cannot hold, each failure taken back off
+ *  the count once it is seen.  Nothing is written under the names.
+ *  Before: no failure for the first and the bare `bugs11-side2-memory',
+ *  one failure for the second and the bare `bugs11-side2-<n>'.
+ */
+static void
+bugs11_side2(void)
+{
+    int         checks = st_test_checks;
+    int         failures = st_test_failures;
+    int         counted[2];
+    const char *path[2];
+    char        name[64];
+    char        pid[32];
+    int         i;
+
+    printf("  Bugs11 SIDE-2: a fixture with no room fails aloud (the two"
+           " FAIL lines below are this check's own)\n");
+    fixture_refuse_memory = 1;
+    path[0] = fixture("bugs11-side2-memory");
+    fixture_refuse_memory = 0;
+    counted[0] = st_test_failures - failures;
+    st_test_checks = checks;
+    st_test_failures = failures;
+    path[1] = NULL;
+    for (i = 0; i <= (int) (sizeof fixtures_made / sizeof fixtures_made[0])
+                && st_test_failures == failures; ++i) {
+        snprintf(name, sizeof name, "bugs11-side2-%d", i);
+        path[1] = fixture(name);
+    }
+    counted[1] = st_test_failures - failures;
+    st_test_checks = checks;
+    st_test_failures = failures;
+    snprintf(pid, sizeof pid, "/%ld-bugs11-side2-", st_test_pid());
+    for (i = 0; i < 2; ++i) {
+        ++st_test_checks;
+        if (counted[i] != 1 || path[i] == NULL
+         || strncmp(path[i], st_test_dir(), strlen(st_test_dir())) != 0
+         || strstr(path[i], pid) == NULL) {
+            ++st_test_failures;
+            printf("  FAIL SIDE-2 (Bugs11): %s counted %d failures and"
+                   " answered %s; want one, and a path under %s with %s\n",
+                   i == 0 ? "a name refused its memory" : "the full table",
+                   counted[i], path[i] ? path[i] : "nothing", st_test_dir(),
+                   pid + 1);
+        }
+    }
 }
 
 static const char *
@@ -14619,6 +14703,7 @@ main(void)
     unlink(STARTUP);
     unlink(RACE);
     unlink(SHARED);
+    bugs11_side2();                     /*  last: it fills the fixture table  */
     fixtures_remove();
     fixtures_left();
     return ST_TEST_END();
