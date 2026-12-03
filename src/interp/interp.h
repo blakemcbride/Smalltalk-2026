@@ -410,6 +410,19 @@ typedef struct {
      *  INTERP-12).
      */
     int         depth_signalled;
+    /*
+     *  The frame that last justified putting the depth error off -- one
+     *  running an unwind block or a section marked 196 (put_off_frame in
+     *  interp.c) -- with its identity hash, its depth on this stack and
+     *  the chain epoch it was found under; nil when none is known.  A
+     *  cache, so that the put-off asks the chain once and not at every
+     *  activation past the ceiling (Bugs11 INTERP-3; see
+     *  put_off_frame_cached).
+     */
+    st_oop      put_off_ctx;
+    uint32_t    put_off_hash;
+    int         put_off_depth;
+    unsigned    put_off_epoch;
 
     /*
      *  What the outermost method answered.  A return whose sender is nil has

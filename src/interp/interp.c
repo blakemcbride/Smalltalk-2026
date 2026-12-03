@@ -1803,8 +1803,12 @@ process_frames(st_oop process, om_frame_visitor visit, void *arg)
  *
  *  Bounded, as every walk down a chain is (Bugs08 INTERP-2); and bounded
  *  further when asked -- put_off_frame_below's `hops' -- for a frame near
- *  the top of the stack (put_off_frame_within, Bugs11 OM-3), with
- *  `*above' the frames above the one answered.
+ *  the top of the stack (put_off_frame_within, Bugs11 OM-3).
+ *
+ *  `*above', when asked for, is how many frames lie above the one
+ *  answered -- its depth is st_vm.call_depth less that -- so that the
+ *  depth ceiling can keep what it found (put_off_frame_cached, Bugs11
+ *  INTERP-3).
  */
 static int
 ensure_unwinding_itself(void)
@@ -1843,11 +1847,18 @@ put_off_frame_below(int *above, uint32_t hops)
     return ST_NIL;
 }
 
+#ifdef ST_OM_MT
+/*
+ *  The whole walk, for the OutOfMemory cleanup hook (OM_set_cleanup_hooks,
+ *  the 64-bit memory's alone); the depth ceiling keeps what it finds
+ *  (put_off_frame_cached).
+ */
 static st_oop
 put_off_frame(void)
 {
     return put_off_frame_below(NULL, ST_sender_walk_limit());
 }
+#endif
 
 #ifdef ST_OM_MT
 /*  Whether `context' is on the running stack: a silent lift's question.  */
@@ -1948,6 +1959,10 @@ typedef struct {
     unsigned        epoch;
     int             depth;
     int             told;
+    st_oop          put_off_ctx;    /*  st_vm's, see put_off_frame_cached  */
+    uint32_t        put_off_hash;
+    int             put_off_depth;
+    unsigned        put_off_epoch;
 } depth_memo;
 
 static depth_memo   depth_memos[DEPTH_MEMOS];
@@ -1955,6 +1970,7 @@ static depth_memo   depth_memos[DEPTH_MEMOS];
 static st_atomic_uint   chain_epoch;
 
 static long long    depth_allowance(int limit);
+static st_oop       put_off_frame_cached(void);
 
 void
 ST_chain_edited(void)
@@ -2172,6 +2188,10 @@ ST_remember_depth(st_oop process)
     m->epoch   = (unsigned) ST_load_relaxed(&chain_epoch);
     m->depth   = st_vm.call_depth;
     m->told    = st_vm.depth_signalled;     /*  see ST_switch_to_context  */
+    m->put_off_ctx   = st_vm.put_off_ctx;   /*  Bugs11 INTERP-3  */
+    m->put_off_hash  = st_vm.put_off_hash;
+    m->put_off_depth = st_vm.put_off_depth;
+    m->put_off_epoch = st_vm.put_off_epoch;
     give_depth_memo(m);
 #else
     (void) process;
@@ -2237,7 +2257,7 @@ told_on_arrival(int known)
         return 0;
     if ((long long) st_vm.call_depth
             <= (long long) limit + depth_allowance(limit) / 2 + 1
-     && OM_is_present(put_off_frame()))
+     && OM_is_present(put_off_frame_cached()))
         return 0;
     return 1;
 }
@@ -2283,6 +2303,7 @@ arrive_walking(st_oop ctx, int known)
      *  it walks leaves the count stamped as older than that write (Bugs10
      *  INTERP-4; see ST_remember_depth).
      */
+    st_vm.put_off_ctx     = ST_NIL;     /*  another stack's: Bugs11 INTERP-3 */
     st_vm.depth_epoch     = (unsigned) ST_load_relaxed(&chain_epoch);
     st_vm.call_depth      = ST_stack_depth();
     st_vm.depth_signalled = told_on_arrival(known);
@@ -2319,6 +2340,10 @@ ST_switch_to_context(st_oop ctx)
             epoch = m->epoch;
             if (known < 0)
                 known = m->told;
+            st_vm.put_off_ctx   = m->put_off_ctx;
+            st_vm.put_off_hash  = m->put_off_hash;
+            st_vm.put_off_depth = m->put_off_depth;
+            st_vm.put_off_epoch = m->put_off_epoch;
         }
         m->process = ST_NIL;        /*  used: it describes a park now over  */
     }
@@ -2340,7 +2365,9 @@ ST_switch_to_context(st_oop ctx)
      *  and went on untold to the end of the allowance once the block was
      *  done, where it was ended with nothing raised: Bugs10 INTERP-3's
      *  fault, one frame further up.  A switch that walks asks the record
-     *  too (Bugs11 INTERP-1; see arrive_walking).
+     *  too (Bugs11 INTERP-1; see arrive_walking).  The put-off frame the
+     *  stack had found comes back with the memo: the stack is the one
+     *  that parked, so it is still there (Bugs11 INTERP-3).
      */
     st_vm.depth_signalled = told_on_arrival(known);
 #else
@@ -2988,17 +3015,122 @@ depth_allowance(int limit)
 static void abandon_active_process(const char *why);
 
 /*
+ *  Whether the frame the cache names is still on the running stack: the
+ *  same object (its identity hash: an entry freed and given to another
+ *  context does not pass), not returned from (a return or a jump that
+ *  leaves a frame nils its pc, see do_return and leave_for), no sender
+ *  written anywhere since it was found (the chain epoch), and the stack
+ *  no shallower than the frame -- a jump past it below, which nils
+ *  nothing in it, is caught by the jumps themselves (forget_put_off).
+ */
+static int
+put_off_cache_holds(void)
+{
+    st_oop  ctx = st_vm.put_off_ctx;
+
+    if (!OM_is_present(ctx)
+     || st_vm.put_off_epoch != (unsigned) ST_load_relaxed(&chain_epoch)
+     || st_vm.call_depth < st_vm.put_off_depth)
+        return 0;
+#ifdef ST_OM_MT
+    if (OM_head(ctx)->hash != st_vm.put_off_hash)
+        return 0;
+#else
+    /*  The Blue Book memory's hash is the oop: no cache there.  */
+    return 0;
+#endif
+    return OM_fetch_class(ctx) == ST_CLASS_METHOD_CONTEXT
+        && OM_fetch_pointer(ST_CTX_IP, ctx) != ST_NIL;
+}
+
+/*
+ *  A jump left the stack at st_vm.call_depth: the frame the cache names is
+ *  gone if the stack is now shallower than it was.
+ */
+static void
+forget_put_off(void)
+{
+    if (st_vm.call_depth < st_vm.put_off_depth)
+        st_vm.put_off_ctx = ST_NIL;
+}
+
+/*
+ *  Walk at most `hops' frames down for the put-off frame, and keep what
+ *  is found.
+ */
+static st_oop
+find_put_off(uint32_t hops)
+{
+    unsigned    epoch = (unsigned) ST_load_relaxed(&chain_epoch);
+    int         above = 0;
+    st_oop      found = put_off_frame_below(&above, hops);
+
+    if (OM_is_present(found)
+     && OM_fetch_class(found) == ST_CLASS_METHOD_CONTEXT) {
+        st_vm.put_off_ctx   = found;
+#ifdef ST_OM_MT
+        st_vm.put_off_hash  = OM_head(found)->hash;
+#endif
+        st_vm.put_off_depth = st_vm.call_depth - above;
+        st_vm.put_off_epoch = epoch;
+    }
+    return found;
+}
+
+/*
+ *  put_off_frame for the depth ceiling: a frame running an unwind block or
+ *  a section marked 196, or nil, found once and kept (Bugs11 INTERP-3).
+ *
+ *  The put-off asked the chain at every activation from the ceiling to
+ *  half the allowance past it, and the frame it looks for is below the
+ *  whole runaway -- the ensure: or the section the runaway started in --
+ *  so each of those 25,000 activations at the default ceiling walked
+ *  some 200,000 frames: a runaway told in 283 ms outside took 60.8 s
+ *  inside `[nil] ensure: [...]', and one inside removeDependent: held the
+ *  dependents lock that whole minute while an unrelated addDependent: on
+ *  another worker waited 60.5 s.  Frames above the one found are only
+ *  pushed and popped while the same process runs, so it is still on the
+ *  stack until it returns, a jump goes below it, a sender is written or
+ *  the process is switched out (put_off_cache_holds); the memo carries it
+ *  across a switch that finds the same stack (ST_switch_to_context).  The
+ *  one place no frame below says it -- an ensure: frame sending
+ *  runUnwindBlock to itself -- is the top frame, asked for first at no
+ *  cost.  A walk that finds nothing tells the stack, after which nothing
+ *  is asked until the stack is back under the ceiling.
+ *
+ *  The frame kept is the innermost when it was found, and one entered
+ *  above it later is not looked for: either says the error is to be put
+ *  off, so the answer is the same.  The OutOfMemory hook still walks
+ *  (put_off_frame): the frame it is given is the one its silent lift is
+ *  held for, and an allocation refused is rarer than an activation.
+ */
+static st_oop
+put_off_frame_cached(void)
+{
+    if (ensure_unwinding_itself())
+        return st_vm.active_context;
+    if (put_off_cache_holds())
+        return st_vm.put_off_ctx;
+    return find_put_off(ST_sender_walk_limit());
+}
+
+/*
  *  A frame running an unwind block or a section marked 196 within `room'
  *  frames of the top of the stack, or nil (Bugs11 OM-3; see
- *  depth_stops_activation): a walk of at most `room' frames, which finds
- *  the innermost such frame, so one near the top is found in a few steps
- *  at every activation of the section it runs, and a walk that finds
- *  nothing ends the process.
+ *  depth_stops_activation).  The kept frame when it is near enough;
+ *  otherwise a walk of at most `room' frames, which keeps what it finds:
+ *  one found near the top is asked about again at every activation of the
+ *  section it runs, and a walk that finds nothing ends the process.
  */
 static st_oop
 put_off_frame_within(long long room)
 {
-    return put_off_frame_below(NULL, room < 0 ? 0u : (uint32_t) room + 1u);
+    if (ensure_unwinding_itself())
+        return st_vm.active_context;
+    if (put_off_cache_holds()
+     && (long long) st_vm.call_depth - st_vm.put_off_depth <= room)
+        return st_vm.put_off_ctx;
+    return find_put_off(room < 0 ? 0u : (uint32_t) room + 1u);
 }
 
 /*
@@ -3039,7 +3171,8 @@ put_off_frame_within(long long room)
  *  its depth memo (keep_told, ST_remember_depth) -- says so; the depth
  *  alone reads such a stack as told, and was all a switch that walked
  *  went on until it ended an untold stack with nothing raised (Bugs11
- *  INTERP-1).  The frame is looked for only over the ceiling, untold.  And
+ *  INTERP-1).  The frame is looked for only over the ceiling, untold,
+ *  and once (put_off_frame_cached, Bugs11 INTERP-3).  And
  *  inside a section of the timer queue, for the same reason and in the
  *  same way: told there, a handler that waited on a Delay waited for the
  *  lock its own process held (Bugs10 SIDE-11; see put_off_frame); and
@@ -3060,7 +3193,7 @@ depth_stops_activation(uint32_t argc)
     half      = allowance / 2;
     if (!st_vm.depth_signalled) {
         if ((long long) st_vm.call_depth <= (long long) limit + half
-         && OM_is_present(put_off_frame()))
+         && OM_is_present(put_off_frame_cached()))
             return 0;
         return send_depth_exceeded(argc);
     }
@@ -3913,6 +4046,7 @@ ST_return_to(st_oop value, st_oop ctx)
      */
     st_vm.call_depth      = ST_stack_depth();
     st_vm.depth_signalled = 0;
+    forget_put_off();               /*  Bugs11 INTERP-3  */
 }
 
 /*
@@ -4083,6 +4217,7 @@ ST_restart_at(st_oop ctx)
      */
     st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
     st_vm.depth_signalled = 0;
+    forget_put_off();
     return 1;
 }
 
@@ -4095,6 +4230,7 @@ ST_resume_at(st_oop value, st_oop ctx)
     ST_push(value);
     st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
     st_vm.depth_signalled = 0;
+    forget_put_off();
 }
 
 /*
@@ -4217,6 +4353,7 @@ settle_depth_after_unwind(int discarded)
             st_vm.call_depth = 0;
     }
     rearm_depth_ceiling();
+    forget_put_off();               /*  Bugs11 INTERP-3  */
 }
 
 /*

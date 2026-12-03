@@ -34899,6 +34899,37 @@ test_bugs11_depth(void)
                      "(told true false )");
         ST_interp_set_max_call_depth(depth);
     }
+    /*
+     *  INTERP-3.  Inside an unwind block every activation from the ceiling
+     *  to half the allowance past it walked the whole chain for the frame
+     *  that justified the put-off -- below the runaway, so some 40,000
+     *  frames for each of 5,000 activations under a ceiling of 40,000.
+     *  The frame is found once and kept now (put_off_frame_cached).
+     *  Timed against the same runaway told outside, with a second of
+     *  room either way.  Before: `(told told false )', 2236 ms inside
+     *  against 52 outside; after, 64 against 55.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(40000);
+
+        check_string("| c t plain inside r1 r2 | c := Object subclass:"
+                     "  #Bugs11I3 instanceVariableNames: '' classVariableNames:"
+                     "  '' poolDictionaries: '' category: 'Bugs11'."
+                     " c compile: 'rec: n ^self rec: n + 1' classified:"
+                     "  'probe' notifying: nil."
+                     " t := Time millisecondClockValue."
+                     " r1 := [c new rec: 0] on: RecursionDepthExceeded do:"
+                     "  [:e | e return: #told]."
+                     " plain := Time millisecondClockValue - t."
+                     " t := Time millisecondClockValue."
+                     " r2 := [[nil] ensure: [c new rec: 0]] on:"
+                     "  RecursionDepthExceeded do: [:e | e return: #told]."
+                     " inside := Time millisecondClockValue - t."
+                     " Smalltalk removeClassNamed: #Bugs11I3."
+                     " ^{r1. r2. inside - plain < 1000} printString",
+                     "(told told true )");
+        ST_interp_set_max_call_depth(depth);
+    }
     test_dialect = saved;
 }
 

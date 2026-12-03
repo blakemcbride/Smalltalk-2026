@@ -709,6 +709,13 @@ the process's depth memo had been taken by another, a recursion inside
 ceiling of 2,000 came back as told, was ended at the end of the allowance with
 nothing raised, its handler and inner `ensure:` block never run, and left the
 Mutex held for good.
+The frame that puts the error off is looked for once, at the first activation
+over the ceiling, and kept while the stack above it only grows and shrinks
+(Bugs11 INTERP-3). Looked for at every activation, below the whole runaway,
+it made the put-off quadratic: a runaway told in 283 ms outside took 60.8 s
+inside `[nil] ensure: [...]` at the default ceiling, and one inside
+`removeDependent:` held the dependents lock that minute while an unrelated
+`addDependent:` on another worker waited for it.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).
