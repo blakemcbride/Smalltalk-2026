@@ -576,9 +576,16 @@
 # HttpServerTest adds one with Bugs10 SIDE-35: a document root of `/' serves
 # the files under it and still refuses `..'.  Every row moved by one.
 #
+# MethodDictionaryCompatTest adds six with Bugs11 KERNA-2: Pharo's
+# MethodDictionary sizes itself by asLargerPowerOfTwo, which
+# lib/Collections-Compat defines now, so new:, newFrom:, compactWithoutBecome
+# and compact (the one Bugs10 KERNB-5 made end in become:) run, and compact
+# keeps a class's methods.  pharo-collections and pharo-weak load
+# Collections-Compat-Tests, so their rows moved by six.
+#
 # profile               run  passed
 st2026                  623  623
 pharo-announcements     688  688
 pharo-time              1248 1248
-pharo-weak              3286 3286
-pharo-collections       2364 2364
+pharo-weak              3292 3292
+pharo-collections       2370 2370

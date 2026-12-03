@@ -69,8 +69,65 @@ MethodDictionary >> rehash [
 MethodDictionary >> compact [
 	"Pharo's, finishing with become: whatever the new capacity, where it
 	 sent copyFrom: when the capacity was the same: copyFrom: is not one
-	 step here (Bugs10 KERNB-5; see removeKey:ifAbsent:)."
-	self become: self compactWithoutBecome
+	 step here (Bugs10 KERNB-5; see removeKey:ifAbsent:).
+
+	 This never ran until Bugs11 KERNA-2: compactWithoutBecome sizes the
+	 copy by new:, whose asLargerPowerOfTwo nothing answered, and no test
+	 sent compact.  And the copy is put in my place only if it holds what
+	 I hold.  An error inside compactWithoutBecome that nobody handles
+	 answers nil under -serve and the copy goes on being made from
+	 whatever came back -- that is how compactAllInstances once handed
+	 every class nil for its methods -- and a compile on another worker
+	 that adds to me while the copy is made, by someone who sent this
+	 without the lock compactAllInstances holds, is in me and not in the
+	 copy.  Either way become: would take methods out of a class that
+	 every worker is looking methods up in, so it is refused, with the
+	 reason, and I am left as I was."
+	| newInstance |
+	newInstance := self compactWithoutBecome.
+	(newInstance class == self class and: [newInstance size = self size])
+		ifFalse: [^self error: 'a compacted copy of a method dictionary of '
+			, self size printString , ' methods held '
+			, (newInstance isNil ifTrue: ['nothing'] ifFalse: [newInstance size printString , ' entries'])
+			, '; the dictionary is left as it was'].
+	self become: newInstance
+]
+
+{ #category : '*Collections-Compat' }
+MethodDictionary class >> compactAllInstances [
+	"Compact every method dictionary in the image, each by compact, under
+	 the lock every method dictionary is written under (Bugs11 KERNA-2).
+
+	 Pharo's made each compacted copy with compactWithoutBecome and then,
+	 where the capacity came out the same, wrote it over the live
+	 dictionary with copyFrom:, and forwarded the rest to their copies
+	 with one elementsForwardIdentityTo: at the end.  copyFrom: is one
+	 primitive on Pharo's VM; here it is Object>>copyFrom:, a Smalltalk
+	 loop storing tally, then the methods, then the selectors a slot at a
+	 time, while the interpreter on every other worker looks methods up
+	 with no lock -- the shape Bugs10 KERNB-5 took out of
+	 removeKey:ifAbsent:, rehash, compact and removeAll, left here.  A
+	 compaction inserts the keys in slot order, which moves the entries
+	 of a cluster that wraps past the end of the table, so the two layouts
+	 differ exactly where a lookup goes wrong: three workers performing 22
+	 methods of one class while its dictionary was compacted this way ran
+	 45,604 wrong methods and refused 9,858 sends that had a method in 3
+	 s, where compact, ending in become:, gave none.  And the single
+	 forward at the end staked every dictionary on every copy: under the
+	 missing asLargerPowerOfTwo each copy was nil, and all 858 method
+	 dictionaries were forwarded to nil.
+
+	 So this is Pharo's HashedCollection class>>compactAllInstances, each
+	 instance compacted by its own compact, and MethodDictionary>>compact
+	 ends in become:, an exchange of two bodies made between two bytecodes
+	 of every worker, so a lookup sees the old layout or the new and never
+	 half of each; and it puts nothing in place that does not hold all the
+	 dictionary held.  Each is compacted
+	 holding LibraryLocks' method lock, so that a compile on another
+	 worker is made before the copy is taken or after the copy is in
+	 place, and never into the dictionary that the copy then replaces."
+	self allInstances do: [:each |
+		LibraryLocks holdingMethods: [each compact]]
 ]
 
 { #category : '*Collections-Compat' }

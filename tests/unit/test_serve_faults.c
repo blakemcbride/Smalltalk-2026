@@ -13325,6 +13325,140 @@ bugs11_comp7(void)
     unlink(file2);
 }
 
+/*
+ *  Bugs11 KERNA-2.  Under the pharo-collections and pharo-weak profiles
+ *  nothing answered asLargerPowerOfTwo, which Pharo's MethodDictionary
+ *  class>>sizeFor: sends, so new:, compactWithoutBecome and compact all
+ *  raised, and Pharo's MethodDictionary class>>compactAllInstances --
+ *  which HashedCollection compactAll sends -- took nil for every
+ *  dictionary's compacted copy under -serve and forwarded all 858 of
+ *  them to nil: the next send anywhere found no method, and the batch
+ *  ended there.  And with the selector supplied, compactAllInstances
+ *  wrote a copy whose capacity came out the same over the live
+ *  dictionary with copyFrom:, a field at a time here, while lookups on
+ *  other workers read it: the shape Bugs10 KERNB-5 took out of the four
+ *  methods bugs10_kernb5 checks (which races removeKey: only).
+ *  lib/Collections-Compat defines the selector, and compactAllInstances
+ *  compacts each dictionary by compact, which ends in become:, under the
+ *  method lock.  Twenty-two methods of one class, whose selectors fall in
+ *  the six highest buckets of its 32-slot dictionary so that clusters
+ *  wrap, are performed by three workers while the main process gives the
+ *  dictionary a scrambled layout and compacts every dictionary in the
+ *  image, for three seconds (five compactions of every dictionary); then
+ *  HashedCollection compactAll, and new:.  Before: `asLargerPowerOfTwo'
+ *  not understood for both lines; with only that selector supplied,
+ *  `(5 53 16 ...)' and `(5 82 15 ...)' -- wrong methods and refused sends
+ *  of selectors that had a method.
+ */
+static void
+bugs11_kerna2(void)
+{
+    static char out[65536];
+    const char *image = fixture("bugs11-kerna2.im");
+    const char *setup = fixture("bugs11-kerna2-setup.st");
+    const char *race = fixture("bugs11-kerna2-race.st");
+    const char *all = fixture("bugs11-kerna2-all.st");
+    char        command[2048];
+    char        batch[2048];
+    char        changes[1024];
+    int         status;
+
+    snprintf(command, sizeof command,
+             "%s -bootstrap -profile profiles/pharo-collections.profile "
+             "-startup \"$(cat %s)\" -o %s 2>&1", st2026, STARTUP, image);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status != 0) {
+        ++st_test_failures;
+        printf("  FAIL KERNA-2: cannot build the pharo-collections image "
+               "(exit %d)\n", status);
+        return;
+    }
+    if (write_file(setup,
+            "| c sels meths groups pick |\n"
+            "c := Object subclass: #Kerna2Probe instanceVariableNames: '' "
+            "classVariableNames: '' poolDictionaries: '' category: 'Probe'.\n"
+            "groups := Dictionary new.\n"
+            "1 to: 2000 do: [:i | | s | s := ('k', i printString) asSymbol.\n"
+            "  (groups at: s basicIdentityHash \\\\ 32 ifAbsentPut: "
+            "[OrderedCollection new]) add: s].\n"
+            "pick := OrderedCollection new.\n"
+            "(groups keys asSortedCollection asArray last: 6) do: [:b | "
+            "pick addAll: ((groups at: b) asArray first: 4)].\n"
+            "sels := (pick asArray first: 22).\n"
+            "1 to: 22 do: [:i | c compile: (sels at: i), ' ^', i printString "
+            "classified: 'x'].\n"
+            "c compile: 'doesNotUnderstand: aMessage ^#dnu' classified: 'x'.\n"
+            "meths := sels collect: [:s | c compiledMethodAt: s].\n"
+            "Smalltalk at: #Kerna2Sels put: sels.\n"
+            "Smalltalk at: #Kerna2Scr put: [ | m | m := MethodDictionary new.\n"
+            "  sels reverse do: [:s | m at: s put: (meths at: (sels indexOf: s))].\n"
+            "  m at: #doesNotUnderstand: put: (c compiledMethodAt: "
+            "#doesNotUnderstand:).\n"
+            "  m].\n"
+            "Smalltalk at: #Kerna2State put: (Array with: false).\n"
+            "^c selectors size\n") != 0
+     || write_file(race,
+            "| c sels scr st done lock wrong dnu d t0 n |\n"
+            "c := Kerna2Probe. sels := Kerna2Sels. scr := Kerna2Scr.\n"
+            "st := Kerna2State. d := c methodDict.\n"
+            "done := Semaphore new. lock := Mutex new. wrong := 0. dnu := 0.\n"
+            "1 to: 3 do: [:w | [ | o myW myD |\n"
+            "  o := c new. myW := 0. myD := 0.\n"
+            "  [st at: 1] whileFalse: [1 to: 22 do: [:i | | res |\n"
+            "    res := o perform: (sels at: i).\n"
+            "    res = i ifFalse: [res == #dnu\n"
+            "      ifTrue: [myD := myD + 1] ifFalse: [myW := myW + 1]]]].\n"
+            "  lock critical: [wrong := wrong + myW. dnu := dnu + myD].\n"
+            "  done signal] fork].\n"
+            "t0 := Time millisecondClockValue. n := 0.\n"
+            "[Time millisecondClockValue - t0 < 3000] whileTrue: [\n"
+            "  LibraryLocks holdingMethods: [d become: scr value].\n"
+            "  MethodDictionary compactAllInstances.\n"
+            "  n := n + 1].\n"
+            "st at: 1 put: true. 3 timesRepeat: [done wait].\n"
+            "^{n > 0. wrong. dnu. c methodDict == d. d capacity. "
+            "(1 to: 22) allSatisfy: [:i | (c new perform: (sels at: i)) = i]}\n") != 0
+     || write_file(all,
+            "HashedCollection compactAll.\n"
+            "^{3 printString. Kerna2Probe new perform: (Kerna2Sels at: 5). "
+            "(MethodDictionary new: 5) capacity. "
+            "(Kerna2Probe methodDict compactWithoutBecome) capacity}\n") != 0) {
+        ++st_test_failures;
+        printf("  FAIL KERNA-2: cannot write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n"
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             setup, race, all);
+    if (write_file(BATCH, batch) != 0)
+        return;
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s "
+             "-serve %s -workers 4 \"$(cat %s)\" 2>&1", st2026, image, BATCH);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL KERNA-2: could not run the server\n");
+    } else {
+        expect(out, "contentsOfEntireFile ==> 23",
+               "KERNA-2 the probe class has its 23 methods");
+        expect(out, "==> (true 0 0 true 32 true )",
+               "KERNA-2 compactAllInstances under lookups on three workers");
+        expect(out, "==> ('3' 5 8 32 )",
+               "KERNA-2 HashedCollection compactAll, and new: after it");
+    }
+    snprintf(changes, sizeof changes, "%s.changes", image);
+    unlink(changes);
+    unlink(image);
+    unlink(setup);
+    unlink(race);
+    unlink(all);
+}
+
 int
 main(void)
 {
@@ -14122,6 +14256,7 @@ main(void)
     bugs11_interp6();
     bugs11_files2();
     bugs11_comp7();
+    bugs11_kerna2();
 
     unlink(IMAGE);
     unlink(BATCH);
