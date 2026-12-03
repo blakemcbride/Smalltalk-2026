@@ -34930,6 +34930,40 @@ test_bugs11_depth(void)
                      "(told told true )");
         ST_interp_set_max_call_depth(depth);
     }
+    /*
+     *  INTERP-2.  A RecursionDepthExceeded handler that handles another
+     *  exception -- by return:, resume: or retry -- jumps, and the three
+     *  jumps cleared the told flag whatever the depth: the stack was still
+     *  over the ceiling, untold, and the handler's very next send was
+     *  refused and a second RecursionDepthExceeded raised that nobody
+     *  handled, reported, answering nil.  The flag is re-armed only under
+     *  the ceiling now, as a return re-arms it.  Before:
+     *  `((7 nil ) (8 nil ) (3 nil ) )' and three reports.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| c r1 r2 r3 n | c := Object subclass: #Bugs11I2"
+                     "  instanceVariableNames: '' classVariableNames: ''"
+                     "  poolDictionaries: '' category: 'Bugs11'."
+                     " c compile: 'rec: n ^self rec: n + 1' classified:"
+                     "  'probe' notifying: nil."
+                     " r1 := [c new rec: 0] on: RecursionDepthExceeded do:"
+                     "  [:e | | x | x := [1/0] on: ZeroDivide do: [:z |"
+                     "  z return: 7]. e return: {x. 12 printString}]."
+                     " r2 := [c new rec: 0] on: RecursionDepthExceeded do:"
+                     "  [:e | | x | x := [Warning signal: 'w'] on: Warning do:"
+                     "  [:w | w resume: 8]. e return: {x. 13 printString}]."
+                     " n := 0."
+                     " r3 := [c new rec: 0] on: RecursionDepthExceeded do:"
+                     "  [:e | | x | x := [n := n + 1. n < 3 ifTrue: [1/0]. n]"
+                     "  on: ZeroDivide do: [:z | z retry]."
+                     "  e return: {x. 14 printString}]."
+                     " Smalltalk removeClassNamed: #Bugs11I2."
+                     " ^{r1. r2. r3} printString",
+                     "((7 '12' ) (8 '13' ) (3 '14' ) )");
+        ST_interp_set_max_call_depth(depth);
+    }
     test_dialect = saved;
 }
 

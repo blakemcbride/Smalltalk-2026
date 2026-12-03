@@ -716,6 +716,12 @@ it made the put-off quadratic: a runaway told in 283 ms outside took 60.8 s
 inside `[nil] ensure: [...]` at the default ceiling, and one inside
 `removeDependent:` held the dependents lock that minute while an unrelated
 `addDependent:` on another worker waited for it.
+The told flag is cleared by a return or a jump -- a handler's
+`return:`, `resume:` or `retry` -- only once the stack is back at the ceiling
+or under it (Bugs11 INTERP-2): the jumps cleared it wherever they landed, and a
+`RecursionDepthExceeded` handler that handled a `ZeroDivide` of its own had
+its next send refused and a second, unhandled `RecursionDepthExceeded` raised
+in its place.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).

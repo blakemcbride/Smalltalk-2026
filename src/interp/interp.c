@@ -4043,9 +4043,22 @@ ST_return_to(st_oop value, st_oop ctx)
      *  it was handed.  Recount, or the counter drifts upward for ever after
      *  the first caught exception and the depth ceiling fires on a stack
      *  three frames deep.
+     *
+     *  And the flag cleared only once the stack is back at the ceiling or
+     *  under it, as an ordinary return clears it (rearm_depth_ceiling;
+     *  Bugs11 INTERP-2).  The jumps cleared it whatever the count said,
+     *  and a jump made by a RecursionDepthExceeded handler's own code --
+     *  an inner on:do: handling a ZeroDivide by return:, a Warning
+     *  resumed, a retry -- lands well over the ceiling: the stack was over
+     *  it, untold, and the handler's very next send was refused and a
+     *  second RecursionDepthExceeded sent in its place, which nobody
+     *  handled (its handler is the one running), was reported, and
+     *  answered nil -- `12 printString' in the handler answered nil.  A
+     *  handler's own return: lands at its on:do:, under the ceiling, and
+     *  still re-arms it.  ST_restart_at and ST_resume_at the same.
      */
     st_vm.call_depth      = ST_stack_depth();
-    st_vm.depth_signalled = 0;
+    rearm_depth_ceiling();
     forget_put_off();               /*  Bugs11 INTERP-3  */
 }
 
@@ -4216,7 +4229,7 @@ ST_restart_at(st_oop ctx)
      *  on:do: or ensure: is what makes it reproducible.
      */
     st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
-    st_vm.depth_signalled = 0;
+    rearm_depth_ceiling();
     forget_put_off();
     return 1;
 }
@@ -4229,7 +4242,7 @@ ST_resume_at(st_oop value, st_oop ctx)
     leave_for(ctx);
     ST_push(value);
     st_vm.call_depth      = ST_stack_depth();   /*  see ST_return_to  */
-    st_vm.depth_signalled = 0;
+    rearm_depth_ceiling();
     forget_put_off();
 }
 
@@ -4337,10 +4350,11 @@ frames_through(st_oop from, st_oop home)
  *  chain.
  *
  *  The ceiling's flag is re-armed only when the stack is genuinely under
- *  the ceiling again.  Re-arming it unconditionally, as the jumps above
- *  do, would let a non-local return inside the reporting of a depth error
- *  -- which runs, by definition, from over the ceiling -- signal a second
- *  depth error from inside the first, and so on until the table was gone.
+ *  the ceiling again.  Re-arming it unconditionally, as the jumps once
+ *  did (Bugs11 INTERP-2), would let a non-local return inside the
+ *  reporting of a depth error -- which runs, by definition, from over the
+ *  ceiling -- signal a second depth error from inside the first, and so
+ *  on until the table was gone.
  */
 static void
 settle_depth_after_unwind(int discarded)
