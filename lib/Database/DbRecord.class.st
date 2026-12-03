@@ -256,11 +256,11 @@ DbRecord >> insert [
 	names isEmpty ifTrue: [^DbError signal: 'nothing to insert'].
 	self checkColumns: names.
 	statement := WriteStream on: (String new: 128).
-	statement nextPutAll: 'INSERT INTO '; nextPutAll: tableName;
+	statement nextPutAll: 'INSERT INTO '; nextPutAll: self sqlTableName;
 		nextPutAll: ' ('.
 	names doWithIndex:
 		[:each :i | i > 1 ifTrue: [statement nextPutAll: ', '].
-			statement nextPutAll: each].
+			statement nextPutAll: (self sqlColumnName: each)].
 	statement nextPutAll: ') VALUES ('.
 	1 to: names size do:
 		[:i | i > 1 ifTrue: [statement nextPutAll: ', '].
@@ -308,16 +308,17 @@ DbRecord >> insertReturning: keyColumnName [
 	names isEmpty ifTrue: [^DbError signal: 'nothing to insert'].
 	self checkColumns: (names copyWith: keyColumnName).
 	statement := WriteStream on: (String new: 128).
-	statement nextPutAll: 'INSERT INTO '; nextPutAll: tableName;
+	statement nextPutAll: 'INSERT INTO '; nextPutAll: self sqlTableName;
 		nextPutAll: ' ('.
 	names doWithIndex:
 		[:each :i | i > 1 ifTrue: [statement nextPutAll: ', '].
-			statement nextPutAll: each].
+			statement nextPutAll: (self sqlColumnName: each)].
 	statement nextPutAll: ') VALUES ('.
 	1 to: names size do:
 		[:i | i > 1 ifTrue: [statement nextPutAll: ', '].
 			statement nextPut: $?].
-	statement nextPutAll: ') RETURNING '; nextPutAll: keyColumnName.
+	statement nextPutAll: ') RETURNING ';
+		nextPutAll: (self sqlColumnName: keyColumnName).
 	^(connection fetchOne: statement contents
 		with: (names collect: [:each | values at: each]))
 			at: keyColumnName
@@ -338,17 +339,17 @@ DbRecord >> update [
 	keys := self keyColumns.
 	statement := WriteStream on: (String new: 128).
 	arguments := OrderedCollection new.
-	statement nextPutAll: 'UPDATE '; nextPutAll: tableName; nextPutAll: ' SET '.
+	statement nextPutAll: 'UPDATE '; nextPutAll: self sqlTableName; nextPutAll: ' SET '.
 	changed asSortedCollection asArray doWithIndex:
 		[:each :i |
 		i > 1 ifTrue: [statement nextPutAll: ', '].
-		statement nextPutAll: each; nextPutAll: ' = ?'.
+		statement nextPutAll: (self sqlColumnName: each); nextPutAll: ' = ?'.
 		arguments add: (values at: each)].
 	statement nextPutAll: ' WHERE '.
 	keys doWithIndex:
 		[:each :i |
 		i > 1 ifTrue: [statement nextPutAll: ' AND '].
-		statement nextPutAll: each; nextPutAll: ' = ?'.
+		statement nextPutAll: (self sqlColumnName: each); nextPutAll: ' = ?'.
 		arguments add: (originalValues at: each asUppercase)].
 	command := connection newCommand.
 	^[| count |
@@ -368,12 +369,12 @@ DbRecord >> delete [
 	keys := self keyColumns.
 	statement := WriteStream on: (String new: 128).
 	arguments := OrderedCollection new.
-	statement nextPutAll: 'DELETE FROM '; nextPutAll: tableName;
+	statement nextPutAll: 'DELETE FROM '; nextPutAll: self sqlTableName;
 		nextPutAll: ' WHERE '.
 	keys doWithIndex:
 		[:each :i |
 		i > 1 ifTrue: [statement nextPutAll: ' AND '].
-		statement nextPutAll: each; nextPutAll: ' = ?'.
+		statement nextPutAll: (self sqlColumnName: each); nextPutAll: ' = ?'.
 		arguments add: (originalValues at: each asUppercase)].
 	command := connection newCommand.
 	^[command execute: statement contents with: arguments asArray]
@@ -418,6 +419,36 @@ DbRecord >> mustHaveTable [
 			(c isLetter or: [c isDigit or: ['_$#.' includes: c]]) not
 				and: [c asInteger < 128]]])
 		ifTrue: [^DbError signal: 'not a table name: ', tableName printString]
+]
+
+{ #category : 'private' }
+DbRecord >> sqlTableName [
+	"My table as the statement names it: in the catalogue's own spelling,
+	 delimited with the driver's identifier quote (Bugs11 FILES-5).
+
+	 The names were written as they were held -- the table as the caller
+	 gave it, a column as its upper-cased key -- and never delimited, so a
+	 table or a column the catalogue has, and checkColumns: therefore let
+	 through, could still not be written: a column named ORDER, GROUP,
+	 USER, KEY or DESC made a syntax error of the statement, as a name
+	 with a blank in it did, and on a database that folds unquoted names
+	 to lower case and keeps quoted ones exact, a column created as
+	 ""firstName"" was written FIRSTNAME, which is firstname there, no
+	 such column -- a row of such a table could be read and never
+	 inserted, updated or deleted (four writes of four refused).  The
+	 catalogue's spelling, because a delimited name keeps its case; see
+	 DbConnection>>sqlTableName:.  A table the catalogue does not know is
+	 written as it is, as before, past mustHaveTable."
+	^connection sqlTableName: tableName
+]
+
+{ #category : 'private' }
+DbRecord >> sqlColumnName: columnName [
+	"A column of my table as the statement names it: the catalogue's own
+	 spelling, delimited -- see sqlTableName (Bugs11 FILES-5).  Sent only
+	 for a name checkColumns: has passed, or a key column the catalogue
+	 gave."
+	^connection sqlColumnName: columnName of: tableName
 ]
 
 { #category : 'private' }

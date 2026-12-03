@@ -262,6 +262,21 @@ field names into a record (`injson keysAndValuesDo: [:k :v | rec at: k put: v]`)
 cannot be handed SQL in a field name; the worst it gets is an error naming the
 column.
 
+A name that passes is written in the catalogue's own spelling, delimited with
+the driver's identifier quote (`SQLGetInfo(SQL_IDENTIFIER_QUOTE_CHAR)`, asked
+once per connection: `DbConnection>>identifierQuote`, `sqlTableName:`,
+`sqlColumnName:of:`), with a quote inside the name doubled (Bugs11 FILES-5).
+They were written as the record held them -- the table as given, a column as
+its upper-cased key -- and never delimited, so a column the catalogue has and
+the check let through could still not be written: `ORDER`, `GROUP`, `USER`,
+`KEY`, a name with a blank, each made a syntax error of every insert, update
+and delete, and on a database that folds unquoted names to lower case a
+column made as `"firstName"` became `firstname`, no such column. The
+catalogue's spelling rather than the caller's because a delimited name keeps
+its case, and a database that keeps unquoted names in upper case answers
+`EMPLOYEE` for `employee`. A table the catalogue does not know is written as
+it was given, past the character check above.
+
 That is why every method taking a value takes it separately:
 
 ```smalltalk

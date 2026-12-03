@@ -338,7 +338,10 @@ record checks every one of them against the catalogue before it builds a
 statement: a column its table does not have raises \ct{DbError}, and so
 does a table name with anything in it but letters, digits, underscores,
 dollar and hash signs, and dots. A record filled from a request's field names therefore
-cannot be handed SQL in a name.
+cannot be handed SQL in a name. A name that passes is written as the catalogue
+spells it, delimited with the driver's identifier quote, so a column named
+\ct{order} or \ct{group}, one with a blank in it, or one made in mixed case on a
+database that folds unquoted names is written as the column it is.
 
 That is why every method taking a value takes it separately:
 

@@ -37,7 +37,8 @@ Class {
 	#name : 'DbConnection',
 	#superclass : 'Object',
 	#instVars : [ 'handle', 'kind', 'lock', 'primaryKeyCache', 'columnCache',
-	              'tableCache', 'commands', 'schemaGraph', 'working' ],
+	              'tableCache', 'commands', 'schemaGraph', 'working',
+	              'tableSpellings', 'identifierQuote' ],
 	#category : 'Database'
 }
 
@@ -89,6 +90,7 @@ DbConnection >> setHandle: aHandle [
 	primaryKeyCache := Dictionary new.
 	columnCache := Dictionary new.
 	tableCache := Dictionary new.
+	tableSpellings := Dictionary new.
 	commands := OrderedCollection new.
 	working := false.
 	Odbc connection: handle autoCommit: false
@@ -538,11 +540,14 @@ DbConnection >> columnsOf: tableName [
 	 DbColumnInfo.  From the catalogue, so it works on a table nothing has
 	 selected from yet."
 
-	| key answer info |
+	| key answer info spelling |
 	key := tableName asUppercase.
 	lock critical: [answer := columnCache at: key ifAbsent: [nil]].
 	answer notNil ifTrue: [^answer].
 	answer := Dictionary new.
+	"And the table's own spelling, as the catalogue gave it, for
+	 sqlTableName: (Bugs11 FILES-5)."
+	spelling := nil.
 	"Before a record's first insert into the table on this connection,
 	 and so the read that held SQLite's lock into the INSERT: see
 	 readingCatalogue: (Bugs10 NET-13)."
@@ -563,8 +568,11 @@ DbConnection >> columnsOf: tableName [
 				with: (each at: 'COLUMN_SIZE' ifAbsent: [0])
 				with: ((each at: 'DECIMAL_DIGITS' ifAbsent: [0]) ifNil: [0])
 				with: (each at: 'NULLABLE' ifAbsent: [1])).
-			answer at: info name asUppercase put: info]].
-	lock critical: [columnCache at: key put: answer].
+			answer at: info name asUppercase put: info.
+			spelling isNil ifTrue: [spelling := (each at: 'TABLE_NAME') asString]]].
+	lock critical: [
+		columnCache at: key put: answer.
+		spelling isNil ifFalse: [tableSpellings at: key put: spelling]].
 	^answer
 ]
 
@@ -574,7 +582,68 @@ DbConnection >> forgetColumnsOf: tableName [
 	 columnsOf: asks the catalogue.  For a table whose columns this
 	 connection has just changed; see DbRecord>>checkColumns:."
 
-	lock critical: [columnCache removeKey: tableName asUppercase ifAbsent: [nil]]
+	lock critical: [
+		columnCache removeKey: tableName asUppercase ifAbsent: [nil].
+		tableSpellings removeKey: tableName asUppercase ifAbsent: [nil]]
+]
+
+{ #category : 'catalogue' }
+DbConnection >> identifierQuote [
+	"The String this driver delimits an identifier with --
+	 SQLGetInfo(SQL_IDENTIFIER_QUOTE_CHAR), information type 29: a double
+	 quote for the standard and most databases, a backquote for MySQL's
+	 driver -- or an empty String for a driver that says it delimits
+	 none, which answers a blank, or that cannot say.  Asked once, since
+	 it cannot change while the connection is open (Bugs11 FILES-5)."
+	| quote |
+	identifierQuote notNil ifTrue: [^identifierQuote].
+	quote := [Odbc connection: handle info: 29] on: DbError do: [:e | e return: nil].
+	(quote isString and: [quote notEmpty and: [(quote anySatisfy: [:c | c isSeparator]) not]])
+		ifFalse: [quote := ''].
+	^identifierQuote := quote
+]
+
+{ #category : 'catalogue' }
+DbConnection >> quoteIdentifier: aString [
+	"aString delimited as a name, so that a statement reads it as written
+	 -- a keyword, a blank, the case it was made in -- with the quote
+	 itself doubled inside it, as SQL escapes one; as it is when the
+	 driver delimits nothing."
+	| quote |
+	quote := self identifierQuote.
+	quote isEmpty ifTrue: [^aString].
+	^quote, (aString copyReplaceAll: quote with: quote, quote), quote
+]
+
+{ #category : 'catalogue' }
+DbConnection >> sqlTableName: tableName [
+	"tableName as a statement this package writes names it: the catalogue's
+	 own spelling, delimited (quoteIdentifier:), or tableName as it is
+	 when the catalogue has no table of that name, as before (Bugs11
+	 FILES-5; see DbRecord>>mustHaveTable, which a name passes first).
+	 The catalogue's spelling and not the caller's, because a delimited
+	 name keeps its case: a database that keeps unquoted names in upper
+	 case answers EMPLOYEE for employee (rowsOf:namingTable:), and
+	 `employee' delimited would be another table."
+	| spelling |
+	self columnsOf: tableName.
+	spelling := lock critical: [tableSpellings at: tableName asUppercase ifAbsent: [nil]].
+	^spelling isNil
+		ifTrue: [tableName]
+		ifFalse: [self quoteIdentifier: spelling]
+]
+
+{ #category : 'catalogue' }
+DbConnection >> sqlColumnName: columnName of: tableName [
+	"columnName, a column of tableName, as a statement this package writes
+	 names it: the catalogue's own spelling, delimited -- see
+	 sqlTableName: -- or columnName as it is when the catalogue has no
+	 such column (Bugs11 FILES-5)."
+	| info |
+	info := (self columnsOf: tableName) at: columnName asUppercase ifAbsent: [nil].
+	^info isNil
+		ifTrue: [columnName]
+		ifFalse: [self quoteIdentifier: info name]
 ]
 
 { #category : 'catalogue' }

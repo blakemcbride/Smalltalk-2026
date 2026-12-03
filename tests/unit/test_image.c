@@ -1955,8 +1955,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  primitive 129's command 34, which DbCursor>>close sends for a cursor
  *  that does not own its statement, so that its result set is closed
  *  and the command's statement kept.
+ *
+ *  4151 -> 4157 with Bugs11 FILES-5: DbConnection>>identifierQuote,
+ *  quoteIdentifier:, sqlTableName: and sqlColumnName:of:, and DbRecord>>
+ *  sqlTableName and sqlColumnName:, new, which write a record's table
+ *  and column names in the catalogue's spelling, delimited with the
+ *  driver's identifier quote, so that a column named ORDER or GROUP, or
+ *  one with a blank in it, can be written.
  */
-#define LIB_METHODS             4151
+#define LIB_METHODS             4157
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5877,8 +5884,13 @@ test_browsing(void)
      *
      *  4021871 -> 4023161 with Bugs11 FILES-3: Odbc class>>closeCursor:,
      *  new, DbCursor>>close sending it, and the comments that say why.
+     *
+     *  4023161 -> 4027384 with Bugs11 FILES-5: the six methods LIB_METHODS
+     *  names, DbRecord's insert, insertReturning:, update and delete
+     *  sending them, DbConnection's columnsOf: and forgetColumnsOf: keeping
+     *  the table's spelling, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4023161);
+    check_integer("(SourceFiles at: 1) contents size", 4027384);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35036,6 +35048,72 @@ test_bugs11_kernb1(void)
 }
 
 /*
+ *  Bugs11 FILES-5.  DbRecord wrote its table and column names as it held
+ *  them -- the table as given, a column as its upper-cased key -- and
+ *  never delimited, so a column named ORDER or GROUP, one with a blank in
+ *  it, or a table named GROUP made every write a syntax error, though the
+ *  catalogue check had let the names through; and a database that folds
+ *  unquoted names to lower case would read a column made as "firstName"
+ *  as firstname.  The names are written now in the catalogue's spelling,
+ *  delimited with the driver's identifier quote.  An update of each of
+ *  two such columns, an insert into a table with them, an insert into,
+ *  update of and delete from a table named group, and the delete of the
+ *  row inserted; then the rows, and the names a table made as "People"
+ *  with a column "firstName" is written with.  Before: ('refused'
+ *  'refused' 'refused' 'refused' ((1 5 'g' 'c' ) ) 0 'none' ).  Skipped
+ *  where there is no ODBC or no SQLite driver.
+ */
+static void
+test_bugs11_files5(void)
+{
+    int         saved = test_dialect;
+    st_oop      value;
+    char        text[256];
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    value = evaluate("| a out rec r try | a := [DbConnection open: "
+                     "'DRIVER=SQLITE3;Database=:memory:;'] on: Error do: [:e | "
+                     "^'skipped']. a executeImmediate: 'CREATE TABLE item (id INTEGER "
+                     "PRIMARY KEY, \"order\" INTEGER, \"group\" TEXT, \"my col\" TEXT)'. "
+                     "a executeImmediate: 'CREATE TABLE \"group\" (\"key\" INTEGER "
+                     "PRIMARY KEY, \"desc\" TEXT)'. a executeImmediate: 'CREATE TABLE "
+                     "\"People\" (id INTEGER PRIMARY KEY, \"firstName\" TEXT)'. a "
+                     "execute: 'INSERT INTO item VALUES (1, 5, ''g'', ''c'')'. out := "
+                     "OrderedCollection new. try := [:blk | out add: ([blk value] on: "
+                     "DbError do: [:e | 'refused'])]. r := a fetchOne: 'SELECT * FROM "
+                     "item WHERE id = 1'. try value: [r at: 'order' put: 6. r update]. "
+                     "try value: [r at: 'my col' put: 'd'. r update]. rec := a "
+                     "newRecord: 'item'. rec at: 'id' put: 2; at: 'order' put: 7; at: "
+                     "'group' put: 'x'. try value: [rec insert]. rec := a newRecord: "
+                     "'group'. rec at: 'key' put: 1; at: 'desc' put: 'one'. try value: "
+                     "[rec insert]. r := a fetchOne: 'SELECT * FROM \"group\" WHERE "
+                     "\"key\" = 1'. r isNil ifFalse: [r tableName: 'group'. try value: "
+                     "[r at: 'desc' put: 'two'. r update]. try value: [r delete]]. r := "
+                     "a fetchOne: 'SELECT * FROM item WHERE id = 2'. r isNil ifFalse: "
+                     "[try value: [r delete]]. out add: ((a fetchAll: 'SELECT id, "
+                     "\"order\", \"group\", \"my col\" FROM item ORDER BY id') collect: "
+                     "[:x | {x at: 'id'. x at: 'order'. x at: 'group'. x at: 'my col'}]) "
+                     "asArray. out add: (a fetchAll: 'SELECT * FROM \"group\"') size. "
+                     "out add: ([{a sqlTableName: 'people'. a sqlColumnName: 'FIRSTNAME' "
+                     "of: 'people'}] on: Error do: [:e | 'none']). a close. ^out asArray "
+                     "printString");
+    ++st_test_checks;
+    OM_string_of(value, text, sizeof text);
+    if (!OM_is_present(value)) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 FILES-5: the writes gave no answer\n");
+    } else if (strcmp(text, "skipped") == 0)
+        printf("  Bugs11 FILES-5 skipped: no ODBC, or no SQLITE3 driver\n");
+    else if (strcmp(text, "(1 1 1 1 1 1 1 ((1 6 'g' 'd' ) ) 0 ('\"People\"' '\"firstName\"' ) )") != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 FILES-5: a column or table the catalogue has should "
+               "be written delimited: got '%s', want '%s'\n", text,
+               "(1 1 1 1 1 1 1 ((1 6 'g' 'd' ) ) 0 ('\"People\"' '\"firstName\"' ) )");
+    }
+    test_dialect = saved;
+}
+
+/*
  *  Bugs11 FILES-3.  A cursor a DbCommand made does not own its statement,
  *  and closing it only told the command, so the result set stayed open
  *  until the command ran again: after fetchOne:with:, a detect: that
@@ -35831,6 +35909,7 @@ main(void)
     test_bugs11_net2();
     test_bugs11_net4();
     test_bugs11_files3();
+    test_bugs11_files5();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();
