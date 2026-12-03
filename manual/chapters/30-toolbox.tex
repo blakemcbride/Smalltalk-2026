@@ -13,8 +13,10 @@ development and grepping was not good enough.}
 \end{sh}
 
 Compiles every method in the named files and reports failures, without
-building an image or running anything. The fastest check there is, and the
-right thing to put in an editor's save hook.
+building an image or running anything. Failures are grouped by message, each
+with how many methods gave it and the first of them, named
+\ct{Class>>selector} or \ct{Class class>>selector}. The fastest check there
+is, and the right thing to put in an editor's save hook.
 
 It is a \emph{grammar} check and deliberately little more: every identifier
 resolves, so it sees no undefined global---that is the bootstrap's business,

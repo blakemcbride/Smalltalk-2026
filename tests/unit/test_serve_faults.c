@@ -13282,6 +13282,49 @@ bugs11_files2(void)
     unlink(a2);
 }
 
+/*
+ *  Bugs11 COMP-7.  -syntax names each kind of failure by an example
+ *  method, and cut its `first line' at a line feed where the readers hand
+ *  methods over with carriage returns: the example was the whole method
+ *  with its CRs, and a terminal wrote its lines over the report's.  It is
+ *  the selector now, as the primitive report gives it, and a class-side
+ *  method says so.  Before: `Bugs11Sy>>broken: x\r\t| a |\r\ta := 3 +.\r...'.
+ */
+static void
+bugs11_comp7(void)
+{
+    static char out[65536];
+    const char *file = fixture("Bugs11Sy.class.st");
+    const char *file2 = fixture("Bugs11Sz.class.st");
+    char        command[2048];
+
+    if (write_file(file,
+            "Class {\n\t#name : #Bugs11Sy,\n\t#superclass : #Object,\n"
+            "\t#category : 'Bugs11Sy'\n}\n\n"
+            "{ #category : 'x' }\nBugs11Sy >> broken: x [\n\t| a |\n"
+            "\ta := 3 +.\n\t^a\n]\n") != 0
+     || write_file(file2,
+            "Class {\n\t#name : #Bugs11Sz,\n\t#superclass : #Object,\n"
+            "\t#category : 'Bugs11Sy'\n}\n\n"
+            "{ #category : 'x' }\nBugs11Sz class >> alsoBroken [\n"
+            "\t| a |\n\ta := 3 +.\n\t^a\n]\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL COMP-7: cannot write the classes\n");
+        return;
+    }
+    snprintf(command, sizeof command, "%s -syntax %s 2>&1", st2026, file);
+    run(command, out, sizeof out);
+    expect(out, "Bugs11Sy>>broken:\n", "COMP-7 the example is the selector");
+    expect_absent(out, "\r", "COMP-7 no carriage return in the report");
+    snprintf(command, sizeof command, "%s -syntax %s 2>&1", st2026, file2);
+    run(command, out, sizeof out);
+    expect(out, "Bugs11Sz class>>alsoBroken\n",
+           "COMP-7 a class-side example says so");
+    unlink(file);
+    unlink(file2);
+}
+
 int
 main(void)
 {
@@ -14078,6 +14121,7 @@ main(void)
     bugs11_files4();
     bugs11_interp6();
     bugs11_files2();
+    bugs11_comp7();
 
     unlink(IMAGE);
     unlink(BATCH);

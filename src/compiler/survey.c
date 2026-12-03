@@ -373,15 +373,24 @@ record(st_survey *s, const char *message, const char *selector,
     ++s->kind_count;
 }
 
-/*  The first line of a method chunk names it well enough to report.  */
+/*
+ *  The first line of a method whose pattern does not parse -- what names
+ *  it when COMPILE_selector_of cannot.  A line ends at a carriage return
+ *  as well as at a line feed (Bugs11 COMP-7): the readers hand every
+ *  method over with CR line ends, as the image keeps them, and a cut at
+ *  LF alone took the whole method up to 159 bytes, raw CRs and all, so
+ *  each CR on a terminal sent the report's line back to its first column
+ *  and the method's next line wrote over the count and the message.
+ */
 static void
-selector_of(const char *source, char *out, size_t outlen)
+first_line_of(const char *source, char *out, size_t outlen)
 {
     size_t  n = 0;
 
-    while (*source == ' ' || *source == '\t' || *source == '\n')
+    while (*source == ' ' || *source == '\t' || *source == '\n'
+        || *source == '\r')
         ++source;
-    while (*source && *source != '\n' && n + 1 < outlen)
+    while (*source && *source != '\n' && *source != '\r' && n + 1 < outlen)
         out[n++] = *source++;
     out[n] = '\0';
 }
@@ -491,10 +500,18 @@ survey_method(const char *class_name, int class_side, const char *category,
     ++s->methods;
     if (COMPILE_to_bytecodes(source, &ctx, &code) != 0) {
         char    selector[160];
+        char    who[200];
 
         ++s->failed;
-        selector_of(source, selector, sizeof selector);
-        record(s, code.error, selector, class_name);
+        /*
+         *  The selector, as record_primitive names its example (Bugs11
+         *  COMP-7), and the class side said as it says it.
+         */
+        if (COMPILE_selector_of(source, selector, sizeof selector) != 0)
+            first_line_of(source, selector, sizeof selector);
+        snprintf(who, sizeof who, "%s%s", class_name ? class_name : "?",
+                 class_side ? " class" : "");
+        record(s, code.error, selector, who);
         return 1;
     }
     if (code.primitive)
