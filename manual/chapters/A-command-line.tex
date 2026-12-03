@@ -104,11 +104,15 @@ Two when the command line itself is wrong: an option this system does not
 have, or one whose argument is missing. After \ct{-bootstrap} that includes a
 word beginning with a minus that is not one of its options---a source file
 whose name begins with one is written \ct{./-like-this}---and a second
-\ct{-o}, \ct{-eval} or \ct{-startup}, since a run builds one image with one
-startup and evaluates one expression. \ct{-serve}, \ct{-syntax},
+\ct{-o}, \ct{-eval}, \ct{-startup} or \ct{-screenshot}, since a run builds
+one image with one startup, evaluates one expression and writes one
+screenshot. A second \ct{-screenshot} or \ct{-inject} before any command is
+refused too. \ct{-serve}, \ct{-syntax},
 \ct{-primitives}, \ct{-census}, \ct{-classes}, \ct{-methods}, \ct{-inspect},
 \ct{-disasm} and the traces refuse \ct{-screenshot}, \ct{-inject} and
-\ct{-wiggle} before them, since they take no picture and read no input; and
+\ct{-wiggle} before them, since they take no picture and read no input;
+\ct{-bootstrap}, which can take a picture, refuses \ct{-inject} and
+\ct{-wiggle}; and
 \ct{-run}, the traces, \ct{-census},
 \ct{-classes}, \ct{-methods}, \ct{-inspect} and \ct{-disasm} refuse a word
 after the arguments they take. The message names the option and goes

@@ -4582,12 +4582,17 @@ count_argument(const char *text, uint64_t *out)
  *  its display loop suspend the desktop's process at its first pass
  *  (Bugs10 SIDE-120), and nothing reads or shows it.
  */
+/*
+ *  The two that set up the desktop's INPUT, refused before any command but
+ *  -run; refuse_desktop_setup's half that -bootstrap asks too.  -bootstrap
+ *  can draw a screenshot and reads no input, and it was the one command
+ *  left out of the rule above: `-inject 'k 1' -bootstrap ...' and
+ *  `-wiggle -bootstrap ...' built the image, posted nothing, moved
+ *  nothing and exited 0 (Bugs11 FILES-2).
+ */
 static int
-refuse_desktop_setup(const char *argv0, const char *option)
+refuse_input_setup(const char *argv0, const char *option)
 {
-    if (shot_path)
-        return usage_error(argv0, "-screenshot goes with -run or -bootstrap;"
-                                  " %s writes none", option);
     if (inject_script)
         return usage_error(argv0, "-inject goes with -run;"
                                   " %s reads no input", option);
@@ -4595,6 +4600,15 @@ refuse_desktop_setup(const char *argv0, const char *option)
         return usage_error(argv0, "-wiggle goes with -run; %s moves no"
                                   " pointer", option);
     return 0;
+}
+
+static int
+refuse_desktop_setup(const char *argv0, const char *option)
+{
+    if (shot_path)
+        return usage_error(argv0, "-screenshot goes with -run or -bootstrap;"
+                                  " %s writes none", option);
+    return refuse_input_setup(argv0, option);
 }
 
 /*
@@ -4761,6 +4775,12 @@ main(int argc, char **argv)
             memset(&sources, 0, sizeof sources);
             memset(&dialects, 0, sizeof dialects);
             /*
+             *  -screenshot before it is the bootstrap's to draw; -inject
+             *  and -wiggle are not (Bugs11 FILES-2; see refuse_input_setup).
+             */
+            if ((status = refuse_input_setup(argv[0], "-bootstrap")) != 0)
+                return status;
+            /*
              *  Every one of these takes a word after it, and a word that is
              *  not there used to be no error at all: `-bootstrap src -o'
              *  fell past the option tests and was added to the source list
@@ -4794,9 +4814,16 @@ main(int argc, char **argv)
                  *  which of two -o's or -startup's was meant is the
                  *  writer's to say.
                  */
+                /*
+                 *  -screenshot too, and one given before -bootstrap counts
+                 *  (Bugs11 FILES-2): `-screenshot a1.pbm -bootstrap ...
+                 *  -screenshot a2.pbm' wrote a2.pbm alone and exited 0,
+                 *  the replacement DOCS-8 refused for -o.
+                 */
                 if ((!strcmp(argv[j], "-o") && out_path)
                  || (!strcmp(argv[j], "-eval") && expression)
-                 || (!strcmp(argv[j], "-startup") && startup)) {
+                 || (!strcmp(argv[j], "-startup") && startup)
+                 || (!strcmp(argv[j], "-screenshot") && shot_path)) {
                     path_list_free(&sources);
                     free(dialects.items);
                     SRC_names_free(&doctests);
@@ -4986,9 +5013,19 @@ main(int argc, char **argv)
             SRC_names_free(&doctests);      /*  it was leaked, which LeakSanitizer counts as an exit of 1  */
             return status;
         }
+        /*
+         *  One of each, as -bootstrap takes one -o (Bugs11 FILES-2): a
+         *  second -screenshot or -inject before a command silently took
+         *  the first one's place, and a run writes one screenshot and
+         *  posts one script.  The command is not known yet, so the
+         *  sentence does not name it.
+         */
         if (!strcmp(argv[i], "-screenshot")) {
             if (i + 1 >= argc)
                 return missing_argument(argv[0], "-screenshot", "a .pbm file");
+            if (shot_path)
+                return usage_error(argv[0], "-screenshot is given twice, and"
+                                   " a run writes one");
             shot_path = argv[++i];
             continue;
         }
@@ -5004,6 +5041,9 @@ main(int argc, char **argv)
                 return missing_argument(argv[0], "-inject",
                                         "the script itself, such as "
                                         "'m 100 80; d 130; u 130'");
+            if (inject_script)
+                return usage_error(argv[0], "-inject is given twice, and"
+                                   " a run posts one script");
             inject_script = argv[++i];
             continue;
         }

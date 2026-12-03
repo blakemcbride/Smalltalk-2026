@@ -13207,6 +13207,81 @@ bugs11_interp6(void)
     expect(out, "==> 'p248 done'", "INTERP-6 the batch goes on");
 }
 
+/*
+ *  Bugs11 FILES-2.  -bootstrap was the one command Bugs10 FILES-3's rule
+ *  left out: `-inject ... -bootstrap' and `-wiggle -bootstrap' built the
+ *  image, posted and moved nothing and exited 0; and a second
+ *  -screenshot, before -bootstrap or after it, silently took the first
+ *  one's place, as a second -o did before Bugs08 DOCS-8.  Each is
+ *  refused with status 2 and a sentence now, and so is a second -inject
+ *  before -run; the last run, one -screenshot with -bootstrap, is the
+ *  control.  Before: 0 0 0 and a2.pbm alone, and a run for the -inject.
+ */
+static void
+bugs11_files2(void)
+{
+    static char out[65536];
+    const char *a1 = fixture("bugs11-files2-a1.pbm");
+    const char *a2 = fixture("bugs11-files2-a2.pbm");
+    char        command[2048];
+    int         status;
+    unsigned    i;
+    static const char *const refused[][3] = {
+        { "-inject 'k 1' -bootstrap -profile profiles/bluebook.profile "
+          "-eval '3+4'", "-inject goes with -run; -bootstrap reads no input",
+          "-inject before -bootstrap" },
+        { "-wiggle -bootstrap -profile profiles/bluebook.profile -eval '3+4'",
+          "-wiggle goes with -run; -bootstrap moves no pointer",
+          "-wiggle before -bootstrap" },
+        { "-screenshot %s -bootstrap -profile profiles/bluebook.profile "
+          "-screenshot %s -eval '3+4'",
+          "-screenshot is given twice, and -bootstrap takes one",
+          "-screenshot before and after -bootstrap" },
+        { "-screenshot %s -screenshot %s -bootstrap -profile "
+          "profiles/bluebook.profile -eval '3+4'",
+          "-screenshot is given twice, and a run writes one",
+          "two -screenshots before -bootstrap" },
+        { "-inject 'w 1' -inject 'w 2' -run no-such.image",
+          "-inject is given twice, and a run posts one script",
+          "two -injects before -run" }
+    };
+
+    for (i = 0; i < sizeof refused / sizeof refused[0]; ++i) {
+        char    options[1024];
+        char    what[256];
+
+        unlink(a1);
+        unlink(a2);
+        snprintf(options, sizeof options, refused[i][0], a1, a2);
+        snprintf(command, sizeof command,
+                 "SDL_VIDEODRIVER=dummy " ST_TEST_TIMEOUT " -k 2 120 %s %s 2>&1",
+                 st2026, options);
+        status = run(command, out, sizeof out);
+        snprintf(what, sizeof what, "FILES-2 %s is refused", refused[i][2]);
+        ++st_test_checks;
+        if (status != 2 || access(a1, F_OK) == 0 || access(a2, F_OK) == 0) {
+            ++st_test_failures;
+            printf("  FAIL %s: exit %d, want 2, and no screenshot\n", what,
+                   status);
+        }
+        expect(out, refused[i][1], what);
+    }
+    unlink(a1);
+    snprintf(command, sizeof command,
+             "SDL_VIDEODRIVER=dummy " ST_TEST_TIMEOUT " -k 2 120 %s -screenshot %s "
+             "-bootstrap -profile profiles/bluebook.profile -eval '3+4' 2>&1",
+             st2026, a1);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status != 0 || access(a1, F_OK) != 0) {
+        ++st_test_failures;
+        printf("  FAIL FILES-2: one -screenshot with -bootstrap should write it"
+               " (exit %d)\n", status);
+    }
+    unlink(a1);
+    unlink(a2);
+}
+
 int
 main(void)
 {
@@ -14002,6 +14077,7 @@ main(void)
     bugs11_sched2();
     bugs11_files4();
     bugs11_interp6();
+    bugs11_files2();
 
     unlink(IMAGE);
     unlink(BATCH);
