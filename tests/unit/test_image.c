@@ -1950,8 +1950,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  which a request and a Logout find their session again with once they
  *  hold its lock, so that one queued behind a Logout of its session is
  *  refused as logged out.
+ *
+ *  4150 -> 4151 with Bugs11 FILES-3: Odbc class>>closeCursor:, new,
+ *  primitive 129's command 34, which DbCursor>>close sends for a cursor
+ *  that does not own its statement, so that its result set is closed
+ *  and the command's statement kept.
  */
-#define LIB_METHODS             4150
+#define LIB_METHODS             4151
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5869,8 +5874,11 @@ test_browsing(void)
      *  4020049 -> 4021871 with Bugs11 NET-4: RestDispatcher>>stillCurrent:,
      *  new, dispatch:into:from: and core:request: sending it, and the
      *  comments that say why.
+     *
+     *  4021871 -> 4023161 with Bugs11 FILES-3: Odbc class>>closeCursor:,
+     *  new, DbCursor>>close sending it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4021871);
+    check_integer("(SourceFiles at: 1) contents size", 4023161);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35028,6 +35036,62 @@ test_bugs11_kernb1(void)
 }
 
 /*
+ *  Bugs11 FILES-3.  A cursor a DbCommand made does not own its statement,
+ *  and closing it only told the command, so the result set stayed open
+ *  until the command ran again: after fetchOne:with:, a detect: that
+ *  found its row, or a close by hand, a driver that streams its rows
+ *  refused every other statement on the connection meanwhile.  The close
+ *  now closes the result set (command 34, SQLFreeStmt(SQL_CLOSE)) and
+ *  keeps the statement.  SQLite refuses nothing for an open result set,
+ *  so the open one is seen the way the driver manager sees it: a fetch on
+ *  the command's statement after each close reads the next row while the
+ *  result set is open and is refused once it is closed; and the command
+ *  runs again after, its statement still prepared.  StepAPI=1, so the
+ *  driver steps the result rather than reading it whole.  Before: ('v1'
+ *  true 'v3' true 'v3' true 'v4' ).  Skipped where there is no ODBC or
+ *  no SQLite driver.
+ */
+static void
+test_bugs11_files3(void)
+{
+    int         saved = test_dialect;
+    st_oop      value;
+    char        text[256];
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    value = evaluate("| a cmd out stmt cur sql | a := [DbConnection open: "
+                     "'DRIVER=SQLITE3;Database=:memory:;StepAPI=1;'] on: Error do: [:e | "
+                     "^'skipped']. a executeImmediate: 'CREATE TABLE t (id INTEGER "
+                     "PRIMARY KEY, v TEXT)'. 1 to: 5 do: [:k | a execute: 'INSERT INTO t "
+                     "VALUES (?, ?)' with: {k. 'v', k printString}]. out := "
+                     "OrderedCollection new. sql := 'SELECT v FROM t WHERE id >= ? ORDER "
+                     "BY id'. cmd := a newCommand. stmt := [cmd instVarAt: (DbCommand "
+                     "allInstVarNames indexOf: 'statement')]. out add: ((cmd fetchOne: "
+                     "sql with: #(1)) at: 'V'). out add: ([Odbc fetch: stmt value] on: "
+                     "DbError do: [:e | 'closed']). cur := cmd query: sql with: #(2). "
+                     "out add: ((cur detect: [:r | (r at: 'V') = 'v3'] ifNone: [nil]) "
+                     "at: 'V'). out add: ([Odbc fetch: stmt value] on: DbError do: [:e | "
+                     "'closed']). cur := cmd query: sql with: #(3). out add: (cur next "
+                     "at: 'V'). cur close. out add: ([Odbc fetch: stmt value] on: "
+                     "DbError do: [:e | 'closed']). out add: ((cmd fetchOne: sql with: "
+                     "#(4)) at: 'V'). cmd close. a close. ^out asArray printString");
+    ++st_test_checks;
+    OM_string_of(value, text, sizeof text);
+    if (!OM_is_present(value)) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 FILES-3: the cursors gave no answer\n");
+    } else if (strcmp(text, "skipped") == 0)
+        printf("  Bugs11 FILES-3 skipped: no ODBC, or no SQLITE3 driver\n");
+    else if (strcmp(text, "('v1' 'closed' 'v3' 'closed' 'v3' 'closed' 'v4' )") != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 FILES-3: a command's cursor closed before its last "
+               "row should close its result set: got '%s', want "
+               "'('v1' 'closed' 'v3' 'closed' 'v3' 'closed' 'v4' )'\n", text);
+    }
+    test_dialect = saved;
+}
+
+/*
  *  Bugs11 NET-4.  A request found its session before it waited for the
  *  session's lock and did not find it again, so a request queued behind
  *  a Logout of its own session ran after the logout, served as the user
@@ -35766,6 +35830,7 @@ main(void)
     test_bugs11_net5();
     test_bugs11_net2();
     test_bugs11_net4();
+    test_bugs11_files3();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();

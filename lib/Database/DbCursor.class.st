@@ -343,13 +343,28 @@ DbCursor >> ownCommand [
 { #category : 'closing' }
 DbCursor >> close [
 	"Let go of the statement.  Harmless twice, which matters because every
-	 reading message closes and a caller may close again after."
+	 reading message closes and a caller may close again after.
+
+	 A statement a command keeps has its result set closed here, the
+	 statement kept prepared for the command's next execution (Bugs11
+	 FILES-3).  Only the command was told, and the result set stayed open
+	 until the command ran again: after fetchOne:with:, which reads one
+	 row however many the query answers, or a do: left early, a driver
+	 that streams its rows -- SQL Server's without MARS, MySQL's for a
+	 result not stored -- refused every other statement on the connection
+	 meanwhile, `Connection is busy with results for another command'.
+	 Odbc closeCursor: raises nothing, so this still cannot fail on the
+	 way out of an ensure:.  A cursor that is not closed is its command's
+	 current one -- the command closes the one before when it runs again
+	 -- so the result set closed is this cursor's own."
 
 	exhausted := true.
 	statement isNil ifTrue: [^self].
 	ownsStatement
 		ifTrue: [Odbc closeStatement: statement]
-		ifFalse: [command notNil ifTrue: [command cursorClosed]].
+		ifFalse: [
+			Odbc closeCursor: statement.
+			command notNil ifTrue: [command cursorClosed]].
 	statement := nil.
 	(ownsCommand == true and: [command notNil]) ifTrue:
 		[command close.

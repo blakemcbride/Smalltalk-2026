@@ -114,7 +114,12 @@ itself when it reaches the end:
 \ct{do:}, \ct{collect:}, \ct{select:} and \ct{fetchAll} all close the cursor
 when they finish---including when the block leaves early or raises, because
 the close is in an \ct{ensure:}. A leaked statement is invisible until a
-connection runs out of them.
+connection runs out of them. A cursor from a \ct{DbCommand}, which keeps its
+statement prepared for the next run, closes the result set and leaves the
+statement to the command, so a lookup that reads one row of several does not
+hold the connection: a driver that streams its rows, as SQL Server's and
+MySQL's can, takes no other statement on a connection while a result set is
+open on it.
 
 \begin{center}
 \small

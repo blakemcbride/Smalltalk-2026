@@ -9394,7 +9394,15 @@ enum {
      *  or nil when no driver described it (Bugs08 FILES-18): LAST_ERROR
      *  carries it in brackets in the middle of a sentence.
      */
-    ODBC_LAST_STATE         = 33
+    ODBC_LAST_STATE         = 33,
+    /*
+     *  Close a statement's result set and keep the statement prepared, its
+     *  parameters bound: what DbCursor>>close sends for a cursor that does
+     *  not own its statement, a DbCommand's, so that a cursor closed before
+     *  its last row does not hold a streaming driver's connection until the
+     *  command runs again (Bugs11 FILES-3).
+     */
+    ODBC_CLOSE_CURSOR       = 34
 };
 
 /*
@@ -9920,6 +9928,10 @@ odbc_command_run(st_int command)
 
     case ODBC_CLEAR_PARAMETERS:
         return odbc_answer(ST_odbc_clear_parameters(odbc_handle_arg(a)) == 0
+                           ? ST_TRUE : ST_FALSE);
+
+    case ODBC_CLOSE_CURSOR:
+        return odbc_answer(ST_odbc_close_cursor(odbc_handle_arg(a)) == 0
                            ? ST_TRUE : ST_FALSE);
 
     case ODBC_BIND:

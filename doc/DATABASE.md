@@ -316,6 +316,22 @@ serial is not the slot's current one is nobody's, and every call on it answers
 "no such database connection" (or statement) for as long as the object lives.
 The image sees the handle as an Integer and never looks inside it.
 
+**A command's cursor closes its result set and keeps the statement**
+(Bugs11 FILES-3). A `DbCommand` keeps its statement prepared for the next run,
+so the cursor it hands out does not own the statement, and closing that cursor
+only told the command: the result set stayed open until the command ran
+again, when `ST_odbc_execute` closes whatever the last run left. A cursor
+closed before its last row -- `fetchOne:with:`, which reads one row however many
+there are, a `do:` left early, a close by hand -- left the connection held on a
+driver that streams its rows: SQL Server's without MARS refuse every other
+statement on the connection meanwhile ("Connection is busy with results for
+another command"), and so does MySQL's for a result not stored. Command 34,
+`Odbc class>>closeCursor:`, is `SQLFreeStmt(SQL_CLOSE)`, which `DbCursor>>close`
+sends for such a cursor: no error when nothing is open or the statement is
+already freed, the statement still prepared and its parameters still bound. It
+answers false rather than raising when the driver refuses, since the close is
+sent from unwind blocks.
+
 **A connection whose hand-over is cut short is disconnected** (Bugs10
 SIDE-24). The handle a connect makes is a number in a temporary until a
 `DbConnection` holds it, and the sends between are where the VM raises

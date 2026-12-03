@@ -256,6 +256,17 @@ Odbc class >> clearParameters: statement [
 	^self primCommand: 14 with: statement with: nil with: nil
 ]
 
+{ #category : 'statements' }
+Odbc class >> closeCursor: statement [
+	"Close the statement's result set and keep the statement prepared, its
+	 parameters bound -- SQLFreeStmt(SQL_CLOSE).  Answers false when the
+	 driver refuses, and raises nothing: it is sent from DbCursor>>close,
+	 which is sent from unwind blocks and twice by design.  A statement
+	 already freed answers true; there is nothing to close (Bugs11
+	 FILES-3)."
+	^self primCommand: 34 with: statement with: nil with: nil
+]
+
 { #category : 'binding' }
 Odbc class >> maxParameterInteger [
 	"The largest Integer a parameter holds: 2^63 - 1.

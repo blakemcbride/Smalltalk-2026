@@ -1471,6 +1471,50 @@ ST_odbc_clear_parameters(st_odbc_handle statement)
     return 0;
 }
 
+/*
+ *  Close the result set, keep the statement (Bugs11 FILES-3).
+ *
+ *  A DbCommand keeps its statement prepared for the next execution, and
+ *  the cursor it hands out does not own that statement, so a cursor
+ *  closed before its last row -- fetchOne:with:, which reads one row
+ *  however many the query answers, a do: left early, a close by hand --
+ *  closed nothing here: the result set stayed open until the command ran
+ *  again, when ST_odbc_execute closes what the last execution left.  On
+ *  a driver that streams its rows over one connection, a result set
+ *  still open holds the connection: SQL Server's drivers without MARS
+ *  refuse every other statement on it meanwhile (`Connection is busy
+ *  with results for another command', or FreeTDS's 24000), and so does
+ *  MySQL's for a result not stored -- an update after a lookup, a
+ *  DbRecord's write, a catalogue read.  This is the close the cursor
+ *  sends now.  SQLFreeStmt(SQL_CLOSE), not SQLCloseCursor, for the
+ *  reason ST_odbc_execute gives: no error when nothing is open.  A
+ *  statement no longer known -- freed by its command's close or by the
+ *  connection's -- has nothing to close, and that is not a failure
+ *  either, as discard_statement says of a second close.
+ */
+int
+ST_odbc_close_cursor(st_odbc_handle statement)
+{
+    st_odbc_statement  *s;
+    SQLHSTMT            stmt = SQL_NULL_HSTMT;
+    SQLRETURN           r;
+
+    clear_error();
+    lock_tables();
+    s = statement_at(statement);
+    if (s)
+        stmt = s->handle;
+    unlock_tables();
+    if (stmt == SQL_NULL_HSTMT)
+        return 0;
+    r = blocking_close_cursor(stmt);
+    if (!SQL_SUCCEEDED(r)) {
+        record_diagnostic(SQL_HANDLE_STMT, stmt, "SQLFreeStmt(SQL_CLOSE)");
+        return -1;
+    }
+    return 0;
+}
+
 /*  ----------  Running and fetching  ----------  */
 
 /*
@@ -2298,6 +2342,7 @@ ST_odbc_get_schema(st_odbc_handle c, char *out, size_t max)
 st_odbc_handle ST_odbc_prepare(st_odbc_handle c, const char *s)         { (void) c; (void) s; return -1; }
 int  ST_odbc_close_statement(st_odbc_handle s)                     { (void) s; return -1; }
 int  ST_odbc_clear_parameters(st_odbc_handle s)                    { (void) s; return -1; }
+int  ST_odbc_close_cursor(st_odbc_handle s)                        { (void) s; return -1; }
 
 int  ST_odbc_bind_null(st_odbc_handle s, int i, int t)   { (void) s; (void) i; (void) t; return -1; }
 int  ST_odbc_bind_int(st_odbc_handle s, int i, int64_t v){ (void) s; (void) i; (void) v; return -1; }

@@ -166,6 +166,15 @@ int         ST_odbc_close_statement(st_odbc_handle statement);
  */
 int         ST_odbc_clear_parameters(st_odbc_handle statement);
 
+/*
+ *  Close the result set the last execution opened, keeping the statement
+ *  prepared and its parameters bound: SQLFreeStmt(SQL_CLOSE), which is
+ *  not an error when no result set is open, nor for a statement already
+ *  freed.  For a cursor that does not own its statement -- a DbCommand's
+ *  -- closed before its last row (Bugs11 FILES-3).
+ */
+int         ST_odbc_close_cursor(st_odbc_handle statement);
+
 int         ST_odbc_bind_null(st_odbc_handle statement, int index, int sql_type);
 int         ST_odbc_bind_int(st_odbc_handle statement, int index, int64_t value);
 int         ST_odbc_bind_double(st_odbc_handle statement, int index, double value);
