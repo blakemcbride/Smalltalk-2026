@@ -1134,7 +1134,10 @@ while it runs such a block, or one of the sections below, begun near the top
 of its stack: it finishes it, and is ended at its next activation past the
 allowance outside it (Bugs11 OM-3). Ended inside, a recursion that interned
 a Symbol at every level left the Symbol lock owned by an ended process, and
-every later `asSymbol` of a new name waited for good.
+every later `asSymbol` of a new name waited for good. The same holds for a
+process ended for want of room when it cannot be told -- past its
+`OutOfMemory` rope, or with no lift left to give it: it is given room to
+finish the block or section and is ended outside it (`doc/MultiThreading.md`).
 So is a process inside Delay's timer-queue section, a frame of
 `Delay class>>holdingAccessProtect:` or of the snapshot's hold, marked with
 primitive 196 for the VM to find (Bugs10 SIDE-11, the owner's decision):

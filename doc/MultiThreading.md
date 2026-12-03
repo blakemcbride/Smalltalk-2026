@@ -678,6 +678,21 @@ handler interned one more at 3 trials of 40, and one writing a global
 whose handler wrote another at 9 or 10. The room is the same bounded room,
 and the error is raised once the lock is given back.
 
+Nor is a process ended inside one of these frames for want of room when it
+cannot be told -- a told holder past its rope, or one the holder list or the
+room above the ceiling has no place for (Bugs11 OM-3). Refused there, the
+interpreter ended it with no unwinding, and the lock stayed owned by a process
+that would never run again: a handler that went on filling a collection a
+hundred Arrays at a time inside `LibraryLocks holdingSymbols:` was ended inside
+the section in three runs of three, and every later intern of a new name in the
+image waited for good. Such a process is given a finishing lift instead
+(`finish_lift_locked`): the limit goes up to a reserve above what is in use,
+within one reserve of address space kept past the lifts' room, held while the
+frame is on its stack, and the process is refused, and ended, at its first
+allocation outside it. Once a frame: refused again inside the one it was
+lifted for, it is running away there and is ended there, as the depth ceiling
+ends a recursion that is itself inside the section.
+
 The depth of the stack does not limit when the error can be raised. Delivering
 an exception is linear in the depth: timed here, an `Error` raised 100,000
 frames down and caught at the top takes 82 ms, and a million frames down 853 ms.

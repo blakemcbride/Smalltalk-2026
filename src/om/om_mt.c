@@ -1297,10 +1297,19 @@ release_tables(void)
     table_reserved  = 0;
 }
 
+/*
+ *  And one reserve more past the lifts' room, for a process the reserve
+ *  cannot lift that is finishing an unwind block or a library lock's
+ *  section (finish_lift_locked, Bugs11 OM-3).
+ */
+#define OM_FINISH_RESERVE   OM_TABLE_RESERVE
+#define OM_FINISH_LIFTS     16
+
 static int
 reserve_tables(void)
 {
-    uint64_t    lifts = (uint64_t) OM_RESERVE_LIFTS * OM_TABLE_RESERVE;
+    uint64_t    lifts = (uint64_t) OM_RESERVE_LIFTS * OM_TABLE_RESERVE
+                      + OM_FINISH_RESERVE;
     uint64_t    want  = (uint64_t) st_om_table_max + lifts;
     uint32_t    least = ST_OM_MAX_OBJECTS < st_om_table_max
                           ? ST_OM_MAX_OBJECTS : st_om_table_max;
@@ -1341,12 +1350,27 @@ typedef struct {
     st_oop      process;
     st_oop      context;
     int         silent;
+    int         spent;      /*  past its rope: finish_lift_locked's  */
 } reserve_holder;
 
 static uint32_t         reserve_lifts;      /*  holders on the list  */
 static int              reserve_raised;     /*  st_om_table_max is lifted  */
 static uint32_t         reserve_ceiling;    /*  what it is lifted from  */
 static reserve_holder   reserve_holders[OM_RESERVE_LIFTS];
+
+/*
+ *  The processes finishing an unwind block or a library lock's section on
+ *  a finishing lift, and the frame each is finishing (Bugs11 OM-3; see
+ *  finish_lift_locked).  Counted while listed, pruned and re-armed with
+ *  the holders.
+ */
+typedef struct {
+    st_oop      process;
+    st_oop      frame;
+} finish_holder;
+
+static uint32_t         finish_lifts;
+static finish_holder    finish_holders[OM_FINISH_LIFTS];
 static om_reserve_judge reserve_judge;
 static int              was_marked(st_oop p);   /*  with the collector  */
 static st_oop         (*reserve_current)(void);
@@ -1383,6 +1407,8 @@ reserve_reset(void)
     reserve_lifts  = 0;
     reserve_raised = 0;
     memset(reserve_holders, 0, sizeof reserve_holders);
+    finish_lifts   = 0;
+    memset(finish_holders, 0, sizeof finish_holders);
     ST_store_relaxed(&kept_on, 0);
     kept_clear();               /*  single-threaded: start and shutdown  */
 }
@@ -1408,9 +1434,17 @@ reserve_held_here(void)
     uint32_t    i;
 
     for (i = 0; i < reserve_lifts; ++i)
-        if (reserve_holders[i].process == process)
+        if (reserve_holders[i].process == process) {
+            if (reserve_holders[i].spent)
+                break;          /*  holds only what it is finishing  */
             return !reserve_holders[i].silent || !cleanup_running
                 || cleanup_running(reserve_holders[i].context);
+        }
+    /*  Finishing, while the frame is still running (Bugs11 OM-3).  */
+    for (i = 0; i < finish_lifts; ++i)
+        if (finish_holders[i].process == process)
+            return !cleanup_running
+                || cleanup_running(finish_holders[i].frame);
     return 0;
 }
 
@@ -2180,12 +2214,14 @@ reserve_lift_locked(st_oop process, st_oop context, int silent,
         *drop           = again->context;
         again->context  = context;
         again->silent   = silent;
+        again->spent    = 0;
         OM_increase_ref(context);
         return 1;
     }
     reserve_holders[reserve_lifts].process = process;
     reserve_holders[reserve_lifts].context = context;
     reserve_holders[reserve_lifts].silent  = silent;
+    reserve_holders[reserve_lifts].spent   = 0;
     ++reserve_lifts;
     OM_increase_ref(process);
     OM_increase_ref(context);
@@ -2337,21 +2373,139 @@ OM_reserve_lift_loaded(st_oop process, st_oop context, int silent)
  *  `*drop' is reserve_lift_locked's, for the caller to let go of once
  *  the table lock is released.
  */
+static int  finish_lift_locked(st_oop process, st_oop frame, st_oop *drop);
+
+static reserve_holder *
+told_holder_locked(st_oop process)
+{
+    uint32_t    i;
+
+    for (i = 0; i < reserve_lifts; ++i)
+        if (reserve_holders[i].process == process)
+            return reserve_holders[i].silent ? NULL : &reserve_holders[i];
+    return NULL;
+}
+
 static int
 cleanup_lift_locked(st_oop *drop)
 {
-    st_oop  process;
-    st_oop  frame;
+    st_oop          process;
+    st_oop          frame;
+    reserve_holder *spent;
 
-    if (!cleanup_frame || !reserve_current || reserve_held_here())
+    *drop = ST_NIL;
+    if (!cleanup_frame || !reserve_current)
         return 0;
     process = reserve_current();
     if (!OM_is_present(process))
         return 0;
+    /*
+     *  A told holder refused here is past its rope: its own lift is
+     *  spent, the reserve will not lift it again, and the refusal ends it
+     *  (Bugs11 OM-3; see finish_lift_locked).  Any other holder, silent
+     *  and still inside its block, has room as before.
+     */
+    spent = told_holder_locked(process);
+    if (!spent && reserve_held_here())
+        return 0;
     frame = cleanup_frame();
     if (!OM_is_present(frame))
         return 0;
-    return reserve_lift_locked(process, frame, 1, drop);
+    if (!spent && reserve_lift_locked(process, frame, 1, drop))
+        return 1;
+    if (!finish_lift_locked(process, frame, drop))
+        return 0;
+    /*
+     *  And the told holder holds nothing else from now on: the finishing
+     *  room is everybody's limit, and a holder past its rope that kept its
+     *  own hold on the table took it outside the frame as well, and every
+     *  reserve after it, one section at a time, while every other process
+     *  near the ceiling was told for want of it.
+     */
+    if (spent)
+        spent->spent = 1;
+    return 1;
+}
+
+/*
+ *  A finishing lift (Bugs11 OM-3): room for a process the reserve cannot
+ *  lift -- a told holder past its rope, or one the list or the room above
+ *  the ceiling has no place for, the seventeenth -- to finish the unwind
+ *  block or library lock's section it is refused in, after which it is
+ *  refused, and so ended, outside it.
+ *
+ *  Refused inside the frame, such a process cannot be told (send
+ *  out-of-memory finds no lift for it) and the interpreter ends it there,
+ *  with no unwinding (abandon_active_process in src/interp/interp.c):
+ *  inside a holding...: section the lock stayed owned by a process that
+ *  would never run again and its Semaphore unsignalled, and every later
+ *  critical: on it waited for good.  A process whose OutOfMemory handler
+ *  went on filling a collection a hundred Arrays at a time inside
+ *  `LibraryLocks holdingSymbols:' was ended inside the section in three
+ *  runs of three, the Symbols lock owned by it -- every later intern of a
+ *  new name in the image waited for ever.  The telling was put off out of
+ *  such a frame (cleanup_lift_locked) but the ending was not, as the
+ *  depth ceiling's was not (depth_stops_activation).
+ *
+ *  So the frame is let finish: the limit for everybody goes up to a
+ *  reserve above the top of what is in use, within one reserve of address
+ *  space kept past the lifts' room for this (OM_FINISH_RESERVE), and the
+ *  process holds it while the frame is on its running stack
+ *  (reserve_held_here), and a told holder nothing else (its `spent').
+ *  Once a frame: a process refused again inside
+ *  the frame it was lifted for is running away there -- the recursion is
+ *  inside the section, not the section at the end of a step -- and is
+ *  ended inside it as before; the depth ceiling does the same.  A frame
+ *  it enters later is another section, and is let finish too: a process
+ *  past its rope is refused at its first allocation outside one, and
+ *  every step that has any allocation outside a section is ended there.
+ *  Not for a silent holder still inside its own block: it has room, and
+ *  run away inside it is told after all, as before.
+ */
+static int
+finish_lift_locked(st_oop process, st_oop frame, st_oop *drop)
+{
+    uint32_t    i;
+    uint32_t    limit;
+    uint64_t    want;
+    uint64_t    cap;
+    finish_holder  *again = NULL;
+
+    if (!reserve_raised)
+        return 0;               /*  nobody is past a rope: no lift yet  */
+    for (i = 0; i < finish_lifts; ++i)
+        if (finish_holders[i].process == process) {
+            if (finish_holders[i].frame == frame)
+                return 0;       /*  run away inside the frame  */
+            again = &finish_holders[i];
+            break;
+        }
+    if (!again && finish_lifts >= OM_FINISH_LIFTS)
+        return 0;
+    cap = (uint64_t) reserve_ceiling
+        + (uint64_t) OM_RESERVE_LIFTS * OM_TABLE_RESERVE + OM_FINISH_RESERVE;
+    if (cap > table_reserved)
+        cap = table_reserved;
+    limit = (uint32_t) ST_load_relaxed(&st_om_table_limit);
+    want  = (uint64_t) limit + OM_TABLE_RESERVE;
+    if (want > cap)
+        want = cap;
+    if (want <= limit)
+        return 0;
+    if (want > st_om_table_max)
+        st_om_table_max = (uint32_t) want;
+    if (again) {
+        *drop        = again->frame;
+        again->frame = frame;
+        OM_increase_ref(frame);
+        return 1;
+    }
+    finish_holders[finish_lifts].process = process;
+    finish_holders[finish_lifts].frame   = frame;
+    ++finish_lifts;
+    OM_increase_ref(process);
+    OM_increase_ref(frame);
+    return 1;
 }
 
 /*
@@ -2385,6 +2539,24 @@ reserve_prune(void)
         reserve_holders[i].context = ST_NIL;
     }
     reserve_lifts = kept;
+    /*  And the finishing processes, by the same tests (Bugs11 OM-3).  */
+    kept = 0;
+    for (i = 0; i < finish_lifts; ++i) {
+        finish_holder   h = finish_holders[i];
+
+        if (!was_marked(h.process) || !was_marked(h.frame))
+            continue;
+        if (reserve_judge && !reserve_judge(h.process, h.frame))
+            continue;
+        OM_increase_ref(h.process);
+        OM_increase_ref(h.frame);
+        finish_holders[kept++] = h;
+    }
+    for (i = kept; i < finish_lifts; ++i) {
+        finish_holders[i].process = ST_NIL;
+        finish_holders[i].frame   = ST_NIL;
+    }
+    finish_lifts = kept;
     ST_mutex_unlock(&table_lock);
 }
 
@@ -2502,6 +2674,13 @@ OM_rearm_table_reserve(void)
             reserve_holders[i].context = ST_NIL;
         }
         reserve_lifts   = 0;
+        for (i = 0; i < finish_lifts; ++i) {        /*  Bugs11 OM-3  */
+            OM_decrease_ref(finish_holders[i].process);
+            OM_decrease_ref(finish_holders[i].frame);
+            finish_holders[i].process = ST_NIL;
+            finish_holders[i].frame   = ST_NIL;
+        }
+        finish_lifts    = 0;
         st_om_table_max = reserve_ceiling;
         reserve_raised  = 0;
         kept_stop_locked();

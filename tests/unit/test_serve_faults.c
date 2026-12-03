@@ -13030,6 +13030,64 @@ bugs11_om2(void)
     unlink(changes);
 }
 
+/*
+ *  Bugs11 OM-3, the OutOfMemory half.  A process the reserve cannot lift
+ *  again -- told, its rope spent -- and refused inside a library lock's
+ *  section was ended there with no unwinding, and the lock stayed owned
+ *  by a process that would never run again.  A forked process runs out of
+ *  room under a ceiling of 262,144, and its handler goes on filling a
+ *  collection a hundred Arrays at a time inside `LibraryLocks
+ *  holdingSymbols:', so nearly every refusal past its rope lands inside
+ *  the section.  The batch's process waits, without allocating, until it
+ *  has been ended, and asks whether it was, whether the Symbols lock is
+ *  owned by it and whether the lock is held.  The tree before answered
+ *  `(true true true )' in three runs of three.
+ */
+static void
+bugs11_om3_rope(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs11-om3.st");
+    char        batch[1024];
+    char        command[2048];
+
+    if (write_file(probe,
+        "| m p |\n"
+        "m := LibraryLocks classPool at: #Symbols.\n"
+        "p := [| a | a := OrderedCollection new.\n"
+        "  [[a add: (Array new: 1)] repeat] on: OutOfMemory do: [:e |\n"
+        "    [LibraryLocks holdingSymbols:\n"
+        "       [100 timesRepeat: [a add: (Array new: 1)]]] repeat]]"
+        " newProcess.\n"
+        "p resume.\n"
+        "1 to: 10 do: [:i | p suspendedContext isNil ifFalse:"
+        " [(Delay forSeconds: 5) wait]].\n"
+        "^{p suspendedContext isNil. m owner == p. m isHeld} printString\n")
+        != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL OM-3: cannot write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    if (write_file(BATCH, batch) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL OM-3: cannot write the batch\n");
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_MAX_OBJECTS=262144 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    run(command, out, sizeof out);
+    expect(out, "==> '(true false false )'",
+           "OM-3 a process ended past its rope inside a library lock's "
+           "section gives the lock back");
+}
+
 int
 main(void)
 {
@@ -13821,6 +13879,7 @@ main(void)
     bugs8l_comp24();
     bugs11_om1();
     bugs11_om2();
+    bugs11_om3_rope();
 
     unlink(IMAGE);
     unlink(BATCH);
