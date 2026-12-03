@@ -5898,8 +5898,12 @@ test_browsing(void)
      *  4027384 -> 4027885 with Bugs11 INTERP-8: CompiledMethod>>
      *  frameSize, which answers the frame the interpreter allocates, and
      *  its comment that says why.
+     *
+     *  4027885 -> 4028094 with Bugs11 INTERP-4: ContextPart>>
+     *  returnFromMethod:, which walks a Blue Book block's `^' to its home
+     *  as a closure's, and its comment that says so.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4027885);
+    check_integer("(SourceFiles at: 1) contents size", 4028094);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35724,6 +35728,53 @@ test_bugs11_interp(void)
                  " Smalltalk removeClassNamed: #Bugs11I8."
                  " ^r asArray printString",
                  "(41 41 41 41 45 45 12 12 20 20 45 12 32 12 )");
+
+    /*
+     *  INTERP-4.  Bugs10 INTERP-5 made the interpreter's `^' from a Blue
+     *  Book block walk to its home as a closure's does, and the
+     *  simulator kept 1983's `return: value to: self home sender': under
+     *  runSimulated: an ensure: or ifCurtailed: between was dropped
+     *  without its block running -- a Mutex>>critical: returned through
+     *  stayed held by the simulating process, here directly and from
+     *  inside a do: that holds a lock, as 1983's includes: returns --
+     *  and a home that had returned was jumped to through its nil
+     *  sender, `push:' not understood by nil in the simulating process.
+     *  The same methods as Bugs10 INTERP-5's run, simulated.  Before:
+     *  `(10 0 inside true true true 7 () 'Message not understood: push:
+     *  (sent to a UndefinedObject)' )'.
+     */
+    check_string("| cls log m r safe sim |"
+                 " cls := Object subclass: #Bugs11I4 instanceVariableNames: 'lock'"
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs11'."
+                 " cls compile: 'thru: aBlock log: log"
+                 "  ^[aBlock value: 5] ensure: [log add: #ensureRan]'"
+                 "  classified: 'probe' notifying: nil."
+                 " cls compile: 'lock ^lock' classified: 'probe' notifying: nil."
+                 " cls compile: 'do: aBlock lock critical: [#(1 2 3) do: aBlock]'"
+                 "  classified: 'probe' notifying: nil."
+                 " #('bbm: log ^(self thru: [:x | ^x * 2] log: log) + 1000'"
+                 "   'bbs: m ^m critical: [^#inside]'"
+                 "   'has: x lock := Mutex new. self do: [:e | e = x ifTrue: [^true]]."
+                 "    ^false'"
+                 "   'curt: log [^7] ifCurtailed: [log add: #curtailed]. ^8'"
+                 "   'make ^[^3]')"
+                 "  do: [:s | | a | a := Compiler compileBlueBookSource: s for: cls."
+                 "   cls addSelector: (a at: 2) withMethod: (a at: 1)]."
+                 " sim := [:b | [ContextPart runSimulated: b]"
+                 "  on: Error do: [:e | e messageText]]."
+                 " log := OrderedCollection new. m := Mutex new. safe := cls new."
+                 " r := OrderedCollection new."
+                 " r add: (sim value: [cls new bbm: log]); add: log size."
+                 " r add: (sim value: [cls new bbs: m]); add: m isHeld."
+                 " r add: (sim value: [safe has: 2]); add: safe lock isHeld."
+                 " log := OrderedCollection new."
+                 " r add: (sim value: [cls new curt: log]); add: log asArray."
+                 " r add: (sim value: [[cls new make value]"
+                 "  on: Error do: [:e | e messageText]])."
+                 " Smalltalk removeClassNamed: #Bugs11I4."
+                 " ^r asArray printString",
+                 "(10 1 inside false true false 7 (curtailed ) 'return from a"
+                 " method that has already returned' )");
     test_dialect = saved;
 }
 

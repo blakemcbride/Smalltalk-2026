@@ -40,6 +40,20 @@ aboutToReturn:through:, both sent within the simulation, exactly as the
 interpreter sends them.  The end of a block (125) returns to its caller,
 which is MethodContext>>blockReturnTop beside this file.
 
+And a ^ in a Blue Book block -- a BlockContext, every block of the 1983
+library and of a method compileBlueBookSource: made -- goes the same way
+(Bugs11 INTERP-4).  The interpreter's return_value has walked to such a
+block's home since Bugs10 INTERP-5, but the simulator kept 1983's `return:
+value to: self home sender', which unwinds nothing: under runSimulated:
+and the Debugger's step an ensure: or ifCurtailed: between the block and
+its home was dropped without its block running, so `m critical: [^x]'
+left the Mutex held by the debugging process where the run frees it; and
+a home that had already returned has a nil sender here, so the jump sent
+push: to nil in the process doing the simulating, outside the program,
+where the run sends cannotReturn: inside it.  The walk is the closure's
+with the block's home field for the home, which is what the interpreter
+reads.
+
 Two more primitives are not run for real, for the same reason as the
 closures.  246 and 247 (ContextPart>>primReturn: and primResume:, which
 return: and resume: send once they have run the unwind blocks between) are
@@ -486,19 +500,24 @@ ContextPart >> methodReturnTop [
 { #category : '*Kernel-Methods-Fixes' }
 ContextPart >> returnFromMethod: value [
 	"A ^ in me returns value from my method.  For a method's own
-	 activation, or a Blue Book block, that is 1983's `return: value to:
-	 self home sender'.  For a closure's activation it is a return from the
+	 activation that is 1983's `return: value to: self sender'.  For a
+	 closure's activation, or a Blue Book block's, it is a return from the
 	 home method out past every frame between, as the interpreter's
 	 return_value does it: cannotReturn: if the home has already returned,
 	 aboutToReturn:through: if an ensure: frame lies between, both sent
-	 within the simulation."
+	 within the simulation.  A closure's home is found through each
+	 closure's outerContext; a Blue Book block's is its home field (Bugs11
+	 INTERP-4; see the comment above)."
 	| home ctx unwind |
 	(self closure isKindOf: BlockClosure)
-		ifFalse: [^self return: value to: self home sender].
-	home := self.
-	[home notNil and: [home closure isKindOf: BlockClosure]] whileTrue: [
-		ctx := home closure outerContext.
-		home := (ctx isKindOf: MethodContext) ifTrue: [ctx] ifFalse: [nil]].
+		ifTrue: [
+			home := self.
+			[home notNil and: [home closure isKindOf: BlockClosure]] whileTrue: [
+				ctx := home closure outerContext.
+				home := (ctx isKindOf: MethodContext) ifTrue: [ctx] ifFalse: [nil]]]
+		ifFalse: [
+			home := self home.
+			home == self ifTrue: [^self return: value to: self sender]].
 	ctx := home isNil ifTrue: [nil] ifFalse: [self sender].
 	[ctx isNil or: [ctx == home]] whileFalse: [ctx := ctx sender].
 	ctx isNil ifTrue: [
