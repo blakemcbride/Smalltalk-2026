@@ -826,8 +826,9 @@ down and draws its dot there before it follows the pointer, so a click
 leaves the dot a slow click does, where it left none.
 A click of yellow or blue is kept too, with its button (`EdgeInputState`,
 `InputSensor>>pendingClick:`), and is that button's press and release at its
-place (Bugs10 SIDE-67): `MouseMenuController>>controlActivity` and
-`ParagraphEditor>>processMouseButtons` send the button's activity for one in
+place (Bugs10 SIDE-67): `MouseMenuController>>controlActivity`,
+`ParagraphEditor>>processMouseButtons` and `FormEditor>>controlActivity`
+(Bugs11 GUI-1) send the button's activity for one in
 their view, inside `InputSensor>>actOnClick:by:during:`, which keeps it as the
 click being acted on so that the menu the activity opens takes it
 (`PopUpMenu>>startUp:` asking `clickActedOn:`), opening where it went down and
@@ -841,7 +842,12 @@ so that its window's menu opens (`Controller`, `ListController`,
 isControlActive`, with `InputSensor>>blueButtonPressedOrClicked`), and the
 desktop's menu opens for a yellow click on the desktop
 (`ScreenController>>isControlWanted` and `isControlActive`). Only red's were
-kept, so a quick click of the others opened no menu.
+kept, so a quick click of the others opened no menu. A form editor's brush,
+which follows the pointer until a button goes down or the place a press is
+decided by leaves the view (`FormEditor>>dragForm`), ends for a click of any
+button (Bugs11 GUI-1): it ended for red's alone, and a quick yellow click in
+the editor pinned that place in the view, so that the brush was drawn at the
+pointer over the desktop and the other windows until the next press or key.
 A press in a scroll bar is read the same way (Bugs10 SIDE-56):
 `ScrollController>>scroll` reads whether a button is down and then the zone
 from `controlPoint`, and the `scrollAmount` of `ScrollController`,

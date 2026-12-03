@@ -31,7 +31,13 @@ and dragForm moves the brush until a button goes down or that place
 leaves the view, so a click in the view while it ran pinned the place in
 the view and the drag never ended, however far the pointer went, until
 the next press or key; it ends for a click as for a press now, and the
-pass that follows takes the click.  And 1983's isControlActive keeps
+pass that follows takes the click.  For a click of any button (Bugs11
+GUI-1): red's alone ended it, while the place a press is decided by is a
+click of yellow's or blue's too until a controller takes it (Bugs10
+SIDE-67), so a quick yellow click pinned the drag in the same way, and the
+brush was drawn at the pointer over the desktop wherever it went; and a
+click of yellow opens the editor's menu, as a press of it does and as
+MouseMenuController's does for one, where it was dropped.  And 1983's isControlActive keeps
 control for as long as no button is down, wherever the pointer is, so a
 click on another window was taken by the editor's pass and the window
 clicked never had control; a click counts as a button down there, so
@@ -57,8 +63,15 @@ FormEditor >> controlActivity [
 	 none is.
 
 	 1983's, with each button read before viewHasCursor is asked about it
-	 rather than after (Bugs10 SIDE-60; the comment above)."
+	 rather than after (Bugs10 SIDE-60; the comment above).  And with a
+	 click of yellow in the view -- a press and its release in one
+	 instant, which no pass sees held -- opening the editor's menu as a
+	 press of yellow does, as MouseMenuController>>controlActivity's does
+	 (Bugs11 GUI-1, which Bugs10 SIDE-67 gave that one and not this; the
+	 comment above).  A click of blue gives control up at isControlActive,
+	 for the window's menu, and needs nothing here."
 
+	| click |
 	(toolMenu notNil "Galley compatibility" and: [toolMenu isControlWanted])
 		ifTrue: [^toolMenu startUp].
 	(sensor redButtonPressed and: [self viewHasCursor])
@@ -67,6 +80,9 @@ FormEditor >> controlActivity [
 		ifTrue: [^self yellowButtonActivity].
 	(sensor blueButtonPressed and: [self viewHasCursor])
 		ifTrue: [^self blueButtonActivity].
+	click := sensor clickToActOn: #yellowButton by: self.
+	(click notNil and: [view containsPoint: click key]) ifTrue: [
+		^sensor actOnClick: click by: self during: [self yellowButtonActivity]].
 	self viewHasCursor ifTrue: [self dragForm]
 ]
 
@@ -77,7 +93,12 @@ FormEditor >> dragForm [
 	 decided by leaves the view; answer the cursor point it was left at.
 
 	 1983's, with a click taken as a button down (Bugs10 SIDE-62; the
-	 comment above).  The block tool's loop, 1983's `whileFalse: []',
+	 comment above) -- a click of any button (Bugs11 GUI-1): it ended for
+	 red's alone, and a click of yellow or blue, whose place answers for
+	 the place a press is decided by until a controller takes it (Bugs10
+	 SIDE-67), kept viewHasCursor true wherever the pointer went, and the
+	 brush was drawn at the pointer over the desktop and the other windows
+	 until the next press or key.  The block tool's loop, 1983's `whileFalse: []',
 	 yields on each pass, and so does trackFormUntil:'s, so that a process
 	 beside the desktop's at its priority runs while the pointer rests in
 	 the editor (Bugs10 SIDE-112; Controller's comment in this package),
@@ -89,7 +110,7 @@ FormEditor >> dragForm [
 		ifTrue:
 			[Cursor origin showWhile:
 			[[sensor anyButtonPressed
-				or: [sensor pendingClick notNil
+				or: [(sensor pendingClick: #anyButton) notNil
 				or: [sensor keyboardPressed
 				or: [self viewHasCursor not]]]]
 				whileFalse: [mark := sensor yieldUntilInputSince: mark]].
@@ -98,7 +119,7 @@ FormEditor >> dragForm [
 			[^Cursor blank showWhile:
 			[self trackFormUntil:
 				[sensor anyButtonPressed
-					or: [sensor pendingClick notNil
+					or: [(sensor pendingClick: #anyButton) notNil
 					or: [sensor keyboardPressed
 					or: [self viewHasCursor not]]]]]]
 ]

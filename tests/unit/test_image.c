@@ -5961,8 +5961,12 @@ test_browsing(void)
      *
      *  4045833 -> 4046869 with Bugs11 GUI-3: StandardSystemView>>getFrame's
      *  origin loop ending for a click, and its comment.
+     *
+     *  4046869 -> 4047875 with Bugs11 GUI-1: FormEditor>>controlActivity
+     *  opening the menu for a yellow click, dragForm ending for a click of
+     *  any button, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4046869);
+    check_integer("(SourceFiles at: 1) contents size", 4047875);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35373,6 +35377,89 @@ test_bugs11_net4(void)
 }
 
 /*
+ *  Bugs11 GUI-1.  Bugs10 SIDE-67 made a click of yellow or blue -- a
+ *  press and its release in one instant -- open the button's menu in
+ *  MouseMenuController>>controlActivity, and made the place a press is
+ *  decided by answer such a click's place until a controller takes it;
+ *  FormEditor was given neither half.  Its controlActivity read held
+ *  buttons only, so a quick yellow click opened no menu, and dragForm
+ *  ended for red's click alone, so the click, never taken, kept
+ *  viewHasCursor true wherever the pointer went and the brush was drawn
+ *  at the pointer over the desktop until the next press or key.  A
+ *  yellow click in the view now opens the menu, and dragForm ends for a
+ *  click of any button.  A form editor forked beside the desktop at
+ *  300@200, its menu's selection set to none first; a quick yellow click
+ *  at 340,250 and the pointer taken far outside; then whether the menu
+ *  chose, the click no controller has taken, and whether the desktop's
+ *  process is in dragForm or trackFormUntil:.  Before: `GUI-1 false
+ *  340@250->false true'.
+ */
+static void
+test_bugs11_gui1(void)
+{
+    char        dir[64];
+    char        path[128];
+    static char command[4096];
+    int         failed;
+    FILE       *f;
+
+    ++st_test_checks;
+    if (!bugs_tmp_dir(dir, sizeof dir, "gui1")) {
+        ++st_test_failures;
+        printf("  FAIL cannot make a scratch directory for GUI-1\n");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/o.st", dir);
+    if ((f = fopen(path, "w")) != NULL) {
+        fputs("| at r ctx inDrag drag track menu sel |\n"
+              "r := WriteStream on: String new.\n"
+              "at := [:p | [Sensor mousePoint = p] whileFalse:"
+              " [(Delay forMilliseconds: 10) wait]].\n"
+              "menu := FormEditor classPool at: #YellowButtonMenu.\n"
+              "sel := PopUpMenu allInstVarNames indexOf: 'selection'.\n"
+              "menu instVarAt: sel put: 0.\n"
+              "[FormEditor openOnForm: (Form extent: 100@100) at: 300@200]"
+              " fork.\n"
+              "at value: 1000@5.\n"
+              "(Delay forMilliseconds: 300) wait.\n"
+              "drag := FormEditor compiledMethodAt: #dragForm.\n"
+              "track := FormEditor compiledMethodAt: #trackFormUntil:.\n"
+              "ctx := ScheduledControllers activeControllerProcess"
+              " suspendedContext.\n"
+              "inDrag := false.\n"
+              "[ctx notNil] whileTrue: [(ctx method == drag or: [ctx method"
+              " == track]) ifTrue: [inDrag := true]. ctx := ctx sender].\n"
+              "r nextPutAll: 'GUI-1 '; print: (menu instVarAt: sel) > 0;"
+              " space; print: (Sensor pendingClick: #anyButton); space;"
+              " print: inDrag.\n"
+              "r contents displayNl.\n"
+              "Smalltalk quitPrimitive\n", f);
+        fclose(f);
+    }
+    snprintf(command, sizeof command,
+        "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+        " -startup \"Display beDisplay. ScheduledControllers restore."
+        " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+        " contentsOfEntireFile] fork. [true] whileTrue:"
+        " [ScheduledControllers searchForActiveController]\""
+        " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+        " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+        " \"$ST2026\" -inject 'w 800; m 340 250; w 200; d 129; u 129;"
+        " w 400; m 700 600; w 300; m 1000 5; w 60'"
+        " -run %s/s.im 300000000 2>&1)",
+        dir, dir, dir);
+    failed = !bugs5_sys_output_has(dir, command, "GUI-1 true nil false");
+    if (failed) {
+        ++st_test_failures;
+        printf("  FAIL GUI-1 (Bugs11): a quick yellow click in a form editor"
+               " should open its menu and not pin the brush's drag (output"
+               " in %s/out.txt)\n", dir);
+    }
+    /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+    bugs_run_dir_give_up(dir, failed);
+}
+
+/*
  *  Bugs11 GUI-3.  StandardSystemView>>getFrame's origin loop, which
  *  places every window opened from the screen menu and every reframe,
  *  waited on `Sensor redButtonPressed' alone, so a click -- a press and
@@ -36493,6 +36580,7 @@ main(void)
     test_bugs11_gui7();
     test_bugs11_gui4();
     test_bugs11_gui3();
+    test_bugs11_gui1();
     test_bugs11_unregistered_active_process();
     bugs9_cleanup();
     test_bugs10_side41();
