@@ -70,7 +70,10 @@ replaces the old file with it only once the whole of the new one is on disk.
 A save that fails part way --- a full disk, a file-size limit, the process
 killed --- leaves the previous \ct{name.im} exactly as it was and still
 loadable, and reports the failure; the only trace is the partial \ct{.tmp},
-which the next save overwrites. The same holds for \ct{-o} and
+which the next save overwrites. The report goes to standard error and into
+the \ct{Error} the save raises, in the same words: \ct{the image could not
+be written:} and the reason, such as \ct{cannot replace name.im with the new
+image: Is a directory}. The same holds for \ct{-o} and
 \ct{snapshotAs:}, which write through the same path.
 
 \begin{stnote}[A snapshot from a worker pool]
@@ -82,7 +85,7 @@ a reload resumes first, and the rest are taken off their ready lists by the
 other workers as they join. A worker that does not park within ten
 seconds---one inside a native call that has not returned---makes the snapshot
 refuse rather than write an image short a process, and says so on standard
-error.
+error and in the \ct{Error} the save raises.
 \end{stnote}
 
 \begin{stnote}[One arithmetic quirk after a save]

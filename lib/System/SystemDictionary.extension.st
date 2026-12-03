@@ -1347,3 +1347,21 @@ Enter name for image file:'.
 			initialAnswer: default].
 	^newPrefix
 ]
+
+{ #category : '*System' }
+SystemDictionary >> snapshotPrimitive [
+	"Write the object memory on the file beSnapshotFile named; answer nil
+	 in the run that wrote it, and the receiver in a run that resumes it.
+
+	 1983's fallback was `self primitiveFailed', so the Error a failed save
+	 raised -- the one a Browser's notifier shows and a service that saves
+	 on request logs -- said `a primitive has failed', and the reason went
+	 to stderr alone: a full disk, a target that is a directory, a worker
+	 that would not park (Bugs11 FILES-4).  Primitive 97 files its reason
+	 under this process, and primitive 131's command 9 reads it back."
+	<primitive: 97>
+	| why |
+	why := Disk doPrimitive: 9 arg1: nil arg2: nil.
+	(why isString and: [why notEmpty]) ifFalse: [why := 'no reason was given'].
+	^self error: 'the image could not be written: ', why
+]

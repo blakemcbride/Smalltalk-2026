@@ -1915,8 +1915,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  new, the compare-and-swap every change to the waiters is made by, so
  *  that a loop's Semaphore put in between another's read and store is
  *  not stored over.
+ *
+ *  4142 -> 4143 with Bugs11 FILES-4: SystemDictionary>>snapshotPrimitive,
+ *  restated, whose fallback raises the reason primitive 97 filed (read
+ *  through primitive 131's command 9) where 1983's said `a primitive has
+ *  failed'.
  */
-#define LIB_METHODS             4142
+#define LIB_METHODS             4143
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5780,8 +5785,11 @@ test_browsing(void)
      *  changeWaiters:, wordTaken and waitForInputSince:within: changing
      *  the waiters through it, and the comments of the three and of the
      *  class that say why.
+     *
+     *  3996002 -> 3996798 with Bugs11 FILES-4: SystemDictionary>>
+     *  snapshotPrimitive, restated, and its comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3996002);
+    check_integer("(SourceFiles at: 1) contents size", 3996798);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

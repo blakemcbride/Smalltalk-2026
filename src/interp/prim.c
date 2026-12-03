@@ -3153,7 +3153,8 @@ static _Thread_local int    posix_errno;
 enum {
     NOTE_FILE,
     NOTE_ODBC,
-    NOTE_SOCKET                         /*  Bugs10 FILES-2, sockets  */
+    NOTE_SOCKET,                        /*  Bugs10 FILES-2, sockets  */
+    NOTE_SNAPSHOT                       /*  Bugs11 FILES-4, primitive 97  */
 };
 
 #define NOTES_MAX       256
@@ -4602,9 +4603,10 @@ primitive_file_command(void)
  *  1 removes a file, 2 renames one, 3 answers the names in a directory,
  *  4 answers whether a name is a directory, 5 answers its real path, and
  *  6 answers whether there is anything of that name at all, 7 renames
- *  replacing, for condenseChanges (Bugs5 FILES-9), and 8 moves this
+ *  replacing, for condenseChanges (Bugs5 FILES-9), 8 moves this
  *  process's changes-file lock onto a file, for copyChangesTo: (Bugs08
- *  FILES-3).
+ *  FILES-3), and 9 answers why this process's last snapshot (primitive
+ *  97) failed, a String, or nil when it said nothing (Bugs11 FILES-4).
  *  2 never replaces: renaming onto a name that is taken fails with EEXIST,
  *  as FileDirectory>>rename:newName: says it must (Bugs5 FILES-8).
  *  3 walks the directory the system was started in unless it is told
@@ -4686,6 +4688,24 @@ primitive_directory_command(void)
         if (answer == ST_FALSE)
             set_posix_errno(errno);
         break;
+
+    case 9: {                                   /*  why 97 failed  */
+        /*
+         *  This process's words, as primitive 132 reads its file errno
+         *  (Bugs11 FILES-4; see primitive_snapshot).  The arguments are
+         *  not read.
+         */
+        failure_note    note;
+
+        if (!note_recall(NOTE_SNAPSHOT, &note) || !note.text[0]) {
+            answer = ST_NIL;
+            break;
+        }
+        answer = string_from_c(note.text, strlen(note.text));
+        if (!OM_is_present(answer))
+            return 0;
+        break;
+    }
 
     case 3: {                                   /*  the names  */
         st_dir          dir;
@@ -4885,6 +4905,14 @@ primitive_be_snapshot_file(void)
     return 1;                           /*  the receiver is the answer  */
 }
 
+/*
+ *  Every way 97 fails is filed under the process, in the words it prints
+ *  (Bugs11 FILES-4; see failure_note), and the image reads them with
+ *  primitive 131's command 9: SystemDictionary>>snapshotPrimitive's
+ *  fallback raises them.  The reason went to stderr alone, and the Error
+ *  the image saw -- the one a Browser's notifier shows and a REST service
+ *  that saves on request logs -- was 1983's `a primitive has failed'.
+ */
 static int
 primitive_snapshot(void)
 {
@@ -4895,12 +4923,17 @@ primitive_snapshot(void)
      *  Xerox image and reproduce its traces.  Failing the primitive is the
      *  honest answer, and snapshotPrimitive's own fallback reports it.
      */
+    note_failure(NOTE_SNAPSHOT, 0, "this object memory has no image writer",
+                 NULL);
     return 0;
 #else
     char    err[256];
 
-    if (snapshot_path[0] == '\0')
+    if (snapshot_path[0] == '\0') {
+        note_failure(NOTE_SNAPSHOT, 0, "no file was named for it "
+                     "(beSnapshotFile was not sent)", NULL);
         return 0;                       /*  nobody said where  */
+    }
     /*
      *  Two things before a byte is written, and the image is unusable
      *  without either.
@@ -4967,6 +5000,8 @@ primitive_snapshot(void)
             fprintf(stderr, "st2026: snapshot to %s refused: a worker did not "
                             "park its process within ten seconds\n",
                     snapshot_path);
+            note_failure(NOTE_SNAPSHOT, 0, "a worker did not park its "
+                         "process within ten seconds", NULL);
             return 0;
         }
     }
@@ -4998,6 +5033,8 @@ primitive_snapshot(void)
         SCHED_thaw();
         fprintf(stderr, "st2026: snapshot to %s refused: no room to record "
                         "the processes being stopped\n", snapshot_path);
+        note_failure(NOTE_SNAPSHOT, 0, "no room to record the processes "
+                     "being stopped", NULL);
         return 0;
     }
     /*
@@ -5012,10 +5049,12 @@ primitive_snapshot(void)
         SCHED_thaw();
         fprintf(stderr, "st2026: snapshot to %s failed: %s\n",
                 snapshot_path, err);
+        note_failure(NOTE_SNAPSHOT, 0, err, NULL);
         return 0;
     }
     SCHED_unpublish_holds();
     SCHED_thaw();
+    note_success(NOTE_SNAPSHOT);
     fprintf(stderr, "st2026: wrote %s\n", snapshot_path);
     ST_pop_n(1);
     ST_push(ST_NIL);                    /*  "just written", not "resumed"  */

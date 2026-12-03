@@ -13148,6 +13148,40 @@ bugs11_sched2(void)
     expect_absent(out, "not reached", "SCHED-2 the wait is not passed");
 }
 
+/*
+ *  Bugs11 FILES-4.  When primitive 97 could not write the image its
+ *  reason went to stderr and nowhere else, and the image's Error said
+ *  1983's `a primitive has failed'.  The image is saved here under a name
+ *  whose .im is a directory, so the rename that puts the new image in
+ *  place is refused; the Error carries the reason now.  Before: `ERR a
+ *  primitive has failed'.
+ */
+static void
+bugs11_files4(void)
+{
+    static char out[65536];
+    const char *base = fixture("bugs11-files4");
+    char        target[1100];
+    char        batch[2048];
+
+    snprintf(target, sizeof target, "%s.im", base);
+    rmdir(target);
+    if (mkdir(target, 0700) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL FILES-4: cannot make %s\n", target);
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "[Smalltalk snapshotAs: '%s'. 'saved'] on: Error do: "
+             "[:e | 'ERR ', e messageText]\n", base);
+    serve(batch, 2, out, sizeof out);
+    expect(out, "==> 'ERR the image could not be written: cannot replace",
+           "FILES-4 a failed save says why");
+    expect(out, "Is a directory'", "FILES-4 in the system's words");
+    rmdir(target);
+}
+
 int
 main(void)
 {
@@ -13941,6 +13975,7 @@ main(void)
     bugs11_om2();
     bugs11_om3_rope();
     bugs11_sched2();
+    bugs11_files4();
 
     unlink(IMAGE);
     unlink(BATCH);
