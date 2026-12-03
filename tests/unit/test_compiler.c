@@ -1518,6 +1518,58 @@ test_bugs10_comp2(void)
     }
 }
 
+/*
+ *  Bugs11 COMP-2.  Both radix Float arms still refused a whole part past
+ *  2^63, `this radix Float has more digits than can be read', though the
+ *  value had been read from the source text, every digit, since Bugs10
+ *  COMP-2; `16r10000000000000000.8' would not compile while `Number
+ *  readFrom:' read it.  The Float's own range is the limit: past it the
+ *  plain arm refuses as the exponent arm does.  Before: every one of the
+ *  first four refused.
+ */
+static void
+test_bugs11_comp2(void)
+{
+    static const struct { const char *text; double want; } cases[] = {
+        { "16r10000000000000000.8",       18446744073709551616.0 },
+        { "10r99999999999999999999.5",    1e20 },
+        { "2r10000000000000000000000000000000000000000000000000000000000000000.1",
+                                          18446744073709551616.0 },
+        { "10r99999999999999999999.5e2",  1e22 },
+        { "16r7FFFFFFFFFFFFFFF.8",        9223372036854775808.0 }
+    };
+    char        big[400];
+    unsigned    i;
+
+    for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        st_lexer   *lx = LEX_open(cases[i].text);
+        st_token    t;
+
+        LEX_next(lx, &t);
+        if (t.kind != ST_TOK_FLOAT || t.real != cases[i].want) {
+            printf("  COMP-2 (Bugs11): %s read as kind %d, %.17g, not %.17g\n",
+                   cases[i].text, (int) t.kind, t.real, cases[i].want);
+            CHECK(0);
+        }  else
+            CHECK(1);
+        LEX_close(lx);
+    }
+    /*  Past the largest Float, refused for that and not for its digits.  */
+    snprintf(big, sizeof big, "16r1");
+    for (i = 0; i < 260; ++i)
+        strcat(big, "0");
+    strcat(big, ".8");
+    {
+        st_lexer   *lx = LEX_open(big);
+        st_token    t;
+
+        LEX_next(lx, &t);
+        CHECK(t.kind != ST_TOK_FLOAT);
+        CHECK(strstr(LEX_error(lx), "too large for a Float") != NULL);
+        LEX_close(lx);
+    }
+}
+
 int
 main(void)
 {
@@ -1549,6 +1601,7 @@ main(void)
     test_bugs10_comp3();
     test_bugs10_comp4();
     test_bugs10_comp2();
+    test_bugs11_comp2();
 
     return ST_TEST_END();
 }

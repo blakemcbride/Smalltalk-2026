@@ -870,12 +870,12 @@ scan_number(st_lexer *lx, st_token *out, int negative)
                                  (int) shown, lx->source + start);
                         return;
                     }
-                    if (too_big) {
-                        lex_fail(lx, out, "line %u: this radix Float has "
-                                          "more digits than can be read",
-                                 out->line);
-                        return;
-                    }
+                    /*
+                     *  And no limit on the digits (Bugs11 COMP-2): the
+                     *  value is read from the source text, every digit
+                     *  of it, so `too_big' -- the int64 accumulator of the
+                     *  integer path -- says nothing about a Float.
+                     */
                     out->kind = ST_TOK_FLOAT;
                     if (negative)
                         out->real = -out->real;
@@ -885,22 +885,34 @@ scan_number(st_lexer *lx, st_token *out, int negative)
             }
             if (radix_float) {
                 /*
-                 *  `whole' was accumulated in an int64 and stopped when it
-                 *  would have wrapped, so a radix Float with more integer
-                 *  digits than that would be built from a truncated whole
-                 *  part -- silently.  Refused instead; nobody writes one.
+                 *  Every digit, read from the source (Bugs10 COMP-2), and
+                 *  so no refusal for a whole part past 2^63 (Bugs11
+                 *  COMP-2).  The refusal stood here from the reading
+                 *  before, which built the Float from `whole', an int64
+                 *  that stopped when it would have wrapped; once the value
+                 *  came from the text it refused `16r10000000000000000.8',
+                 *  which `Number readFrom:' reads as 1.8446744073709552e19
+                 *  and whose decimal and Integer spellings compile, with a
+                 *  sentence that blamed the digits.  `too_big' still
+                 *  belongs to the radix Integer below.  What a Float can
+                 *  hold is the only limit, as in the exponent arm above.
                  */
-                if (too_big) {
-                    lex_fail(lx, out, "line %u: this radix Float has more "
-                                      "digits than can be read", out->line);
-                    return;
-                }
                 out->real = radix_literal(lx, digits_start, whole_end,
                                           fraction_start, fraction_end,
                                           radix, 0);
                 if (out->real < 0.0) {
                     lex_fail(lx, out, "line %u: out of memory reading a "
                                       "radix Float", out->line);
+                    return;
+                }
+                if (out->real > DBL_MAX) {
+                    size_t  shown = lx->pos - start;
+
+                    if (shown > 120)
+                        shown = 120;
+                    lex_fail(lx, out, "this number is too large for a "
+                                      "Float: %.*s",
+                             (int) shown, lx->source + start);
                     return;
                 }
                 out->kind = ST_TOK_FLOAT;

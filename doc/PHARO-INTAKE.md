@@ -176,7 +176,12 @@ than the grammar:
   radix, the exponent is decimal, and the power is of the radix. The Blue Book
   grammar always said so. Reading only the integer part left `2r1.1` as `2r1`
   followed by a **statement separator**, which is a wrong answer rather than an
-  error anywhere a period could legally follow.
+  error anywhere a period could legally follow. Its whole part may be as long as
+  a Float holds: the digits are read exactly and rounded once, so
+  `16r10000000000000000.8` is 2 to the 64th. The lexer refused any whole part
+  past 2^63, the bound of a radix *Integer* folded in a 64-bit word, which a
+  Float never had (Bugs11 COMP-2); what it refuses now is a value past the
+  largest Float, with `this number is too large for a Float'.
 - **A character literal is one UTF-8 sequence, not one byte.** Reading the lead
   byte alone leaves the continuation bytes in the stream, where they are neither a
   token nor a legal anything. A byte above ASCII is also a *letter*, so `#яблоко`
