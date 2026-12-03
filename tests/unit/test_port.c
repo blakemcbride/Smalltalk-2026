@@ -735,6 +735,43 @@ test_bugs7f_files_names(void)
         CHECK(ST_utf8_arguments(2, args) == args);
 }
 
+/*
+ *  Bugs11 TESTS-1.  st_test_path answered the bare name, silently, once
+ *  its table was full: the fixture went into the working directory with
+ *  no pid, out of the sweep's reach, and no check failed.  A full table
+ *  fails the run and says so now, and the path still has the directory
+ *  and the pid.  This fills this suite's table one name past it, so it
+ *  runs last, and stops at the first name the table cannot hold; the one
+ *  failure that counts is taken back off, and the FAIL line it prints is
+ *  its own.  Before: every name past the table's 64 answered bare, and
+ *  no failure was counted.
+ */
+static void
+test_bugs11_tests1(void)
+{
+    int         checks   = st_test_checks;
+    int         failures = st_test_failures;
+    int         counted;
+    char        name[64];
+    char        pid[32];
+    const char *path = NULL;
+    int         i;
+
+    printf("  Bugs11 TESTS-1: a full fixture table fails aloud (the FAIL line"
+           " below is this check's own)\n");
+    for (i = 0; i <= ST_TEST_PATHS_MAX && st_test_failures == failures; ++i) {
+        snprintf(name, sizeof name, "bugs11-tests1-%d", i);
+        path = st_test_path(name);
+    }
+    counted = st_test_failures - failures;
+    st_test_checks   = checks;
+    st_test_failures = failures;
+    snprintf(pid, sizeof pid, "/%ld-bugs11-tests1-", st_test_pid());
+    CHECK_EQ_INT(counted, 1);
+    CHECK(path != NULL && strncmp(path, st_test_dir(), strlen(st_test_dir())) == 0
+          && strstr(path, pid) != NULL);
+}
+
 int
 main(void)
 {
@@ -757,6 +794,7 @@ main(void)
     test_bugs7e_files_text();
     test_bugs7f_files();
     test_bugs7f_files_names();
+    test_bugs11_tests1();              /*  last: it fills the path table  */
 
     return ST_TEST_END();
 }

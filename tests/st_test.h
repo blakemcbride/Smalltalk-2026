@@ -166,29 +166,57 @@ st_test_pid(void)
  *  format a name on its stack left entries whose names became whatever
  *  that stack held next (Bugs10 SIDE-46).  Every caller here passes
  *  static storage, but nothing would say so the day one did not.
+ *
+ *  A table that cannot hold another name fails the run and says so, as
+ *  test_serve_faults' fixture() does, and the path it
+ *  answers still carries the directory and the pid (Bugs11 TESTS-1).  It
+ *  answered the bare name, silently, once its 64 entries were full or a
+ *  malloc failed: the fixture was written into the working directory --
+ *  the tree's root under `make test' -- with no pid, shared by two runs
+ *  and out of the sweep's reach.  test_image was at 49 names.  The spill
+ *  buffer is one, so a run that reaches it has two fixtures at one path;
+ *  it has already failed, and the line says how to mend it.
  */
+#ifndef ST_TEST_PATHS_MAX
+#define ST_TEST_PATHS_MAX   256
+#endif
+
 ST_TEST_UNUSED static const char *
 st_test_path(const char *name)
 {
-    static struct { char *name; char *path; } made[64];
+    static struct { char *name; char *path; } made[ST_TEST_PATHS_MAX];
+    static char spill[4096];
     size_t  i;
-    size_t  n;
+    size_t  n = 0;
     size_t  len = strlen(name);
 
     for (i = 0; i < sizeof made / sizeof made[0] && made[i].name; ++i)
         if (strcmp(made[i].name, name) == 0)
             return made[i].path;
-    if (i == sizeof made / sizeof made[0])
-        return name;
-    n = strlen(st_test_dir()) + len + 32;
-    made[i].path = (char *) malloc(n);
-    made[i].name = (char *) malloc(len + 1);
-    if (!made[i].path || !made[i].name) {
-        free(made[i].path);
-        free(made[i].name);
-        made[i].path = NULL;
-        made[i].name = NULL;
-        return name;
+    if (i < sizeof made / sizeof made[0]) {
+        n = strlen(st_test_dir()) + len + 32;
+        made[i].path = (char *) malloc(n);
+        made[i].name = (char *) malloc(len + 1);
+    }
+    if (i == sizeof made / sizeof made[0]
+     || !made[i].path || !made[i].name) {
+        if (i < sizeof made / sizeof made[0]) {
+            free(made[i].path);
+            free(made[i].name);
+            made[i].path = NULL;
+            made[i].name = NULL;
+        }
+        ++st_test_checks;
+        ++st_test_failures;
+        if (i == sizeof made / sizeof made[0])
+            printf("  FAIL st_test_path: the table of %d names is full at "
+                   "`%s'; raise ST_TEST_PATHS_MAX\n", ST_TEST_PATHS_MAX,
+                   name);
+        else
+            printf("  FAIL st_test_path: no memory for `%s'\n", name);
+        snprintf(spill, sizeof spill, "%s/%ld-%s", st_test_dir(),
+                 st_test_pid(), name);
+        return spill;
     }
     snprintf(made[i].path, n, "%s/%ld-%s", st_test_dir(), st_test_pid(), name);
     memcpy(made[i].name, name, len + 1);
