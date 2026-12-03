@@ -560,7 +560,9 @@ refused, naming both files, and the running server's class is left as it is.
 Every back end has a \ct{Login}, and most an \ct{Init}, so two back ends that
 log people in run at the same time in images of their own: two \ct{-serve}
 processes, each with its own port. Once a server has stopped, its classes are
-another back end's to replace. A class that another back end's file defined,
+another back end's to replace. An image saved with a server running resumes
+with that server not listening: \ct{start} listens again, and \ct{stop} gives
+up its classes, as it does for a server that is listening. A class that another back end's file defined,
 read by a server in the same image that is no longer running, is replaced by
 the file of the same name, and is that file's alone from then on: the old
 class is taken out and the file defines a new one, whatever shape each has---a

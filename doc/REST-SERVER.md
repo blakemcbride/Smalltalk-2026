@@ -18,7 +18,13 @@ stop it. The bare name works in the same doit: a name nothing has defined
 compiles quietly as a global, and `Smalltalk at:put:` fills that binding.
 An image saved with the server running keeps the global and not the
 listener: in the image resumed, `Rest isRunning` is false and `Rest start`
-starts it again.
+starts it again, or `Rest stop` lets go of what the saved start claimed --
+its back end's class names, its session purge, its pool -- so that another
+server's back end in that image can load its own `Login` and `Init`. `stop`
+lets go of those whether or not the server is listening (Bugs11 NET-2); it
+once answered at once for a server not listening, and the claim made by a
+server saved running then refused every other back end for the life of the
+image.
 
 ```
 backend/services/Adder.class.st

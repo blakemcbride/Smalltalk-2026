@@ -5855,8 +5855,13 @@ test_browsing(void)
      *  4015122 -> 4019075 with Bugs11 NET-3 and NET-5: RestConnectionPool>>
      *  readyToLend:, new, release: and the class comment, and RestRequest>>
      *  closeConnection rolling back, and the comments that say why.
+     *
+     *  4019075 -> 4020049 with Bugs11 NET-2: RestServer>>
+     *  stopWaitingAtMost: letting go of the purge, the pool and the back
+     *  end's class names when the server is not listening, and the
+     *  comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4019075);
+    check_integer("(SourceFiles at: 1) contents size", 4020049);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35014,6 +35019,74 @@ test_bugs11_kernb1(void)
 }
 
 /*
+ *  Bugs11 NET-2.  RestServer>>stopWaitingAtMost: answered 0 at its first
+ *  line when the server was not listening, and a server saved running
+ *  is not listening in the image that resumes it, so stop let go of
+ *  nothing start had claimed: its back end's class names stayed claimed
+ *  for the life of the image, and every other back end there was refused
+ *  its own Login, the sentence naming the first server as running; the
+ *  session purge went on too.  stop now lets go of the claim, the purge
+ *  and the pool whether or not the server listens.  The resume is made
+ *  as test_bugs8l_2b makes it, by closing the listener in the VM alone
+ *  and sending Socket class>>forgetHandlesFromBeforeResume, which a
+ *  resumed run sends.  Two back ends of one Login each, answering which
+ *  they are.  Before: ('be1' false 0 true RestError ): the purge still
+ *  on, and the second back end's Login refused.
+ */
+static void
+test_bugs11_net2(void)
+{
+    const char *be1 = st_test_path("bugs11-net2-be1");
+    const char *be2 = st_test_path("bugs11-net2-be2");
+    const char *const dirs[2] = { be1, be2 };
+    char        file[1024];
+    char        expression[4096];
+    int         saved = test_dialect;
+    int         i;
+    FILE       *f;
+
+    for (i = 0; i < 2; ++i) {
+        mkdir(dirs[i], 0755);
+        snprintf(file, sizeof file, "%s/Login.class.st", dirs[i]);
+        if ((f = fopen(file, "w")) != NULL) {
+            fprintf(f, "Class { #name : 'Login', #superclass : 'Object', "
+                       "#category : 'bugs11' }\n\n"
+                       "{ #category : 'x' }\nLogin class >> login: u password: p "
+                       "outjson: o request: r [\n\t^nil\n]\n\n"
+                       "{ #category : 'x' }\nLogin class >> which [\n\t^'be%d'\n]\n",
+                    i + 1);
+            fclose(f);
+        }
+    }
+    test_dialect = ST_DIALECT_CLOSURES;
+    snprintf(expression, sizeof expression,
+             "| srv srv2 r old | "
+             "srv := RestServer new port: 0; bindAddress: '127.0.0.1'; "
+             "  backendDirectory: '%s'; name: 'bugs11net2a'; yourself. "
+             "srv start. r := OrderedCollection new. r add: srv loginClass which. "
+             "old := srv httpServer instVarAt: 3. "
+             "Socket primCommand: 7 with: old handle with: nil with: nil. "
+             "Socket forgetHandlesFromBeforeResume. (Delay forMilliseconds: 50) wait. "
+             "r add: srv isRunning; add: (srv stopWaitingAtMost: 0); "
+             "  add: (srv userCache instVarAt: (RestUserCache allInstVarNames "
+             "  indexOf: 'purging')). "
+             "srv2 := RestServer new port: 0; bindAddress: '127.0.0.1'; "
+             "  backendDirectory: '%s'; name: 'bugs11net2b'; yourself. "
+             "[srv2 start. r add: ([srv2 loginClass which] on: Error do: [:e | e class name])] "
+             "  ensure: [srv2 stopWaitingAtMost: 0]. "
+             "(Smalltalk at: #Login ifAbsent: [nil]) ifNotNil: [:c | TonelSource forget: c. "
+             "  c removeFromSystem]. "
+             "^r asArray printString", be1, be2);
+    check_string(expression, "('be1' false 0 false 'be2' )");
+    test_dialect = saved;
+    for (i = 0; i < 2; ++i) {
+        snprintf(file, sizeof file, "%s/Login.class.st", dirs[i]);
+        unlink(file);
+        rmdir(dirs[i]);
+    }
+}
+
+/*
  *  Bugs11 NET-5.  RestConnectionPool>>release: asked whether the
  *  connection was alive -- isOpen and isAlive, each with a send to Odbc
  *  inside -- before its ensure: block, and an error raised there went
@@ -35608,6 +35681,7 @@ main(void)
     test_bugs10_side();
     test_bugs11_kernb1();
     test_bugs11_net5();
+    test_bugs11_net2();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();

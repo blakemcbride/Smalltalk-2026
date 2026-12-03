@@ -558,13 +558,29 @@ RestServer >> stopWaitingAtMost: milliseconds [
 
 	 My back end's class names are given up last, once the wait is over,
 	 so that another server's back end does not read its file over a
-	 class a request of mine is still running in (Bugs10 NET-6)."
+	 class a request of mine is still running in (Bugs10 NET-6).
+
+	 And what start claimed is given up whether or not I am listening
+	 (Bugs11 NET-2).  This answered 0 at its first line when isRunning was
+	 false, and a server saved running is not running in the image that
+	 resumes it -- its listener is closed there, so that start listens
+	 again (Bugs08 NET-14) -- while its claim on its back end's class
+	 names, its session purge and its pool came through the save: stop
+	 let none of them go, and every other back end in that image was
+	 refused its own Login and Init with a sentence naming this server as
+	 running, for the life of the image, unless this one was started
+	 again only to be stopped.  Only the listener and the wait need a
+	 server that is listening; the purge, the pool and the claim are each
+	 let go of when there is something to let go of and left alone when
+	 there is not, so a stop of a server never started, or stopped twice,
+	 is still nothing."
 	| left |
-	self isRunning ifFalse: [^0].
-	httpServer stop.
-	left := httpServer waitForRequestsAtMost: milliseconds.
-	userCache stopPurging.
+	left := 0.
+	self isRunning ifTrue: [
+		httpServer stop.
+		left := httpServer waitForRequestsAtMost: milliseconds].
+	userCache isNil ifFalse: [userCache stopPurging].
 	self closePool.
-	loader stopServing.
+	loader isNil ifFalse: [loader stopServing].
 	^left
 ]
