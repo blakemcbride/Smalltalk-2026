@@ -5965,8 +5965,11 @@ test_browsing(void)
      *  4046869 -> 4047875 with Bugs11 GUI-1: FormEditor>>controlActivity
      *  opening the menu for a yellow click, dragForm ending for a click of
      *  any button, and the comments that say why.
+     *
+     *  4047875 -> 4048611 with Bugs11 GUI-2: BitEditor>>controlActivity
+     *  opening the menu for a yellow click, and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4047875);
+    check_integer("(SourceFiles at: 1) contents size", 4048611);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35377,6 +35380,70 @@ test_bugs11_net4(void)
 }
 
 /*
+ *  Bugs11 GUI-2.  BitEditor>>controlActivity is MouseMenuController's
+ *  written out, copied before Bugs10 SIDE-67 gave that one its branches
+ *  for the clicks of yellow and blue, so a quick yellow click in a bit
+ *  editor -- a press and its release in one instant -- fell through to
+ *  controlToNextLevel, was marked taken after the pass, and its menu
+ *  never opened.  It opens now, as for a press of yellow.  A bit editor
+ *  forked beside the desktop on an empty 16@16 Form, a cell painted by a
+ *  slow red click and then a quick yellow click in the same place, whose
+ *  menu chooses `accept'; then the bits set in the Form and the click no
+ *  controller has taken.  Before: `GUI-2 0 nil', the click dropped and
+ *  nothing accepted.
+ */
+static void
+test_bugs11_gui2(void)
+{
+    char        dir[64];
+    char        path[128];
+    static char command[4096];
+    int         failed;
+    FILE       *f;
+
+    ++st_test_checks;
+    if (!bugs_tmp_dir(dir, sizeof dir, "gui2")) {
+        ++st_test_failures;
+        printf("  FAIL cannot make a scratch directory for GUI-2\n");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/o.st", dir);
+    if ((f = fopen(path, "w")) != NULL) {
+        fputs("| at f |\n"
+              "at := [:p | [Sensor mousePoint = p] whileFalse:"
+              " [(Delay forMilliseconds: 10) wait]].\n"
+              "f := Form extent: 16@16.\n"
+              "[BitEditor openOnForm: f at: 300@200] fork.\n"
+              "at value: 1000@5.\n"
+              "(Delay forMilliseconds: 300) wait.\n"
+              "('GUI-2 ', f bits countBits printString, ' ',"
+              " (Sensor pendingClick: #anyButton) printString) displayNl.\n"
+              "Smalltalk quitPrimitive\n", f);
+        fclose(f);
+    }
+    snprintf(command, sizeof command,
+        "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+        " -startup \"Display beDisplay. ScheduledControllers restore."
+        " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+        " contentsOfEntireFile] fork. [true] whileTrue:"
+        " [ScheduledControllers searchForActiveController]\""
+        " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+        " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+        " \"$ST2026\" -inject 'w 800; m 340 250; w 200; d 130; w 150;"
+        " u 130; w 300; d 129; u 129; w 400; m 700 600; w 300;"
+        " m 1000 5; w 60' -run %s/s.im 300000000 2>&1)",
+        dir, dir, dir);
+    failed = !bugs5_sys_output_has(dir, command, "GUI-2 1 nil");
+    if (failed) {
+        ++st_test_failures;
+        printf("  FAIL GUI-2 (Bugs11): a quick yellow click in a bit editor"
+               " should open its menu (output in %s/out.txt)\n", dir);
+    }
+    /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+    bugs_run_dir_give_up(dir, failed);
+}
+
+/*
  *  Bugs11 GUI-1.  Bugs10 SIDE-67 made a click of yellow or blue -- a
  *  press and its release in one instant -- open the button's menu in
  *  MouseMenuController>>controlActivity, and made the place a press is
@@ -36581,6 +36648,7 @@ main(void)
     test_bugs11_gui4();
     test_bugs11_gui3();
     test_bugs11_gui1();
+    test_bugs11_gui2();
     test_bugs11_unregistered_active_process();
     bugs9_cleanup();
     test_bugs10_side41();

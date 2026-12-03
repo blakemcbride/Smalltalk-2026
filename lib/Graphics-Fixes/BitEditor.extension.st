@@ -72,7 +72,17 @@ BitEditor >> controlActivity [
 	 waits for the next input word, or a frame, while the button rests and
 	 nothing moves, where the loop went round as fast as the processor
 	 would let it (Bugs10 SIDE-123; InputSensor's comment in this
-	 package)."
+	 package).
+
+	 And a click of yellow in the view opens the editor's menu, as a press
+	 of yellow does (Bugs11 GUI-2): the copy of MouseMenuController's
+	 activity here was made before Bugs10 SIDE-67 gave that one its
+	 branches for the clicks of yellow and blue, so a quick yellow click
+	 fell through to controlToNextLevel, was marked taken by
+	 Controller>>controlLoop after the pass, and nothing was accepted.
+	 Yellow's branch only: a click of blue gives control up at
+	 isControlActive, as a press of blue does, and the window's menu
+	 opens for it."
 
 	| press click mark |
 	click := sensor pendingClick.
@@ -91,6 +101,9 @@ BitEditor >> controlActivity [
 		ifTrue: [^self yellowButtonActivity].
 	(sensor blueButtonPressed and: [self viewHasCursor])
 		ifTrue: [^self blueButtonActivity].
+	click := sensor clickToActOn: #yellowButton by: self.
+	(click notNil and: [view containsPoint: click key]) ifTrue: [
+		^sensor actOnClick: click by: self during: [self yellowButtonActivity]].
 	self controlToNextLevel
 ]
 

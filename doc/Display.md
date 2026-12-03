@@ -827,8 +827,9 @@ leaves the dot a slow click does, where it left none.
 A click of yellow or blue is kept too, with its button (`EdgeInputState`,
 `InputSensor>>pendingClick:`), and is that button's press and release at its
 place (Bugs10 SIDE-67): `MouseMenuController>>controlActivity`,
-`ParagraphEditor>>processMouseButtons` and `FormEditor>>controlActivity`
-(Bugs11 GUI-1) send the button's activity for one in
+`ParagraphEditor>>processMouseButtons`, `FormEditor>>controlActivity`
+(Bugs11 GUI-1) and `BitEditor>>controlActivity` (Bugs11 GUI-2) send the
+button's activity for one in
 their view, inside `InputSensor>>actOnClick:by:during:`, which keeps it as the
 click being acted on so that the menu the activity opens takes it
 (`PopUpMenu>>startUp:` asking `clickActedOn:`), opening where it went down and
