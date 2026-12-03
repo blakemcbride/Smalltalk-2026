@@ -35114,6 +35114,45 @@ test_bugs11_files5(void)
 }
 
 /*
+ *  Found alongside Bugs11 SCHED-1.  A collection rebuilds every count from
+ *  the root walk, and the walk gave nothing for the interpreter register
+ *  that names the active process of a thread that is not registered --
+ *  this one, whose doIts run without ST_interp_init -- though the register
+ *  holds a count that the next switch away lets go of.  So a collection
+ *  in a doIt that had been switched away from and back left the running
+ *  process a count short, and the next switch away one count fewer than
+ *  its references: with no workers it was freed as it was taken off a
+ *  Semaphore or a ready list, and the removal wrote into the freed header
+ *  (`double free or corruption (!prev)' inside Bugs10 SIDE-66's check,
+ *  three full runs in four).  Here a doIt waits on a Semaphore a forked
+ *  process signals, so that it comes back to the processor through the
+ *  register, asks for a collection and returns; the active process is
+ *  then held by Processor's field and by the register, which evaluate's
+ *  memset of st_vm has not yet cleared, so its count is at least two.
+ *  Before: 1.
+ */
+static void
+test_bugs11_unregistered_active_process(void)
+{
+    st_oop      process;
+    unsigned    count;
+
+    (void) evaluate("| s | s := Semaphore new. [s signal] fork. s wait."
+                    " Smalltalk garbageCollect. ^nil");
+    process = OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler());
+    count = OM_is_object(process)
+          ? (unsigned) ST_load_relaxed(OM_refcount_of(process)) : 0u;
+    ++st_test_checks;
+    if (!OM_is_object(process) || count < 2) {
+        ++st_test_failures;
+        printf("  FAIL found alongside Bugs11 SCHED-1: after a collection in"
+               " a doIt the active process should be counted for Processor"
+               " and for the register: got a count of %u, want at least 2\n",
+               count);
+    }
+}
+
+/*
  *  Bugs11 FILES-3.  A cursor a DbCommand made does not own its statement,
  *  and closing it only told the command, so the result set stayed open
  *  until the command ran again: after fetchOne:with:, a detect: that
@@ -35910,6 +35949,7 @@ main(void)
     test_bugs11_net4();
     test_bugs11_files3();
     test_bugs11_files5();
+    test_bugs11_unregistered_active_process();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();

@@ -1310,6 +1310,37 @@ provide_roots(om_visit_fn visit)
     COMPILE_visit_roots(st_vm.compile_roots, visit);
     visit_held(st_vm.held, visit);
     /*
+     *  And this thread's active process, when the loop above has not
+     *  visited it already.  The register holds a count -- the switch in
+     *  SCHED_check_process_switch lets go of it when another process
+     *  becomes active (`OM_decrease_ref(was)') -- and a collection
+     *  rebuilds every count from this walk, so a count the walk does not
+     *  give back is one the switch takes away from what the process's
+     *  other holders own.  An unregistered thread is test_image's doIt
+     *  and the bootstrap's class initializers (BOOT_run_initializers'
+     *  run_method_with); there a collection left the running process one
+     *  count short, the next switch away left it with one fewer count than
+     *  references, and with no workers a count that reaches zero frees at
+     *  once: the process was freed while it waited on a Semaphore or a
+     *  ready list, and the removal that woke it wrote into the freed
+     *  header.  test_image aborted in `double free or corruption (!prev)'
+     *  inside Bugs10 SIDE-66's check, which makes a 1 ms Delay loop at
+     *  priority 5 contend with the doIt for a Semaphore 300 times -- in
+     *  three full runs out of four on the tree of Bugs11 SCHED-1, and in
+     *  the first or second of ten repetitions of the check on the tree
+     *  before it (found alongside Bugs11 SCHED-1).  Visited once and not
+     *  twice: a registered thread's register was counted by the loop.
+     */
+    {
+        int     registered = 0;
+
+        for (i = 0; i < MAX_INTERPRETERS; ++i)
+            if (ST_load_acquire(&interpreters[i]) == (uintptr_t) &st_vm)
+                registered = 1;
+        if (!registered)
+            visit(st_vm.active_process);
+    }
+    /*
      *  And what the last run answered.  A run that returned off the bottom
      *  of its stack leaves its answer here and nowhere else the walk can
      *  see -- the context it was popped from is no longer the active one

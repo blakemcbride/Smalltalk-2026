@@ -443,6 +443,13 @@ The roots are:
 - the guaranteed object pointers (`nil` through `cannotInterpret`),
 - **every registered interpreter's active context** — not just the collecting
   thread's,
+- every registered interpreter's active and nominated process, and the
+  collecting thread's own active context and active process whether it is
+  registered or not. The register naming the active process holds a count,
+  which the next switch away lets go of; a walk that skips it leaves the
+  process one count short after the collection, and freed while it is still
+  queued after the switch. test_image's doIts and the bootstrap's class
+  initializers run on a thread that is not registered,
 - the display `Form` and the input `Semaphore`, which are genuinely held by C,
 - the scheduler's pending-process nomination,
 - every registered interpreter's compiles in flight (`compile_roots`) and the C
