@@ -200,9 +200,14 @@ Behavior >> compileUnchecked: code [
 		^nil].
 	selector := answer at: 2.
 	"The source before the install, so that a source file too full to
-	 point into refuses with no method installed (Bugs5 FILES-3)."
-	(answer at: 1) putSource: code asString inFile: 2.
-	self addSelectorUnchecked: selector withMethod: (answer at: 1).
+	 point into refuses with no method installed (Bugs5 FILES-3); and the
+	 two under one hold of the source-file lock, so that a condense on
+	 another worker cannot come between them and leave the method
+	 pointing into the changes file it replaced (Bugs11 FILES-1; see
+	 ClassDescription>>basicCompile:classified:notifying:)."
+	LibraryLocks holdingSources: [
+		(answer at: 1) putSource: code asString inFile: 2.
+		self addSelectorUnchecked: selector withMethod: (answer at: 1)].
 	^selector
 ]
 

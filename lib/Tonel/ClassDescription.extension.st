@@ -27,7 +27,24 @@ ClassDescription >> basicCompile: code classified: heading notifying: requestor 
 	 installing, the method is installed only once its source has a
 	 place, and putSource: refuses before it writes; a refusal leaves the
 	 class and the file as they were.  The change-set entry and the
-	 working cursor are 1983's and are kept."
+	 working cursor are 1983's and are kept.
+
+	 And the log and the install are one step under the source-file lock
+	 (Bugs11 FILES-1).  putSource: took the lock, appended the source and
+	 set the new method's trailer to its offset in the changes file, and
+	 let the lock go; the method was installed after, holding nothing.
+	 condenseChanges holds the lock throughout, but finds what to move by
+	 walking the method dictionaries, so a condense on another worker
+	 between the two did not see the method, wrote the new, shorter file
+	 and made it the changes file, and the method was then installed
+	 pointing into the old one: its source read as another method's text,
+	 or as `out of bounds', and every later condense stopped at it.  Held
+	 across both, the lock keeps a condense out until the method is where
+	 it will look.  The compile itself is made before the lock is taken,
+	 so that a compile holds the changes file only for the append and the
+	 install.  The lock is a Monitor, and putSource: takes it again inside;
+	 the condense takes the method and organizer locks inside it, as this
+	 does, so the two take them in the same order."
 
 	| selector method |
 	Cursor execute showWhile: [
@@ -36,15 +53,16 @@ ClassDescription >> basicCompile: code classified: heading notifying: requestor 
 			trailer: #(0 0 0)
 			ifFail: [^nil]
 			into: [:sel :m | selector := sel. method := m]].
-	method
-		putSource: code asString
-		class: self
-		category: heading
-		inFile: 2.
-	(methodDict includesKey: selector)
-		ifTrue: [Smalltalk changes changeSelector: selector class: self]
-		ifFalse: [Smalltalk changes addSelector: selector class: self].
-	self basicInstall: method selector: selector classified: heading.
+	LibraryLocks holdingSources: [
+		method
+			putSource: code asString
+			class: self
+			category: heading
+			inFile: 2.
+		(methodDict includesKey: selector)
+			ifTrue: [Smalltalk changes changeSelector: selector class: self]
+			ifFalse: [Smalltalk changes addSelector: selector class: self].
+		self basicInstall: method selector: selector classified: heading].
 	^selector
 ]
 
@@ -58,14 +76,18 @@ ClassDescription >> basicInstall: aCompiledMethod selector: aSymbol source: code
 	 so that a file with a mistake in its seventh method leaves a class
 	 with six of neither the old set nor the new (Bugs3 B63); this is what
 	 a single method is installed with.  The source goes first, for the
-	 reason basicCompile:classified:notifying: gives."
+	 reason basicCompile:classified:notifying: gives, and the two are one
+	 step under the source-file lock, so that a condense cannot come
+	 between them (Bugs11 FILES-1; see basicCompile:classified:
+	 notifying:)."
 
-	aCompiledMethod
-		putSource: code asString
-		class: self
-		category: heading
-		inFile: 2.
-	self basicInstall: aCompiledMethod selector: aSymbol classified: heading
+	LibraryLocks holdingSources: [
+		aCompiledMethod
+			putSource: code asString
+			class: self
+			category: heading
+			inFile: 2.
+		self basicInstall: aCompiledMethod selector: aSymbol classified: heading]
 ]
 
 { #category : '*Tonel' }

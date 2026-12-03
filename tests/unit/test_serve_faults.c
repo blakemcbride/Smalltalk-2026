@@ -9615,6 +9615,100 @@ bugs11_sched1(void)
 }
 
 /*
+ *  Bugs11 FILES-1.  A compile logged its source under the source-file
+ *  lock and installed the method after letting the lock go, and a
+ *  condenseChanges between the two -- which finds what to move in the
+ *  method dictionaries -- neither moved the new method nor knew of it,
+ *  so it was installed pointing into the changes file the condense had
+ *  just replaced.  The log and the install are one step under the lock
+ *  now.  Here the compile is held between the two by a change set that
+ *  waits when the compile reports the method to it (the change set is
+ *  swapped in through the one association every sender of `Smalltalk
+ *  changes' reads), and a condense is started on another worker while
+ *  it waits.  On an image of its own, since the condense replaces the
+ *  changes file.  Before: ('new5' 'Attempt to set the position of a
+ *  PositionableStream out of bounds' ...): the method runs and its
+ *  source is gone.  After: ('new5' 'k5 ^''new5''' 'k7 ^''old7''' ),
+ *  which the server prints as a String's printString, every quote in it
+ *  doubled once more -- the check as first written left that doubling
+ *  out of the sources' own quotes and failed against the right answer.
+ */
+static void
+bugs11_files1(void)
+{
+    static char out[65536];
+    static char command[2048];
+    const char *probe = fixture("bugs11-files1.st");
+    const char *image = fixture("bugs11-files1.im");
+    int         status;
+
+    if (write_file(probe,
+        "| c h hook real arrived gate done r cell |\n"
+        "c := Object subclass: #Bugs11F1Probe instanceVariableNames: '' "
+        "classVariableNames: '' poolDictionaries: '' category: 'Bugs11-Probe'.\n"
+        "1 to: 20 do: [:i | c compile: 'k', i printString, ' ^''old', i "
+        "printString, '''' classified: 'x'].\n"
+        "h := Object subclass: #Bugs11F1Changes instanceVariableNames: 'real "
+        "gate arrived' classVariableNames: '' poolDictionaries: '' category: "
+        "'Bugs11-Probe'.\n"
+        "h compile: 'real: r gate: g arrived: a real := r. gate := g. arrived "
+        ":= a' classified: 'x'.\n"
+        "h compile: 'pause | g | g := gate. gate := nil. g isNil ifFalse: "
+        "[arrived signal. g wait]' classified: 'x'.\n"
+        "h compile: 'addSelector: s class: k self pause. ^real addSelector: s "
+        "class: k' classified: 'x'.\n"
+        "h compile: 'changeSelector: s class: k self pause. ^real "
+        "changeSelector: s class: k' classified: 'x'.\n"
+        "h compile: 'doesNotUnderstand: m ^real perform: m selector "
+        "withArguments: m arguments' classified: 'x'.\n"
+        "cell := (SystemDictionary compiledMethodAt: #changes) literals "
+        "detect: [:l | l isKindOf: Association].\n"
+        "real := cell value.\n"
+        "arrived := Semaphore new. gate := Semaphore new. done := Semaphore "
+        "new.\n"
+        "hook := h new real: real gate: gate arrived: arrived.\n"
+        "cell value: hook.\n"
+        "[[c compile: 'k5 ^''new5''' classified: 'x'] ensure: [done signal]] "
+        "fork.\n"
+        "arrived wait.\n"
+        "cell value: real.\n"
+        "[[Smalltalk condenseChanges] ensure: [done signal]] fork.\n"
+        "(Delay forMilliseconds: 200) wait.\n"
+        "gate signal.\n"
+        "done wait. done wait.\n"
+        "r := {c new k5. [(c sourceCodeAt: #k5) asString] on: Error do: [:e | "
+        "e messageText]. [(c sourceCodeAt: #k7) asString] on: Error do: [:e | "
+        "e messageText]}.\n"
+        "c removeFromSystem. h removeFromSystem.\n"
+        "^r printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs11 FILES-1: could not write the probe\n");
+        return;
+    }
+    snprintf(command, sizeof command,
+             "rm -f %s %s.changes && cp %s %s && "
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s -serve %s -workers 2"
+             " \"Compiler evaluate: (FileStream oldFileNamed: '%s')"
+             " contentsOfEntireFile\" 2>&1",
+             image, image, IMAGE, image, st2026, image, probe);
+    status = run(command, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 FILES-1: could not run the server\n");
+    } else
+        expect(out, "==> '(''new5'' ''k5 ^''''new5'''''' ''k7 ^''''old7'''''' )'",
+               "Bugs11 FILES-1 a condense between a compile's log and its"
+               " install leaves the method's source readable");
+    unlink(probe);
+    snprintf(command, sizeof command, "rm -f %s %s.changes %s.changes.old"
+             " %s.changes.unsaved %s.changes.condensing",
+             image, image, image, image, image);
+    (void) system(command);
+}
+
+/*
  *  Bugs10 SCHED-7.  Four workers: the waker at priority 6, two loops at
  *  4, and a priority-3 process inside a key derivation, a native call.
  *  The waker signals a priority-5 process, which does not outrank it, so
@@ -14288,6 +14382,7 @@ main(void)
     bugs10_sched5();
     bugs10_sched7();
     bugs11_sched1();
+    bugs11_files1();
     bugs10_sched11();
     bugs10_interp6();
     bugs10_sched10();

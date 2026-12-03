@@ -620,18 +620,32 @@ TonelReader >> installAll: compiledMethods [
 	 through installing used to leave part of the file's methods in the
 	 class and the rest not (Bugs5 FILES-3).  Sources logged before the
 	 one refused stay in the changes file with nothing pointing at them,
-	 which costs space and changes no class."
-	compiledMethods do: [:each |
-		(each at: 3)
-			putSource: (each at: 4) asString
-			class: (each at: 1)
-			category: (each at: 5)
-			inFile: 2].
-	compiledMethods do: [:each |
-		(each at: 1)
-			basicInstall: (each at: 3)
-			selector: (each at: 2)
-			classified: (each at: 5)]
+	 which costs space and changes no class.
+
+	 Both loops under one hold of the source-file lock (Bugs11 FILES-1).
+	 Each putSource: took the lock and let it go, and the installs came
+	 after them all, holding nothing, so a condenseChanges on another
+	 worker could run between any two: it moves only the methods it finds
+	 in a method dictionary, and this file's were logged and not yet
+	 installed, so they were installed pointing into the changes file the
+	 condense had just replaced.  A service loaded on its first request
+	 beside a condense got a class whose sources read as other methods'
+	 text (826 methods in a load beside 30 condenses), and every later
+	 condense stopped at one of them.  Held across both loops, the lock
+	 keeps a condense out until every method is where it looks; the
+	 compiles, the long part, are done before this is sent."
+	LibraryLocks holdingSources: [
+		compiledMethods do: [:each |
+			(each at: 3)
+				putSource: (each at: 4) asString
+				class: (each at: 1)
+				category: (each at: 5)
+				inFile: 2].
+		compiledMethods do: [:each |
+			(each at: 1)
+				basicInstall: (each at: 3)
+				selector: (each at: 2)
+				classified: (each at: 5)]]
 ]
 
 { #category : 'compiler requestor' }

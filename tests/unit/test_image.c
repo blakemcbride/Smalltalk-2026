@@ -5840,8 +5840,14 @@ test_browsing(void)
      *  to send after a send cut short, close sending nothing after one,
      *  their comments, and SocketStreamTest>>
      *  testAWriteCutShortIsNotSentAgain.
+     *
+     *  4012626 -> 4015122 with Bugs11 FILES-1: ClassDescription>>
+     *  basicCompile:classified:notifying:, basicInstall:selector:source:
+     *  classified:, TonelReader>>installAll: and Behavior>>
+     *  compileUnchecked: logging and installing under one hold of the
+     *  sources lock, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4012626);
+    check_integer("(SourceFiles at: 1) contents size", 4015122);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
