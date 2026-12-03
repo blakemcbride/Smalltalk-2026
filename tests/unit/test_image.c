@@ -5788,8 +5788,13 @@ test_browsing(void)
      *
      *  3996002 -> 3996798 with Bugs11 FILES-4: SystemDictionary>>
      *  snapshotPrimitive, restated, and its comment that says why.
+     *
+     *  3996798 -> 3997609 with Bugs11 INTERP-6: Object>>
+     *  reportOnStandardError:'s fallback, which prints what primitive 248
+     *  refuses as its displayString (and a plain String it refused all the
+     *  same nowhere), and its comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3996798);
+    check_integer("(SourceFiles at: 1) contents size", 3997609);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

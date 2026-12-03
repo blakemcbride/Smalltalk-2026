@@ -1371,6 +1371,42 @@ primitive_full_collect(void)
  *  one means that was not there.  One line to stderr costs nothing and
  *  makes every headless diagnostic possible, this one first.
  */
+/*
+ *  A String, or one of its subclasses' instances, with a body of bytes:
+ *  the only thing whose bytes are text (Bugs11 INTERP-6).  The primitive
+ *  asked only whether its argument was an object and wrote that many
+ *  bytes of its body as they were: `#(1 2 3)' put the bytes 03 00 00 on
+ *  stderr, the low bytes of the tagged SmallInteger 1, `3 @ 4' put 07 00,
+ *  a Text its slot count of an oop -- and a SmallInteger failed into a
+ *  fallback that answered self and printed nothing.  Anything else fails
+ *  now, and Object>>reportOnStandardError: prints its displayString
+ *  instead.  The walk up the superclasses is bounded, as a class built by
+ *  hand need not end in nil.
+ */
+static int
+is_string_of_bytes(st_oop text)
+{
+    om_shape    shape;
+    st_oop      cls;
+    unsigned    depth;
+
+    if (!OM_is_object(text))
+        return 0;
+    shape = shape_of_object(text);
+    if (shape.pointers || shape.words)
+        return 0;
+    cls = OM_fetch_class(text);
+    for (depth = 0; depth < 64 && OM_is_present(cls); ++depth) {
+        if (cls == ST_CLASS_STRING)
+            return 1;
+        if (!OM_pointer_bit(cls)
+         || OM_fetch_word_length(cls) <= ST_CLASS_SUPERCLASS)
+            return 0;
+        cls = OM_fetch_pointer(ST_CLASS_SUPERCLASS, cls);
+    }
+    return 0;
+}
+
 static int
 primitive_report_on_standard_error(void)
 {
@@ -1378,7 +1414,7 @@ primitive_report_on_standard_error(void)
     uint32_t    n;
     uint32_t    i;
 
-    if (!OM_is_object(text))
+    if (!is_string_of_bytes(text))
         return 0;
     /*
      *  Silent when the VM's own reporting is off.  The bootstrap turns it

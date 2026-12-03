@@ -20,9 +20,24 @@ Object >> reportOnStandardError: aString [
 
 	 Transcript is a TextCollector: it draws, and a headless image has no
 	 screen -- so the only way it could report was the one way it did not
-	 have.  One line to stderr fixes that."
+	 have.  One line to stderr fixes that.
+
+	 The primitive takes a String and nothing else (Bugs11 INTERP-6): it
+	 wrote any object's body as bytes, so `#(1 2 3)' put three raw bytes of
+	 an oop on stderr, and a SmallInteger failed into a fallback that
+	 printed nothing at all.  What it refuses is printed as its
+	 displayString -- a Text's characters, a number's digits -- and what
+	 has none it can give, or one that is not a plain String, as its
+	 class's name: a plain String is what the primitive takes, so this
+	 goes round once and no more, and a plain String it refused all the
+	 same is not tried again."
 	<primitive: 248>
-	^self
+	| text |
+	aString class == String ifTrue: [^self].
+	text := [aString displayString] on: Error do: [:e | e return: nil].
+	(text notNil and: [text class == String])
+		ifFalse: [text := 'a ', aString class name].
+	^self reportOnStandardError: text
 ]
 
 { #category : '*Kernel-Exceptions' }

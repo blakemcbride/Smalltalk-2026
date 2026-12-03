@@ -415,7 +415,10 @@ And a headless image had **no way to say anything**. `Transcript` is a `TextColl
 draws, and drawing is exactly what is missing when there is no screen — so an unhandled
 error could only be reported by the one means that was unavailable. Primitive 248 writes a
 String to stderr, and respects the same reporting switch the VM's own diagnostics use, so
-the bootstrap's deliberately-silent first initializer pass stays silent.
+the bootstrap's deliberately-silent first initializer pass stays silent. It takes a String
+and nothing else: it wrote any object's body as bytes, so `#(1 2 3)` put three bytes of
+an oop on stderr (Bugs11 INTERP-6), and `reportOnStandardError:` prints what it refuses as
+its `displayString`.
 
 **Both loose ends closed, and each turned out to hide a real defect.**
 

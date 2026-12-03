@@ -13182,6 +13182,31 @@ bugs11_files4(void)
     rmdir(target);
 }
 
+/*
+ *  Bugs11 INTERP-6.  Primitive 248 took any object as its text and wrote
+ *  its body as bytes -- `#(1 2 3)' gave 03 00 00, the low bytes of the
+ *  tagged SmallInteger 1, and `3 @ 4' 07 00 -- and a SmallInteger failed
+ *  into a fallback that printed nothing.  It takes a String now, and what
+ *  it refuses is printed as its displayString.  Before: raw bytes for
+ *  three of these lines and nothing for 42.
+ */
+static void
+bugs11_interp6(void)
+{
+    static char out[65536];
+
+    serve("nil reportOnStandardError: 'p248 a String'. "
+          "nil reportOnStandardError: #(1 2 3). "
+          "nil reportOnStandardError: 3 @ 4. "
+          "nil reportOnStandardError: 42. "
+          "nil reportOnStandardError: 'p248 a Text' asText. "
+          "nil reportOnStandardError: #p248Symbol. "
+          "'p248 done'\n", 1, out, sizeof out);
+    expect(out, "p248 a String\n(1 2 3 )\n3@4\n42\np248 a Text\np248Symbol\n",
+           "INTERP-6 what is not a String is printed, not copied as bytes");
+    expect(out, "==> 'p248 done'", "INTERP-6 the batch goes on");
+}
+
 int
 main(void)
 {
@@ -13976,6 +14001,7 @@ main(void)
     bugs11_om3_rope();
     bugs11_sched2();
     bugs11_files4();
+    bugs11_interp6();
 
     unlink(IMAGE);
     unlink(BATCH);
