@@ -1224,7 +1224,7 @@ raised once the waiter has the monitor back. Only the wait for the wakeup
 was guarded, and a timeout landing in the take-back reached a handler
 inside the section beside the signaller. And however many arrive (Bugs10
 KERNB-2): the handler's own take-back waits for the lock too, and runs in
-`Monitor>>takeBack:`, a frame `Process>>deliver:` lets finish before it
+`Monitor>>takeBack:`, a frame `Process>>deliver:stoppedAt:` lets finish before it
 raises anything signalled meanwhile, as it lets an unwind block finish. A
 second exception landing there -- two nested timeouts, a timeout and a
 cancel -- was raised inside the first one's handler, which its `on:do:`

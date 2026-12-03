@@ -275,8 +275,8 @@ Monitor >> waitForChange [
 	 to the caller's handler: two timeouts 50 ms apart, or a timeout and
 	 a cancel, and a handler inside the section ran the rest of the
 	 section holding nothing, `isHeldByActiveProcess' false.  So the
-	 take-back runs inside takeBack:, a frame Process>>deliver: lets
-	 finish before it raises anything signalled meanwhile, as it lets an
+	 take-back runs inside takeBack:, a frame Process>>deliver:stoppedAt:
+	 lets finish before it raises anything signalled meanwhile, as it lets an
 	 unwind block finish: the exception is raised where takeBack:
 	 returns, here, with the monitor held, and goes to the caller's
 	 handler from there.
@@ -320,7 +320,7 @@ Monitor >> waitForChange [
 	 monitor was dead: every later critical: queued behind it, a
 	 SharedQueue's or a Promise's included (forced: 2 of 2 runs, both
 	 waits).  So the monitor is given up inside giveUp, a frame that
-	 Process>>deliver: lets finish as it lets takeBack: finish: an
+	 Process>>deliver:stoppedAt: lets finish as it lets takeBack: finish: an
 	 exception signalled into me there is raised where giveUp returns,
 	 with the mutex released and signalled, and the handler takes the
 	 monitor back from there."
@@ -480,7 +480,7 @@ Monitor >> waitUntil: aConditionBlock within: milliseconds [
 Monitor >> giveUp [
 	"Give the monitor up for a waiter about to sleep: the whole depth,
 	 the owner, and the mutex.  A frame of its own so that Process>>
-	 deliver: can tell it by its method and let it finish before it
+	 deliver:stoppedAt: can tell it by its method and let it finish before it
 	 raises an exception signalled into the waiter meanwhile, as it lets
 	 takeBack: finish (Process>>deferringFrameFrom:).
 
@@ -504,7 +504,7 @@ Monitor >> takeBack: aBlock [
 	"Evaluate aBlock, which takes the monitor back for a waiter that an
 	 exception has cut out of its wait, and answer what it answers.  A
 	 signalException: of the active process while aBlock runs is raised
-	 where this returns, not inside it: Process>>deliver: finds a frame of
+	 where this returns, not inside it: Process>>deliver:stoppedAt: finds a frame of
 	 this method on the stack it stops and lets it finish, as it lets an
 	 unwind block finish (Process>>deferringFrameFrom:).  A frame of its
 	 own so that the stop can tell it by its method, as it tells

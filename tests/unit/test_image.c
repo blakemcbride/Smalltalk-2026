@@ -5968,8 +5968,12 @@ test_browsing(void)
      *
      *  4047875 -> 4048611 with Bugs11 GUI-2: BitEditor>>controlActivity
      *  opening the menu for a yellow click, and its comment.
+     *
+     *  4048611 -> 4048661 with Bugs11 DOCS-1: five comments in Monitor and
+     *  Process naming Process>>deliver:stoppedAt: by its whole selector,
+     *  where they named a deliver: no class implements.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4048611);
+    check_integer("(SourceFiles at: 1) contents size", 4048661);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

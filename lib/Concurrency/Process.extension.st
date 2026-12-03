@@ -865,7 +865,7 @@ Process >> deferringFrameFrom: aContext [
 	"The OUTERMOST frame on my stack, from aContext down, that an
 	 exception signalled into me is to wait for -- one running an unwind
 	 block or a stop of my own (unwindBlockInProgressFrom:), or one of
-	 Monitor>>takeBack: or Monitor>>giveUp -- or nil.  For deliver: alone; terminate lets
+	 Monitor>>takeBack: or Monitor>>giveUp -- or nil.  For deliver:stoppedAt: alone; terminate lets
 	 only the first kind finish.
 
 	 Monitor>>takeBack: is a waiter, cut out of its wait by one
