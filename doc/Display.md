@@ -217,8 +217,16 @@ framebuffer rather than by changing anything here.
 
 There is no click-to-open menu anywhere in this interface. **Press and keep the button
 down**, and the menu stays up only while you hold it; drag onto the item you want and
-release there. A click — press and release in the same instant — puts the menu up and takes
-it straight back down, which looks like nothing happened.
+release there. A click — press and release without moving, quick or slow — is that gesture
+with no drag, and it **chooses**: the menu opens with the item last chosen from it (the
+first, the first time) under the pointer, and the release chooses the item under the place
+the button came up, so a click repeats the menu's last command. In a workspace whose last
+yellow-menu choice was `do it`, each yellow click does it again; after `cut`, it cuts. To
+put a menu away without choosing anything, move off it before you let go. That is 1983's
+`PopUpMenu>>startUp:`, which puts the pointer on the current item (below), and a click
+made in one instant acts as a slow one does (Bugs10 SIDE-67). This section said a click
+looks like nothing happened, which it did only while a click of yellow or blue was lost
+before the menu could see it held (Bugs11 GUI-6).
 
 Blue is the window menu, yellow the view's own menu, red selects. On a three-button mouse
 that is **left = red, middle = yellow, right = blue**.
