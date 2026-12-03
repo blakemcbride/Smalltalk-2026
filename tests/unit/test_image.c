@@ -5912,8 +5912,14 @@ test_browsing(void)
      *  activateBlock:withArgs:, new, doPrimitive:receiver:args: valuing a
      *  Blue Book block (81 and 82) and runSimulated:contextAtEachStep:
      *  starting one through it, and their comments that say why.
+     *
+     *  4029379 -> 4030233 with Bugs11 COMP-3: the reserved instance-
+     *  variable names written as Symbols in ClassDescription>>
+     *  subclassOf:oldClass:instanceVariableNames:... and
+     *  layoutOfSubclassesOf:isRefusedUnder:, and the comments that say
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4029379);
+    check_integer("(SourceFiles at: 1) contents size", 4030233);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35827,6 +35833,51 @@ test_bugs11_interp(void)
 }
 
 /*
+ *  The twelfth audit's findings in the compiler and the class-definition
+ *  tools (.blake/Bugs11.md).
+ */
+static void
+test_bugs11_comp(void)
+{
+    int saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    /*
+     *  COMP-3.  The reserved instance-variable names were Xerox's literal
+     *  `#(self super thisContext true false nil)', restated in lib/ in
+     *  the closures dialect, where the last three are the constants and
+     *  never equal a field name: `true', `false' and `nil' were accepted,
+     *  by a definition and by addInstVarName:, and made a variable no
+     *  method could name.  All six are refused now.  Before: `(('true' )
+     *  ('false' ) ('nil' ) 'self is reserved ...' 'super ...'
+     *  'thisContext ...' ('a' ) ('a' ) )'.
+     */
+    check_string("| r c | r := (#('true' 'false' 'nil' 'self' 'super'"
+                 "  'thisContext') collect: [:n | [(Object subclass:"
+                 "  ('Bugs11C3', n) asSymbol instanceVariableNames: n"
+                 "  classVariableNames: '' poolDictionaries: ''"
+                 "  category: 'Bugs11') instVarNames]"
+                 "  on: Error do: [:e | e messageText]]) asOrderedCollection."
+                 " c := Object subclass: #Bugs11C3 instanceVariableNames: 'a'"
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs11'."
+                 " r add: ([c addInstVarName: 'nil'. c instVarNames]"
+                 "  on: Error do: [:e | e messageText]); add: c instVarNames."
+                 " #('true' 'false' 'nil' 'self' 'super' 'thisContext' '')"
+                 "  do: [:n | | k | k := ('Bugs11C3', n) asSymbol."
+                 "   (Smalltalk includesKey: k)"
+                 "    ifTrue: [Smalltalk removeClassNamed: k]]."
+                 " ^r asArray printString",
+                 "('true is reserved (maybe in a superclass)'"
+                 " 'false is reserved (maybe in a superclass)'"
+                 " 'nil is reserved (maybe in a superclass)'"
+                 " 'self is reserved (maybe in a superclass)'"
+                 " 'super is reserved (maybe in a superclass)'"
+                 " 'thisContext is reserved (maybe in a superclass)'"
+                 " 'nil is reserved (maybe in a superclass)' ('a' ) )");
+    test_dialect = saved;
+}
+
+/*
  *  The twelfth audit's findings in the kernel classes the st2026 profile
  *  loads (.blake/Bugs11.md).
  */
@@ -36129,6 +36180,7 @@ main(void)
     test_bugs11_tests2();
     test_bugs11_depth();
     test_bugs11_interp();
+    test_bugs11_comp();
     test_bugs11_kerna();
     test_bugs7f_net();
     test_bugs7f_gui();

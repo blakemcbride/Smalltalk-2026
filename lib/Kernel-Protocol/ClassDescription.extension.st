@@ -53,6 +53,18 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 	 change, the reserved-name check, the format -- because the Browser
 	 and TonelReader both depend on which of those happens when.
 
+	 Except that the reserved names are written as Symbols, #true #false
+	 #nil and not bare (Bugs11 COMP-3).  Xerox's literal was `#(self
+	 super thisContext true false nil)', which in the Blue Book dialect
+	 1983's library is compiled in holds six Symbols; restated here, in
+	 the closures dialect, the last three are the constants, so a field
+	 name -- always a String -- matched only self, super and
+	 thisContext, and `instanceVariableNames: ''true''' made a class
+	 whose variable no method can name: every method compiles `true' as
+	 the constant.  Written with the #, the literal means the six names
+	 in either dialect.  layoutOfSubclassesOf:isRefusedUnder: below makes
+	 the same check of each subclass with the same literal.
+
 	 But the two superclasses' subclass lists are edited only once every
 	 check has passed (Bugs08 KERNB-24).  Xerox edited them first, and
 	 the receiver is the copy a definition builds, so a definition the
@@ -67,7 +79,7 @@ ClassDescription >> subclassOf: newSuper oldClass: oldClass instanceVariableName
 
 	| old new usedNames invalid moved oldSuper oldSuperMeta newInstVarArray |
 	old := self allInstVarNames.
-	usedNames := #(self super thisContext true false nil ) asSet.
+	usedNames := #(#self #super #thisContext #true #false #nil ) asSet.
 	newInstVarArray := Scanner new scanFieldNames: newInstVarString.
 	oldSuper := superclass.
 	moved := superclass ~~ newSuper.
@@ -229,7 +241,9 @@ ClassDescription >> layoutOfSubclassesOf: oldClass isRefusedUnder: names [
 				[self error: sub name , ' holds ' , (sub isBytes ifTrue: ['bytes'] ifFalse: ['words'])
 					, ', which have no room for named instance variables (' , all first , ')'.
 				^true].
-		used := #(self super thisContext true false nil ) asSet.
+		"Symbols, not the constants (Bugs11 COMP-3; see
+		 subclassOf:oldClass:instanceVariableNames:... above)."
+		used := #(#self #super #thisContext #true #false #nil ) asSet.
 		all do:
 			[:fieldName |
 			(used includes: fieldName)

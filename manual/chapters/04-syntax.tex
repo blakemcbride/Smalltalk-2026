@@ -164,7 +164,9 @@ evaluate to.
 
 \ct{nil}, \ct{true} and \ct{false} are not literals but reserved names bound
 to the sole instances of \ct{UndefinedObject}, \ct{True} and \ct{False}. You
-cannot assign to them.
+cannot assign to them, and neither they nor \ct{self}, \ct{super} and
+\ct{thisContext} can name a temporary, an argument or an instance variable:
+the compiler and a class definition refuse each of the six.
 
 \section{Variables}
 
