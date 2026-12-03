@@ -149,7 +149,10 @@ image was saved with, where no start of the image will look. Each start of
 cut to \ct{<changes>.unsaved}, which holds the last run's in place of the one
 before. So does anything a \ct{-run} of the image compiled and did not save:
 save before serving what you want to keep, and keep a service's source in the
-Tonel file it is loaded from. When the file the image was saved with has
+Tonel file it is loaded from. \ct{.unsaved} holds the text as the image wrote
+it, and a change list opened on it reads it so, as it reads the changes file:
+a method recovered from it is the method that was accepted, line feeds and
+all. When the file the image was saved with has
 passed three and a half megabytes, \ct{-serve} says that too as it starts.
 Build the image again, or open it with \ct{-run}, send
 \ct{Smalltalk condenseChanges} and save it, before the file reaches four: past

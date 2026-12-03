@@ -5918,8 +5918,12 @@ test_browsing(void)
      *  subclassOf:oldClass:instanceVariableNames:... and
      *  layoutOfSubclassesOf:isRefusedUnder:, and the comments that say
      *  why.
+     *
+     *  4030233 -> 4031138 with Bugs11 COMP-6: Change>>readsSourceFile:,
+     *  which takes the changes file's `.unsaved' for the image's own, and
+     *  the comments of it and of Change>>text that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4030233);
+    check_integer("(SourceFiles at: 1) contents size", 4031138);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

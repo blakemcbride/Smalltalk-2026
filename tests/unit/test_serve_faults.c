@@ -13183,6 +13183,74 @@ bugs8l_comp24(void)
 }
 
 /*
+ *  Bugs11 COMP-6: the change list on what COMP-24 keeps.  A -serve start
+ *  moves the changes file's tail, everything compiled since the save, to
+ *  `<changes>.unsaved', byte for byte; and the change list read it
+ *  through nextChunk, which makes every line feed a carriage return, as
+ *  it reads a file another system wrote -- Bugs08 FILES-16 had made it
+ *  read only SourceFiles verbatim.  So a method recovered from the one
+ *  record a served run's work has was compiled from another text.  The
+ *  first start compiles two methods whose literals hold a line feed and
+ *  a carriage return and line feed; the second, which cuts them to
+ *  `.unsaved', scans that file, does every change in it, and asks the
+ *  methods again.  Before: `(2 3 3 false false )', the CR LF literal one
+ *  character short and neither source holding its line feed.
+ */
+static void
+bugs11_comp6(void)
+{
+    static char out[65536];
+    const char *image = fixture("bugs11-comp6.im");
+    const char *batch = fixture("bugs11-comp6-batch.st");
+    const char *recover = fixture("bugs11-comp6-recover.st");
+    char        command[2048];
+
+    snprintf(command, sizeof command,
+             "%s -bootstrap -profile profiles/st2026.profile "
+             "-startup \"$(cat %s)\" -o %s 2>&1", st2026, STARTUP, image);
+    if (run(command, out, sizeof out) != 0
+     || write_file(batch,
+            "| lf cr | lf := String with: (Character value: 10). "
+            "cr := String with: (Character value: 13). "
+            "Object compile: 'bugs11C6Lf', cr, ' ^''a', lf, 'b'' size' "
+            "classified: 'probe' notifying: nil. "
+            "Object compile: 'bugs11C6CrLf', cr, ' ^''a', cr, lf, 'b'' size' "
+            "classified: 'probe' notifying: nil. "
+            "Array with: Object new bugs11C6Lf with: Object new bugs11C6CrLf\n")
+        != 0
+     || write_file(recover,
+            "| cl list lf | lf := Character value: 10. cl := ChangeList new. "
+            "cl scanFile: ((FileStream oldFileNamed: (SourceFiles at: 2) name, "
+            "'.unsaved') readOnly; yourself). "
+            "list := cl instVarAt: (ChangeList allInstVarNames indexOf: 'list'). "
+            "1 to: list size do: [:i | cl doThis: i]. "
+            "Array with: list size with: Object new bugs11C6Lf "
+            "with: Object new bugs11C6CrLf "
+            "with: ((Object sourceCodeAt: #bugs11C6Lf) includes: lf) "
+            "with: ((Object sourceCodeAt: #bugs11C6CrLf) includes: lf)\n")
+        != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL COMP-6: cannot build the image or write the batches\n%s\n",
+               out);
+        return;
+    }
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s -serve %s -workers 1"
+             " \"$(cat %s)\" 2>&1", st2026, image, batch);
+    run(command, out, sizeof out);
+    expect(out, "==> (3 4 )", "COMP-6 the methods as accepted");
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS " %s -serve %s -workers 1"
+             " \"$(cat %s)\" 2>&1", st2026, image, recover);
+    run(command, out, sizeof out);
+    expect(out, "bytes compiled since the image was",
+           "COMP-6 the second start cuts the changes to .unsaved");
+    expect(out, "==> (2 3 4 true true )",
+           "COMP-6 the methods recovered from .unsaved as accepted");
+}
+
+/*
  *  Bugs11 OM-1.  The collection OM_image_load makes runs before the
  *  interpreter has installed its root provider, and it marked one slot of
  *  the image header's eight: a display Form or input Semaphore that only
@@ -14535,6 +14603,7 @@ main(void)
     bugs8_sched9();
     bugs8_interp7();
     bugs8l_comp24();
+    bugs11_comp6();
     bugs11_om1();
     bugs11_om2();
     bugs11_om3_rope();

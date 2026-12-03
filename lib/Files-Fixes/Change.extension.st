@@ -23,7 +23,19 @@ Change >> text [
 	 So the image's own files are read verbatim, as getSource reads them,
 	 and any other file is translated as before.  Which file it is, is
 	 asked of the file system: the change list opens the changes file
-	 through a stream of its own, under whatever name it was given."
+	 through a stream of its own, under whatever name it was given.
+
+	 And the changes file's `.unsaved' is the image's own too (Bugs11
+	 COMP-6).  A -serve start cuts the changes file back to the length the
+	 image was saved with and moves what it cut, byte for byte, to
+	 `<changes>.unsaved' beside it (cut_back_the_changes_file in
+	 src/main.c, Bugs08 COMP-24): everything a served run, or a -run that
+	 quit without saving, compiled since the save, and the only record of
+	 it left.  It is not one of SourceFiles, so its chunks took the
+	 translating path, and a method recovered from it through the change
+	 list was compiled from another text than the one accepted, its line
+	 feeds made carriage returns: `^'a<CR><LF>b' size' answered 4 when
+	 accepted and 3 once recovered.  See readsSourceFile:."
 	file position: position.
 	^(self readsSourceFile: file)
 		ifTrue: [file nextChunkVerbatim]
@@ -33,15 +45,18 @@ Change >> text [
 { #category : '*Files-Fixes' }
 Change >> readsSourceFile: aStream [
 	"Whether aStream is on one of the image's own source files -- the
-	 sources or the changes file -- which hold text as the image wrote it.
-	 See text (Bugs08 FILES-16)."
+	 sources or the changes file, or the `.unsaved' a -serve start moves
+	 the changes file's unsaved tail to beside it -- which hold text as
+	 the image wrote it.  See text (Bugs08 FILES-16, Bugs11 COMP-6)."
 	| mine |
 	(SourceFiles == nil or: [(aStream isKindOf: FileStream) not]) ifTrue: [^false].
 	mine := Disk realPathNamed: aStream name.
 	mine isNil ifTrue: [^false].
 	SourceFiles do: [:each |
 		((each isKindOf: FileStream)
-		 and: [(Disk realPathNamed: each name) = mine]) ifTrue: [^true]].
+		 and: [(Disk realPathNamed: each name) = mine
+			or: [(Disk realPathNamed: each name , '.unsaved') = mine]])
+				ifTrue: [^true]].
 	^false
 ]
 
