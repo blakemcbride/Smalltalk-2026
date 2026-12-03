@@ -443,6 +443,7 @@ PROFILE_fold_dots(char *path, int windows)
     const char *in = path;
     char       *start;
     unsigned    kept = 0;          /*  components in `out' that `..' may cancel  */
+    int         rooted = 0;        /*  `out' begins with a root `..' stays at  */
 
     /*
      *  A UNC path's `\\server\share\' is its root, as `/' is a POSIX
@@ -468,8 +469,36 @@ PROFILE_fold_dots(char *path, int windows)
             if (*in)
                 *out++ = *in++;
         }
+        rooted = 1;
+    }  else if (windows && ((in[0] >= 'A' && in[0] <= 'Z')
+                            || (in[0] >= 'a' && in[0] <= 'z'))
+                        && in[1] == ':') {
+        /*
+         *  And a drive's `C:\' is its root too (Bugs11 SIDE-1).  The
+         *  letter and colon were the path's first component, which a `..'
+         *  could cancel like any directory's name, so `C:\..\x' folded to
+         *  `x', a relative path that then resolved against the working
+         *  directory, and `C:\st\..\..\x' the same.  A drive root has no
+         *  parent: Windows takes `C:\..' for `C:\'.  So the letter and
+         *  colon are copied as they are and the fold starts after them;
+         *  with a separator after them -- written `/', the separator the
+         *  fold writes between components, so the spelling of a path that
+         *  never climbed past the root is the one it always had -- they
+         *  are a root, and a `..' above it stays at it, as at `/'.
+         *  Without one, `C:..\x', the path is relative to the drive's
+         *  current directory, and a `..' with nothing to cancel is kept,
+         *  as in any relative path.
+         */
+        *out++ = *in++;
+        *out++ = *in++;
+        if (is_separator_in(*in, 1)) {
+            *out++ = '/';
+            ++in;
+            rooted = 1;
+        }
     }  else if (is_separator_in(*in, windows)) {
         *out++ = *in++;
+        rooted = 1;
     }
     start = out;
     while (*in) {
@@ -489,8 +518,8 @@ PROFILE_fold_dots(char *path, int windows)
             if (out > start)
                 --out;
             --kept;
-        }  else if (n == 2 && in[0] == '.' && in[1] == '.' && start > path) {
-            /*  `/..' is `/'  */
+        }  else if (n == 2 && in[0] == '.' && in[1] == '.' && rooted) {
+            /*  `/..' is `/', and `C:/..' is `C:/'  */
         }  else  {
             if (out > start)
                 *out++ = '/';

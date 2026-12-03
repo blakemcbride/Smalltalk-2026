@@ -1224,6 +1224,13 @@ test_bugs8l_8(void)
  *  profile named by its UNC path resolved every 1983 source under the
  *  current drive's root.  The rules are a parameter now, so this runs the
  *  Windows fold on any platform.  Before: `\server/share/st/sources/...'.
+ *
+ *  And a drive's `C:\' is a root as well (Bugs11 SIDE-1): the letter and
+ *  colon were the first component, which a `..' cancelled, so `C:\..\x'
+ *  folded to the relative `x'.  A `..' above a drive root stays at it;
+ *  a drive-relative `C:..\x' keeps its `..'; and by POSIX's rules `C:'
+ *  is a directory's name like any other.  Before: `x', `x', `b', `../x'
+ *  and `x'.
  */
 static void
 test_bugs11_comp5(void)
@@ -1238,7 +1245,12 @@ test_bugs11_comp5(void)
           "C:/st/sources/A.stClass" },
         { "profiles/../sources/A.stClass", 1, "sources/A.stClass" },
         { "\\st\\profiles\\..\\x", 1, "\\st/x" },
+        { "C:\\..\\x", 1, "C:/x" },
+        { "C:\\st\\..\\..\\x", 1, "C:/x" },
+        { "c:/a/../../b", 1, "c:/b" },
+        { "C:a\\..\\..\\x", 1, "C:../x" },
         /*  And POSIX's, as they were: one leading separator, `//x' is `/x'.  */
+        { "C:/../x", 0, "x" },
         { "//x/profiles/../y", 0, "/x/y" },
         { "/profiles/../../y", 0, "/y" },
         { "../a/./b/../c", 0, "../a/c" },
