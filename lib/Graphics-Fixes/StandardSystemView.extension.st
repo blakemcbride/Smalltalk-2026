@@ -53,9 +53,22 @@ StandardSystemView >> getFrame [
 	 as fast as the processor would let them and held a core for as long
 	 as the person took (Bugs10 SIDE-123; InputSensor's comment in this
 	 package).  The rubber band is drawn a frame at a time, the rate the
-	 window is presented at."
+	 window is presented at.
 
-	| origin minimumCorner maximumCorner frame corner place mark |
+	 And the origin loop ends for a click -- a press of red and its
+	 release in one instant, which the loop never sees held -- made since
+	 it began, whether or not a controller has marked it taken, as Sensor
+	 waitButton and Rectangle class>>fromUser: end (Bugs11 GUI-3, which
+	 Bugs10 SIDE-64 and SIDE-69 gave those waits and not this one): the
+	 loop waited on `Sensor redButtonPressed' alone, so a quick click to
+	 place a window opened from the screen menu was passed over, the
+	 origin cursor went on following the pointer, and the window went
+	 wherever the next slow press was made.  The click is taken here and
+	 is the origin; the corner loop then finds the button up and builds
+	 the frame from the place it came up, which is the minimum size from
+	 there, as fromUser: gives its minimum for a click."
+
+	| origin minimumCorner maximumCorner frame corner place mark start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: getFrame would wait forever for a frame nobody can drag out'].
@@ -63,10 +76,16 @@ StandardSystemView >> getFrame [
 	Cursor origin
 		showWhile:
 			[origin := Sensor cursorPoint.
-			[Sensor redButtonPressed]
+			start := Sensor lastClick: #redButton.
+			[Sensor redButtonPressed
+				or: [(click := Sensor newClick: #redButton since: start) notNil]]
 				whileFalse: [mark := Sensor yieldUntilInputSince: mark.
 							 origin := Sensor cursorPoint].
-			place := Sensor buttonEdgePoint.
+			click isNil
+				ifTrue: [place := Sensor buttonEdgePoint]
+				ifFalse: [
+					Sensor pressTaken: click.
+					place := click key copy].
 			place isNil ifFalse: [origin := place]].
 	minimumCorner := origin + self minimumSize.
 	maximumCorner := origin + self maximumSize.

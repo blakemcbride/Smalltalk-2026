@@ -5958,8 +5958,11 @@ test_browsing(void)
      *  holdingWindows:, new, and releaseHeldBeforeWaiting giving it back,
      *  ControlManager>>scheduleActiveNoTerminate: holding it in a process
      *  other than the desktop's, and the comments that say why.
+     *
+     *  4045833 -> 4046869 with Bugs11 GUI-3: StandardSystemView>>getFrame's
+     *  origin loop ending for a click, and its comment.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4045833);
+    check_integer("(SourceFiles at: 1) contents size", 4046869);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35370,6 +35373,75 @@ test_bugs11_net4(void)
 }
 
 /*
+ *  Bugs11 GUI-3.  StandardSystemView>>getFrame's origin loop, which
+ *  places every window opened from the screen menu and every reframe,
+ *  waited on `Sensor redButtonPressed' alone, so a click -- a press and
+ *  its release in one instant -- was passed over: the origin cursor went
+ *  on following the pointer and the window went wherever the next slow
+ *  press was made.  Bugs10 SIDE-64 and SIDE-69 gave the other modal
+ *  waits the click; this one ends for a click made since it began and
+ *  frames the window at its minimum size from there, as Rectangle
+ *  fromUser: does.  A workspace from the screen menu, a click at 100,100
+ *  and then a slow drag from 300,300 to 600,500 on the bare desktop, and
+ *  the workspaces' boxes.  Before: (302@302 corner: 614@514 ), framed by
+ *  the drag.
+ */
+static void
+test_bugs11_gui3(void)
+{
+    char        dir[64];
+    char        path[128];
+    static char command[4096];
+    int         failed;
+    FILE       *f;
+
+    ++st_test_checks;
+    if (!bugs_tmp_dir(dir, sizeof dir, "gui3")) {
+        ++st_test_failures;
+        printf("  FAIL cannot make a scratch directory for GUI-3\n");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/o.st", dir);
+    if ((f = fopen(path, "w")) != NULL) {
+        fputs("| at ws |\n"
+              "at := [:p | [Sensor mousePoint = p] whileFalse:"
+              " [(Delay forMilliseconds: 10) wait]].\n"
+              "at value: 1000@5.\n"
+              "(Delay forMilliseconds: 300) wait.\n"
+              "ws := ScheduledControllers scheduledControllers select: [:c |"
+              " c view notNil and: [(c view isKindOf: StandardSystemView)"
+              " and: [c view label = 'Workspace']]].\n"
+              "('GUI-3 ', (ws collect: [:c | c view displayBox]) asArray"
+              " printString) displayNl.\n"
+              "Smalltalk quitPrimitive\n", f);
+        fclose(f);
+    }
+    snprintf(command, sizeof command,
+        "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+        " -startup \"Display beDisplay. ScheduledControllers restore."
+        " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+        " contentsOfEntireFile] fork. [true] whileTrue:"
+        " [ScheduledControllers searchForActiveController]\""
+        " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+        " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+        " \"$ST2026\" -inject 'w 100;"
+        " m 900 60; w 10; d 129; w 30; m 900 190; w 30; u 129; w 60;"
+        " m 100 100; w 20; d 130; u 130; w 500;"
+        " m 300 300; w 30; d 130; w 30; m 600 500; w 30; u 130; w 300;"
+        " m 1000 5; w 60' -run %s/s.im 300000000 2>&1)",
+        dir, dir, dir);
+    failed = !bugs5_sys_output_has(dir, command,
+        "GUI-3 (102@102 corner: 302@252 )");
+    if (failed) {
+        ++st_test_failures;
+        printf("  FAIL GUI-3 (Bugs11): a click should place a window being"
+               " framed, at its minimum size (output in %s/out.txt)\n", dir);
+    }
+    /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+    bugs_run_dir_give_up(dir, failed);
+}
+
+/*
  *  Bugs11 GUI-4.  A window opened by a process other than the desktop's
  *  -- a notifier for its error -- was scheduled, and then drawn by that
  *  process, in two steps nothing held together, and a notifier is tens
@@ -36420,6 +36492,7 @@ main(void)
     test_bugs11_files5();
     test_bugs11_gui7();
     test_bugs11_gui4();
+    test_bugs11_gui3();
     test_bugs11_unregistered_active_process();
     bugs9_cleanup();
     test_bugs10_side41();

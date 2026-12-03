@@ -800,6 +800,9 @@ pass that knew of it, and `FormEditor>>dragForm` ends for one as for a press.
 A modal wait for a button ends for a click made while it waits as for a press
 at its place, and takes it (Bugs10 SIDE-64): `Sensor waitButton`, the loop a
 moved window follows the pointer with (`StandardSystemController>>move`),
+the origin of a window being framed (`StandardSystemView>>getFrame`, Bugs11
+GUI-3, which then frames the window at its minimum size from the click, as
+`fromUser:` does),
 `Rectangle class>>fromUser:` and `originFromUser:grid:`, the place a bit editor
 is put (`BitEditor class>>locateMagnifiedView:scale:`), and a menu a program
 starts up and waits on (`PopUpMenu>>startUp:`, `startUp:withHeading:`,
