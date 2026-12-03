@@ -1945,8 +1945,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  readyToLend:, new, which rolls back what a connection coming back
  *  still has open and asks whether it is alive, inside release:'s
  *  ensure: block, counting an error there as dead.
+ *
+ *  4149 -> 4150 with Bugs11 NET-4: RestDispatcher>>stillCurrent:, new,
+ *  which a request and a Logout find their session again with once they
+ *  hold its lock, so that one queued behind a Logout of its session is
+ *  refused as logged out.
  */
-#define LIB_METHODS             4149
+#define LIB_METHODS             4150
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5860,8 +5865,12 @@ test_browsing(void)
      *  stopWaitingAtMost: letting go of the purge, the pool and the back
      *  end's class names when the server is not listening, and the
      *  comment that says why.
+     *
+     *  4020049 -> 4021871 with Bugs11 NET-4: RestDispatcher>>stillCurrent:,
+     *  new, dispatch:into:from: and core:request: sending it, and the
+     *  comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4020049);
+    check_integer("(SourceFiles at: 1) contents size", 4021871);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35019,6 +35028,80 @@ test_bugs11_kernb1(void)
 }
 
 /*
+ *  Bugs11 NET-4.  A request found its session before it waited for the
+ *  session's lock and did not find it again, so a request queued behind
+ *  a Logout of its own session ran after the logout, served as the user
+ *  who had left, and a second Logout behind the first was told success.
+ *  The session is found again once the lock is held now.  Here the
+ *  session's lock is held by a process of the test's own while two
+ *  Logouts and then a service call queue behind it, in that order,
+ *  through the dispatcher in this image; the service answers whether the
+ *  session is still in the table.  Before: ('Logout true 0' 'Logout true
+ *  0' 'me true 0' ).
+ */
+static void
+test_bugs11_net4(void)
+{
+    const char *be = st_test_path("bugs11-net4-be");
+    char        services[1024];
+    char        file[1100];
+    char        expression[4096];
+    int         saved = test_dialect;
+    FILE       *f;
+
+    mkdir(be, 0755);
+    snprintf(services, sizeof services, "%s/services", be);
+    mkdir(services, 0755);
+    snprintf(file, sizeof file, "%s/Bugs11Me.class.st", services);
+    if ((f = fopen(file, "w")) != NULL) {
+        fputs("Class { #name : 'Bugs11Me', #superclass : 'RestService', "
+              "#category : 'services' }\n\n"
+              "{ #category : 'services' }\nBugs11Me >> me [\n"
+              "\toutjson at: 'inTable' put: (request server userCache findUser: "
+              "(injson at: '_uuid')) notNil\n]\n", f);
+        fclose(f);
+    }
+    test_dialect = ST_DIALECT_CLOSURES;
+    snprintf(expression, sizeof expression,
+             "| crlf srv d user gate held call answers done | "
+             "crlf := String with: (Character value: 13) with: (Character value: 10). "
+             "srv := RestServer new backendDirectory: '%s'; requireAuthentication: true; "
+             "  yourself. "
+             "d := RestDispatcher on: srv. "
+             "user := srv userCache newUser: 'ada' password: 'x' userId: 1. "
+             "call := [:class :method | | json h j | "
+             "  json := '{\"_class\":\"', class, '\",\"_method\":\"', method, "
+             "    '\",\"_uuid\":\"', user uuid, '\"}'. "
+             "  h := d handle: (HttpRequest readFrom: (ReadStream on: "
+             "    'POST /rest HTTP/1.1', crlf, 'Host: x', crlf, "
+             "    'Content-Type: application/json', crlf, "
+             "    'Content-Length: ', json size printString, crlf, crlf, json) "
+             "    maxBodyBytes: 100000). "
+             "  j := JSONObject fromString: h body. "
+             "  method, ' ', (j at: '_Success') printString, ' ', "
+             "    (j at: '_ErrorCode') printString]. "
+             "answers := Array new: 3. gate := Semaphore new. held := Semaphore new. "
+             "done := Semaphore new. "
+             "[user critical: [held signal. gate wait]] fork. held wait. "
+             "[answers at: 1 put: (call value: '' value: 'Logout'). done signal] fork. "
+             "(Delay forMilliseconds: 50) wait. "
+             "[answers at: 2 put: (call value: '' value: 'Logout'). done signal] fork. "
+             "(Delay forMilliseconds: 50) wait. "
+             "[answers at: 3 put: (call value: 'services.Bugs11Me' value: 'me'). "
+             "  done signal] fork. "
+             "(Delay forMilliseconds: 50) wait. gate signal. "
+             "done wait. done wait. done wait. "
+             "(Smalltalk at: #Bugs11Me ifAbsent: [nil]) ifNotNil: [:c | "
+             "  TonelSource forget: c. c removeFromSystem]. "
+             "^answers printString", be);
+    check_string(expression, "('Logout true 0' 'Logout false 2' 'me false 2' )");
+    test_dialect = saved;
+    unlink(file);
+    rmdir(services);
+    rmdir(be);
+}
+
+/*
  *  Bugs11 NET-2.  RestServer>>stopWaitingAtMost: answered 0 at its first
  *  line when the server was not listening, and a server saved running
  *  is not listening in the image that resumes it, so stop let go of
@@ -35682,6 +35765,7 @@ main(void)
     test_bugs11_kernb1();
     test_bugs11_net5();
     test_bugs11_net2();
+    test_bugs11_net4();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();

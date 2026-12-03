@@ -99,6 +99,14 @@ Login class >> checkLogin: aUser request: request
     ...answer whether the user is still allowed in; asked again every two minutes
 ```
 
+Requests that carry one `_uuid` run one at a time (`RestDispatcher>>forSession:do:`,
+the session's own lock), and each finds its session again once it holds the
+lock: one that waited behind a `Logout` of its session — or a second `Logout`
+— is refused with code 2, as a request sent after the logout is. It was
+looked up only before the wait, and such a request ran after the logout as
+the user who had just left, with a session the table no longer had (Bugs11
+NET-4).
+
 ## A service is a class, and its method has no arguments
 
 Kiss hands a service method four parameters — `injson`, `outjson`, the

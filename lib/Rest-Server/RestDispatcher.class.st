@@ -315,17 +315,48 @@ RestDispatcher >> dispatch: injson into: outjson from: anHttpRequest [
 		ifTrue: [^self failure: 'Missing _method' code: -1 in: outjson].
 	request := RestRequest server: server httpRequest: anHttpRequest injson: injson outjson: outjson.
 	className isEmpty ifTrue: [^self core: methodName request: request].
-	"Authentication."
+	"Authentication.  The session is found to know whose lock to wait
+	 for, and found again once the lock is held (Bugs11 NET-4; see
+	 stillCurrent:)."
 	user := server userCache findUser: (injson at: '_uuid').
-	^self forSession: user do: [
+	^self forSession: user do: [ | current |
+		current := self stillCurrent: user.
 		(server requiresAuthentication and: [(server allowsWithoutAuthentication: className method: methodName) not])
 			ifTrue: [
-				[self checkLogin: user request: request]
+				[self checkLogin: current request: request]
 					on: Error
 					do: [:e | ^self failedCheck: e for: className method: methodName in: outjson]].
-		user notNil ifTrue: [user touch].
-		request userData: user.
+		current notNil ifTrue: [current touch].
+		request userData: current.
 		self serve: className method: methodName request: request]
+]
+
+{ #category : 'private' }
+RestDispatcher >> stillCurrent: userOrNil [
+	"userOrNil if the session table still holds it under its uuid, and nil
+	 if it has gone: sent with the session's lock held, by a request that
+	 looked its session up before it waited for that lock.
+
+	 A request finds its session, waits for the session's lock behind the
+	 requests ahead of it, and runs (forSession:do:).  It went on with the
+	 RestUserData it had found before the wait, and checked only that
+	 that was not nil, so a request that queued behind a Logout of its
+	 own session ran once the Logout had removed the session, served as
+	 the user who had just logged out, with a userData the table no
+	 longer had -- anything it put there was lost with it -- and a second
+	 Logout behind the first was told `success' for a session already
+	 gone (Bugs11 NET-4).  The lock is there so that each request sees
+	 the session as the one before it left it; looked up again under the
+	 lock, a session removed meanwhile -- by a Logout, by checkLogin:
+	 finding the login no longer good, or by the idle purge -- is no
+	 session, and the request is refused as one that came after it is,
+	 with the logged-out error.  An identity test, not the uuid's: a uuid
+	 is never given to a second session, but the object is what the
+	 request would use."
+	userOrNil isNil ifTrue: [^nil].
+	^(server userCache findUser: userOrNil uuid) == userOrNil
+		ifTrue: [userOrNil]
+		ifFalse: [nil]
 ]
 
 { #category : 'private' }
@@ -374,9 +405,13 @@ RestDispatcher >> core: methodName request: request [
 			"Behind the same session lock as any other request: a logout
 			 racing the request it is meant to follow would otherwise take
 			 the session out from under it.  See forSession:do:."
-			self forSession: user do: [
-				self checkLogin: user request: request.
-				server userCache removeUser: user uuid.
+			self forSession: user do: [ | current |
+				"And found again once the lock is held, so that a second
+				 Logout queued behind the first is told the session has
+				 gone (Bugs11 NET-4; see stillCurrent:)."
+				current := self stillCurrent: user.
+				self checkLogin: current request: request.
+				server userCache removeUser: current uuid.
 				outjson at: 'success' put: true.
 				self success: request]]
 			on: Error

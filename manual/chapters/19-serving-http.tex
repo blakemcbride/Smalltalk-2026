@@ -423,6 +423,9 @@ Cart >> add
 That dictionary is the user's own, shared between every request that user
 makes---which on this system means between workers---so every \ct{at:} and
 \ct{at:put:} takes its Mutex. \ct{request isLoggedIn} asks without raising.
+Requests that carry one session run one at a time, each seeing the session
+as the one before it left it, and a request that waited behind a \ct{Logout}
+of its session is refused as logged out, as one sent after it is.
 A user is forgotten by \ct{Logout}, or after \ct{userInactiveSeconds} of
 silence, and \ct{Login class>>checkLogin:request:} is asked again every two
 minutes whether they are still welcome---two minutes from its last answer,
