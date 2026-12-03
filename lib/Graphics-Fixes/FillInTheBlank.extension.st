@@ -37,7 +37,9 @@ Warning while the person sat at the window.  message:...  hands its
 window to the desktop, and still asks canOpenUserInterface: before the
 desktop runs there is nobody to hand it to.
 
-1983's bodies follow the test unchanged.
+1983's bodies follow the test unchanged, but for request:'s prompt, which
+holds the mouse and the keyboard while it is up (Bugs11 GUI-7; ModalInput's
+comment says why).
 "
 Extension { #name : 'FillInTheBlank' }
 
@@ -49,7 +51,11 @@ FillInTheBlank class >> request: messageString displayAt: aPoint centered: cente
 	 otherwise display it with its center at aPoint.
 
 	 1983's, after asking whether there is anybody to answer (Bugs10
-	 SIDE-107 and SIDE-113; the comment above)."
+	 SIDE-107 and SIDE-113; the comment above), and with the prompt
+	 drawn, run and put away holding the mouse and the keyboard (Bugs11
+	 GUI-7; ModalInput's comment): asked by a process beside the
+	 desktop's, the keys typed for it were dealt out between it and the
+	 window under it, whose loop read the same queue."
 
 	| newBlank fillInView savedArea |
 	self canAskUser ifFalse: [
@@ -64,12 +70,13 @@ FillInTheBlank class >> request: messageString displayAt: aPoint centered: cente
 			displayAt: aPoint
 			centered: centered
 			useCRController: useCRController.
-	savedArea := Form fromDisplay: fillInView displayBox.
-	fillInView display.
-	fillInView controller centerCursorInView.
-	fillInView controller startUp.
-	fillInView release.
-	savedArea displayOn: Display at: fillInView viewport topLeft
+	ModalInput holdWhile: [
+		savedArea := Form fromDisplay: fillInView displayBox.
+		fillInView display.
+		fillInView controller centerCursorInView.
+		fillInView controller startUp.
+		fillInView release.
+		savedArea displayOn: Display at: fillInView viewport topLeft]
 ]
 
 { #category : '*Graphics-Fixes' }

@@ -20,6 +20,10 @@ press runs it, through BinaryChoice>>selectTrue and selectFalse.
 SIDE-113): the choice takes control itself and needs only a screen, so a
 window open for -run is enough to ask on, before the desktop's first
 searchForActiveController as after it.
+
+And the choice holds the mouse and the keyboard while it is up (Bugs11
+GUI-5; ModalInput's comment), so that the click that answers it, made in
+one instant or slowly, answers it and nothing else.
 "
 Extension { #name : 'BinaryChoice' }
 
@@ -32,7 +36,12 @@ BinaryChoice class >> message: messageString displayAt: aPoint centered: centere
 	 it with its center at aPoint.
 
 	 1983's, with the question asked as confirm: asks it when there is no
-	 desktop (Bugs10 SIDE-107 and SIDE-113; the comment above)."
+	 desktop (Bugs10 SIDE-107 and SIDE-113; the comment above), and with
+	 the choice drawn, run and put away holding the mouse and the
+	 keyboard (Bugs11 GUI-5; ModalInput's comment): asked by a process
+	 beside the desktop's, a click made in one instant on yes or no was
+	 taken by the desktop's search as a click no window wanted, and a slow
+	 one reached the window under the choice as well."
 
 	| newChoice |
 	newChoice := self new initialize.
@@ -43,5 +52,6 @@ BinaryChoice class >> message: messageString displayAt: aPoint centered: centere
 			ifTrue: [newChoice selectTrue]
 			ifFalse: [newChoice selectFalse].
 		^self].
-	BinaryChoiceView openOn: newChoice message: messageString displayAt: aPoint centered: centered
+	ModalInput holdWhile: [
+		BinaryChoiceView openOn: newChoice message: messageString displayAt: aPoint centered: centered]
 ]

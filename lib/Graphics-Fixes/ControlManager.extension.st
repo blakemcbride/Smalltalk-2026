@@ -88,13 +88,21 @@ ControlManager >> searchForActiveController [
 	 input word, or a frame, unless one was taken while it ran (Bugs10
 	 SIDE-121; the comment above): the mark is taken after the yield and
 	 before the first question, so that whatever the questions saw came
-	 before it."
+	 before it.
+
+	 And while a question asked by another process is up -- a prompt or a
+	 yes or no -- a pass stands aside until it is answered, after its
+	 yield and before its first question (Bugs11 GUI-5 and GUI-7;
+	 ModalInput's comment): a click made in one instant on the question's
+	 yes was a click no scheduled controller wanted, and was marked taken
+	 here before the question's switch saw it."
 
 	| aController press mark |
 	activeController := nil.
 	activeControllerProcess := Processor activeProcess.
 	[self suspendWhileNobodyCanBeHere.
 	 Processor yield.
+	 ModalInput waitWhileHeldElsewhere.
 	 mark := Sensor inputMark.
 	 press := Sensor controlPress.
 	 aController := scheduledControllers

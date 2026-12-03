@@ -458,6 +458,44 @@ goes round once for it; a warp of the image's own, and its echo, wake nothing,
 or a loop that warps each pass would wake itself. Where the loops poll the
 stream is as it was.
 
+## A question holds the mouse and the keyboard
+
+A question -- `FillInTheBlank request:`'s prompt, the `BinaryChoice` that
+`confirm:` opens -- is not a window. It draws itself over whatever is under the
+pointer, runs its controller's loop in the process that asked until it is
+answered, and puts back what it covered. In 1983 that process was the
+desktop's, or one of its priority that the desktop's loop never ran beside.
+Here the desktop's loop goes on beside any other process, and since Bugs10
+GUI-7 a background process's question is asked on the desktop, so two loops
+read one keyboard queue and one mouse (Bugs11 GUI-7 and GUI-5): `hello` typed
+into a background prompt came back `hll` and the workspace under it got `eo`; a
+click made in one instant on `yes` was marked taken by the desktop's
+`searchForActiveController` as a click no window wanted, and the dialog stayed
+up; a slow one answered it and also collapsed the selection in the workspace
+under it.
+
+So a question holds the input while it is up (`ModalInput class>>holdWhile:`,
+in `lib/Graphics-Fixes`): the holder is one class variable, taken and given
+back by compare-and-swap. `Controller>>controlLoop` and the desktop's search
+ask `ModalInput class>>waitWhileHeldElsewhere` after the yield in each pass,
+before they ask about a button or read a key, and a process that does not hold
+the input waits there, a frame at a time, until the question is answered. One
+question at a time: a second waits for the first to be answered before it draws,
+the desktop's own included, so the one on top is the one being answered; a
+question asked inside another's answer in the same process goes on at once. A
+process that stops in a notifier while it holds the input -- an error in the
+question's action, a halt -- gives it back before the notifier is built and
+takes it back when `proceed` lets it go on, beside
+`LibraryLocks class>>releaseHeldBeforeWaiting`; and the interrupt key, while a
+background question is up, stops the process that asked it, the one the person
+is answering, as 1983's stopped the desktop's process that was running its
+question (`ControlManager>>interruptName:`).
+
+The hold is asked between passes, not inside them: a desktop already inside a
+wait of its own when a question opens -- a menu or a selection following a held
+button, a window being framed -- reads the mouse in that wait until the button
+comes up.
+
 ## The rubber band is a flash, not a drawing
 
 Dragging out a new window's size runs this, once per turn of the tracking loop:

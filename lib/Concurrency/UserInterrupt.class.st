@@ -77,14 +77,22 @@ UserInterrupt >> openNotifierOn: aContext [
 	 longer than a DeferredStop's grace -- gives back every library lock
 	 it holds before its notifier is built, as a notifier for an error
 	 does (Bugs10 SIDE-92 and SIDE-97; LibraryLocks class>>
-	 releaseHeldBeforeWaiting)."
+	 releaseHeldBeforeWaiting).  And a process answering a question gives
+	 back the mouse and the keyboard the question holds, and takes them
+	 back when proceed lets it go on, as a notifier for an error does
+	 (Bugs11 GUI-7; ModalInput's comment): the interrupt key goes to the
+	 process answering a question, and the desktop stands aside while it
+	 holds them."
+	| held |
 	LibraryLocks releaseHeldBeforeWaiting.
+	held := ModalInput giveBackBeforeWaiting.
 	NotifierView
 		openDebugger: (Debugger context: aContext)
 		contents: aContext shortStack
 		label: self messageText
 		displayAt: Display boundingBox center.
 	Processor activeProcess suspend.
+	ModalInput takeBackAfterWaiting: held.
 	^nil
 ]
 

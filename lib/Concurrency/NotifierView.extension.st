@@ -45,9 +45,17 @@ NotifierView class >> openContext: haltContext label: aString contents: contents
 	 notifier makes views dependents of their models, under the
 	 dependents table's lock, which refused a process failing in a
 	 removeDependent: as a re-entry: its notifier never opened and it
-	 stopped in primitiveError: with the lock held."
-	| active displayPoint |
+	 stopped in primitiveError: with the lock held.
+
+	 And the mouse and the keyboard are given back if a question this
+	 process is answering holds them, and taken back when the debugger
+	 lets it go on (Bugs11 GUI-7; ModalInput's comment): the desktop
+	 stands aside while another process's question holds them, and would
+	 never have run the notifier of an error in a background question's
+	 action."
+	| active displayPoint held |
 	LibraryLocks releaseHeldBeforeWaiting.
+	held := ModalInput giveBackBeforeWaiting.
 	(self isOpeningANotifierBelow: thisContext sender) ifTrue: [
 		^self primitiveError: aString].
 	active := ScheduledControllers activeController.
@@ -58,7 +66,8 @@ NotifierView class >> openContext: haltContext label: aString contents: contents
 		contents: contentsString
 		label: aString
 		displayAt: displayPoint.
-	Processor activeProcess suspend
+	Processor activeProcess suspend.
+	ModalInput takeBackAfterWaiting: held
 ]
 
 { #category : '*Concurrency' }

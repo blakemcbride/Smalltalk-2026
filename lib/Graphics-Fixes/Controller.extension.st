@@ -148,7 +148,16 @@ Controller >> controlLoop [
 	 window and nothing happened.  The mark is taken before the first
 	 question of the pass, so whatever the pass saw came before it, and a
 	 word taken while it ran -- while its activity ran a loop of its own
-	 until a button came up, say -- sends it round again at once."
+	 until a button came up, say -- sends it round again at once.
+
+	 And a pass in a process that is not answering the question up -- a
+	 prompt or a yes or no asked by another process -- stands aside until
+	 it is answered, after its yield and before it asks about a press or
+	 its activity reads a key (Bugs11 GUI-7 and GUI-5; ModalInput's
+	 comment): the window under a background question took some of the
+	 keys typed for it, and the clicks made on it.  After the yield,
+	 because the yield is where a question asked beside this loop begins
+	 to be drawn."
 
 	| press current mark |
 	[mark := sensor inputMark.
@@ -156,6 +165,7 @@ Controller >> controlLoop [
 	 self isControlActive] whileTrue: [
 		ScheduledControllers suspendWhileNobodyCanBeHere.
 		Processor yield.
+		ModalInput waitWhileHeldElsewhere.
 		current := sensor controlPress.
 		(current isNil or: [current == press]) ifTrue: [
 			self controlActivity.

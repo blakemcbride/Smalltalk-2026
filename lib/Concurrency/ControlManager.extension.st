@@ -72,15 +72,32 @@ ControlManager >> interruptName: title [
 
 	 Sent by the process itself, it raises the interrupt in itself.
 	 1983's suspended itself before it had opened anything, and nothing
-	 was left that could resume it."
+	 was left that could resume it.
+
+	 While a question -- a prompt, a yes or no -- that a process other
+	 than the desktop's asked holds the mouse and the keyboard, the
+	 process stopped is that one, the process the person is answering
+	 (Bugs11 GUI-7; ModalInput's comment).  1983's question ran in the
+	 desktop's process, so the key stopped the process running it; here
+	 the desktop's process stands aside until the question is answered,
+	 and a notifier opened on it would stand aside too, while a question
+	 whose action never ends held the input for good.  One found
+	 suspended -- by anything but a notifier, which gives the input back
+	 first -- is answering nothing: the hold is taken from it and the key
+	 goes to the desktop's process as before."
 	| process where |
-	process := activeControllerProcess.
+	process := ModalInput holder.
+	process isNil ifTrue: [process := activeControllerProcess].
 	process isNil ifTrue: [^nil].
 	process == Processor activeProcess ifTrue: [
 		^(UserInterrupt new messageText: title) signal].
 	where := process stopTakingFromSemaphore: false thenDo: [:at |
 		process restoreStoppedAt: at].
-	where = 0 ifTrue: [^self interruptSuspendedName: title].
+	where = 0 ifTrue: [
+		process == activeControllerProcess ifTrue: [
+			^self interruptSuspendedName: title].
+		ModalInput giveBackFrom: process.
+		^self interruptName: title].
 	process signalException: (UserInterrupt new messageText: title)
 ]
 
