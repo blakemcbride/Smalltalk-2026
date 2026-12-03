@@ -7820,7 +7820,8 @@ test_bugs3_interp(void)
      *  that is not there does not create it.  Root may write anything, so
      *  the read-only half is skipped there.
      */
-    snprintf(ro_path, sizeof ro_path, "/tmp/bugs3-ro-XXXXXX");
+    snprintf(ro_path, sizeof ro_path, "/tmp/st2026-%ld-bugs3-ro-XXXXXX",
+             st_test_pid());            /*  Bugs11 TESTS-2  */
     ro_fd = mkstemp(ro_path);
     if (ro_fd >= 0) {
         if (write(ro_fd, "ro\n", 3) != 3)
@@ -26254,6 +26255,67 @@ test_bugs10_side41(void)
 }
 
 /*
+ *  Bugs11 TESTS-2: every mkstemp or mkdtemp template a suite writes in
+ *  /tmp carries the pid the sweep of dead runs reads, right after its
+ *  `st2026-' (Bugs10 SIDE-44's rule).  Four did not -- test_om_bb's
+ *  `st2026-bb5-', test_primitives' `st2026-bb9-' and this file's
+ *  `bugs3-ro-' and `bugs9-f2-' -- so a run killed while one of those
+ *  checks ran left its file in /tmp for good, the first a whole mutated
+ *  copy of the Xerox image.  Read from the suites' own source, as `make
+ *  test' runs from the top of the tree; skipped when they are not there.
+ *  The needles are written in pieces so that this check's own lines are
+ *  not among what it finds.
+ */
+static void
+test_bugs11_tests2(void)
+{
+    const char *dir_needle  = "\"/tm" "p/";
+    const char *tmpl_needle = "XXX" "XXX\"";
+    const char *good        = "\"/tmp/st2026-%" "ld-";
+    char        line[1024];
+    char        path[512];
+    DIR        *d = opendir("tests/unit");
+    struct dirent *e;
+    int         read_any = 0;
+    int         bad = 0;
+
+    while (d && (e = readdir(d)) != NULL) {
+        size_t      n = strlen(e->d_name);
+        FILE       *f;
+        unsigned    number = 0;
+
+        if (n < 3 || strcmp(e->d_name + n - 2, ".c") != 0)
+            continue;
+        snprintf(path, sizeof path, "tests/unit/%s", e->d_name);
+        if ((f = fopen(path, "r")) == NULL)
+            continue;
+        read_any = 1;
+        while (fgets(line, sizeof line, f)) {
+            const char *at = strstr(line, dir_needle);
+
+            ++number;
+            if (!at || !strstr(at, tmpl_needle))
+                continue;
+            if (strncmp(at, good, strlen(good)) != 0) {
+                ++bad;
+                printf("  FAIL TESTS-2: %s:%u names a scratch file in /tmp the"
+                       " sweep cannot take: %s", path, number, at);
+            }
+        }
+        fclose(f);
+    }
+    if (d)
+        closedir(d);
+    if (!read_any) {
+        printf("  (TESTS-2 skipped: the suites' source is not here)\n");
+        return;
+    }
+    ++st_test_checks;
+    if (bad)
+        ++st_test_failures;
+}
+
+/*
  *  Bugs10 SIDE-44: no scratch directory this run made in /tmp is there at
  *  its end, whatever its check answered; and one a run that is no longer
  *  running left there is taken by the sweep main makes at the start.
@@ -26858,7 +26920,8 @@ test_bugs9_lowmed(void)
         char        path[64];
         int         fd;
 
-        snprintf(path, sizeof path, "/tmp/bugs9-f2-XXXXXX");
+        snprintf(path, sizeof path, "/tmp/st2026-%ld-bugs9-f2-XXXXXX",
+                 st_test_pid());        /*  Bugs11 TESTS-2  */
         fd = mkstemp(path);
         if (fd >= 0) {
             close(fd);
@@ -35311,6 +35374,7 @@ main(void)
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();
+    test_bugs11_tests2();
     test_bugs11_depth();
     test_bugs7f_net();
     test_bugs7f_gui();

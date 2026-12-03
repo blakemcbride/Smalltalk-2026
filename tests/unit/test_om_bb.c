@@ -170,7 +170,7 @@ load_damaged(int kind, char *err, size_t errlen)
     unsigned long   a = 0;
     unsigned long   z = 0;
     unsigned long   e;
-    char            path[] = "/tmp/st2026-bb5-XXXXXX";
+    char            path[64];
     int             fd;
     FILE           *f;
     int             rc;
@@ -211,6 +211,8 @@ load_damaged(int kind, char *err, size_t errlen)
         put_be16(ot + (z + 1) * 2, be16(ot + (a + 1) * 2));
         break;
     }
+    /*  With the pid, for the sweep of dead runs (Bugs11 TESTS-2).  */
+    snprintf(path, sizeof path, "/tmp/st2026-%ld-bb5-XXXXXX", st_test_pid());
     fd = mkstemp(path);
     f = fd >= 0 ? fdopen(fd, "wb") : NULL;
     if (!f || fwrite(b, 1, (size_t) size, f) != (size_t) size) {

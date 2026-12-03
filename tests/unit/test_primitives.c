@@ -785,7 +785,7 @@ bb9_large(st_oop p)
 static void
 test_bugs8l_bb9(void)
 {
-    char        path[] = "/tmp/st2026-bb9-XXXXXX";
+    char        path[64];
     char        block[1000];
     st_oop      args[3];
     st_oop      answer;
@@ -812,6 +812,8 @@ test_bugs8l_bb9(void)
 
     /*  A file of 20,000 bytes, asked its size (command 3), then closed.  */
     memset(block, 'x', sizeof block);
+    /*  With the pid, for the sweep of dead runs (Bugs11 TESTS-2).  */
+    snprintf(path, sizeof path, "/tmp/st2026-%ld-bb9-XXXXXX", st_test_pid());
     fd = mkstemp(path);
     f = fd >= 0 ? fdopen(fd, "wb") : NULL;
     CHECK(f != NULL);
