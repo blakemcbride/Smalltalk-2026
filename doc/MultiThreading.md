@@ -162,6 +162,21 @@ a worker running Smalltalk started its count again the count could never pass
 the hundred all-idle looks that end the wait first, so it was removed and the
 variable with it (Bugs10 SCHED-4).
 
+A look counts only when nothing is in flight, either (Bugs11 SCHED-2): no
+signal in the asynchronous queue, none drained from it and not yet delivered
+(`async_in_hand`, raised under the queue's lock before the queue is emptied
+and lowered once each waiter has landed), and no worker's hands holding a
+process it has taken off a list or been nominated. An idle worker carries a
+wake in exactly those places between its drain and leaving the wait, and is
+counted idle all the while; a host that took it off the core there for ten
+milliseconds let the others see every worker idle, the timer fired, no socket
+armed and an empty queue, and stop the image as blocked while a process was
+being woken. `ST_IDLE_STALL_MS=<ms>` makes every idle worker that has just
+taken a signal or a process sleep that long, standing in for the host, for
+test_serve_faults' check; nothing else reads it. The socket layer disarms a
+socket with release after its signal is queued, and the hook reads the count
+with acquire, so a spent arm is never seen before the signal it queued.
+
 The counts beside the table grow with it, through the same function, and that
 is not tidiness: the image loader used to double `st_om_table` until it covered
 the image's own limit and leave `st_om_refcounts` at the size `OM_init` gave

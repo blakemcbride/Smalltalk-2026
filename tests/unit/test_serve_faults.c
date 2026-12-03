@@ -13088,6 +13088,66 @@ bugs11_om3_rope(void)
            "section gives the lock back");
 }
 
+/*
+ *  Bugs11 SCHED-2.  An idle worker that had drained the timer's signal,
+ *  or been handed the process it woke, still counted as idle, and the
+ *  wake was nowhere the verdict looked: the timer had fired, no socket
+ *  was armed, the queue was empty.  Taken off the core there for ten
+ *  milliseconds, it let the other idle workers count a hundred looks of
+ *  a still pool and stop the image as `every process is blocked' while a
+ *  process was being woken.  ST_IDLE_STALL_MS stands in for the host
+ *  (see idle_stall in st_sched.c): every idle worker that has just taken
+ *  a signal or a process sleeps 100 ms before going on.  Five 30 ms
+ *  Delays on two workers and on four; the tree before ended both at the
+ *  first.  And the verdict must still come with the stall when it is
+ *  true: a Delay, then a Semaphore nobody signals.
+ */
+static void
+bugs11_sched2(void)
+{
+    static char out[65536];
+    char        command[2048];
+    unsigned    workers;
+
+    if (write_file(BATCH,
+            "| t | t := Time millisecondClockValue. "
+            "5 timesRepeat: [(Delay forMilliseconds: 30) wait]. "
+            "'woke after ', (Time millisecondClockValue - t >= 150) "
+            "printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL SCHED-2: cannot write the batch\n");
+        return;
+    }
+    for (workers = 2; workers <= 4; workers += 2) {
+        snprintf(command, sizeof command,
+                 "ST_IDLE_STALL_MS=100 " ST_TEST_TIMEOUT " -k 2 "
+                 SERVE_SECONDS " %s -serve %s -workers %u \"$(cat %s)\" 2>&1",
+                 st2026, IMAGE, workers, BATCH);
+        run(command, out, sizeof out);
+        expect(out, "==> 'woke after true'",
+               "SCHED-2 a stalled idle worker's wake is waited for");
+        expect_absent(out, "every process is blocked",
+                      "SCHED-2 no verdict with a wake in a worker's hands");
+    }
+    if (write_file(BATCH,
+            "(Delay forMilliseconds: 30) wait. Semaphore new wait. "
+            "'not reached'\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL SCHED-2: cannot write the batch\n");
+        return;
+    }
+    snprintf(command, sizeof command,
+             "ST_IDLE_STALL_MS=100 " ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 4 \"$(cat %s)\" 2>&1",
+             st2026, IMAGE, BATCH);
+    run(command, out, sizeof out);
+    expect(out, "every process is blocked",
+           "SCHED-2 the verdict still comes once the wake has landed");
+    expect_absent(out, "not reached", "SCHED-2 the wait is not passed");
+}
+
 int
 main(void)
 {
@@ -13880,6 +13940,7 @@ main(void)
     bugs11_om1();
     bugs11_om2();
     bugs11_om3_rope();
+    bugs11_sched2();
 
     unlink(IMAGE);
     unlink(BATCH);

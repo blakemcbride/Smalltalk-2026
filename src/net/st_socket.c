@@ -764,11 +764,17 @@ io_main(void *arg)
             if (tracing())
                 fprintf(stderr, "net: slot %u revents %d want r%d w%d\n",
                         map[k].index, (int) got, s->want_read, s->want_write);
+            /*
+             *  Disarmed with release, after the signal is in the queue,
+             *  and read with acquire by NET_waits_pending: a worker that
+             *  sees the arm spent then sees the signal queued, or drained
+             *  and in somebody's hands (Bugs11 SCHED-2), and never neither.
+             */
             if (s->want_read
              && (got & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
                 if (deliver(s->read_token)) {
                     s->want_read = 0;
-                    ST_fetch_sub_relaxed(&net_armed, 1);
+                    ST_fetch_sub_acq_rel(&net_armed, 1);
                 }  else
                     retry_owed = 1;
             }
@@ -776,7 +782,7 @@ io_main(void *arg)
              && (got & (POLLOUT | POLLHUP | POLLERR | POLLNVAL))) {
                 if (deliver(s->write_token)) {
                     s->want_write = 0;
-                    ST_fetch_sub_relaxed(&net_armed, 1);
+                    ST_fetch_sub_acq_rel(&net_armed, 1);
                 }  else
                     retry_owed = 1;
             }
@@ -1781,7 +1787,7 @@ NET_disarm(int64_t handle, int mask)
 int
 NET_waits_pending(void)
 {
-    return ST_load_relaxed(&net_armed) > 0;
+    return ST_load_acquire(&net_armed) > 0;     /*  see io_main  */
 }
 
 int

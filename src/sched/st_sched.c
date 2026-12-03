@@ -93,6 +93,42 @@ static st_oop   async_queue[ASYNC_QUEUE_MAX];
  */
 static st_atomic_int    async_count;
 /*
+ *  Signals a drain has taken out of the queue and not yet delivered: on
+ *  the draining worker's stack, in its `pending', and nowhere else
+ *  (Bugs11 SCHED-2).  Raised under the async lock BEFORE async_count is
+ *  zeroed and lowered after each SCHED_synchronous_signal, once the
+ *  waiter it woke is on a ready list or in the drainer's hands, so that a
+ *  worker asking whether a wake is on its way -- the idle loop's verdict,
+ *  nothing_in_flight -- sees it in the queue, here, or where it landed,
+ *  at every instant.  Without it a worker that drained the timer's signal
+ *  while idle and was then taken off the core before signalling held the
+ *  only trace of the wake in a local array, counted idle all the while,
+ *  and the other idle workers saw every worker idle, no timer armed (it
+ *  had fired), no socket armed and an empty queue for a hundred looks:
+ *  `every process is blocked', and the image stopped with a process being
+ *  woken.
+ */
+static st_atomic_int    async_in_hand;
+/*
+ *  A test's stand-in for the host taking an idle worker off the core at
+ *  the worst moment: with ST_IDLE_STALL_MS set, a worker that is counted
+ *  idle and has just drained a signal, been handed a nomination or taken a
+ *  process off a ready list sleeps that long before going on (Bugs11
+ *  SCHED-2).  Read once by SCHED_reset, before any worker starts; zero,
+ *  and one plain load on a path that has just found work, when unset.
+ *  Nothing else in the system reads it, and nothing should set it but a
+ *  test of the idle loop's verdict.
+ */
+static int64_t  idle_stall_ns;
+
+static void
+idle_stall(void)
+{
+    if (idle_stall_ns > 0)
+        ST_sleep_ns(idle_stall_ns);
+}
+
+/*
  *  Set when the finalization process's wake found the queue full: the next
  *  drain, which is what makes room, calls OM_mourn_wake again (Bugs08
  *  SCHED-12; see SCHED_mourn_wake_later).  Read on the same path as
@@ -1503,6 +1539,13 @@ SCHED_reset(void)
             OM_decrease_ref(async_queue[i]);
     }
     async_count            = 0;
+    ST_store_relaxed(&async_in_hand, 0);        /*  Bugs11 SCHED-2  */
+    {
+        unsigned long long  ms = 0;
+
+        idle_stall_ns = ST_env_number("ST_IDLE_STALL_MS", 60000, &ms) == 1
+                      ? (int64_t) ms * 1000000 : 0;
+    }
     ST_store_relaxed(&mourn_wake_owed, 0);
     input_semaphore        = ST_NIL;
     new_process_waiting    = 0;
@@ -2217,6 +2260,47 @@ bell_heard(void)
 static st_atomic_int    idle_workers;
 
 /*
+ *  But a worker in that wait is not always empty-handed (Bugs11 SCHED-2).
+ *  It drains the asynchronous queue and looks at the ready lists between
+ *  its sleeps, and from the moment it has taken a signal or a process
+ *  until it leaves the wait and counts itself out, the wake it carries is
+ *  in its hands alone -- a local array of drained Semaphores, a nominee,
+ *  a process taken off a list -- while it is still counted idle.  A host
+ *  that takes the thread off the core there for ten milliseconds, which a
+ *  loaded machine does and the default pool of four workers a CPU invites,
+ *  left every other idle worker seeing every worker idle, no timer armed
+ *  (it had fired), no socket armed and an empty queue for a hundred looks,
+ *  and the image stopped as `every process is blocked' with a process
+ *  being woken: a 30 ms stall there ended a 2- or 4-worker image waiting
+ *  on a 30 ms Delay in every run.  So "every worker idle" counts only
+ *  when nothing is in flight: nothing queued, nothing drained and not yet
+ *  delivered (async_in_hand), and no worker's hands holding a process.
+ *  Each of those is published before the one before it is given up --
+ *  queue, then in hand, then a ready list or a slot -- so a reader that
+ *  looks at them in the order a wake moves through them finds it in one.
+ *  The slots are read as SCHED_wait_frozen reads them, and for the same
+ *  reason: idle is not the same as landed.
+ */
+static int
+nothing_in_flight(void)
+{
+    unsigned    rows = ST_load_acquire(&hands_in_use);
+    unsigned    i;
+
+    if (ST_load_seq(&async_count) > 0 || ST_load_seq(&async_in_hand) > 0)
+        return 0;
+    for (i = 0; i < rows && i < ST_MAX_INTERPRETERS; ++i) {
+        st_hands   *h = &hands[i];
+
+        if (OM_is_present((st_oop) ST_load_acquire(&h->taken))
+         || OM_is_present((st_oop) ST_load_acquire(&h->nominee))
+         || OM_is_present((st_oop) ST_load_acquire(&h->held)))
+            return 0;
+    }
+    return 1;
+}
+
+/*
  *  Set between parking a process and switching away from it.
  *
  *  Distinguishes "this worker deliberately gave its process up" from "this
@@ -2407,7 +2491,16 @@ SCHED_suspend_active(void)
                 all_idle = 0;
             }  else if (ST_load_seq(&idle_workers) >= (int) WORKER_count()) {
                 fine = 1;               /*  the looks are the point  */
-                if (++all_idle >= ALL_IDLE_CONFIRMATIONS)
+                /*
+                 *  And with nothing in flight (Bugs11 SCHED-2; see
+                 *  nothing_in_flight).  Every worker idle with a wake in
+                 *  one of their hands is somebody about to run something,
+                 *  as surely as a worker computing is, and the count
+                 *  starts again.
+                 */
+                if (!nothing_in_flight())
+                    all_idle = 0;
+                else if (++all_idle >= ALL_IDLE_CONFIRMATIONS)
                     break;
             }  else {
                 /*
@@ -2451,11 +2544,15 @@ SCHED_suspend_active(void)
              *  this.  A nomination is something to run: leave the loop and
              *  let the switch at the bottom happen.
              */
-            if (new_process_waiting)
+            if (new_process_waiting) {
+                idle_stall();           /*  Bugs11 SCHED-2's stand-in  */
                 break;
+            }
             next = SCHED_wake_highest_priority();
-            if (next != ST_NIL)
+            if (next != ST_NIL) {
+                idle_stall();           /*  and this one's  */
                 break;
+            }
         }
         st_vm.idling = 0;
         ST_fetch_sub_relaxed(&idle_workers, 1);
@@ -3109,8 +3206,16 @@ drain_async_signals(void)
         count = ST_load_relaxed(&async_count);
         for (i = 0; i < count; ++i)
             pending[i] = async_queue[i];
-        ST_store_relaxed(&async_count, 0);
+        /*
+         *  In hand before out of the queue (Bugs11 SCHED-2; see
+         *  async_in_hand): a reader that finds the queue empty, by an
+         *  acquire that sees this store, then finds them here.
+         */
+        ST_fetch_add_acq_rel(&async_in_hand, count);
+        ST_store_seq(&async_count, 0);
         ST_mutex_unlock(&async_lock);
+        if (count > 0 && st_vm.idling)
+            idle_stall();               /*  a test's stand-in; see there  */
 
         for (i = 0; i < count; ++i) {
             SCHED_synchronous_signal(pending[i]);
@@ -3120,6 +3225,13 @@ drain_async_signals(void)
              *  emptied and no collection can fall between the two.
              */
             OM_decrease_ref(pending[i]);
+            /*
+             *  Landed: its waiter is on a ready list or in this worker's
+             *  hands (`taken', `nominee'), and a signal with no waiter is
+             *  a count on the Semaphore.  Out of hand after, with release,
+             *  so that a reader seeing the lower count sees where it went.
+             */
+            ST_fetch_sub_acq_rel(&async_in_hand, 1);
         }
     }
     /*
