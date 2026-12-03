@@ -598,9 +598,16 @@
 # matches by =.  pharo-collections and pharo-weak load
 # Collections-Compat-Tests, so their rows moved by two.
 #
+# DateAndTimeOffsetCompatTest adds three with Bugs11 KERNA-6: Pharo's
+# DateAndTime read any two digits as an offset's hour and minute, so
+# `2020-01-01T00:00:00+25:00' was an instant a day from what it printed as;
+# lib/Chronology-Compat refuses an offset hour above 23, a minute or second
+# above 59, and an offset of a day or more however it is made.  Only
+# pharo-time loads Chronology-Compat-Tests, so only its row moved.
+#
 # profile               run  passed
 st2026                  623  623
 pharo-announcements     688  688
-pharo-time              1248 1248
+pharo-time              1251 1251
 pharo-weak              3300 3300
 pharo-collections       2378 2378

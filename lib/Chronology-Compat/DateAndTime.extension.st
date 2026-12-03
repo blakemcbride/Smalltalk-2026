@@ -106,3 +106,60 @@ DateAndTime class >> year: year month: month day: day hour: hour minute: minute 
 		offset: utcOffset;
 		yourself
 ]
+
+{ #category : '*Chronology-Compat' }
+DateAndTime class >> readTimezoneOffsetFrom: stream default: defaultOffset [
+	"Read and return an optional timezone offset in the form of
+	 [+|-]hh[[separator]mm[[separator]ss]] or Z from stream as a Duration;
+	 if there is none, answer defaultOffset.
+
+	 Pharo's, refusing an offset whose hour is above 23 or whose minute
+	 or second is above 59, with the TimeError the time of day beside it
+	 is refused with (Bugs11 KERNA-6).  ISO 8601 and RFC 3339 hold an
+	 offset to 23:59, and Pharo's took any two digits: `+25:00' read as
+	 an offset of a day and an hour, and the printer, which writes the
+	 offset's hours and minutes and not its days, printed it `+01:00', so
+	 `2020-01-01T00:00:00+25:00' was read as 2019-12-30T23:00Z and printed
+	 as a time that reads back 24 hours later; `+99:99' printed `+04:39'
+	 and `+05:75' `+06:15'.  A malformed timestamp from outside -- a REST
+	 body, a JSON field -- was not refused but read as an instant a day
+	 or more from what its own printString says."
+	| sign hour minute second |
+	(stream peekFor: $Z) ifTrue: [^Duration zero].
+	('+-' includes: stream peek) ifFalse: [^defaultOffset].
+	hour := minute := second := 0.
+	sign := stream next = $- ifTrue: [-1] ifFalse: [1].
+	hour := self readTwoDigitIntegerFrom: stream.
+	(self readOptionalSeparatorFrom: stream) ifNotNil: [
+		minute := self readTwoDigitIntegerFrom: stream.
+		(self readOptionalSeparatorFrom: stream) ifNotNil: [
+			second := Integer readFrom: stream]].
+	hour > 23 ifTrue: [
+		TimeError new signal: 'An offset''s hour must be 23 or less'].
+	minute > 59 ifTrue: [
+		TimeError new signal: 'An offset''s minute must be 59 or less'].
+	second > 59 ifTrue: [
+		TimeError new signal: 'An offset''s second must be 59 or less'].
+	^Duration seconds: sign * (hour * 3600 + (minute * 60) + second)
+]
+
+{ #category : '*Chronology-Compat' }
+DateAndTime >> setJdn: julDays seconds: secs nano: nanoSecs offset: anOffset [
+	"Pharo's, refusing an offset of a day or more either way (Bugs11
+	 KERNA-6).  Every constructor and offset: comes here.  The instant is
+	 computed with the whole offset, and printOn: writes only the hours
+	 and minutes of it, so `offset: (Duration hours: 30)' printed
+	 `+06:00' and the printString of such a DateAndTime read back as
+	 another instant.  No zone is a day from UTC; the readers refuse an
+	 offset hour above 23 (readTimezoneOffsetFrom:default:), and this
+	 refuses what is made from a Duration or from fuzzyReadFrom:, which
+	 reads the offset with Duration fromString:."
+	(anOffset notNil and: [anOffset asSeconds abs >= 86400]) ifTrue: [
+		TimeError new signal: 'An offset from UTC must be less than a day, not '
+			, anOffset printString].
+	julianDayNumber := julDays.
+	seconds := secs.
+	nanos := nanoSecs.
+	offset := anOffset.
+	self normalizeSecondsAndNanos
+]

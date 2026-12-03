@@ -14,7 +14,15 @@ All 28 `.st` files, byte for byte.
 
 ## Local edits
 
-None.
+None to the files.  `lib/Chronology-Compat`, which every profile that loads
+this package loads after it, restates some of its methods by extension, each
+with a comment that names the fault that forced it.  Two of them are Bugs11
+KERNA-6's: `DateAndTime class>>readTimezoneOffsetFrom:default:`, which took any
+two digits for an offset's hour and minute, so `+25:00` was read as a day and
+an hour and printed `+01:00`, now refuses an hour above 23 and a minute or
+second above 59 with a `TimeError`; and `DateAndTime>>setJdn:seconds:nano:offset:`,
+which every constructor and `offset:` reaches, refuses an offset of a day or
+more either way, which `printOn:` cannot write.  Both are otherwise Pharo's.
 
 ## Why this package
 
