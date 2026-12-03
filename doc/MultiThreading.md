@@ -691,6 +691,16 @@ stopped with every process blocked. And inside `LibraryLocks`' sections
 its handler interning another, was refused by the Symbol lock as a
 re-entry at three or four depths of 91 around a ceiling of 2000, and one
 that wrote a global at two to four.
+A stack told and still climbing is ended past the allowance -- but not inside
+such a block or section begun within half the allowance of its top: it
+finishes that first, within half the allowance again, and is ended at its
+first activation past the allowance after it (Bugs11 OM-3). Ended where it
+stood, a recursion that interned a Symbol at every level was ended inside
+`holdingSymbols:`, the deepest point of each level, at every trial, and the
+Symbol lock stayed owned by a process that would never run again: every later
+intern of a new name in the image waited for good. A runaway whose recursion
+is itself inside the section is told inside it at half the allowance and
+ended inside it as before.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).

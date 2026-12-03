@@ -1801,29 +1801,52 @@ process_frames(st_oop process, om_frame_visitor visit, void *arg)
  *  holds is marked -- a SharedQueue's, a Promise's, a Mutex of its own --
  *  so a runaway inside the program's own critical: is told where it is.
  *
- *  Bounded, as every walk down a chain is (Bugs08 INTERP-2).
+ *  Bounded, as every walk down a chain is (Bugs08 INTERP-2); and bounded
+ *  further when asked -- put_off_frame_below's `hops' -- for a frame near
+ *  the top of the stack (put_off_frame_within, Bugs11 OM-3), with
+ *  `*above' the frames above the one answered.
  */
-static st_oop
-put_off_frame(void)
+static int
+ensure_unwinding_itself(void)
 {
-    st_oop      ctx  = st_vm.active_context;
-    uint32_t    hops = ST_sender_walk_limit();
+    st_oop  ctx = st_vm.active_context;
 
-    if (ST_context_primitive(ctx) == 198
-     && st_vm.stack_pointer >= ST_CTX_TEMP_FRAME_START
-     && st_vm.stack_pointer < OM_fetch_word_length(ctx)
-     && OM_fetch_pointer(st_vm.stack_pointer, ctx) == ctx)
+    return ST_context_primitive(ctx) == 198
+        && st_vm.stack_pointer >= ST_CTX_TEMP_FRAME_START
+        && st_vm.stack_pointer < OM_fetch_word_length(ctx)
+        && OM_fetch_pointer(st_vm.stack_pointer, ctx) == ctx;
+}
+
+static st_oop
+put_off_frame_below(int *above, uint32_t hops)
+{
+    st_oop      ctx = st_vm.active_context;
+    int         n   = 0;
+
+    if (above)
+        *above = 0;
+    if (ensure_unwinding_itself())
         return ctx;
     while (OM_is_present(ctx) && hops-- > 0) {
         if (OM_fetch_class(ctx) == ST_CLASS_METHOD_CONTEXT
          && ((OM_fetch_word_length(ctx) > ST_CTX_RECEIVER
               && ST_context_primitive(OM_fetch_pointer(ST_CTX_RECEIVER, ctx))
                     == 198)
-             || ST_context_primitive(ctx) == 196))
+             || ST_context_primitive(ctx) == 196)) {
+            if (above)
+                *above = n;
             return ctx;
+        }
         ctx = ST_sender_of(ctx);
+        ++n;
     }
     return ST_NIL;
+}
+
+static st_oop
+put_off_frame(void)
+{
+    return put_off_frame_below(NULL, ST_sender_walk_limit());
 }
 
 #ifdef ST_OM_MT
@@ -2757,6 +2780,20 @@ depth_allowance(int limit)
 static void abandon_active_process(const char *why);
 
 /*
+ *  A frame running an unwind block or a section marked 196 within `room'
+ *  frames of the top of the stack, or nil (Bugs11 OM-3; see
+ *  depth_stops_activation): a walk of at most `room' frames, which finds
+ *  the innermost such frame, so one near the top is found in a few steps
+ *  at every activation of the section it runs, and a walk that finds
+ *  nothing ends the process.
+ */
+static st_oop
+put_off_frame_within(long long room)
+{
+    return put_off_frame_below(NULL, room < 0 ? 0u : (uint32_t) room + 1u);
+}
+
+/*
  *  Whether the activation about to be made is refused, its send replaced:
  *  answers 1 when it is, and the caller makes no activation.
  *
@@ -2803,19 +2840,47 @@ static void abandon_active_process(const char *why);
 static int
 depth_stops_activation(uint32_t argc)
 {
-    int limit = max_call_depth();
+    int         limit = max_call_depth();
+    long long   allowance;
+    long long   half;
 
     if (limit <= 0 || st_vm.call_depth <= limit)
         return 0;
+    allowance = depth_allowance(limit);
+    half      = allowance / 2;
     if (!st_vm.depth_signalled) {
-        if ((long long) st_vm.call_depth
-                <= (long long) limit + depth_allowance(limit) / 2
+        if ((long long) st_vm.call_depth <= (long long) limit + half
          && OM_is_present(put_off_frame()))
             return 0;
         return send_depth_exceeded(argc);
     }
-    if ((long long) st_vm.call_depth <= (long long) limit
-                                        + depth_allowance(limit))
+    if ((long long) st_vm.call_depth <= (long long) limit + allowance)
+        return 0;
+    /*
+     *  Past the allowance, told, and still climbing -- but not ended while
+     *  it runs an unwind block or a section marked 196 begun within half
+     *  the allowance of the top, so long as the stack is within half the
+     *  allowance again past the end of it (Bugs11 OM-3).  Ended there, the
+     *  process left the lock of the section held by a process that would
+     *  never run again, or the unwind block that gives one back unrun:
+     *  nothing here can run Smalltalk (abandon_active_process).  A
+     *  recursion that interns a new Symbol at every level is deepest
+     *  inside basicIntern:, inside holdingSymbols:'s critical:, so the
+     *  first activation past the allowance was made there at every trial
+     *  -- ended at level 10,988 under a ceiling of 1,000 and 249,986 at the
+     *  default, the Symbols lock owned by the ended process, and every
+     *  later intern of a new name in the image waited for good.  The
+     *  telling was put off out of such a frame already; the ending is put
+     *  off the same way, and the process is ended at its first activation
+     *  past the allowance once the frame has returned.  A frame begun
+     *  further down is the runaway's own -- the recursion is inside the
+     *  section, not the section at the top of the recursion -- and was
+     *  told inside it at half the allowance; it is ended as before, and
+     *  the bound past the allowance keeps a runaway that enters a section
+     *  at every level from going on for ever.
+     */
+    if ((long long) st_vm.call_depth <= (long long) limit + allowance + half
+     && OM_is_present(put_off_frame_within(half)))
         return 0;
     st_vm.argument_count = argc;
     abandon_active_process("the call stack went on past its ceiling after "

@@ -34827,6 +34827,45 @@ test_bugs10_critical(void)
 #endif
 }
 
+/*
+ *  The twelfth audit's findings on the depth ceiling and its put-off
+ *  (.blake/Bugs11.md), each under a ceiling of its own.
+ */
+static void
+test_bugs11_depth(void)
+{
+    int saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    /*
+     *  OM-3.  A runaway told RecursionDepthExceeded, left unhandled and
+     *  still climbing, was ended at the first activation past the
+     *  allowance wherever that was -- and in a recursion that takes the
+     *  Symbol lock at every level, that is inside holdingSymbols:'s
+     *  critical:, the deepest point of each level.  The lock was left
+     *  owned by a process that would never run again, and every later
+     *  intern of a new name in the image waited for good.  A section begun
+     *  near the top is let finish now, and the process is ended at its
+     *  first activation past the allowance once the section has returned.
+     *  Before: `(true true true )', the lock owned by the ended process.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| m blk p deepest | m := LibraryLocks classPool at:"
+                     " #Symbols. deepest := 0. blk := nil."
+                     " blk := [:n | deepest := n. Symbol intern: 'bugs11Om3'."
+                     "  1 + (blk value: n + 1)]."
+                     " p := [blk value: 1] newProcess. p resume."
+                     " [p suspendedContext isNil] whileFalse:"
+                     "  [(Delay forMilliseconds: 10) wait]."
+                     " ^{m owner == p. m isHeld. deepest > 2000} printString",
+                     "(false false true )");
+        ST_interp_set_max_call_depth(depth);
+    }
+    test_dialect = saved;
+}
+
 int
 main(void)
 {
@@ -35049,6 +35088,7 @@ main(void)
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();
+    test_bugs11_depth();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

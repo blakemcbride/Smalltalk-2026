@@ -1129,6 +1129,12 @@ ceiling without being told, and runs on past the depth ceiling within half
 the allowance; it is told at the first refusal or activation over the
 ceiling after the block (`doc/MultiThreading.md`). A block that runs away
 inside that room is told after all, and is left unfinished as before.
+Nor is a process ended for climbing on past the allowance after it was told
+while it runs such a block, or one of the sections below, begun near the top
+of its stack: it finishes it, and is ended at its next activation past the
+allowance outside it (Bugs11 OM-3). Ended inside, a recursion that interned
+a Symbol at every level left the Symbol lock owned by an ended process, and
+every later `asSymbol` of a new name waited for good.
 So is a process inside Delay's timer-queue section, a frame of
 `Delay class>>holdingAccessProtect:` or of the snapshot's hold, marked with
 primitive 196 for the VM to find (Bugs10 SIDE-11, the owner's decision):

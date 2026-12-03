@@ -221,4 +221,7 @@ on the stack that went too deep. A program that does not handle it gets
 under the limit the next pass is reported again, and a stack that keeps
 climbing after it was told---a quarter of the limit further, and never less
 than ten thousand frames---ends its process, with a line on standard error.
-Other processes are not touched.
+A stack that is then inside an \ct{ensure:} block, or inside one of the
+locks the library takes on a program's behalf---interning a \ct{Symbol},
+writing a global---that it entered near its top, finishes it first and is
+ended after it, so the lock is given back. Other processes are not touched.
