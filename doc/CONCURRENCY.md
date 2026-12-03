@@ -1226,6 +1226,15 @@ raises anything signalled meanwhile, as it lets an unwind block finish. A
 second exception landing there -- two nested timeouts, a timeout and a
 cancel -- was raised inside the first one's handler, which its `on:do:`
 does not guard, and went to the caller's handler with nothing held.
+The giving up is such a frame too, `Monitor>>giveUp` (Bugs11 KERNB-1):
+`Mutex>>release` clears the owner and signals the semaphore in an unwind
+block, which holds for a terminate, which unwinds first, but an exception
+is handled on top of the frame it lands in. One signalled into the waiter
+between the store and the signal was handled with the mutex held by nobody
+and its semaphore still to be signalled, and the handler's take-back went
+for the mutex and waited for good on the signal its own handling held up;
+the monitor was dead, a `SharedQueue`'s or a `Promise`'s with it. Put off
+until `giveUp` returns, the exception is raised with the mutex released.
 A terminator runs its victim's unwind blocks, and one that re-enters a
 Monitor the victim holds is let in as the victim would be (Bugs09
 KERNB-4): `Monitor>>critical:` takes an owner whose stack the active

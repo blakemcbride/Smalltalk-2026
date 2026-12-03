@@ -865,7 +865,7 @@ Process >> deferringFrameFrom: aContext [
 	"The OUTERMOST frame on my stack, from aContext down, that an
 	 exception signalled into me is to wait for -- one running an unwind
 	 block or a stop of my own (unwindBlockInProgressFrom:), or one of
-	 Monitor>>takeBack: -- or nil.  For deliver: alone; terminate lets
+	 Monitor>>takeBack: or Monitor>>giveUp -- or nil.  For deliver: alone; terminate lets
 	 only the first kind finish.
 
 	 Monitor>>takeBack: is a waiter, cut out of its wait by one
@@ -878,13 +878,22 @@ Process >> deferringFrameFrom: aContext [
 	 with the monitor held, as the first one is.  Outermost, as for an
 	 unwind block: the take-back runs Mutex>>critical: and its ensure:,
 	 and an unwind block in progress inside it is part of finishing it;
-	 one outside it finishes it too."
-	| unwinding taking method ctx |
+	 one outside it finishes it too.
+
+	 And Monitor>>giveUp, the other half (Bugs11 KERNB-1): a waiter
+	 releasing the monitor's mutex, whose Mutex>>release has cleared the
+	 owner and not yet sent the signal its ensure: holds.  Raised there,
+	 an exception was handled before that signal, and the wait's handler
+	 waited for good for the mutex nobody held.  Put off until giveUp
+	 returns, it is raised with the mutex released."
+	| unwinding taking method giving ctx |
 	unwinding := self unwindBlockInProgressFrom: aContext.
 	method := Monitor compiledMethodAt: #takeBack:.
+	giving := Monitor compiledMethodAt: #giveUp.
 	ctx := aContext.
 	[ctx isNil] whileFalse: [
-		ctx method == method ifTrue: [taking := ctx].
+		(ctx method == method or: [ctx method == giving])
+			ifTrue: [taking := ctx].
 		ctx := ctx sender].
 	taking isNil ifTrue: [^unwinding].
 	(unwinding isNil or: [unwinding hasSender: taking]) ifTrue: [^taking].

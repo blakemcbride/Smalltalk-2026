@@ -1931,8 +1931,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  at a refused process stopped, so that another process lowering one
  *  inside Delay's section waits for the section to end rather than leave
  *  the timer queue's lock held below the timing priority.
+ *
+ *  4146 -> 4147 with Bugs11 KERNB-1: Monitor>>giveUp, new, the frame the
+ *  waits give the monitor up in, which deliver: lets finish, so that an
+ *  exception signalled into a waiter inside Mutex>>release is raised once
+ *  the mutex is released and not handled with its signal still to come.
  */
-#define LIB_METHODS             4146
+#define LIB_METHODS             4147
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5818,8 +5823,12 @@ test_browsing(void)
      *  and the new lowerAcrossTimingPriorityTo:, Delay class>>
      *  holdingAccessProtect: raising its caller through the first, and the
      *  comments of the four that say why.
+     *
+     *  4005915 -> 4008696 with Bugs11 KERNB-1: Monitor>>giveUp, the two
+     *  waits giving the monitor up through it, Process>>
+     *  deferringFrameFrom: knowing it, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4005915);
+    check_integer("(SourceFiles at: 1) contents size", 4008696);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -34931,6 +34940,52 @@ test_bugs10_side(void)
 }
 
 /*
+ *  Bugs11 KERNB-1.  Mutex>>release clears the owner and signals the
+ *  semaphore in an unwind block, and an exception signalled into a
+ *  Monitor waiter between the two was handled on top of the release:
+ *  the wait's handler, taking the monitor back, found the mutex held by
+ *  nobody and went for it, and waited for good on the signal its own
+ *  handling held up; every later critical: queued behind it.  The
+ *  waits give the monitor up inside Monitor>>giveUp now, a frame
+ *  deliver: lets finish.  The window is a few bytecodes, so a Mutex
+ *  whose release waits on a gate between its store and its signal
+ *  holds it open, for waitForChange and then waitForChangeWithin:; the
+ *  exception is sent while the waiter is at the gate, and the gate
+ *  opened 50 ms later.  Before: (false false ) -- neither handler ran,
+ *  no later critical: entered, the mutex free and its semaphore taken.
+ */
+static void
+test_bugs11_kernb1(void)
+{
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    check_string("| c res run | res := OrderedCollection new. "
+                 "c := Mutex subclass: #Bugs11Kb1Mutex instanceVariableNames: 'gate' "
+                 "classVariableNames: '' poolDictionaries: '' "
+                 "category: 'Bugs11-Probe'. "
+                 "c compile: 'gate: s gate := s' classified: 'x'. "
+                 "c compile: 'release | g | g := gate. gate := nil. "
+                 "g isNil ifTrue: [^super release]. [owner := nil. g wait] "
+                 "ensure: [owner == nil ifTrue: [semaphore signal]]' classified: 'x'. "
+                 "run := [:timed | | m mx gate w | gate := Semaphore new. "
+                 "m := Monitor new. mx := c new. m instVarAt: 1 put: mx. "
+                 "w := [[m critical: [mx gate: gate. timed "
+                 "ifTrue: [m waitForChangeWithin: 5000] ifFalse: [m waitForChange]]] "
+                 "on: Error do: [:e | res add: #handled]. res add: #after] fork. "
+                 "(Delay forMilliseconds: 50) wait. "
+                 "w signalException: (Error new messageText: 'poke'). "
+                 "(Delay forMilliseconds: 50) wait. gate signal. "
+                 "(Delay forMilliseconds: 100) wait. "
+                 "[m critical: [res add: #entered]] fork. "
+                 "(Delay forMilliseconds: 100) wait. res add: mx isHeld]. "
+                 "run value: false. run value: true. c removeFromSystem. "
+                 "^res asArray printString",
+                 "(handled after entered false handled after entered false )");
+    test_dialect = saved;
+}
+
+/*
  *  The eleventh audit's critical finding (.blake/Bugs10.md).
  */
 static void
@@ -35467,6 +35522,7 @@ main(void)
     test_bugs10_high();
     test_bugs10_medium();
     test_bugs10_side();
+    test_bugs11_kernb1();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();

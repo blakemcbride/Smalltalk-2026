@@ -302,15 +302,32 @@ Monitor >> waitForChange [
 	 the VM does not refuse that ensure:'s send of runUnwindBlock, so
 	 the one state the handler could not take back from -- owner nil,
 	 the signal still to come when the error unwinds, and the handler's
-	 acquire waiting for it for good -- does not arise.  savedDepth is
-	 read before the guard, so a handler that runs before the first
-	 store finds the depth to put back."
+	 acquire waiting for it for good -- does not arise from the VM's
+	 own errors.  savedDepth is read before the guard, so a handler that
+	 runs before the first store finds the depth to put back.
+
+	 Nor from an exception another process signals into me (Bugs11
+	 KERNB-1).  Mutex>>release makes its signal an unwind action of its
+	 store, which holds for terminate, which unwinds first; but an
+	 exception is handled on top of the frame it lands in, before
+	 anything below it unwinds.  One that landed between the store and
+	 the signal -- a timeout from valueWithinMilliseconds:onTimeout:,
+	 any signalException: -- was handled here with the mutex's owner nil
+	 and its semaphore not yet signalled, the signal still armed in the
+	 release's ensure: frame beneath the handler; abandonWait:of: found
+	 nobody holding the mutex and went for it, and waited for good on a
+	 signal that only the unwind it was holding up would send.  The
+	 monitor was dead: every later critical: queued behind it, a
+	 SharedQueue's or a Promise's included (forced: 2 of 2 runs, both
+	 waits).  So the monitor is given up inside giveUp, a frame that
+	 Process>>deliver: lets finish as it lets takeBack: finish: an
+	 exception signalled into me there is raised where giveUp returns,
+	 with the mutex released and signalled, and the handler takes the
+	 monitor back from there."
 	back := abandoned := woken := false.
 	[waiters addLast: mine.
 	 savedDepth := depth.
-	 [depth := 0.
-	  owner := nil.
-	  mutex release.
+	 [self giveUp.
 	  me stopIfDeferred.
 	  mine wait.
 	  woken := true.
@@ -376,7 +393,9 @@ Monitor >> waitForChangeWithin: milliseconds [
 	 this waiter's, and resumed, this answers which it was.  And the
 	 handler's take-back is not cut short by a second exception, as in
 	 waitForChange (Bugs10 KERNB-2).  And the monitor is given up inside
-	 the guarded region, as in waitForChange (Bugs10 SIDE-3).
+	 the guarded region, as in waitForChange (Bugs10 SIDE-3), and inside
+	 giveUp, so that an exception signalled into me while the mutex is
+	 being released is raised once it is (Bugs11 KERNB-1).
 
 	 The timer is scheduled before the monitor is given up, outside the
 	 guard, and retired after it, never inside (Bugs10 SIDE-4).  Both
@@ -402,9 +421,7 @@ Monitor >> waitForChangeWithin: milliseconds [
 	[timer schedule.
 	 waiters addLast: mine.
 	 savedDepth := depth.
-	 [depth := 0.
-	  owner := nil.
-	  mutex release.
+	 [self giveUp.
 	  me stopIfDeferred.
 	  mine wait.
 	  woken := true.
@@ -457,6 +474,29 @@ Monitor >> waitUntil: aConditionBlock within: milliseconds [
 		left <= 0 ifTrue: [^false].
 		self waitForChangeWithin: left].
 	^true
+]
+
+{ #category : 'private' }
+Monitor >> giveUp [
+	"Give the monitor up for a waiter about to sleep: the whole depth,
+	 the owner, and the mutex.  A frame of its own so that Process>>
+	 deliver: can tell it by its method and let it finish before it
+	 raises an exception signalled into the waiter meanwhile, as it lets
+	 takeBack: finish (Process>>deferringFrameFrom:).
+
+	 Bugs11 KERNB-1.  Mutex>>release clears the mutex's owner and then,
+	 in an unwind block, signals its semaphore; an exception that landed
+	 between the two was handled on top of the release, with the owner
+	 nil and the signal still to come, and the wait's handler, taking the
+	 monitor back, went for the mutex and waited for good on the signal
+	 its own handling was holding up.  Put off to here, the exception is
+	 raised with the mutex released and signalled, and the handler takes
+	 the monitor back as from anywhere else in the wait.  A terminate is
+	 not put off: it unwinds, and the release's ensure: signals on the
+	 way out, as Mutex>>release says."
+	depth := 0.
+	owner := nil.
+	mutex release
 ]
 
 { #category : 'private' }
