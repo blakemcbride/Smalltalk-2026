@@ -701,6 +701,14 @@ Symbol lock stayed owned by a process that would never run again: every later
 intern of a new name in the image waited for good. A runaway whose recursion
 is itself inside the section is told inside it at half the allowance and
 ended inside it as before.
+Whether a stack over the ceiling has been told is kept for its process across
+a switch, and not read from the depth, which cannot say it of a stack going
+on untold inside such a block (Bugs11 INTERP-1): read from the depth whenever
+the process's depth memo had been taken by another, a recursion inside
+`m critical: [[nil] ensure: [...]]` switched out at 4,000 frames under a
+ceiling of 2,000 came back as told, was ended at the end of the allowance with
+nothing raised, its handler and inner `ensure:` block never run, and left the
+Mutex held for good.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).

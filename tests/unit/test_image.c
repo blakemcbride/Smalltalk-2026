@@ -34863,6 +34863,42 @@ test_bugs11_depth(void)
                      "(false false true )");
         ST_interp_set_max_call_depth(depth);
     }
+    /*
+     *  INTERP-1.  A recursion inside an unwind block -- the ensure: block
+     *  of `[nil] ensure: [...]', inside a Mutex's critical: -- goes on
+     *  untold past the ceiling, and switched out there it came back by a
+     *  switch that walks its stack whenever its depth memo had been taken
+     *  by another process: three thousand processes parking at its depth
+     *  of 4,000 take every slot.  The walk read the untold stack as told
+     *  from its depth alone, so it climbed to the end of the allowance and
+     *  was ended with nothing raised: the handler never ran, the inner
+     *  ensure: block never ran and the Mutex was left held by a process
+     *  that no longer existed.  The flag is kept by process now
+     *  (keep_told).  Before: `(notSet false true )'.
+     */
+    {
+        int depth = ST_interp_set_max_call_depth(2000);
+
+        check_string("| c ps m r inner p | c := Object subclass: #Bugs11I1"
+                     "  instanceVariableNames: '' classVariableNames: ''"
+                     "  poolDictionaries: '' category: 'Bugs11'."
+                     " c compile: 'deep: n at: k with: ps n = k ifTrue: [ps"
+                     "  do: [:q | q resume]. Processor yield]. ^self deep: n"
+                     "  + 1 at: k with: ps' classified: 'probe' notifying: nil."
+                     " ps := (1 to: 3000) collect: [:i | [Processor yield."
+                     "  Processor yield] newProcess]."
+                     " m := Mutex new. r := #notSet. inner := false."
+                     " p := [m critical: [[nil] ensure: [r := [[c new deep: 0"
+                     "  at: 4000 with: ps] ensure: [inner := true]] on:"
+                     "  RecursionDepthExceeded do: [:e | e return: #told]]]]"
+                     "  newProcess. p resume."
+                     " [p suspendedContext isNil] whileFalse:"
+                     "  [(Delay forMilliseconds: 10) wait]."
+                     " Smalltalk removeClassNamed: #Bugs11I1."
+                     " ^{r. inner. m isHeld} printString",
+                     "(told true false )");
+        ST_interp_set_max_call_depth(depth);
+    }
     test_dialect = saved;
 }
 

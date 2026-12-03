@@ -1929,7 +1929,9 @@ static int max_call_depth(void);
  *  some two hundred times a second in ordinary work.  Anything else
  *  -- no entry, another process's in its slot, a context this process
  *  never parked -- walks, as every switch did.  The memo is a cache and a
- *  miss is only the old cost.
+ *  miss is only the old cost: the told flag, which the walk cannot always
+ *  read from the stack, is kept by process as well (keep_told, Bugs11
+ *  INTERP-1).
  *
  *  The walk was also where a chain that loops was found at a switch
  *  (ST_stack_depth); a loop is made only by writing a sender, which
@@ -1951,6 +1953,8 @@ typedef struct {
 static depth_memo   depth_memos[DEPTH_MEMOS];
 #endif
 static st_atomic_uint   chain_epoch;
+
+static long long    depth_allowance(int limit);
 
 void
 ST_chain_edited(void)
@@ -1981,6 +1985,157 @@ give_depth_memo(depth_memo *m)
 #endif
 
 /*
+ *  Whether a process parked over the depth ceiling had been told it was
+ *  over it, kept for its switch in whatever the depth memo did meanwhile
+ *  (Bugs11 INTERP-1).
+ *
+ *  The memo is a cache, and a miss was once only the old cost: the walk
+ *  that counts the arriving stack, whose depth said everything a switch
+ *  needed -- over limit + 1, told (depth_told_on_arrival).  Since the
+ *  put-off (Bugs10, the side find of OM-2, SIDE-11 and SIDE-20) a stack
+ *  inside an unwind block or a section marked 196 goes on untold up to
+ *  half the allowance past the ceiling, and the depth alone reads such a
+ *  stack as told.  The memo kept the flag, but the memo misses whenever
+ *  another process whose oop agrees in its low ten bits parks after this
+ *  one -- 1,024 slots for every process in the image -- whenever a
+ *  sender is written anywhere (the Debugger, the simulator, a terminate
+ *  that splices a frame) and whenever the park itself recorded nothing.
+ *  Then the walk read the untold stack as told, depth_stops_activation
+ *  let it climb to the end of the allowance and ended it with nothing
+ *  raised: a recursion inside `m critical: [[nil] ensure: [...]]', switched
+ *  out at depth 4,000 under a ceiling of 2,000 while 3,000 other
+ *  processes parked, was ended with `RecursionDepthExceeded was raised
+ *  and not handled' -- it never was -- its handler not run, the inner
+ *  ensure: block not run and the Mutex held for good by a process that
+ *  no longer existed.
+ *
+ *  So the flag of a stack parked over the ceiling is written down here by
+ *  the process, not by its slot: a record is overwritten only by the same
+ *  process parking again, taken by its switch in, and asked for by the
+ *  switch whether the memo held or not.  Only stacks over the ceiling are
+ *  written, and they are few -- each holds the ceiling's frames, tens of
+ *  megabytes at the default -- so a small table searched in full does;
+ *  the identity hash beside the oop keeps a record of a process that was
+ *  freed and its entry given to another from passing for the new one's.
+ *  A record nobody takes -- a process dropped while parked -- is the
+ *  oldest when the table is full and is given up first; a stack whose
+ *  record was given up is read by the old rule, with the put-off asked
+ *  too (told_on_arrival).
+ */
+#ifdef ST_OM_MT
+#define TOLD_RECORDS    64u
+
+typedef struct {
+    st_oop      process;            /*  ST_OOP_INVALID: free  */
+    uint32_t    hash;
+    int         told;
+    unsigned    age;
+} told_record;
+
+static told_record      told_records[TOLD_RECORDS];
+static st_atomic_int    told_busy;
+static st_atomic_uint   told_in_use;    /*  records held: 0 skips the lock  */
+static unsigned         told_clock;
+
+static void
+take_told_records(void)
+{
+    int expected;
+
+    for (;;) {
+        expected = 0;
+        if (ST_cas_weak(&told_busy, &expected, 1))
+            return;
+        ST_spin_hint();
+    }
+}
+
+static void
+give_told_records(void)
+{
+    ST_store_release(&told_busy, 0);
+}
+
+/*  Under the lock: the record of `process', or NULL.  */
+static told_record *
+find_told(st_oop process, uint32_t hash)
+{
+    unsigned    i;
+
+    for (i = 0; i < TOLD_RECORDS; ++i)
+        if (told_records[i].process == process
+         && told_records[i].hash == hash)
+            return &told_records[i];
+    return NULL;
+}
+
+/*
+ *  The park: `process' leaves with st_vm's stack.  Nothing is written for
+ *  a stack at or under the ceiling, whose flag the switch in clears
+ *  whatever was written.
+ */
+static void
+keep_told(st_oop process)
+{
+    int             limit = max_call_depth();
+    uint32_t        hash;
+    told_record    *r;
+    unsigned        i;
+
+    if (limit <= 0 || st_vm.call_depth <= limit)
+        return;
+    hash = OM_head(process)->hash;
+    take_told_records();
+    r = find_told(process, hash);
+    if (!r) {
+        told_record    *oldest = &told_records[0];
+
+        for (i = 0; i < TOLD_RECORDS; ++i) {
+            if (told_records[i].process == ST_OOP_INVALID) {
+                r = &told_records[i];
+                ST_fetch_add_relaxed(&told_in_use, 1u);
+                break;
+            }
+            if (told_clock - told_records[i].age > told_clock - oldest->age)
+                oldest = &told_records[i];
+        }
+        if (!r)
+            r = oldest;             /*  full: the oldest is given up  */
+    }
+    r->process = process;
+    r->hash    = hash;
+    r->told    = st_vm.depth_signalled;
+    r->age     = ++told_clock;
+    give_told_records();
+}
+
+/*
+ *  The switch in: whether `process' left over the ceiling told (1) or
+ *  untold (0), or -1 when no record says; the record is taken, as it
+ *  describes a park now over.
+ */
+static int
+take_told(st_oop process)
+{
+    told_record    *r;
+    int             told = -1;
+
+    if (ST_load_relaxed(&told_in_use) == 0)
+        return -1;
+    take_told_records();
+    r = find_told(process, OM_head(process)->hash);
+    if (r) {
+        told       = r->told;
+        r->process = ST_OOP_INVALID;
+        r->hash    = 0;
+        ST_fetch_add_relaxed(&told_in_use, (unsigned) -1);
+    }
+    give_told_records();
+    return told;
+}
+#endif
+
+/*
  *  The switch out: `process' is parking with the active context on top.
  */
 void
@@ -1991,6 +2146,7 @@ ST_remember_depth(st_oop process)
 
     if (!OM_is_object(process) || !OM_is_object(st_vm.active_context))
         return;
+    keep_told(process);             /*  before the epoch: Bugs11 INTERP-1  */
     /*
      *  No memo when a sender has been written anywhere since this process's
      *  depth was last counted (Bugs10 INTERP-4).  The memo trusts
@@ -2051,67 +2207,48 @@ depth_told_on_arrival(int limit)
 }
 
 /*
- *  The switch in: st_vm.active_process is the process arriving and `ctx'
- *  its context.  ST_set_active_context, with the depth from the memo when
- *  it holds.
+ *  The flag for a stack that has just arrived at st_vm.call_depth, with
+ *  st_vm.active_context its top: `known' is what the arriving process's
+ *  told record or depth memo says (1 told, 0 untold), or -1 when neither
+ *  says anything (Bugs11 INTERP-1).
+ *
+ *  At or under the ceiling a stack is untold, whatever was kept.  Over it
+ *  what was kept is the answer -- the flag is a fact about the process
+ *  that its stack cannot always show.  With nothing kept, the depth, as
+ *  depth_told_on_arrival reads it, and the put-off: a stack no deeper
+ *  than an untold one can get inside an unwind block or a section marked
+ *  196 (half the allowance past the ceiling, and the one frame the check
+ *  before an activation lets through) with such a frame on it is read as
+ *  untold, which is what it is unless a handler running there was told
+ *  -- then it is told a second time, where the depth alone ended an
+ *  untold stack with nothing raised.  Only a stack whose record was given
+ *  up for room, or a run's first context, is read this way.
  */
-void
-ST_switch_to_context(st_oop ctx)
+static int
+told_on_arrival(int known)
 {
-#ifdef ST_OM_MT
-    depth_memo *m;
-    int         depth = -1;
-    int         limit;
-    int         m_told = 0;
-    unsigned    epoch = 0;
+    int limit = max_call_depth();
 
-    if (!OM_is_object(st_vm.active_process) || !OM_is_object(ctx)) {
-        ST_set_active_context(ctx);
-        return;
-    }
-    m = take_depth_memo(st_vm.active_process);
-    if (m->process == st_vm.active_process) {
-        if (m->context == ctx && m->hash == OM_head(ctx)->hash
-         && m->epoch == (unsigned) ST_load_relaxed(&chain_epoch)) {
-            depth  = m->depth;
-            epoch  = m->epoch;
-            m_told = m->told;
-        }
-        m->process = ST_NIL;        /*  used: it describes a park now over  */
-    }
-    give_depth_memo(m);
-    if (depth < 0) {
-        ST_set_active_context(ctx);
-        return;
-    }
-    set_active_context(ctx);
-    st_vm.call_depth      = depth;
-    st_vm.depth_epoch     = epoch;
-    /*
-     *  And the flag as it was at the park, which the memo keeps with the
-     *  depth: the depth alone cannot say it once an untold stack can be
-     *  deeper than limit + 1, which it is inside an unwind block
-     *  (depth_stops_activation; the side find of Bugs10 OM-2).  Read from
-     *  the depth, such a stack switched out in the block -- the Mutex it
-     *  gives back wakes a waiter of higher priority -- came back as told
-     *  and went on untold to the end of the allowance once the block was
-     *  done, where it was ended with nothing raised: Bugs10 INTERP-3's
-     *  fault, one frame further up.  A switch that walks has no memo and
-     *  reads the depth, as it always has.
-     */
-    limit                 = max_call_depth();
-    st_vm.depth_signalled = m_told && limit > 0
-                         && (long long) depth > (long long) limit;
-#else
-    ST_set_active_context(ctx);
-#endif
+    if (limit <= 0 || st_vm.call_depth <= limit)
+        return 0;
+    if (known >= 0)
+        return known;
+    if (!depth_told_on_arrival(limit))
+        return 0;
+    if ((long long) st_vm.call_depth
+            <= (long long) limit + depth_allowance(limit) / 2 + 1
+     && OM_is_present(put_off_frame()))
+        return 0;
+    return 1;
 }
 
-void
-ST_set_active_context(st_oop ctx)
+/*
+ *  ST_set_active_context's walk, for a process whose record or memo said
+ *  `known' (told_on_arrival).
+ */
+static void
+arrive_walking(st_oop ctx, int known)
 {
-    int     limit;
-
     set_active_context(ctx);
     /*
      *  A process switch replaces the whole stack, so the depth of the one
@@ -2132,9 +2269,15 @@ ST_set_active_context(st_oop ctx)
      *  every few milliseconds was told again on every resumption, inside
      *  the previous telling, and never finished being told or ended: its
      *  stack grew a thousand frames a second without limit.  So the flag
-     *  is what the arriving stack's depth says it is -- which is not
+     *  was what the arriving stack's depth says it is -- which is not
      *  quite "over the ceiling": one frame over it a stack has not been
-     *  told yet (Bugs10 INTERP-3; see depth_told_on_arrival).
+     *  told yet (Bugs10 INTERP-3; see depth_told_on_arrival).  And since
+     *  the put-off, not even that: a stack inside an unwind block or a
+     *  section marked 196 goes on untold past limit + 1, and read from its
+     *  depth it was ended with nothing raised (Bugs11 INTERP-1).  So the
+     *  flag is what the process left with, kept by process and not by a
+     *  slot another can take (keep_told), and read from the stack only
+     *  when nothing was kept (told_on_arrival).
      *
      *  The epoch is read before the walk, so that a sender written while
      *  it walks leaves the count stamped as older than that write (Bugs10
@@ -2142,8 +2285,73 @@ ST_set_active_context(st_oop ctx)
      */
     st_vm.depth_epoch     = (unsigned) ST_load_relaxed(&chain_epoch);
     st_vm.call_depth      = ST_stack_depth();
-    limit                 = max_call_depth();
-    st_vm.depth_signalled = depth_told_on_arrival(limit);
+    st_vm.depth_signalled = told_on_arrival(known);
+}
+
+/*
+ *  The switch in: st_vm.active_process is the process arriving and `ctx'
+ *  its context.  ST_set_active_context, with the depth from the memo when
+ *  it holds.
+ */
+void
+ST_switch_to_context(st_oop ctx)
+{
+#ifdef ST_OM_MT
+    depth_memo *m;
+    int         depth = -1;
+    int         known;
+    unsigned    epoch = 0;
+
+    if (!OM_is_object(st_vm.active_process) || !OM_is_object(ctx)) {
+        ST_set_active_context(ctx);
+        return;
+    }
+    /*
+     *  The record first, taken whether the memo holds or not: it describes
+     *  a park now over (Bugs11 INTERP-1; see keep_told).
+     */
+    known = take_told(st_vm.active_process);
+    m = take_depth_memo(st_vm.active_process);
+    if (m->process == st_vm.active_process) {
+        if (m->context == ctx && m->hash == OM_head(ctx)->hash
+         && m->epoch == (unsigned) ST_load_relaxed(&chain_epoch)) {
+            depth = m->depth;
+            epoch = m->epoch;
+            if (known < 0)
+                known = m->told;
+        }
+        m->process = ST_NIL;        /*  used: it describes a park now over  */
+    }
+    give_depth_memo(m);
+    if (depth < 0) {
+        arrive_walking(ctx, known);
+        return;
+    }
+    set_active_context(ctx);
+    st_vm.call_depth      = depth;
+    st_vm.depth_epoch     = epoch;
+    /*
+     *  And the flag as it was at the park, which the record and the memo
+     *  both keep: the depth alone cannot say it once an untold stack can
+     *  be deeper than limit + 1, which it is inside an unwind block
+     *  (depth_stops_activation; the side find of Bugs10 OM-2).  Read from
+     *  the depth, such a stack switched out in the block -- the Mutex it
+     *  gives back wakes a waiter of higher priority -- came back as told
+     *  and went on untold to the end of the allowance once the block was
+     *  done, where it was ended with nothing raised: Bugs10 INTERP-3's
+     *  fault, one frame further up.  A switch that walks asks the record
+     *  too (Bugs11 INTERP-1; see arrive_walking).
+     */
+    st_vm.depth_signalled = told_on_arrival(known);
+#else
+    ST_set_active_context(ctx);
+#endif
+}
+
+void
+ST_set_active_context(st_oop ctx)
+{
+    arrive_walking(ctx, -1);
 }
 
 /*
@@ -2826,10 +3034,12 @@ put_off_frame_within(long long room)
  *  the handler's return left the Mutex held by its own process at five
  *  depths and with no owner and its semaphore unsignalled at three: the
  *  next critical: raised `already held', or waited for ever.  So an
- *  untold stack is deeper than limit + 1 only inside one, and the flag
- *  a switch takes from the depth memo, which keeps it (ST_remember_depth),
- *  says so; the depth alone, on a switch that walks, reads it as told.
- *  The walk to the frame is made only over the ceiling, untold.  And
+ *  untold stack is deeper than limit + 1 only inside one, and the flag a
+ *  switch takes from what the process left with -- its told record and
+ *  its depth memo (keep_told, ST_remember_depth) -- says so; the depth
+ *  alone reads such a stack as told, and was all a switch that walked
+ *  went on until it ended an untold stack with nothing raised (Bugs11
+ *  INTERP-1).  The frame is looked for only over the ceiling, untold.  And
  *  inside a section of the timer queue, for the same reason and in the
  *  same way: told there, a handler that waited on a Delay waited for the
  *  lock its own process held (Bugs10 SIDE-11; see put_off_frame); and
