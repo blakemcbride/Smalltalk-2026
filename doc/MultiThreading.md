@@ -433,7 +433,12 @@ The roots are:
 - every registered interpreter's compiles in flight (`compile_roots`) and the C
   variables its thread holds across an allocation (`held`, see `ST_hold` in
   `interp.h`), and the collecting thread's last answer (`return_value`),
-- the VM-state slots carried in the snapshot,
+- the VM-state slots carried in the snapshot -- every one of them in the
+  collection the loader makes before the interpreter has installed its
+  provider, the display `Form` and input `Semaphore` among them: a screen or
+  input semaphore that only C held when the image was saved is held by
+  nothing else in the file, and the load's collection reclaimed it and the
+  interpreter adopted the freed entry (Bugs11 OM-1),
 - whatever provider the embedder installed, which must chain to the
   bootstrap's.
 

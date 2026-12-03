@@ -5697,7 +5697,24 @@ ST_interp_init(char *errbuf, size_t errlen)
      *  Only if nothing is connected yet: a bootstrap has already made these
      *  connections for real, and the slots hold what it made.  A reload has
      *  the slots and nothing else, which is the case this exists for.
+     *
+     *  And only an object that is there (Bugs11 OM-1).  The loader's
+     *  collection reclaimed a display Form or input Semaphore that only C
+     *  held when the image was saved, and this adopted the freed entry:
+     *  the next object made in it was the screen, or was signalled for
+     *  every input event, and the next beDisplay let go of a count C had
+     *  never had.  The collection keeps them now (collect_at_safepoint in
+     *  src/om/om_mt.c); a slot that names nothing all the same -- an
+     *  image file written otherwise -- is cleared, and the image runs
+     *  with no screen or input semaphore until it makes one, as one saved
+     *  without them does.
      */
+    if (st_om_vm_state[ST_VM_DISPLAY] != ST_NIL
+     && !OM_is_present(st_om_vm_state[ST_VM_DISPLAY]))
+        st_om_vm_state[ST_VM_DISPLAY] = ST_NIL;
+    if (st_om_vm_state[ST_VM_INPUT_SEMAPHORE] != ST_NIL
+     && !OM_is_present(st_om_vm_state[ST_VM_INPUT_SEMAPHORE]))
+        st_om_vm_state[ST_VM_INPUT_SEMAPHORE] = ST_NIL;
     if (st_om_vm_state[ST_VM_DISPLAY] != ST_NIL
      && GFX_display_form() == ST_NIL)
         GFX_set_display(st_om_vm_state[ST_VM_DISPLAY]);

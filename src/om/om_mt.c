@@ -4950,6 +4950,32 @@ collect_at_safepoint(void *unused)
     mark_visit(st_om_vm_state[ST_VM_HELD_PROCESSES]);
     if (root_provider)
         root_provider(mark_visit);
+    else {
+        /*
+         *  And, with no root provider -- the collection OM_image_load
+         *  makes, before the interpreter has installed one -- every other
+         *  slot the image file's header filled (Bugs11 OM-1).  Two of them
+         *  are references C holds and nothing in the image need hold: the
+         *  display Form primitive 102 made and the Semaphore primitive 93
+         *  installed for input, which provide_roots visits once the image
+         *  runs.  A Form made the screen and kept by nobody else --
+         *  `(DisplayScreen extent: ...) beDisplay', or Display assigned
+         *  another Form while the old one is still the screen -- was
+         *  reclaimed by the load with the 3,000 Arrays it held, and
+         *  ST_interp_init then handed the freed entry to GFX_set_display:
+         *  whatever was made in it next was the screen, and the next
+         *  `Display beDisplay' let go of a count it never had, and freed
+         *  an Array still held in another (`Array with: 2904' read back as
+         *  a BlockClosure).  The same went for an input Semaphore held
+         *  nowhere else, which a MethodContext's entry took.  Visited here
+         *  only when provide_roots will not, so that each is counted once.
+         */
+        unsigned    slot;
+
+        for (slot = 0; slot < ST_VM_STATE_SLOTS; ++slot)
+            if (slot != ST_VM_HELD_PROCESSES)
+                mark_visit(st_om_vm_state[slot]);
+    }
     /*
      *  And the ephemerons already waiting to be mourned.  They are roots
      *  until the finalization process has taken them: nothing in the image

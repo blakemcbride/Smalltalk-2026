@@ -12898,6 +12898,63 @@ bugs8l_comp24(void)
     unlink(unsaved);
 }
 
+/*
+ *  Bugs11 OM-1.  The collection OM_image_load makes runs before the
+ *  interpreter has installed its root provider, and it marked one slot of
+ *  the image header's eight: a display Form or input Semaphore that only
+ *  C held when the image was saved was reclaimed by the load, and
+ *  ST_interp_init adopted the freed entries.  The startup here makes a
+ *  DisplayScreen the screen and a Semaphore the input semaphore, keeps
+ *  each in a WeakArray and nowhere else, and saves; the resumed run reads
+ *  the WeakArray.  The tree before answered `display UndefinedObject
+ *  semaphore UndefinedObject', both taken by the load's collection.
+ */
+static void
+bugs11_om1(void)
+{
+    static char out[65536];
+    const char *snap  = fixture("bugs11-om1");
+    const char *probe = fixture("bugs11-om1.st");
+    char        saved[1100];
+    char        changes[1100];
+    char        text[2048];
+    char        batch[1024];
+    char        command[2048];
+
+    snprintf(saved, sizeof saved, "%s.im", snap);
+    snprintf(changes, sizeof changes, "%s.changes", saved);
+    unlink(saved);
+    unlink(changes);
+    snprintf(text, sizeof text,
+        "| w |\n"
+        "[ | d s | d := DisplayScreen extent: 64@64. d beDisplay. "
+        "s := Semaphore new. InputState new primInputSemaphore: s. "
+        "Smalltalk at: #Bugs11Om1 put: (WeakArray with: d with: s)] value.\n"
+        "(Smalltalk snapshotAs: '%s' thenQuit: true) ifTrue: [^'saved'].\n"
+        "w := Smalltalk at: #Bugs11Om1.\n"
+        "^'display ', (w at: 1) class name, ' semaphore ', "
+        "(w at: 2) class name\n", snap);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL OM-1: cannot write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    serve(batch, 2, out, sizeof out);
+    expect(out, "wrote ", "OM-1 the image is saved");
+    snprintf(command, sizeof command,
+             ST_TEST_TIMEOUT " -k 2 " SERVE_SECONDS
+             " %s -serve %s -workers 2 2>&1", st2026, saved);
+    run(command, out, sizeof out);
+    expect(out, "==> 'display DisplayScreen semaphore Semaphore'",
+           "OM-1 the screen and input semaphore only C held survive the load");
+    unlink(saved);
+    unlink(changes);
+}
+
 int
 main(void)
 {
@@ -13687,6 +13744,7 @@ main(void)
     bugs8_sched9();
     bugs8_interp7();
     bugs8l_comp24();
+    bugs11_om1();
 
     unlink(IMAGE);
     unlink(BATCH);
