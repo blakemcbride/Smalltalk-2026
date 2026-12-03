@@ -1920,8 +1920,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  restated, whose fallback raises the reason primitive 97 filed (read
  *  through primitive 131's command 9) where 1983's said `a primitive has
  *  failed'.
+ *
+ *  4143 -> 4144 with Bugs11 KERNA-5: Text>>emphasizeFrom:to:with:,
+ *  1983's restated, which refuses a range outside the Text, where it
+ *  left runs of another length than the string.
  */
-#define LIB_METHODS             4143
+#define LIB_METHODS             4144
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5797,8 +5801,12 @@ test_browsing(void)
      *  3997609 -> 3998598 with Bugs11 KERNA-3: Float>>//, which floors a
      *  quotient that rounded to -0.0 as the -1 it is, and its comment that
      *  says why.
+     *
+     *  3998598 -> 4000062 with Bugs11 KERNA-5: Text>>
+     *  emphasizeFrom:to:with:, which refuses a range outside the Text, and
+     *  its comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3998598);
+    check_integer("(SourceFiles at: 1) contents size", 4000062);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35192,6 +35200,38 @@ test_bugs11_kerna(void)
                  " 5.0 // Float infinity negated. 5.0e-324 // (-1/3). 7.5 // -2."
                  " -7.5 // 2. n} printString",
                  "(-1 -2.0 -1 -1.0e200 -1 -1 0 0 0 0 0 -1 -4 -4 0 )");
+
+    /*
+     *  KERNA-5.  Text>>emphasizeFrom:to:with: rebuilt the runs with
+     *  RunArray>>copyReplaceFrom:to:with:, which checks no bound, so a
+     *  range outside the Text was taken and the runs came out of another
+     *  length than the string, which every other Text method takes for
+     *  granted.  Each line is the answer, the runs' size and the string's
+     *  size, for 2..10, 0..1, 5..4 and an empty Text's 1..1, which are
+     *  refused now, then 4..3, 1..3, 2..2 and an empty Text's 1..0, which
+     *  are inside it, and 3..1, which RunArray new: refuses as it did.
+     *  Before: `((ok 10 3 ) (ok 4 3 ) (SubscriptOutOfBounds 3 3 ) (ok 1 0
+     *  ) ...' -- ten runs and four for three characters, one for none.
+     */
+    check_string("| try | try := [:s :a :b | | t r | t := s asText."
+                 " r := [t emphasizeFrom: a to: b with: 2. #ok]"
+                 " on: Error do: [:e | e class name]."
+                 " {r. t runs size. t size}]."
+                 " ^{try value: 'abc' value: 2 value: 10."
+                 " try value: 'abc' value: 0 value: 1."
+                 " try value: 'abc' value: 5 value: 4."
+                 " try value: '' value: 1 value: 1."
+                 " try value: 'abc' value: 4 value: 3."
+                 " try value: 'abc' value: 1 value: 3."
+                 " try value: 'abc' value: 2 value: 2."
+                 " try value: '' value: 1 value: 0."
+                 " try value: 'abc' value: 3 value: 1."
+                 " ('abcdef' asText emphasizeFrom: 4 to: 6 with: 2; yourself)"
+                 " runs printString} printString",
+                 "((SubscriptOutOfBounds 3 3 ) (SubscriptOutOfBounds 3 3 )"
+                 " (SubscriptOutOfBounds 3 3 ) (SubscriptOutOfBounds 0 0 )"
+                 " (ok 3 3 ) (ok 3 3 ) (ok 3 3 ) (ok 0 0 ) (Error 3 3 )"
+                 " 'a RunArray(1 1 1 2 2 2 )' )");
     test_dialect = saved;
 }
 

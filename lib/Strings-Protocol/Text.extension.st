@@ -21,6 +21,9 @@ select:, reject:, collect:, reverse, copyWith: and copyWithout: keep each
 character's emphasis, as copyFrom:to: does (Bugs10 KERNA-7).
 
 A Text compares with <, <=, > and >= as its String does (Bugs10 KERNA-12).
+
+emphasizeFrom:to:with: refuses a range outside the Text, so its runs stay
+as long as its string (Bugs11 KERNA-5).
 "
 Extension { #name : 'Text' }
 
@@ -33,6 +36,35 @@ Text >> replaceFrom: start to: stop with: aTextOrString [
 	aText := aTextOrString asText.
 	string := string copyReplaceFrom: start to: stop with: aText string.
 	runs := runs copyReplaceFrom: start to: stop with: aText runs
+]
+
+{ #category : '*Strings-Protocol' }
+Text >> emphasizeFrom: start to: stop with: emphasis [
+	"Set the emphasis of my characters start to stop -- an empty range
+	 when stop is start - 1 -- refusing a range that is not inside me.
+
+	 1983's rebuilt the runs with RunArray>>copyReplaceFrom:to:with:,
+	 which checks no bound, and never asked the string, so a range outside
+	 the Text was taken without a word and left runs of another length
+	 than the characters: `'abc' asText emphasizeFrom: 2 to: 10 with: 2'
+	 gave three characters and ten runs, `emphasizeFrom: 0 to: 1' four,
+	 and `'' asText emphasizeFrom: 1 to: 1' one on an empty Text.
+	 Every other Text method takes `runs size = string size' for granted,
+	 so reverse, asUppercase and replaceFrom:to:with: carried the excess
+	 on, and a later edit failed far from the cause with `only integers
+	 should be used as indices' or SubscriptOutOfBounds (Bugs11 KERNA-5).
+	 The range is checked as replaceFrom:to:with: has it checked by its
+	 String, before anything changes; 1983's own senders -- allBold,
+	 makeSelectorBoldIn:, FileModel's literal ranges -- are inside it.
+	 A stop before start - 1 is refused by RunArray new:, as it was."
+	(start isInteger and: [start >= 1 and: [start <= (string size + 1)]])
+		ifFalse: [^self errorSubscriptBounds: start].
+	(stop isInteger and: [stop <= string size])
+		ifFalse: [^self errorSubscriptBounds: stop].
+	runs := runs
+		copyReplaceFrom: start
+		to: stop
+		with: (RunArray new: stop - start + 1 withAll: emphasis)
 ]
 
 { #category : '*Strings-Protocol' }
