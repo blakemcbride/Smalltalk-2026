@@ -1986,8 +1986,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  none (see news_synthesized); the prompt, the yes or no, the desktop's
  *  two loops, the notifiers and the interrupt key change and add no
  *  method.
+ *
+ *  4168 -> 4169 with Bugs11 GUI-4: LibraryLocks class>>holdingWindows:,
+ *  new, the lock a process other than the desktop's holds while it
+ *  schedules and draws a window, so that notifiers opened by several
+ *  processes at once are drawn whole in the order they are scheduled.
  */
-#define LIB_METHODS             4168
+#define LIB_METHODS             4169
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5948,8 +5953,13 @@ test_browsing(void)
      *  NotifierView's and UserInterrupt's notifiers and primitiveError:
      *  giving it back, ControlManager>>interruptName: going to its holder,
      *  and the comments that say why.
+     *
+     *  4043298 -> 4045833 with Bugs11 GUI-4: LibraryLocks' windows lock,
+     *  holdingWindows:, new, and releaseHeldBeforeWaiting giving it back,
+     *  ControlManager>>scheduleActiveNoTerminate: holding it in a process
+     *  other than the desktop's, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4043298);
+    check_integer("(SourceFiles at: 1) contents size", 4045833);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35360,6 +35370,89 @@ test_bugs11_net4(void)
 }
 
 /*
+ *  Bugs11 GUI-4.  A window opened by a process other than the desktop's
+ *  -- a notifier for its error -- was scheduled, and then drawn by that
+ *  process, in two steps nothing held together, and a notifier is tens
+ *  of thousands of bytecodes to draw: notifiers of several processes
+ *  failing at once were scheduled in one order and drawn in another, and
+ *  drawn into each other, so a click on the one on top could go to
+ *  another.  Such a process now schedules and draws holding LibraryLocks'
+ *  windows lock.  A desktop whose start-up forks, at user-interrupt
+ *  priority, ten rounds of six processes failing together at the
+ *  desktop's priority; once all six notifiers are up, the screen over
+ *  them is kept, they are drawn again in the schedule's order, last
+ *  first, and the round counts as bad if the screen is not the same.
+ *  Then the rounds with six up and the bad ones.  Before: 16 of 30 and
+ *  15 of 30 bad in the audit's probe, which this is ten rounds of.
+ */
+static void
+test_bugs11_gui4(void)
+{
+    char        dir[64];
+    char        path[128];
+    static char command[4096];
+    int         failed;
+    FILE       *f;
+
+    ++st_test_checks;
+    if (!bugs_tmp_dir(dir, sizeof dir, "gui4")) {
+        ++st_test_failures;
+        printf("  FAIL cannot make a scratch directory for GUI-4\n");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/o.st", dir);
+    if ((f = fopen(path, "w")) != NULL) {
+        fputs("| list f0 f1 box same bad rounds procs |\n"
+              "(Delay forMilliseconds: 300) wait.\n"
+              "same := [:a :b | a bits = b bits].\n"
+              "bad := 0. rounds := 0.\n"
+              "1 to: 10 do: [:round |\n"
+              "  procs := (1 to: 6) collect: [:i | [nil error: 'E',"
+              " i printString, (String new: i * 7 withAll: $x)]"
+              " forkAt: Processor userSchedulingPriority].\n"
+              "  (round * 37 \\\\ 400) timesRepeat: [Processor yield].\n"
+              "  600 timesRepeat: [(Delay forMilliseconds: 1) wait].\n"
+              "  list := ScheduledControllers scheduledControllers select:"
+              " [:c | c view isKindOf: NotifierView].\n"
+              "  list size = 6 ifTrue: [\n"
+              "    rounds := rounds + 1.\n"
+              "    box := list inject: list first view displayBox into:"
+              " [:a :c | (a merge: c view displayBox) merge:"
+              " c view labelDisplayBox].\n"
+              "    f0 := Form fromDisplay: box.\n"
+              "    list reverseDo: [:c | c view display].\n"
+              "    f1 := Form fromDisplay: box.\n"
+              "    (same value: f0 value: f1) ifFalse: [bad := bad + 1]].\n"
+              "  procs do: [:p | p terminate].\n"
+              "  list do: [:c | c closeAndUnschedule].\n"
+              "  ScheduledControllers restore].\n"
+              "('GUI-4 ', rounds printString, ' ', bad printString)"
+              " displayNl.\n"
+              "Smalltalk quitPrimitive\n", f);
+        fclose(f);
+    }
+    snprintf(command, sizeof command,
+        "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+        " -startup \"Display beDisplay. ScheduledControllers restore."
+        " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+        " contentsOfEntireFile] forkAt: Processor userInterruptPriority."
+        " [true] whileTrue: [ScheduledControllers searchForActiveController]\""
+        " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+        " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 300"
+        " \"$ST2026\" -run %s/s.im 1000000000 2>&1)",
+        dir, dir, dir);
+    failed = !bugs5_sys_output_has(dir, command, "GUI-4 10 0");
+    if (failed) {
+        ++st_test_failures;
+        printf("  FAIL GUI-4 (Bugs11): notifiers opened by several processes"
+               " at once should be drawn whole, in the order they are"
+               " scheduled (output in %s/out.txt)\n", dir);
+    }
+    /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+    bugs_run_dir_give_up(dir, failed);
+}
+
+/*
  *  Bugs11 GUI-7 and GUI-5.  A question -- FillInTheBlank's prompt, the
  *  BinaryChoice that confirm: opens -- runs its controller's loop in the
  *  process that asked, and asked by a process beside the desktop's the
@@ -36326,6 +36419,7 @@ main(void)
     test_bugs11_files3();
     test_bugs11_files5();
     test_bugs11_gui7();
+    test_bugs11_gui4();
     test_bugs11_unregistered_active_process();
     bugs9_cleanup();
     test_bugs10_side41();

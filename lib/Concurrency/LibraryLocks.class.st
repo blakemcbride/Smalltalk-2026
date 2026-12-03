@@ -96,7 +96,27 @@ Bugs10 SIDE-17's sweeps).  The three Monitors let such a handler in
 instead, into a section half done: an organizer with one of its three
 arrays replaced, a weak dictionary half grown.
 
-These nine and AccessProtect, and no other lock, because these are the
+And the order of the windows on the screen (Bugs11 GUI-4; holdingWindows:).
+A window opened by a process other than the desktop's -- a notifier for its
+error, a browser forked from a do-it -- is scheduled, an addFirst: on a copy
+of the scheduled controllers made by compare-and-swap (Bugs10 SIDE-86), and
+then drawn by that process, two steps that 1983 never let a process of the
+same priority come between, and drawing a notifier is tens of thousands of
+bytecodes.  Six processes failing together had their notifiers scheduled in
+one order and drawn in another, and drawn into each other: in 30 rounds of
+six, 15 left a screen that the schedule's order did not give, and in 11 of
+those no notifier was whole on top, while a click goes to the first
+scheduled window that holds it.  A process other than the desktop's holds
+this lock from the scheduling to the end of the drawing
+(ControlManager>>scheduleActiveNoTerminate:), so the windows such processes
+open are drawn whole, one after another, in the order they are scheduled.
+The desktop's own process does not take it, and its search, which walks the
+schedule each pass, never waits on it.  It is one of these because its
+section runs code that is not the library's own -- a window's display, an
+inspector's printString of whatever it shows -- and a process that fails
+there must give it back before its notifier, which takes it too, is opened.
+
+These ten and AccessProtect, and no other lock, because these are the
 locks code takes without asking for one: interning, a global, the
 Transcript, a compile, a weak dictionary's at:put:.  A lock that belongs
 to an object the program holds -- a SharedQueue's, a Promise's, a Mutex of
@@ -108,7 +128,7 @@ section, and the frame is looked for only when an error is about to be
 raised.
 
 And a process that stops to wait for the person -- in a notifier, or for
-the interrupt key -- holds none of the nine while it waits: it gives back
+the interrupt key -- holds none of the ten while it waits: it gives back
 whichever it holds before its notifier is built (releaseHeldBeforeWaiting,
 Bugs10 SIDE-92 and SIDE-97).  A stopped process runs no ensure:, so a lock
 it stopped inside was held for as long as the notifier was open, by the
@@ -127,7 +147,8 @@ Class {
 		'Methods',
 		'Sources',
 		'Symbols',
-		'Transcript'
+		'Transcript',
+		'Windows'
 	],
 	#category : 'Concurrency'
 }
@@ -143,7 +164,8 @@ LibraryLocks class >> initialize [
 	Transcript := Mutex new.
 	Sources := Monitor new.
 	Classes := Monitor new.
-	Mourning := Monitor new
+	Mourning := Monitor new.
+	Windows := Mutex new
 ]
 
 { #category : 'holding' }
@@ -273,6 +295,7 @@ LibraryLocks class >> releaseHeldBeforeWaiting [
 	(Files notNil and: [Files releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
 	(Sources notNil and: [Sources releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
 	(Classes notNil and: [Classes releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
+	(Windows notNil and: [Windows releaseIfHeldByActiveProcess]) ifTrue: [count := count + 1].
 	finalizer := Smalltalk at: #Finalizer ifAbsent: [nil].
 	finalizer isNil ifFalse: [finalizer handOverBeforeWaiting].
 	^count
@@ -333,6 +356,15 @@ LibraryLocks class >> readingGlobals: aBlock [
 	(me notNil and: [Globals notNil and: [Globals owner == me]])
 		ifTrue: [^aBlock value].
 	^self holdingGlobals: aBlock
+]
+
+{ #category : 'holding' }
+LibraryLocks class >> holdingWindows: aBlock [
+	"Evaluate aBlock holding the lock on the order of the windows on the
+	 screen: a window's scheduling and its drawing by a process other than
+	 the desktop's (Bugs11 GUI-4; the class comment)."
+	<primitive: 196>
+	^Windows isNil ifTrue: [aBlock value] ifFalse: [Windows critical: aBlock]
 ]
 
 { #category : 'holding' }

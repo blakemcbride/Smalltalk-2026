@@ -539,8 +539,9 @@ kept. What it found in the library, and what was done:
 | the changes file a snapshot copies beside the image it saves — copied under the sources lock, which was let go before primitive 97 wrote the image (Bugs10 FILES-10) | a compile waiting for the lock wrote its chunk and installed its method between the copy and the write: the saved image held a method pointing past the end of its file, four snapshots of four beside a compile loop | serialize: `snapshotAs:thenQuit:` holds the sources lock from before the copy until primitive 97 has answered, in both runs; a compile waiting for it is parked on a Semaphore and does not hold up the freeze | `lib/System/SystemDictionary.extension.st` |
 | a compile's source and its method — the source logged under the sources lock, the method installed after the lock was let go (Bugs11 FILES-1) | a `condenseChanges` on another worker between the two, which moves only the methods it finds in a method dictionary, left the method pointing into the changes file it replaced: a Tonel load beside 30 condenses ended with 826 methods showing other methods' text, and every later condense refused | serialize: `ClassDescription>>basicCompile:classified:notifying:`, `basicInstall:selector:source:classified:`, `TonelReader>>installAll:` and `Behavior>>compileUnchecked:` log and install under one hold of the sources lock, the compile itself made before it | `lib/Tonel`, `lib/Compiler-Fixes/Behavior.extension.st` |
 | `ControlManager` — `scheduledControllers`, one `OrderedCollection` that the desktop's `searchForActiveController` walks, asking each controller whether it wants control, while any process opening a window or a notifier adds to it and the interrupt key's process promotes in it (Bugs10 SIDE-86) | the walk asked `nil` -- `isControlWanted` not understood, in the desktop's own process -- when an `addFirst:` with no room at the front slid the elements along under it, and asked one controller twice when a `remove:` closed up the gap from the front; two processes adding at once on two workers could store into one slot | reorganize, copy on write: `promote:`, `pullBottomToTop`, `scheduleOnBottom:`, `schedulePassive:` and `unschedule:` change a copy, which takes the collection's place by compare-and-swap (`changeScheduledControllers:`), made again on a copy of what another process put there first; a walk goes on over the collection it read; a lock would make the desktop's search wait on any process opening a notifier. And so a window another process closes during a walk is asked once more after its release (Bugs10 SIDE-93): `containsPoint:` sent to nil, in the desktop's own process, by a probe closing windows from a process at user-interrupt priority; a closed window and a released controller answer false to `isControlWanted`, `restore` passes over them, and a window is unscheduled before it is released, not after as in 1983 | `lib/Concurrency/ControlManager.extension.st`, `lib/Graphics-Fixes/StandardSystemController.extension.st`, `Controller.extension.st` |
+| a window opened by a process other than the desktop's -- a notifier for its error -- scheduled, and then drawn by that process, two steps that no process of the same priority came between in 1983, and a notifier is tens of thousands of bytecodes to draw (Bugs11 GUI-4) | six processes failing together had their notifiers scheduled in one order and drawn in another, and drawn into each other: 15 rounds of 30 left a screen the schedule's order did not give, 11 with no notifier whole on top, and a click goes to the first scheduled window that holds it | serialize: such a process schedules and draws holding `LibraryLocks`' windows lock (`ControlManager>>scheduleActiveNoTerminate:`), given back before a notifier as the others are, since its section runs a window's own display; the desktop's process, which hands a window to its loop and draws it as it takes control, takes no lock, and its search never waits on one | `lib/Graphics-Fixes/ControlManager.extension.st`, `lib/Concurrency/LibraryLocks.class.st` |
 
-`LibraryLocks` holds the nine locks — a `Mutex` each, but a `Monitor` for
+`LibraryLocks` holds the ten locks — a `Mutex` each, but a `Monitor` for
 the source files, for class definition and for the weak dictionaries, whose
 protected methods send one another — in `lib/Concurrency`,
 because a class in `sources/` cannot be given a class variable from `lib/`.
@@ -563,7 +564,7 @@ the dependents table's (the `=` of what `removeDependent:` is given, where a
 failing one held every `changed:` in the image, and the notifier could not
 even open, since building it makes views dependents of their models under
 the same lock). `LibraryLocks class>>releaseHeldBeforeWaiting` gives back
-every one of the nine the process holds -- a `Monitor` its whole depth --
+every one of the ten the process holds -- a `Monitor` its whole depth --
 before the notifier is built. An abandoned process is unwound, and each
 `critical:` gives back only a lock that is still its own; a proceeded one
 goes on with the rest of its section without the lock.
@@ -1159,10 +1160,11 @@ primitive 196 for the VM to find (Bugs10 SIDE-11, the owner's decision):
 told there, a process reached its handler with `AccessProtect` held, and a
 handler that waited on a Delay -- a retry's pause, a timeout -- waited for
 good on a lock its own process held, and every Delay in the image with it.
-So is a process inside a section of one of `LibraryLocks`' nine locks --
+So is a process inside a section of one of `LibraryLocks`' ten locks --
 the Symbol table, Smalltalk's entries, the method dictionaries, the
 Transcript, the dependents table, the open directories, the source files,
-class definition, the weak dictionaries -- whose `holding...:` methods are
+class definition, the weak dictionaries, the order of the windows on the
+screen -- whose `holding...:` methods are
 marked 196 too (Bugs10 SIDE-20): told inside, a handler that did what any
 code does without asking for a lock, `asSymbol` on a new name or
 `Smalltalk at:put:`, took the same Mutex again and was refused as a

@@ -691,7 +691,7 @@ refusal -- `This Delay is already waiting` -- is decided inside and raised
 once the lock is given back, and an `Error` the snapshot raises inside its
 hold is raised again after it (`doc/CONCURRENCY.md`).
 
-Nor is a process inside a section of one of `LibraryLocks`' nine locks
+Nor is a process inside a section of one of `LibraryLocks`' ten locks
 (Bugs10 SIDE-20): its `holding...:` methods carry the same mark. Told
 inside, a handler that interned a Symbol or wrote a global took the same
 `Mutex` again and was refused as a re-entry -- with the table filled to

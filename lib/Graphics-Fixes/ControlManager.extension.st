@@ -148,11 +148,28 @@ ControlManager >> scheduleActiveNoTerminate: aController [
 	 1983's, after asking whether there is a desktop to take the window
 	 (Bugs10 SIDE-109; StandardSystemController's comment in this
 	 package): with none, the window was scheduled for a desktop that
-	 never asks it anything, and kept there."
+	 never asks it anything, and kept there.
 
+	 And a process other than the desktop's, which draws the window itself
+	 (scheduled:from:), schedules it and draws it holding the windows' lock
+	 (Bugs11 GUI-4; LibraryLocks' comment): notifiers opened by several
+	 processes at once were scheduled in one order and drawn in another,
+	 and drawn into each other, so the one a click went to was not always
+	 the one on top.  The desktop's own process hands the window to a new
+	 process of its loop, which draws it as it takes control, and takes no
+	 lock."
+
+	| me |
 	self canOpenUserInterface ifFalse: [^aController signalNoDesktop].
-	self schedulePassive: aController.
-	self scheduled: aController from: Processor activeProcess
+	me := Processor activeProcess.
+	activeControllerProcess == me
+		ifTrue: [
+			self schedulePassive: aController.
+			self scheduled: aController from: me]
+		ifFalse: [
+			LibraryLocks holdingWindows: [
+				self schedulePassive: aController.
+				self scheduled: aController from: me]]
 ]
 
 { #category : '*Graphics-Fixes' }

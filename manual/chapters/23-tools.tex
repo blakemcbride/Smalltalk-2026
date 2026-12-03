@@ -108,7 +108,8 @@ mouse and the keyboard to itself while it is up: every key typed and every
 click made goes to it and not to the window under it, and a second question
 waits until the first is answered. The interrupt key, pressed while such a
 question is up, stops the process that asked it. Several processes that
-fail together each get a notifier of their own. A process other than the
+fail together each get a notifier of their own, each drawn whole, the last to
+open on top, which is the one a click there goes to. A process other than the
 desktop's whose notifier cannot itself be opened writes
 \ct{**System Error Handling Failed**} and a few frames on the Transcript and
 stops where it is.
