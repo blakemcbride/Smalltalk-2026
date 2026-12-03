@@ -1,4 +1,29 @@
 "
+How big a frame a method runs in (Bugs11 INTERP-8).  1983's frameSize
+knew the Alto's two contexts, 12 slots and 32, chosen by the header's
+large-frame bit, and the simulator sizes every context it makes from it:
+MethodContext class>>sender:receiver:method:arguments:, which every
+simulated send activates through, and ContextPart>>activateClosure:
+withArgs:, a closure's activation.  The interpreter stopped believing the
+bit when methods outgrew it: the compiler states each method's exact frame
+in bits the Blue Book never used (header bits 15 to 22 here, 16 to 23 of
+the tagged word; ST_HEADER_FRAME_SHIFT in src/interp/interp.h), and
+ST_context_slots_for gives a context that many slots and three more,
+never fewer than a small context's twelve.  The simulator was never told,
+so a method that needs more than 32 slots -- a brace of forty elements,
+or fifteen arguments and fifteen temporaries -- ran and answered, but
+under runSimulated:, a Debugger step or send and MessageTally the first
+push past slot 32 was `subscript is out of bounds: 33', raised in the
+process doing the simulating, outside the simulated program.  frameSize
+answers what the interpreter allocates: the stated frame and three, at
+least twelve; and 1983's twelve or thirty-two where nothing is stated, as
+in a method of the Xerox image.  The field is read as the interpreter
+reads it, so a header the 1983 code generator made negative (it wrote the
+flags 4 to 7 as 4 to 7 less 8, to keep a fifteen-bit SmallInteger) reads
+255 here as it reads there.  numStack below, the Debugger's check that a
+recompiled method fits the frame it is restarted in, and the Decompiler's
+stack follow from it.
+
 How much stack a method has, counted once.
 
 numStack answered 'frameSize - numTemps - numArgs', and numTemps already
@@ -28,6 +53,21 @@ Browser method with a block (Bugs08 GUI-9).  A method with no block
 compiles the same in both, and the closures dialect is asked first.
 "
 Extension { #name : 'CompiledMethod' }
+
+{ #category : '*Kernel-Methods-Fixes' }
+CompiledMethod >> frameSize [
+	"Answer the size of temporary frame needed to run the receiver: the
+	 indexed slots the interpreter gives a context of mine.  The frame
+	 the compiler states and the interpreter's three spare slots, at
+	 least a small context; 1983's two sizes where none is stated.  See
+	 the comment above (Bugs11 INTERP-8)."
+	| stated |
+	stated := (self header bitShift: -15) bitAnd: 255.
+	stated = 0 ifTrue: [
+		self needsLargeFrame ifTrue: [^LargeFrame].
+		^SmallFrame].
+	^stated + 3 max: SmallFrame
+]
 
 { #category : '*Kernel-Methods-Fixes' }
 CompiledMethod >> numStack [

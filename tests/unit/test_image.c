@@ -1962,8 +1962,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  and column names in the catalogue's spelling, delimited with the
  *  driver's identifier quote, so that a column named ORDER or GROUP, or
  *  one with a blank in it, can be written.
+ *
+ *  4157 -> 4158 with Bugs11 INTERP-8: CompiledMethod>>frameSize,
+ *  1983's restated, which answers the frame the compiler states in the
+ *  header and the interpreter allocates, where it answered the Alto's
+ *  12 or 32 and the simulator could not run a method needing more.
  */
-#define LIB_METHODS             4157
+#define LIB_METHODS             4158
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5889,8 +5894,12 @@ test_browsing(void)
      *  names, DbRecord's insert, insertReturning:, update and delete
      *  sending them, DbConnection's columnsOf: and forgetColumnsOf: keeping
      *  the table's spelling, and the comments that say why.
+     *
+     *  4027384 -> 4027885 with Bugs11 INTERP-8: CompiledMethod>>
+     *  frameSize, which answers the frame the interpreter allocates, and
+     *  its comment that says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4027384);
+    check_integer("(SourceFiles at: 1) contents size", 4027885);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35654,6 +35663,71 @@ test_bugs11_depth(void)
 }
 
 /*
+ *  The twelfth audit's findings in the image's simulator, the Smalltalk
+ *  interpreter that runSimulated:, the Debugger's step and send and
+ *  MessageTally run (.blake/Bugs11.md).  Each is held to what the
+ *  interpreter itself does with the same program.
+ */
+static void
+test_bugs11_interp(void)
+{
+    int saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    /*
+     *  INTERP-8.  The simulator made every context 1983's 12 or 32 slots,
+     *  CompiledMethod>>frameSize from the large-frame bit, where the
+     *  interpreter gives one the frame the compiler states in the header
+     *  and three slots more: a method needing more than 32 -- a brace of
+     *  forty, fifteen arguments and fifteen temporaries -- ran, and under
+     *  runSimulated: raised `subscript is out of bounds: 33' in the
+     *  simulating process.  frameSize answers what the interpreter
+     *  allocates now, which `thisContext basicSize' shows both ways, and
+     *  1983's two sizes for a method that states nothing (one made by
+     *  1983's newBytes:flags:nTemps:nStack:nLits:).  Before: `(41
+     *  'subscript is out of bounds: 33' 41 '...: 33' 45 '...: 33' 12 12
+     *  20 '...: 33' 32 12 32 12 )'.
+     */
+    check_string("| cls src r sim | cls := Object subclass: #Bugs11I8"
+                 "  instanceVariableNames: '' classVariableNames: ''"
+                 "  poolDictionaries: '' category: 'Bugs11'."
+                 " src := String new: 0."
+                 " 1 to: 40 do: [:i | src := src, i printString, '. ']."
+                 " cls compile: 'brace ^{', src, '0} size'"
+                 "  classified: 'probe' notifying: nil."
+                 " cls compile: 'inBlock ^[{', src, '0} size] value'"
+                 "  classified: 'probe' notifying: nil."
+                 " cls compile: 'frame | x | x := {', src, '0}."
+                 "  ^thisContext basicSize' classified: 'probe' notifying: nil."
+                 " cls compile: 'small ^thisContext basicSize'"
+                 "  classified: 'probe' notifying: nil."
+                 " cls compile: 'args ^self a: 1 b: 2 c: 3 d: 4 e: 5 f: 6 g: 7"
+                 "  h: 8 i: 9 j: 10 k: 11 l: 12 m: 13 n: 14 o: 15'"
+                 "  classified: 'probe' notifying: nil."
+                 " cls compile: 'a: a b: b c: c d: d e: e f: f g: g h: h i: i"
+                 "  j: j k: k l: l m: m n: n o: o"
+                 "  | t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 |"
+                 "  t1 := 1. t15 := 15. ^{a. b. c. d. e. f. g. h. i. j. k. l."
+                 "  m. n. o. t1. t15. a + b. c + d. e + f} size'"
+                 "  classified: 'probe' notifying: nil."
+                 " sim := [:s | [ContextPart runSimulated: [cls new perform: s]]"
+                 "  on: Error do: [:e | e messageText]]."
+                 " r := OrderedCollection new."
+                 " #(brace inBlock frame small args) do: [:s |"
+                 "  r add: (cls new perform: s); add: (sim value: s)]."
+                 " r add: (cls compiledMethodAt: #frame) frameSize;"
+                 "  add: (cls compiledMethodAt: #small) frameSize."
+                 " r add: (CompiledMethod newBytes: 3 flags: 0 nTemps: 0"
+                 "  nStack: 25 nLits: 0) frameSize."
+                 " r add: (CompiledMethod newBytes: 3 flags: 0 nTemps: 0"
+                 "  nStack: 2 nLits: 0) frameSize."
+                 " Smalltalk removeClassNamed: #Bugs11I8."
+                 " ^r asArray printString",
+                 "(41 41 41 41 45 45 12 12 20 20 45 12 32 12 )");
+    test_dialect = saved;
+}
+
+/*
  *  The twelfth audit's findings in the kernel classes the st2026 profile
  *  loads (.blake/Bugs11.md).
  */
@@ -35955,6 +36029,7 @@ main(void)
     test_bugs10_side44();
     test_bugs11_tests2();
     test_bugs11_depth();
+    test_bugs11_interp();
     test_bugs11_kerna();
     test_bugs7f_net();
     test_bugs7f_gui();
