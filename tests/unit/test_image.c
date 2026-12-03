@@ -5793,8 +5793,12 @@ test_browsing(void)
      *  reportOnStandardError:'s fallback, which prints what primitive 248
      *  refuses as its displayString (and a plain String it refused all the
      *  same nowhere), and its comment that says why.
+     *
+     *  3997609 -> 3998598 with Bugs11 KERNA-3: Float>>//, which floors a
+     *  quotient that rounded to -0.0 as the -1 it is, and its comment that
+     *  says why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 3997609);
+    check_integer("(SourceFiles at: 1) contents size", 3998598);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35152,6 +35156,45 @@ test_bugs11_depth(void)
     test_dialect = saved;
 }
 
+/*
+ *  The twelfth audit's findings in the kernel classes the st2026 profile
+ *  loads (.blake/Bugs11.md).
+ */
+static void
+test_bugs11_kerna(void)
+{
+    int saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    /*
+     *  KERNA-3.  Float>>// floored the double quotient, and a quotient too
+     *  small for a double rounds to -0.0, whose floor is 0, while \\ --
+     *  exact since Bugs07 KERNA-8 -- moves the remainder by one divisor
+     *  for the same pair: `5.0e-324 // -2' was 0 beside `5.0e-324 \\ -2'
+     *  -2.0, and `(a // b) * b + (a \\ b)' missed a by the whole divisor
+     *  in 964 of the audit's 2,000 such pairs.  A floor of 0 with the
+     *  signs different and the receiver not zero is -1 now; a positive
+     *  tiny quotient, a zero receiver and an infinite divisor keep 0, and
+     *  a Fraction divisor (whose quotient does not underflow) and the
+     *  quotients that do not underflow are as they were.  Before: `(0
+     *  -2.0 0 -1.0e200 -1 0 0 0 0 0 0 -1 -4 -4 964 )'.
+     */
+    check_string("| n | n := 0. 1 to: 2000 do: [:i | | a b |"
+                 " a := (i * 7919 \\\\ 1000 + 1) asFloat timesTwoPower:"
+                 " -1074 + (i \\\\ 50)."
+                 " b := ((i * 104729 \\\\ 997) + 1) asFloat negated"
+                 " timesTwoPower: (i \\\\ 1500) - 500."
+                 " ((a // b) * b + (a \\\\ b) - a) abs > (b abs / 2)"
+                 " ifTrue: [n := n + 1]]."
+                 " ^{5.0e-324 // -2. 5.0e-324 \\\\ -2. 1.0e-200 // -1.0e200."
+                 " 1.0e-200 \\\\ -1.0e200. 1.0e-310 // -1.0e10. -5.0e-324 // 2."
+                 " 5.0e-324 // 2. -5.0e-324 // -2. 0.0 // -2. -0.0 // 2."
+                 " 5.0 // Float infinity negated. 5.0e-324 // (-1/3). 7.5 // -2."
+                 " -7.5 // 2. n} printString",
+                 "(-1 -2.0 -1 -1.0e200 -1 -1 0 0 0 0 0 -1 -4 -4 0 )");
+    test_dialect = saved;
+}
+
 int
 main(void)
 {
@@ -35376,6 +35419,7 @@ main(void)
     test_bugs10_side44();
     test_bugs11_tests2();
     test_bugs11_depth();
+    test_bugs11_kerna();
     test_bugs7f_net();
     test_bugs7f_gui();
     test_bugs7f_kernb();

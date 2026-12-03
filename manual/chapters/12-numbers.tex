@@ -134,6 +134,15 @@ reaches a whole number, the two disagree:
 \ct{1.0}, but the quotient rounds up to \ct{10.0}. Divide exact fractions,
 as in the last line, when the quotient and the remainder must agree.
 
+A quotient too small for a double is the exception: it rounds to
+\ct{-0.0} when the signs differ, and \ct{//} floors it as the negative
+number it is, so the two agree there:
+
+\begin{st}
+5.0e-324 // -2                              "-1"
+5.0e-324 \\ -2                              "-2.0"
+\end{st}
+
 \section{Everyday protocol}
 
 \begin{center}

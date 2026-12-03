@@ -795,8 +795,22 @@ Float >> // aNumber [
 	 that is not zero (Bugs08 KERNA-24).  Those are worked out from my
 	 exact value instead, as exactRemainderOf:by:ifNot: does for rem: and
 	 \\; the answer is an Integer, so nothing is rounded.  An infinite or
-	 NaN receiver keeps Number>>//, which refuses to truncate it."
-	| float |
+	 NaN receiver keeps Number>>//, which refuses to truncate it.
+
+	 And a quotient too small for a double is floored as what it is, not
+	 as the zero it rounds to (Bugs11 KERNA-3).  When I am not zero and
+	 aNumber is finite and of the other sign, the exact quotient is
+	 negative; if the double quotient rounded to -0.0 its floor said 0,
+	 where the floor of a negative number above -1 is -1 -- and \\, exact
+	 since Bugs07 KERNA-8, moves the remainder by one aNumber for exactly
+	 that case, so `5.0e-324 // -2' was 0 beside `5.0e-324 \\ -2' -2.0,
+	 and `(a // b) * b + (a \\ b)' missed a by the whole divisor (964 of
+	 2,000 such pairs).  Integers, Fractions and a Float by a huge
+	 LargeInteger (the exact path above) answer -1 for the same quotient,
+	 and so does Python.  A floor of 0 with the signs different can only
+	 be that: a negative double quotient that is not -0.0 floors to -1 or
+	 less."
+	| float q |
 	(aNumber isFloat not
 		and: [self isFinite
 		and: [aNumber isNumber
@@ -804,7 +818,13 @@ Float >> // aNumber [
 			float := aNumber asFloat.
 			(float isFinite and: [float ~= 0.0])
 				ifFalse: [^self asExactFraction // aNumber]].
-	^super // aNumber
+	q := super // aNumber.
+	(q = 0
+		and: [self ~= 0.0
+		and: [(self < 0.0) ~= (aNumber < 0)
+		and: [aNumber isFloat not or: [aNumber isFinite]]]])
+			ifTrue: [^-1].
+	^q
 ]
 
 { #category : '*Kernel-Protocol' }
