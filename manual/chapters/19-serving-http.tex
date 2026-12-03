@@ -314,7 +314,12 @@ something arrives, and the worker runs somebody else meanwhile; a hundred
 idle connections are a hundred parked processes and no thread at all.
 \ct{readTimeout:} on a \ct{SocketStream} bounds every wait for data and
 raises \ct{TimedOut} when it runs out, which is how a server stops waiting on
-a client that will never speak again. Closing a socket wakes whoever is
+a client that will never speak again. \ct{writeTimeout:} bounds how long a
+write waits for the peer to take any of it, and raises \ct{TimedOut} too. A
+write cut short that way, or by any other failure, ends what the stream
+sends: later writes raise, and \ct{close} closes without sending what is
+buffered, so the peer sees the conversation stop and never sees a part of it
+twice. Closing a socket wakes whoever is
 waiting on it, so they find it closed rather than sleeping for ever; and one
 process reads a socket at a time---two waiting on one connection is a
 program error, not a case the class tries to make work.

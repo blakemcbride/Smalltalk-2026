@@ -1936,8 +1936,12 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  waits give the monitor up in, which deliver: lets finish, so that an
  *  exception signalled into a waiter inside Mutex>>release is raised once
  *  the mutex is released and not handled with its signal still to come.
+ *
+ *  4147 -> 4148 with Bugs11 NET-1: SocketStreamTest>>
+ *  testAWriteCutShortIsNotSentAgain, new; SocketStream's flush, close and
+ *  sendRaw: change and add no method.
  */
-#define LIB_METHODS             4147
+#define LIB_METHODS             4148
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -4394,8 +4398,11 @@ test_sunit(void)
      *
      *  622 -> 623 with Bugs10 SIDE-35's HttpServerTest>>
      *  testARootOfTheFileSystemServesWhatIsUnderIt.
+     *
+     *  623 -> 624 with Bugs11 NET-1's SocketStreamTest>>
+     *  testAWriteCutShortIsNotSentAgain.
      */
-    check_integer("TestCase allTests tests size", 623);
+    check_integer("TestCase allTests tests size", 624);
 
     /*
      *  And the three buckets, from the outside as well as from within
@@ -5827,8 +5834,14 @@ test_browsing(void)
      *  4005915 -> 4008696 with Bugs11 KERNB-1: Monitor>>giveUp, the two
      *  waits giving the monitor up through it, Process>>
      *  deferringFrameFrom: knowing it, and the comments that say why.
+     *
+     *  4008696 -> 4012626 with Bugs11 NET-1: SocketStream>>flush taking
+     *  the bytes out of the buffer before it sends them, sendRaw: refusing
+     *  to send after a send cut short, close sending nothing after one,
+     *  their comments, and SocketStreamTest>>
+     *  testAWriteCutShortIsNotSentAgain.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4008696);
+    check_integer("(SourceFiles at: 1) contents size", 4012626);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

@@ -140,6 +140,46 @@ SocketStreamTest >> testCloseFlushes [
 ]
 
 { #category : 'tests' }
+SocketStreamTest >> testAWriteCutShortIsNotSentAgain [
+	"Bugs11 NET-1.  A flush whose send timed out part way left the whole
+	 buffer counted as unsent, and the close that followed sent it again
+	 from its first byte: a peer that came back while the close waited
+	 got the first part of a reply and then the whole reply again, which
+	 under a Content-Length read as a right-length body with the wrong
+	 bytes in it.  Here every byte the server side writes is the byte its
+	 offset in the whole conversation names (offset \\ 251), written in
+	 60,000-byte flushes until the peer, which reads nothing, makes one
+	 time out; the peer then reads everything while the close runs.
+	 Each byte goes on the wire once: what arrives is the pattern, cut
+	 short, with nothing sent twice.  Before: a break in the pattern where
+	 the close sent the cut-short flush again."
+	| base offset timedOut reader |
+	Socket isAvailable ifFalse: [^self].
+	base := String new: 65536 + 251.
+	1 to: base size do: [:i | base at: i put: (Character value: i - 1 \\ 251)].
+	in writeTimeout: 200.
+	offset := 0.
+	timedOut := false.
+	[[timedOut or: [offset > 64000000]] whileFalse: [
+		in nextPutAll: (base copyFrom: offset \\ 251 + 1 to: offset \\ 251 + 60000);
+			flush.
+		offset := offset + 60000]]
+		on: TimedOut do: [:e | timedOut := true].
+	self assert: timedOut.
+	reader := Processor forkParallel: [ | at piece breaks |
+		at := 0. breaks := 0.
+		[piece := out next: 65536.
+		 piece = (base copyFrom: at \\ 251 + 1 to: at \\ 251 + piece size)
+			ifFalse: [breaks := breaks + 1].
+		 at := at + piece size.
+		 piece size = 65536] whileTrue.
+		Array with: at with: breaks].
+	in close.
+	self assert: (reader value at: 2) equals: 0.
+	self assert: (reader value at: 1) < (offset + 60000)
+]
+
+{ #category : 'tests' }
 SocketStreamTest >> testTheWholeReadHasADeadlineOfItsOwn [
 	"Bugs4.  readTimeout: bounds ONE read, which bounds a peer that says
 	 nothing -- and a peer that says one byte at a time, slowly, is never

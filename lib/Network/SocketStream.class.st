@@ -30,11 +30,16 @@ both raise TimedOut, and every read here goes through fill, which is where
 the two are compared.  writeTimeout: bounds how long a write may go without
 the peer taking any of it, and every write goes through sendRaw:, which
 honours the deadline too.
+
+A write that times out, or fails, part way is not sent again: what was
+buffered leaves the buffer before it is sent, and the stream refuses every
+later write, so the peer sees the conversation cut short and never a part
+of it twice.  A close after such a write closes without sending anything.
 "
 Class {
 	#name : 'SocketStream',
 	#superclass : 'Stream',
-	#instVars : [ 'socket', 'inBuffer', 'inPosition', 'inLimit', 'outBuffer', 'outPosition', 'atEnd', 'readTimeout', 'deadline', 'writeTimeout' ],
+	#instVars : [ 'socket', 'inBuffer', 'inPosition', 'inLimit', 'outBuffer', 'outPosition', 'atEnd', 'readTimeout', 'deadline', 'writeTimeout', 'writeCutShort' ],
 	#category : 'Network'
 }
 
@@ -54,7 +59,8 @@ SocketStream >> setSocket: aSocket [
 	atEnd := false.
 	readTimeout := nil.
 	deadline := nil.
-	writeTimeout := nil
+	writeTimeout := nil.
+	writeCutShort := false
 ]
 
 { #category : 'accessing' }
@@ -84,10 +90,23 @@ SocketStream >> sendRaw: aString [
 	 applied to the request it was sending: a peer that accepted and then
 	 stopped taking a large body held the caller for ever, whatever the
 	 two timeouts said (Bugs08 NET-4).  See Socket>>send:timeout:deadline:
-	 for why the deadline is looked at only while a send waits."
-	(writeTimeout isNil and: [deadline isNil])
+	 for why the deadline is looked at only while a send waits.
+
+	 And a send cut short -- timed out, refused by the peer, its process
+	 unwound -- leaves the stream unable to send again (Bugs11 NET-1).
+	 How much of aString went before the send stopped is not known here,
+	 and whatever is sent after it would follow a part of a message: the
+	 next reply of a pipelined connection, or the same one again, which
+	 is what close's flush did, read by the peer as the rest of the body
+	 its Content-Length promised.  Refused, the caller hears of it, and
+	 the peer gets a conversation that stops, which it can tell from a
+	 whole one."
+	writeCutShort == true ifTrue: [
+		^NetError new signal: 'an earlier write on this connection was cut short, so nothing more can be sent on it'].
+	[(writeTimeout isNil and: [deadline isNil])
 		ifTrue: [socket send: aString]
-		ifFalse: [socket send: aString timeout: writeTimeout deadline: deadline]
+		ifFalse: [socket send: aString timeout: writeTimeout deadline: deadline]]
+			ifCurtailed: [writeCutShort := true]
 ]
 
 { #category : 'accessing' }
@@ -251,17 +270,37 @@ SocketStream >> cr [
 
 { #category : 'writing' }
 SocketStream >> flush [
-	"Send what is buffered."
+	"Send what is buffered.
+
+	 Taken out of the buffer before it is sent, not after (Bugs11 NET-1).
+	 A send that timed out part way -- the peer stopped taking bytes for
+	 writeTimeout -- raised before `outPosition := 0', so the buffer still
+	 held the whole of what had been partly sent, and the close that ends
+	 such a connection flushed it again from its first byte, waiting a
+	 second writeTimeout to do it.  A client that came back during that
+	 wait received the first part of a reply and then the whole reply
+	 again: under the Content-Length of the first head, a body of the
+	 right length whose second half began `HTTP/1.1 200 OK' (response 47
+	 of a pipelined run, at byte 30,816 of 60,000), with no error on
+	 either side.  Each byte is now offered to the socket once, and a
+	 flush that fails leaves nothing behind it to send."
+	| pending |
 	outPosition = 0 ifTrue: [^self].
-	self sendRaw: (outBuffer copyFrom: 1 to: outPosition).
-	outPosition := 0
+	pending := outBuffer copyFrom: 1 to: outPosition.
+	outPosition := 0.
+	self sendRaw: pending
 ]
 
 { #category : 'closing' }
 SocketStream >> close [
 	"Flush what is waiting and close the socket.  A socket that has failed
-	 cannot take the flush; it is closed regardless."
-	[self flush] ensure: [socket close]
+	 cannot take the flush; it is closed regardless.  After a write that
+	 was cut short nothing is flushed (Bugs11 NET-1): what is buffered
+	 would follow a part of a message, and the flush would only wait
+	 writeTimeout again on a peer that stopped taking bytes."
+	[writeCutShort == true
+		ifTrue: [outPosition := 0]
+		ifFalse: [self flush]] ensure: [socket close]
 ]
 
 { #category : 'accessing' }

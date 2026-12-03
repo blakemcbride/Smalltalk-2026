@@ -612,9 +612,13 @@
 # a count below zero refused and zero adding nothing.  pharo-collections and
 # pharo-weak load Collections-Compat-Tests, so their rows moved by three.
 #
+# SocketStreamTest adds one with Bugs11 NET-1: a flush cut short by a write
+# timeout is not sent again by the close that follows.  Every row moved by
+# one.
+#
 # profile               run  passed
-st2026                  623  623
-pharo-announcements     688  688
-pharo-time              1251 1251
-pharo-weak              3303 3303
-pharo-collections       2381 2381
+st2026                  624  624
+pharo-announcements     689  689
+pharo-time              1252 1252
+pharo-weak              3304 3304
+pharo-collections       2382 2382
