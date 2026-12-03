@@ -1940,8 +1940,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  4147 -> 4148 with Bugs11 NET-1: SocketStreamTest>>
  *  testAWriteCutShortIsNotSentAgain, new; SocketStream's flush, close and
  *  sendRaw: change and add no method.
+ *
+ *  4148 -> 4149 with Bugs11 NET-3 and NET-5: RestConnectionPool>>
+ *  readyToLend:, new, which rolls back what a connection coming back
+ *  still has open and asks whether it is alive, inside release:'s
+ *  ensure: block, counting an error there as dead.
  */
-#define LIB_METHODS             4148
+#define LIB_METHODS             4149
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5846,8 +5851,12 @@ test_browsing(void)
      *  classified:, TonelReader>>installAll: and Behavior>>
      *  compileUnchecked: logging and installing under one hold of the
      *  sources lock, and the comments that say why.
+     *
+     *  4015122 -> 4019075 with Bugs11 NET-3 and NET-5: RestConnectionPool>>
+     *  readyToLend:, new, release: and the class comment, and RestRequest>>
+     *  closeConnection rolling back, and the comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4015122);
+    check_integer("(SourceFiles at: 1) contents size", 4019075);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35005,6 +35014,62 @@ test_bugs11_kernb1(void)
 }
 
 /*
+ *  Bugs11 NET-5.  RestConnectionPool>>release: asked whether the
+ *  connection was alive -- isOpen and isAlive, each with a send to Odbc
+ *  inside -- before its ensure: block, and an error raised there went
+ *  out of release: with the connection still lent and nothing put back:
+ *  the pool a connection smaller for good, the end Bugs10 SIDE-33 was
+ *  fixed for.  The question is asked inside the block now, and an error
+ *  while it is asked counts the connection dead.  The error here is one
+ *  a connection class of the test's own raises from isAlive, standing
+ *  for the VM's refusals at a send, which the audit met at the call
+ *  ceiling (the sweep is in its probe, and the one depth left there is
+ *  the send of ensure: itself, which no method can protect); the pool
+ *  is a subclass that can lend a connection it did not open.  After the
+ *  release, the connection is closed and its place is back in the
+ *  queue.  Before: ('the driver refused' 1 0 true ): the error went out,
+ *  the connection was still lent and still open, and nothing was in the
+ *  queue.  Skipped where there is no ODBC or no SQLite driver.
+ */
+static void
+test_bugs11_net5(void)
+{
+    int         saved = test_dialect;
+    st_oop      value;
+    char        text[256];
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    value = evaluate("| db c p r out k pk | db := 'DRIVER=SQLITE3;Database=:memory:;'. "
+                     "[(DbConnection open: db) close] on: Error do: [:e | ^'skipped']. k "
+                     ":= DbConnection subclass: #Bugs11Net5Connection "
+                     "instanceVariableNames: '' classVariableNames: '' poolDictionaries: "
+                     "'' category: 'Bugs11-Probe'. k compile: 'isAlive ^Error new "
+                     "signal: ''the driver refused''' classified: 'x'. pk := "
+                     "RestConnectionPool subclass: #Bugs11Net5Pool "
+                     "instanceVariableNames: '' classVariableNames: '' poolDictionaries: "
+                     "'' category: 'Bugs11-Probe'. pk compile: 'lend: c lock critical: "
+                     "[lent add: c]' classified: 'x'. c := k open: db. p := pk on: db "
+                     "size: 1. p lend: c. r := [p release: c. 'released'] on: Error do: "
+                     "[:e | e return: e messageText]. out := {r. p lentCount. p "
+                     "available. c isOpen}. c isOpen ifTrue: [c close]. p closeAll. k "
+                     "removeFromSystem. pk removeFromSystem. ^out printString");
+    ++st_test_checks;
+    OM_string_of(value, text, sizeof text);
+    if (!OM_is_present(value)) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 NET-5: the release gave no answer\n");
+    } else if (strcmp(text, "skipped") == 0)
+        printf("  Bugs11 NET-5 skipped: no ODBC, or no SQLITE3 driver\n");
+    else if (strcmp(text, "('released' 0 1 false )") != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 NET-5: an error while release: asks whether the "
+               "connection is alive should count it dead and leave the pool "
+               "whole: got '%s', want '('released' 0 1 false )'\n", text);
+    }
+    test_dialect = saved;
+}
+
+/*
  *  The eleventh audit's critical finding (.blake/Bugs10.md).
  */
 static void
@@ -35542,6 +35607,7 @@ main(void)
     test_bugs10_medium();
     test_bugs10_side();
     test_bugs11_kernb1();
+    test_bugs11_net5();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();

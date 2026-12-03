@@ -242,7 +242,17 @@ committed when it returns and rolled back when it raises. A commit the
 database refuses is an error reply carrying the driver's message, with the
 transaction rolled back (`DbConnection>>commit` raises), never a success the
 database did not keep. A service that
-wants the connection gone sooner sends `request closeConnection: aBoolean`.
+wants the connection gone sooner sends `request closeConnection: aBoolean`
+(`closeConnection`, with none, rolls back), and then no longer uses `db`,
+which still names a connection the pool may have lent to another request:
+the demo's `OllamaQuery>>releaseDatabase` sets it to `nil`. Every connection
+goes back into the pool with no transaction open: `RestConnectionPool>>release:`
+rolls back what is left before it asks whether the connection is alive, so
+no path a connection comes back by hands one request's transaction to the next
+(Bugs11 NET-3). `closeConnection` once handed it back with neither a commit
+nor a rollback, and the next request to draw it committed or threw away the
+earlier writes, or, after a read on SQLite, left the shared lock held for a
+write on the other connection to be refused `database is locked`.
 One that waits on anything but the database — another server, a model, a
 slow client — sends it before the wait, and so does one that never uses `db`
 at all: the connection is taken for every service call, and as many such
@@ -257,9 +267,11 @@ when a request hands it back is closed, and the pool keeps a place for it
 that the next `acquire` to draw it opens a connection for, or gives back
 when the database is down, so the pool never shrinks; the hand-back is made
 whole inside an `ensure:` block, where the VM puts off the errors it would
-raise, so a release cut short leaves the connection lent and nothing else
-changed (Bugs10 SIDE-33), and `open` closes a connection cut short on its way
-into the queue; and an `acquire` that has waited
+raise (Bugs10 SIDE-33) -- the question whether the connection is alive
+included, and an error while it is asked counts the connection dead (Bugs11
+NET-5): asked before the block, a refusal there left the connection lent to
+nobody and the pool a connection smaller for good -- and `open` closes a
+connection cut short on its way into the queue; and an `acquire` that has waited
 `waitSeconds` (thirty) is refused with a `RestLogError` rather than left
 waiting for ever. What an `acquire` draws from the queue goes back to it on
 every way out but the one that hands it to the request, an `OutOfMemory`

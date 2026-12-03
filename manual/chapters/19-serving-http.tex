@@ -475,7 +475,12 @@ A connection is taken from a pool before the service runs and put back after.
 The method runs inside a transaction that is committed when it returns and
 rolled back when it raises. A service that wants the connection gone sooner
 sends \ct{request closeConnection: aBoolean}---commit or roll back---and
-nothing more is done to it. A service that waits on anything but the
+nothing more is done to it; \ct{closeConnection}, with no argument, rolls
+back. Either way the service's \ct{db} still names the connection, which the
+pool may lend to another request at once, so a service that goes on sets
+\ct{db} to \ct{nil}. A connection goes back into the pool with no
+transaction open: whatever a request left uncommitted is rolled back as it
+is handed back, so no request starts inside another's work. A service that waits on anything but the
 database---another server, a model, a slow client---sends it before the
 wait, and so does one that never uses the database at all: every service
 call holds a connection, and as many such waits as the pool has connections

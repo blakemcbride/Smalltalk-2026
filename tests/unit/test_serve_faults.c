@@ -9709,6 +9709,115 @@ bugs11_files1(void)
 }
 
 /*
+ *  Bugs11 NET-3.  RestRequest>>closeConnection handed the pooled
+ *  connection back with its transaction open -- neither committed nor
+ *  rolled back -- and the next request to draw it started inside it.
+ *  On a pool of two, which the requests draw in turn: a read handed back
+ *  so kept SQLite's SHARED lock, and the insert after it, on the other
+ *  connection, waited out the one-second busy timeout and was refused
+ *  `database is locked' (b); an insert handed back so (u) kept its
+ *  pending write, the next insert (k) was refused the same way, and the
+ *  one after (m), drawing the same connection, committed u with its own.
+ *  The pool rolls back whatever comes back now, and closeConnection
+ *  rolls back itself.  Before: ('true' 'true' 'false' 'true' 'false'
+ *  'true' ('a' 'm' 'u' )); after, every insert answered and kept but u,
+ *  which its request handed back unkept.  The backend is a fixture of
+ *  its own.  Skipped where there is no SQLITE3 driver.
+ */
+static void
+bugs11_net3(void)
+{
+    static char out[65536];
+    const char *backend = fixture("bugs11-net3-backend");
+    const char *dbfile  = fixture("bugs11-net3.db");
+    const char *probe   = fixture("bugs11-net3.st");
+    char        services[1024], service[1100], text[4096], batch[1024];
+    int         status;
+
+    snprintf(services, sizeof services, "%s/services", backend);
+    snprintf(service, sizeof service, "%s/Bugs11Tx.class.st", services);
+    mkdir(backend, 0777);
+    mkdir(services, 0777);
+    unlink(dbfile);
+    if (write_file(service,
+            "Class {\n"
+            "\t#name : 'Bugs11Tx',\n"
+            "\t#superclass : 'RestService',\n"
+            "\t#category : 'services'\n"
+            "}\n\n"
+            "{ #category : 'services' }\n"
+            "Bugs11Tx >> insert [\n"
+            "\tdb execute: 'INSERT INTO t VALUES (?)' with: (Array with: "
+            "(injson stringAt: 'v'))\n"
+            "]\n\n"
+            "{ #category : 'services' }\n"
+            "Bugs11Tx >> read [\n"
+            "\toutjson at: 'n' put: (db fetchAll: 'SELECT * FROM t') size.\n"
+            "\trequest closeConnection\n"
+            "]\n\n"
+            "{ #category : 'services' }\n"
+            "Bugs11Tx >> write [\n"
+            "\tdb execute: 'INSERT INTO t VALUES (?)' with: (Array with: "
+            "(injson stringAt: 'v')).\n"
+            "\trequest closeConnection\n"
+            "]\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs11 NET-3: could not write the service\n");
+        return;
+    }
+    snprintf(text, sizeof text,
+            "| server url call r c db |\n"
+            "db := 'DRIVER=SQLITE3;Database=%s;Timeout=1000;'.\n"
+            "c := [DbConnection open: db] on: Error do: [:e | nil].\n"
+            "c isNil ifTrue: [^'no sqlite driver'].\n"
+            "c executeImmediate: 'CREATE TABLE t (v VARCHAR(20))'. c commit. c close.\n"
+            "server := RestServer new port: 0; bindAddress: '127.0.0.1';\n"
+            "  backendDirectory: '%s'; database: db;\n"
+            "  connectionPoolSize: 2; requireAuthentication: false; name: 'bugs11net3'; yourself.\n"
+            "server start.\n"
+            "url := 'http://127.0.0.1:', server port printString, '/rest'.\n"
+            "call := [:m :v | ((HttpClient new post: url\n"
+            "  body: '{\"_class\":\"services.Bugs11Tx\",\"_method\":\"', m, '\",\"v\":\"', v, '\"}'\n"
+            "  contentType: 'application/json') json booleanAt: '_Success') printString].\n"
+            "r := OrderedCollection new.\n"
+            "r add: (call value: 'insert' value: 'a'); add: (call value: 'read' value: '');\n"
+            "  add: (call value: 'insert' value: 'b'); add: (call value: 'write' value: 'u');\n"
+            "  add: (call value: 'insert' value: 'k'); add: (call value: 'insert' value: 'm').\n"
+            "server stop.\n"
+            "c := DbConnection open: db.\n"
+            "r add: ((c fetchAll: 'SELECT v FROM t ORDER BY v') collect: [:row | row stringAt: 'v']) asArray.\n"
+            "c close.\n"
+            "^r asArray printString\n", dbfile, backend);
+    if (write_file(probe, text) != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs11 NET-3: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') contentsOfEntireFile\n",
+             probe);
+    status = serve(batch, 2, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 NET-3: could not run the server\n");
+    } else if (strstr(out, "==> 'no sqlite driver'"))
+        printf("  skipped Bugs11 NET-3: no SQLITE3 driver\n");
+    else
+        expect(out, "==> '(''true'' ''true'' ''true'' ''true'' ''true'' ''true'' "
+                    "(''a'' ''b'' ''k'' ''m'' ) )'",
+               "Bugs11 NET-3 a connection handed back by closeConnection goes "
+               "into the pool with no transaction open");
+    unlink(probe);
+    unlink(service);
+    rmdir(services);
+    rmdir(backend);
+    unlink(dbfile);
+}
+
+/*
  *  Bugs10 SCHED-7.  Four workers: the waker at priority 6, two loops at
  *  4, and a priority-3 process inside a key derivation, a native call.
  *  The waker signals a priority-5 process, which does not outrank it, so
@@ -14383,6 +14492,7 @@ main(void)
     bugs10_sched7();
     bugs11_sched1();
     bugs11_files1();
+    bugs11_net3();
     bugs10_sched11();
     bugs10_interp6();
     bugs10_sched10();

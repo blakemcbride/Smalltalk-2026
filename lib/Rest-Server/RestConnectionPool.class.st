@@ -17,6 +17,11 @@ there (DbConnection>>isAlive), since a connection the server dropped
 mid-request answers isOpen true for as long as the object lives, and before
 it was asked only that (Bugs6 FILES-8).
 
+A connection goes back with no transaction open.  release: rolls back what
+the request left uncommitted before it asks, so whatever path a connection
+comes back by, the next request does not start inside another's transaction
+(Bugs11 NET-3: see readyToLend:).
+
 The pool never shrinks.  What goes back into the queue for a broken
 connection is a PLACE: the pool itself, standing for a connection to be
 opened by the next acquire that draws it, and put back again by that
@@ -267,10 +272,59 @@ RestConnectionPool >> release: aConnection [
 	 a sweep of ninety-one depths around a call ceiling left the pool short
 	 sixteen times and six connections open.  RestServer>>
 	 withConnectionDo: releases inside an ensure: of its own and was never
-	 cut short; a service that acquires and releases for itself was."
-	| alive |
-	alive := aConnection isOpen and: [aConnection isAlive].
-	[] ensure: [self takeBack: aConnection alive: alive]
+	 cut short; a service that acquires and releases for itself was.
+
+	 And the question is asked inside that ensure: block too (Bugs11
+	 NET-5).  It was asked before it, `isOpen and: [isAlive]', two sends
+	 with a send to Odbc inside each, and an error the VM told at one of
+	 them went out of release: before takeBack:alive: ran: the connection
+	 stayed lent and nothing went back, the end SIDE-33 was fixed for --
+	 a pool of one left lent 1 and available 0 at two depths of a sweep
+	 around the call ceiling, and RestServer>>releaseConnection:, which
+	 catches the error, closed the connection still in lent.  Now
+	 readyToLend: asks it in the block, where the VM puts its refusals
+	 off, and counts an error on the way as a dead connection.  What is
+	 left outside is the send of ensure: itself, which is no more the
+	 pool's to protect than the send of release: is.
+
+	 And the connection's open transaction is rolled back before it goes
+	 back, whatever the request did (Bugs11 NET-3; see readyToLend:)."
+	[] ensure: [self takeBack: aConnection alive: (self readyToLend: aConnection)]
+]
+
+{ #category : 'private' }
+RestConnectionPool >> readyToLend: aConnection [
+	"Whether aConnection, coming back from a request, can be lent to the
+	 next one: its open transaction rolled back, and still a connection to
+	 the server.  Sent from release:'s ensure: block, and never raises.
+
+	 The rollback first (Bugs11 NET-3).  The connections run with
+	 autocommit off, and the rule is one transaction per request: the
+	 dispatcher commits when a service returns and rolls back when it
+	 raises -- unless the service has handed the connection back itself,
+	 when it does nothing more.  RestRequest>>closeConnection handed it
+	 back with neither, so the next request to draw it started inside the
+	 earlier one's transaction: its commit kept the earlier writes and its
+	 rollback threw them away -- an insert reported done was undone by
+	 another user's refused request -- and a read left SQLite's SHARED
+	 lock held, so the next write on the other connection waited out the
+	 busy timeout and was refused `database is locked'.  closeConnection
+	 rolls back now; this makes it so for every way a connection comes
+	 back, a service that acquires and releases for itself included, so
+	 no transaction crosses from one request into another.  After a
+	 commit the rollback has nothing to undo, and on an idle SQLite
+	 connection it costs a few microseconds.
+
+	 abandonTransaction closes a connection whose rollback is refused and
+	 answers true, which counts it dead, as a closed one is; and an error
+	 anywhere here -- the driver's, or one the VM tells at a send (Bugs11
+	 NET-5; see release:) -- counts it dead too: it is closed and a place
+	 goes back for it, which costs one reopen, where a guess the other
+	 way could lend a broken connection or one still in a transaction."
+	^[aConnection abandonTransaction not
+		and: [aConnection isOpen and: [aConnection isAlive]]]
+		on: Error
+		do: [:e | e return: false]
 ]
 
 { #category : 'using' }

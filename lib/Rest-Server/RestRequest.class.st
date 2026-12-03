@@ -179,11 +179,24 @@ RestRequest >> closeConnection: success [
 
 { #category : 'database' }
 RestRequest >> closeConnection [
-	"Hand the connection back without committing or rolling back."
-	db isNil ifTrue: [^self].
-	server releaseConnection: db.
-	db := nil.
-	connectionReleased := true
+	"Hand the connection back without keeping its work: closeConnection:
+	 false, which rolls back.
+
+	 It handed the connection back without committing or rolling back, and
+	 the pooled connections run with autocommit off, so the connection went
+	 into the pool in the middle of a transaction, and the next request to
+	 draw it -- anybody's -- started inside it: that request's commit kept
+	 this one's writes and its rollback threw them away, and a read made
+	 here kept SQLite's lock, so a write on another connection was refused
+	 `database is locked' (Bugs11 NET-3).  The pool now rolls back whatever
+	 comes back (RestConnectionPool>>readyToLend:), and this says so
+	 itself, the way that undoes nothing a request did not mean to lose:
+	 work it meant to keep it commits first, or sends closeConnection:
+	 true.  The service's own db, set before its method ran, still names
+	 the connection; one that goes on after this sets it to nil, as the
+	 demo's OllamaQuery>>releaseDatabase does, since the pool may already
+	 have lent the connection to another request."
+	^self closeConnection: false
 ]
 
 { #category : 'database' }
