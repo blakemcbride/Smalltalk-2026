@@ -1217,6 +1217,50 @@ test_bugs8l_8(void)
     CHECK_EQ_STR(error, "");
 }
 
+/*
+ *  Bugs11 COMP-5.  A manifest line is folded, `profiles/../sources' to
+ *  `sources', by the platform's path rules -- and by Windows's, a UNC
+ *  path's `\\server\share\' lost one of its two leading separators: a
+ *  profile named by its UNC path resolved every 1983 source under the
+ *  current drive's root.  The rules are a parameter now, so this runs the
+ *  Windows fold on any platform.  Before: `\server/share/st/sources/...'.
+ */
+static void
+test_bugs11_comp5(void)
+{
+    static const struct { const char *in; int windows; const char *want; }
+    cases[] = {
+        { "\\\\server\\share\\st\\profiles/../sources/Kernel/A.stClass", 1,
+          "\\\\server\\share\\st/sources/Kernel/A.stClass" },
+        { "\\\\server\\share\\..\\st\\A.stClass", 1,
+          "\\\\server\\share\\st/A.stClass" },
+        { "C:\\st\\profiles/../sources/A.stClass", 1,
+          "C:/st/sources/A.stClass" },
+        { "profiles/../sources/A.stClass", 1, "sources/A.stClass" },
+        { "\\st\\profiles\\..\\x", 1, "\\st/x" },
+        /*  And POSIX's, as they were: one leading separator, `//x' is `/x'.  */
+        { "//x/profiles/../y", 0, "/x/y" },
+        { "/profiles/../../y", 0, "/y" },
+        { "../a/./b/../c", 0, "../a/c" },
+        { "a\\b/../c", 0, "c" }
+    };
+    unsigned    i;
+
+    for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        char    path[256];
+
+        snprintf(path, sizeof path, "%s", cases[i].in);
+        PROFILE_fold_dots(path, cases[i].windows);
+        if (strcmp(path, cases[i].want) != 0) {
+            printf("  COMP-5 (Bugs11): %s by %s's rules folded to %s, not %s\n",
+                   cases[i].in, cases[i].windows ? "Windows" : "POSIX", path,
+                   cases[i].want);
+            CHECK(0);
+        }  else
+            CHECK(1);
+    }
+}
+
 int
 main(void)
 {
@@ -1236,6 +1280,7 @@ main(void)
     test_bugs8l_4a();
     test_bugs8l_8();
     test_no_method_twice();
+    test_bugs11_comp5();
 
     return ST_TEST_END();
 }

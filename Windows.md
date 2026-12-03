@@ -267,6 +267,15 @@ alongside `/x`. Mixed separators are fine going out — `C:\proj\profiles` +
 `bluebook.profile` becomes `C:\proj\profiles/bluebook.profile`, and every
 Win32 file call takes that.
 
+The `..` folding a manifest line gets keeps a UNC path's root whole:
+`\\host\share\st\profiles/../sources/A.stClass` folds to
+`\\host\share\st/sources/A.stClass`, and a `..` directly under the share
+has nothing to cancel, as at `/`. It copied one of the two leading
+backslashes and dropped the empty step after it, so a profile named by its
+UNC path looked for every 1983 source under `\host/share/...`, the current
+drive's root (Bugs11 COMP-5). `PROFILE_fold_dots` takes the path rules as
+a parameter, so `tests/unit/test_tonel.c` checks the Windows fold on Linux.
+
 **Only under `_WIN32`.** Backslash is a legal character in a POSIX filename,
 so a Linux build that treated it as a separator would be breaking files that
 are allowed to exist. The POSIX path through those functions is unchanged,

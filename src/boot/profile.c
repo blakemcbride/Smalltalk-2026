@@ -426,33 +426,57 @@ add_directory(expansion *e, const char *dir, int dialect)
  *  the file system across a symbolic link to a directory; a manifest that
  *  reaches its sources through one is not something this tree has.
  *  A leading `..' that has nothing to cancel is kept.
+ *
+ *  The path rules are a parameter, Windows's or POSIX's, so that a suite
+ *  on either can check the other's (Bugs11 COMP-5; PROFILE_fold_dots).
  */
 static int
-is_separator(char c)
+is_separator_in(char c, int windows)
 {
-#if defined(_WIN32)
-    if (c == '\\')
-        return 1;
-#endif
-    return c == '/';
+    return c == '/' || (windows && c == '\\');
 }
 
-static void
-fold_dots(char *path)
+void
+PROFILE_fold_dots(char *path, int windows)
 {
     char       *out = path;
     const char *in = path;
     char       *start;
     unsigned    kept = 0;          /*  components in `out' that `..' may cancel  */
 
-    if (is_separator(*in))
+    /*
+     *  A UNC path's `\\server\share\' is its root, as `/' is a POSIX
+     *  path's (Bugs11 COMP-5).  One leading separator was copied and the
+     *  empty step between the two was then dropped, so
+     *  `\\server\share\st\profiles/../sources/A.stClass' came out
+     *  `\server/share/st/sources/A.stClass', a path under the current
+     *  drive's root: a profile named by its UNC path -- path_is_absolute
+     *  takes the form as covered -- resolved every one of the 1983
+     *  manifest's files there, and the bootstrap stopped at the first.
+     *  So both separators and the server and share are copied as they
+     *  are, and the fold starts after them, where `..' finds nothing it
+     *  may cancel, as at `/'.
+     */
+    if (windows && is_separator_in(in[0], 1) && is_separator_in(in[1], 1)) {
+        int     parts;
+
         *out++ = *in++;
+        *out++ = *in++;
+        for (parts = 0; parts < 2 && *in; ++parts) {
+            while (*in && !is_separator_in(*in, 1))
+                *out++ = *in++;
+            if (*in)
+                *out++ = *in++;
+        }
+    }  else if (is_separator_in(*in, windows)) {
+        *out++ = *in++;
+    }
     start = out;
     while (*in) {
         const char *end = in;
         size_t      n;
 
-        while (*end && !is_separator(*end))
+        while (*end && !is_separator_in(*end, windows))
             ++end;
         n = (size_t) (end - in);
         if (n == 0 || (n == 1 && in[0] == '.')) {
@@ -460,7 +484,7 @@ fold_dots(char *path)
         }  else if (n == 2 && in[0] == '.' && in[1] == '.' && kept) {
             /*  drop the last component written, and its separator  */
             --out;
-            while (out > start && !is_separator(out[-1]))
+            while (out > start && !is_separator_in(out[-1], windows))
                 --out;
             if (out > start)
                 --out;
@@ -480,6 +504,16 @@ fold_dots(char *path)
     if (out == start && start == path)
         *out++ = '.';
     *out = '\0';
+}
+
+static void
+fold_dots(char *path)
+{
+#if defined(_WIN32)
+    PROFILE_fold_dots(path, 1);
+#else
+    PROFILE_fold_dots(path, 0);
+#endif
 }
 
 /*  ----------  Manifests  ----------  */

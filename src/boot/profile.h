@@ -75,6 +75,16 @@ const st_names *PROFILE_superseded_files(void);
 int PROFILE_expand(const char *path, st_names *out, int **dialects,
                    char *error, size_t error_len);
 
+/*
+ *  Fold the `.' and `name/..' steps out of a path, in place and without
+ *  asking the file system, by Windows's path rules when `windows' is true
+ *  (a backslash separates, and `\\server\share\' is a root) and by
+ *  POSIX's otherwise.  The bootstrap folds each manifest line by its own
+ *  platform's; the rules are a parameter so that a suite on one platform
+ *  can check the other's (Bugs11 COMP-5).
+ */
+void PROFILE_fold_dots(char *path, int windows);
+
 #ifdef __cplusplus
 }
 #endif
