@@ -28046,6 +28046,74 @@ test_bugs10_lib(void)
     }
 
     /*
+     *  Bugs11 COMP-4, the other half of 1983's rule.  A Tonel class whose
+     *  declared #type its superclass's indexed shape cannot be extended to
+     *  -- pointers under String, bytes under Array or WordArray, words
+     *  under ByteArray or Array -- was built by the bootstrap and refused
+     *  by TonelReader at run time, and what was built was broken: a
+     *  pointer-indexed String raised `+ sent to nil' from printString.
+     *  Refused by name now, in 1983's words; a weak class under Array is
+     *  the control.  Before: each built, `isVariable' true.
+     */
+    {
+        static const char *const cases[][2] = {
+            { "#superclass : 'String', #type : 'variable'",
+              "class Bugs11c4T: cannot make a pointer subclass of a class "
+              "with non-pointer fields (String)" },
+            { "#superclass : 'Array', #type : 'bytes'",
+              "class Bugs11c4T: cannot make a byte subclass of a class with "
+              "pointer fields (Array)" },
+            { "#superclass : 'WordArray', #type : 'bytes'",
+              "class Bugs11c4T: cannot make a byte subclass of a class with "
+              "word fields (WordArray)" },
+            { "#superclass : 'ByteArray', #type : 'words'",
+              "class Bugs11c4T: cannot make a word subclass of a class with "
+              "byte fields (ByteArray)" },
+            { "#superclass : 'Array', #type : 'words'",
+              "class Bugs11c4T: cannot make a word subclass of a class with "
+              "pointer fields (Array)" },
+            { "#superclass : 'Array', #type : 'weak'", "\ntrue\n" }
+        };
+        char        dir[64];
+        char        command[4096];
+        char        path[512];
+        char        text[16384];
+        FILE       *f;
+        unsigned    i;
+
+        if (!bugs_tmp_dir(dir, sizeof dir, "bugs11c4")) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL COMP-4 (Bugs11): no temporary directory\n");
+        } else {
+            for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+                snprintf(path, sizeof path, "%s/p%u", dir, i);
+                mkdir(path, 0700);
+                snprintf(path, sizeof path, "%s/p%u/package.st", dir, i);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fprintf(f, "Package { #name : 'Bugs11c4P%u' }\n", i);
+                    fclose(f);
+                }
+                snprintf(path, sizeof path, "%s/p%u/Bugs11c4T.class.st", dir, i);
+                if ((f = fopen(path, "w")) != NULL) {
+                    fprintf(f, "Class { #name : 'Bugs11c4T', %s, #category : "
+                               "'Bugs11c4' }\n", cases[i][0]);
+                    fclose(f);
+                }
+                snprintf(command, sizeof command,
+                         "\"$ST2026\" -bootstrap -profile " PROFILE " '%s/p%u'"
+                         " -eval \"^Bugs11c4T isVariable\"", dir, i);
+                bugs7f_shell(dir, command, text, sizeof text);
+                bugs7f_expect(text, cases[i][1],
+                              "COMP-4 (Bugs11) a declared shape its superclass "
+                              "refuses");
+            }
+            snprintf(command, sizeof command, "rm -rf '%s'", dir);
+            (void) system(command);
+        }
+    }
+
+    /*
      *  KERNB-11, the second line.  A stale `name -> nil' in Undeclared
      *  beside Smalltalk's binding -- what a compile racing a declaration
      *  left there, and what this puts there by hand -- took the real

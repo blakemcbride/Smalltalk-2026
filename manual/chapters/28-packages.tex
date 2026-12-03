@@ -90,7 +90,10 @@ The pieces:
 \ctp{\#traits} \ctp{\#classTraits} & trait composition\\
 \ctp{\#type} & \ctp{variable}, \ctp{bytes}, \ctp{words}, \ctp{weak},
   \ctp{ephemeron}. Omitted, the class has its superclass's shape: weak
-  under \ct{WeakArray}, ordinary under \ct{Object}\\
+  under \ct{WeakArray}, ordinary under \ct{Object}. Given, it has to
+  extend an indexed superclass's shape---bytes under bytes, words under
+  words, pointers under pointers---or the class is refused, by the
+  bootstrap and by \ct{TonelReader} alike\\
 \bottomrule
 \end{tabular}
 \end{center}

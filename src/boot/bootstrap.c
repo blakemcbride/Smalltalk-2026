@@ -2088,6 +2088,42 @@ resolve_ivars(boot_class *c, unsigned depth)
          *  same way.  A subclass that declares a shape -- `#type :
          *  'variable'' under WeakArray -- has that shape and no bit.
          */
+        /*
+         *  A shape the subclass declares has to be one its superclass's
+         *  indexed part can be extended to, by the rules 1983's
+         *  variableSubclass:, variableByteSubclass: and
+         *  variableWordSubclass: apply, which TonelReader goes through at
+         *  run time (Bugs11 COMP-4).  The bootstrap took the declared
+         *  `#type' as given, so a package could ship a class every
+         *  bootstrap built and `TonelReader loadFile:' of the same file
+         *  refused -- and what was built was broken far from its
+         *  definition: a pointer-indexed subclass of String inherited
+         *  methods written for bytes, and printString, hash and copy
+         *  raised `+ sent to nil'.  The other half of 1983's rule, no
+         *  bytes or words under named fields, is the check below that
+         *  Bugs10 KERNB-10 put in.  The sentences are 1983's, with the
+         *  class and its superclass named.
+         */
+        if (c->indexable && super->indexable) {
+            const char *refused = NULL;
+
+            if (c->bytes && super->words)
+                refused = "a byte subclass of a class with word fields";
+            else if (c->bytes && !super->bytes)
+                refused = "a byte subclass of a class with pointer fields";
+            else if (c->words && super->bytes)
+                refused = "a word subclass of a class with byte fields";
+            else if (c->words && !super->words)
+                refused = "a word subclass of a class with pointer fields";
+            else if (!c->bytes && !c->words && (super->bytes || super->words))
+                refused = "a pointer subclass of a class with non-pointer "
+                          "fields";
+            if (refused) {
+                boot_fail("class %s: cannot make %s (%s)", c->name, refused,
+                          super->name);
+                return 0;
+            }
+        }
         if (!c->indexable && super->indexable) {
             c->indexable = super->indexable;
             c->bytes     = super->bytes;
