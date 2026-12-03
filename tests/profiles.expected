@@ -591,9 +591,16 @@
 # pharo-collections and pharo-weak load Collections-Compat-Tests, so their
 # rows moved by six.
 #
+# LiteralDictionaryCompatTest adds two with Bugs11 KERNA-1: a doIt compiled
+# in a context by 1983's Encoder keeps 2.0, 0.0, -0.0 and a 3.0 after a 3 as
+# the Floats they are, and a LiteralDictionary keeps literals that are = but
+# not the same apart, where it inherited Pharo's Dictionary>>scanFor:, which
+# matches by =.  pharo-collections and pharo-weak load
+# Collections-Compat-Tests, so their rows moved by two.
+#
 # profile               run  passed
 st2026                  623  623
 pharo-announcements     688  688
 pharo-time              1248 1248
-pharo-weak              3298 3298
-pharo-collections       2376 2376
+pharo-weak              3300 3300
+pharo-collections       2378 2378
