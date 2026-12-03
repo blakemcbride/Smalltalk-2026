@@ -1967,8 +1967,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  1983's restated, which answers the frame the compiler states in the
  *  header and the interpreter allocates, where it answered the Alto's
  *  12 or 32 and the simulator could not run a method needing more.
+ *
+ *  4158 -> 4159 with Bugs11 INTERP-5: ContextPart>>activateBlock:
+ *  withArgs:, new, which the simulator values a Blue Book block through
+ *  -- a copy of the block, as the interpreter runs one -- where it ran
+ *  the block itself and a re-entered block reset its own running frame.
  */
-#define LIB_METHODS             4158
+#define LIB_METHODS             4159
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5902,8 +5907,13 @@ test_browsing(void)
      *  4027885 -> 4028094 with Bugs11 INTERP-4: ContextPart>>
      *  returnFromMethod:, which walks a Blue Book block's `^' to its home
      *  as a closure's, and its comment that says so.
+     *
+     *  4028094 -> 4029379 with Bugs11 INTERP-5: ContextPart>>
+     *  activateBlock:withArgs:, new, doPrimitive:receiver:args: valuing a
+     *  Blue Book block (81 and 82) and runSimulated:contextAtEachStep:
+     *  starting one through it, and their comments that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4028094);
+    check_integer("(SourceFiles at: 1) contents size", 4029379);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35775,6 +35785,44 @@ test_bugs11_interp(void)
                  " ^r asArray printString",
                  "(10 1 inside false true false 7 (curtailed ) 'return from a"
                  " method that has already returned' )");
+
+    /*
+     *  INTERP-5.  The simulator ran a Blue Book block's value (81) in the
+     *  block itself, 1983's pushArgs:from:, where the interpreter runs a
+     *  copy: a block re-entered while it ran -- a recursive block, one
+     *  that recurses through collect: -- had its running frame reset
+     *  under it; `thisContext' in a block was the block; a wrong count
+     *  raised `incorrect number of args' in the simulating process; and
+     *  valueWithArguments: (82) ran the block for real, outside the
+     *  simulation, where a ^ in it had no home.  Each method run and then
+     *  simulated, the two the same.  Before, simulated: `('subscript is
+     *  out of bounds: 1' 'subscript is out of bounds: 1' true 'incorrect
+     *  number of args' 'return from a method that has already returned'
+     *  )'.
+     */
+    check_string("| cls r sim sels |"
+                 " cls := Object subclass: #Bugs11I5 instanceVariableNames: ''"
+                 "  classVariableNames: '' poolDictionaries: '' category: 'Bugs11'."
+                 " #('fact | f | f := [:n | n < 2 ifTrue: [1]"
+                 "    ifFalse: [n * (f value: n - 1)]]. ^f value: 5'"
+                 "   'walk | w | w := [:x | (x isKindOf: Array)"
+                 "    ifTrue: [x collect: [:y | w value: y]] ifFalse: [x * 2]]."
+                 "    ^w value: #(1 #(2 3) 4)'"
+                 "   'ident | b | b := [thisContext]. ^b value == b'"
+                 "   'wrong ^[[:x | x] value] on: Error do: [:e | e messageText]'"
+                 "   'spread ^([:a :b | ^a - b] valueWithArguments: #(10 4)) + 100')"
+                 "  do: [:s | | a | a := Compiler compileBlueBookSource: s for: cls."
+                 "   cls addSelector: (a at: 2) withMethod: (a at: 1)]."
+                 " sels := #(fact walk ident wrong spread)."
+                 " sim := [:s | [ContextPart runSimulated: [cls new perform: s]]"
+                 "  on: Error do: [:e | e messageText]]."
+                 " r := Array with: (sels collect: [:s | cls new perform: s])"
+                 "  with: (sels collect: [:s | sim value: s])."
+                 " Smalltalk removeClassNamed: #Bugs11I5."
+                 " ^r printString",
+                 "((120 (2 (4 6 ) 8 ) false 'The block needs more or fewer"
+                 " arguments defined' 6 ) (120 (2 (4 6 ) 8 ) false 'The block"
+                 " needs more or fewer arguments defined' 6 ) )");
     test_dialect = saved;
 }
 

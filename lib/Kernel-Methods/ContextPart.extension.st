@@ -54,6 +54,29 @@ where the run sends cannotReturn: inside it.  The walk is the closure's
 with the block's home field for the home, which is what the interpreter
 reads.
 
+A Blue Book block is run as the interpreter runs it too (Bugs11 INTERP-5).
+1983 simulated 81, value and its relatives, by BlockContext>>pushArgs:
+from: on the block itself: the BlockContext that was valued became the
+running frame, its stack emptied and its sender set to the caller.  The
+interpreter activates a fresh copy each time (copy_block_for_activation
+in src/interp/prim.c), which is what makes a Blue Book block re-entrant,
+and a simulation that does not has the same block running twice in one
+frame: a recursive block -- `fact value: n - 1' inside fact, a walk that
+recurses through collect: -- reset its own running frame under the
+caller's half-made expression, and the simulation went wrong silently,
+nil with a report where the run answers 120.  `[thisContext] value == b'
+was true simulated and false run.  And pushArgs:from:'s check of the
+count was `self error:' sent by the simulator's own code, so a wrong
+count raised in the process doing the simulating, outside the program,
+where the run fails the primitive and its fallback raises inside it,
+where an on: Error do: of the program sees it.  So 81 activates a copy
+of the block -- its home, starting pc and argument count, in a
+BlockContext of its size -- and fails, as the primitive does, for a
+count that is not the block's.  82, valueWithArguments:, which 1983 ran
+for real -- the block's body on the simulating process's own stack,
+unstepped, a ^ in it refused there as from a dead home -- goes the same
+way after the primitive's check that the arguments are an Array.
+
 Two more primitives are not run for real, for the same reason as the
 closures.  246 and 247 (ContextPart>>primReturn: and primResume:, which
 return: and resume: send once they have run the unwind blocks between) are
@@ -225,6 +248,25 @@ ContextPart >> activateClosure: aClosure withArgs: arguments [
 ]
 
 { #category : '*Kernel-Methods-Fixes' }
+ContextPart >> activateBlock: aBlockContext withArgs: arguments [
+	"Answer the context the Blue Book block aBlockContext runs in when I
+	 send it value with arguments: a copy of it, as the interpreter's
+	 primitives 81 and 82 make one, with the arguments pushed and me for
+	 its sender; or #primitiveFail where they fail, for a count that is
+	 not the block's, so that the method's fallback runs within the
+	 simulation.  Never the block itself, which may be running already
+	 (Bugs11 INTERP-5; see the comment above).  Field five is the
+	 block's starting pc, which BlockContext has no accessor for."
+	| activation |
+	arguments size = aBlockContext numArgs ifFalse: [^#primitiveFail].
+	activation := (BlockContext new: aBlockContext basicSize)
+		home: aBlockContext home
+		startpc: (aBlockContext instVarAt: 5)
+		nargs: aBlockContext numArgs.
+	^activation pushArgs: arguments from: self
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
 ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 	"Simulate a primitive method whose index is primitiveIndex.  The
 	 simulated receiver and arguments are given as arguments to this
@@ -232,7 +274,8 @@ ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 	 else ^#primitiveFail.
 
 	 1983's, with the closure primitives and the two that move between
-	 contexts done within the simulation rather than for real; see the
+	 contexts done within the simulation rather than for real, and a Blue
+	 Book block valued in a copy of itself (Bugs11 INTERP-5); see the
 	 comment above.  And with 84 and 188, perform:withArguments: and
 	 withArgs:executeMethod:, which are sends rather than computations:
 	 run for real, the whole callee ran on the simulating process's own
@@ -262,7 +305,11 @@ ContextPart >> doPrimitive: primitiveIndex receiver: receiver args: arguments [
 						startpc: pc + 2
 						nargs: arguments first)].
 	(primitiveIndex = 81 and: [receiver isMemberOf: BlockContext])
-		ifTrue: [^receiver pushArgs: arguments from: self].
+		ifTrue: [^self activateBlock: receiver withArgs: arguments].
+	(primitiveIndex = 82 and: [receiver isMemberOf: BlockContext]) ifTrue: [
+		(arguments size = 1 and: [arguments first class == Array])
+			ifFalse: [^#primitiveFail].
+		^self activateBlock: receiver withArgs: arguments first].
 	"83, perform: and perform:with:..., through 84's check of the count
 	 (Bugs09 INTERP-3).  It was sent with no check at all, so a perform:
 	 with the wrong count ran inside the simulation where the real
@@ -540,8 +587,8 @@ ContextPart >> runSimulated: aBlock contextAtEachStep: block2 [
 
 	 1983's, for a BlockClosure as well as a BlockContext: a closure is
 	 not itself a context, so the simulation starts in the activation
-	 its value would make.  Its sender is a frame of the simulation's
-	 own, not me; see the comment above."
+	 its value would make, and so does a BlockContext's.  Its sender is a
+	 frame of the simulation's own, not me; see the comment above."
 	| bottom current |
 	aBlock hasMethodReturn
 		ifTrue: [self error: 'simulation of blocks with ^ can run loose'].
@@ -553,14 +600,13 @@ ContextPart >> runSimulated: aBlock contextAtEachStep: block2 [
 		receiver: self
 		method: thisContext method
 		arguments: (Array with: aBlock with: block2).
-	(aBlock isKindOf: BlockClosure)
-		ifTrue: [
-			current := bottom activateClosure: aBlock withArgs: #().
-			current == #primitiveFail ifTrue: [
-				^self error: 'runSimulated: takes a block of no arguments']]
-		ifFalse: [
-			current := aBlock.
-			current pushArgs: Array new from: bottom].
+	"A Blue Book block runs in a copy of itself, as value runs it (Bugs11
+	 INTERP-5); 1983 ran aBlock itself."
+	current := (aBlock isKindOf: BlockClosure)
+		ifTrue: [bottom activateClosure: aBlock withArgs: #()]
+		ifFalse: [bottom activateBlock: aBlock withArgs: #()].
+	current == #primitiveFail ifTrue: [
+		^self error: 'runSimulated: takes a block of no arguments'].
 	[current == bottom]
 		whileFalse:
 			[current isNil ifTrue: [
