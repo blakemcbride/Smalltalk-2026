@@ -9534,6 +9534,87 @@ bugs10_sched5(void)
 }
 
 /*
+ *  Bugs11 SCHED-1.  `p priority: 3' sent by another process while p is
+ *  inside Delay class>>holdingAccessProtect: -- raised to the timing
+ *  priority and holding the timer queue's lock -- stored 3 at once, and
+ *  p held the lock at priority 3: with work at 4 to 7 on every worker no
+ *  Delay in the image fired again.  Here p takes the section and waits
+ *  inside it on a Semaphore that a priority-3 process signals 300 ms
+ *  later, and the main process lowers p meanwhile; p notes the priority
+ *  it has when the wait returns, still inside.  The lowering now waits
+ *  for the section to end, and takes effect then.  Beside it, a process
+ *  outside the section is lowered at once, and one at the timing
+ *  priority itself (waiting on a Semaphore, which the lowering takes it
+ *  off and puts it back on) is lowered too.  Then the audit's own
+ *  probe: a 1 ms sleeper lowered from 5 to 3 and back every 2 ms by a
+ *  priority-6 supervisor beside two priority-4 loops on 3 workers, whose
+ *  main process's 2 s Delay never returned in 4 runs of 6 (6 of 6 in the
+ *  coordinator's).  Before: 'seen 3 after 3 waited false ...'.
+ */
+static void
+bugs11_sched1(void)
+{
+    static char out[65536];
+    const char *probe = fixture("bugs11-sched1.st");
+    char        batch[512];
+    int         status;
+
+    if (write_file(probe,
+        "| sem done p seen t0 took clock q qt r stop v busy lowered woke |\n"
+        "clock := [Time millisecondClockValue].\n"
+        "sem := Semaphore new. done := Semaphore new.\n"
+        "p := [Delay holdingAccessProtect: [sem wait.\n"
+        "    seen := Processor activeProcess priority].\n"
+        "  done signal] forkAt: 5.\n"
+        "[sem isEmpty] whileTrue: [Processor yield].\n"
+        "[| e | e := clock value + 300.\n"
+        "  [clock value < e] whileTrue: [Processor yield].\n"
+        "  sem signal] forkAt: 3.\n"
+        "t0 := clock value. p priority: 3. took := clock value - t0.\n"
+        "done wait.\n"
+        "q := [Semaphore new wait] forkAt: 5.\n"
+        "t0 := clock value. q priority: 2. qt := clock value - t0.\n"
+        "r := [Semaphore new wait] forkAt: 8.\n"
+        "r priority: 2.\n"
+        "stop := Array with: false. lowered := 0. woke := false.\n"
+        "v := [[(stop at: 1)] whileFalse: [(Delay forMilliseconds: 1) wait]]\n"
+        "  newProcess.\n"
+        "v priority: 5. v resume.\n"
+        "busy := (1 to: 2) collect: [:i |\n"
+        "  [[(stop at: 1)] whileFalse: [Processor yield]] forkAt: 4].\n"
+        "[[(stop at: 1)] whileFalse: [v priority: 3. lowered := lowered + 1.\n"
+        "  (Delay forMilliseconds: 2) wait. v priority: 5.\n"
+        "  (Delay forMilliseconds: 2) wait]] forkAt: 6.\n"
+        "(Delay forMilliseconds: 2000) wait. woke := true.\n"
+        "stop at: 1 put: true.\n"
+        "^'seen ', seen printString, ' after ', p priority printString,\n"
+        "  ' waited ', (took >= 200) printString, ' outside ', q priority printString,\n"
+        "  ' at once ', (qt < 100) printString,\n"
+        "  ' timing-priority ', r priority printString,\n"
+        "  ' r waits ', (r suspendingList isKindOf: Semaphore) printString,\n"
+        "  ' woke ', woke printString, ' lowered ', (lowered > 10) printString\n") != 0) {
+        ++st_test_checks;
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SCHED-1: could not write the probe\n");
+        return;
+    }
+    snprintf(batch, sizeof batch,
+             "Compiler evaluate: (FileStream oldFileNamed: '%s') "
+             "contentsOfEntireFile\n", probe);
+    status = serve(batch, 3, out, sizeof out);
+    ++st_test_checks;
+    if (status < 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SCHED-1: could not run the server\n");
+    } else
+        expect(out, "==> 'seen 8 after 3 waited true outside 2 at once true"
+               " timing-priority 2 r waits true woke true lowered true'",
+               "Bugs11 SCHED-1 a lowered process keeps the timing priority"
+               " inside Delay's section");
+    unlink(probe);
+}
+
+/*
  *  Bugs10 SCHED-7.  Four workers: the waker at priority 6, two loops at
  *  4, and a priority-3 process inside a key derivation, a native call.
  *  The waker signals a priority-5 process, which does not outrank it, so
@@ -14206,6 +14287,7 @@ main(void)
     bugs10_files9();
     bugs10_sched5();
     bugs10_sched7();
+    bugs11_sched1();
     bugs10_sched11();
     bugs10_interp6();
     bugs10_sched10();

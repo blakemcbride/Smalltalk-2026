@@ -156,6 +156,13 @@ terminated one, one already waiting on a list, and one that is running
 the reason. \ct{suspend} refuses a process waiting on a \ct{Semaphore},
 because resumed from there it would go on past the wait as though the signal
 had come.
+Every \ct{Delay} wait passes through a short section that holds the timer
+queue's lock at the timing priority, so that the timing process never waits
+for it behind other work. A process inside that section is let finish it
+before it is suspended, and \ct{priority:} sent to it from another process
+to put it below the timing priority waits for the section to end, a few
+sends, and then sets the priority. Every other \ct{priority:} takes effect
+at once.
 
 \section{Semaphores}
 

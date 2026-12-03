@@ -296,14 +296,84 @@ Process >> priority: anInteger [
 
 	 One-relative because the array is: priority 1 is
 	 SystemRockBottomPriority and there is no zeroth list.  Pharo checks the
-	 same pair of bounds."
+	 same pair of bounds.
+
+	 And not below the timing priority while I am inside Delay's section
+	 (Bugs11 SCHED-1).  Every Delay wait passes twice through AccessProtect,
+	 the timer queue's lock, and Delay class>>holdingAccessProtect: raises
+	 the waiter to the timing priority for the few sends it holds it, so
+	 that nothing preempts it there and the timing process, which takes the
+	 same lock, never waits behind work of a lower priority.  This stored
+	 the field whatever I was doing: a supervisor that lowered me -- the
+	 use the VM's comment on primitive 237 names, `a supervisor demoting a
+	 long computation' -- while I held the lock, waited for it or had just
+	 been handed it, left me there at the new priority, and since Bugs10
+	 SCHED-2 a running process that is lowered gives way at its next
+	 bytecode; with work between the new priority and the timing priority
+	 on every worker I never ran again, the timing process waited on the
+	 lock, and so did every process that waited on a Delay, the
+	 supervisor's own next one included: a 1 ms sleeper lowered from 5 to 3
+	 beside two priority-4 loops on 3 workers stopped every Delay in the
+	 image for good in 4 runs of 6, with nothing reported.  suspend has let
+	 a process found in the section finish it since Bugs09 SCHED-3; this
+	 was the third way round the lock's rule, after suspend and the
+	 snapshot's hold (Bugs10 SCHED-5), and the same rule closes it: my new
+	 priority takes effect once I am out of the section.
+
+	 For any process but the sender's own -- whose priority only it can
+	 change while it runs, and the section's own raise and lowering are
+	 such changes -- a priority below the timing priority is stored by
+	 primPriority:floor:, which refuses, in the same step under the VM's
+	 ready lock as the store, to take a process from the timing priority
+	 or above to below it.  Below the timing priority I am not in the
+	 section, or not yet raised in it, and the store stands: the raise
+	 answers it and the section puts it back as it ends.  Refused, I am
+	 at the timing priority, either inside the section or of that
+	 priority myself, and lowerAcrossTimingPriorityTo: tells which with me
+	 stopped, storing the priority if I am outside the section; inside
+	 it, the sender waits a millisecond -- on a Delay, as suspend waits,
+	 since I may be of a lower priority on its worker -- and asks again,
+	 until the section is done.  The section is a few sends long.  A
+	 raise, and anything at or above the timing priority, is stored at
+	 once: it keeps the lock above the timing process's work."
+	| timing |
 	anInteger isInteger ifFalse: [
 		^self error: 'a process priority must be an Integer'].
 	anInteger < 1 ifTrue: [
 		^self error: 'priority too low'].
 	anInteger > Processor highestPriority ifTrue: [
 		^self error: 'priority too high'].
-	self primPriority: anInteger
+	timing := Processor timingPriority.
+	(anInteger >= timing or: [self == Processor activeProcess])
+		ifTrue: [^self primPriority: anInteger].
+	[(self primPriority: anInteger floor: timing) == false] whileTrue: [
+		(self lowerAcrossTimingPriorityTo: anInteger) ifTrue: [^self].
+		(Delay forMilliseconds: 1) wait]
+]
+
+{ #category : '*Concurrency' }
+Process >> lowerAcrossTimingPriorityTo: anInteger [
+	"I am at the timing priority or above and am to go below it (see
+	 priority:).  Stop me, and unless I am inside Delay's section store
+	 anInteger as my priority while I am stopped, so that I cannot enter
+	 the section between the look and the store; then let me go as the
+	 stop found me.  Answers whether the priority was stored.
+
+	 Taken off a Semaphore if I am waiting on one, and put back into the
+	 same wait, since a process left waiting is not held and could be
+	 signalled into the section between the look and the store; put back,
+	 I wait behind the processes that came to that Semaphore after me.
+	 Only a process at the timing priority or above that another lowers
+	 meets this; one waiting on AccessProtect is inside the section and
+	 keeps its priority (Bugs11 SCHED-1)."
+	| stored |
+	stored := false.
+	self stopTakingFromSemaphore: true thenDo: [:where |
+		self isInTimingSection ifFalse: [
+			self primPriority: anInteger.
+			stored := true].
+		self restoreStoppedAt: where].
+	^stored
 ]
 
 { #category : '*Concurrency' }
@@ -330,6 +400,28 @@ Process >> primPriority: anInteger [
 		and: [anInteger between: 1 and: Processor highestPriority])
 			ifFalse: [^self error: 'not a process priority: ', anInteger printString].
 	priority := anInteger
+]
+
+{ #category : '*Concurrency' }
+Process >> primPriority: anInteger floor: aFloor [
+	"Store my priority as primPriority: does, unless that would take me
+	 from aFloor or above to below it, and answer the priority it
+	 replaced; answer false, storing nothing, if it would.  The look and
+	 the store are one step under the VM's ready lock, the lock every
+	 store of the field is made under, so nothing changes my priority
+	 between them (Bugs11 SCHED-1).  What Process>>priority: lowers
+	 another process with, aFloor being the timing priority, and what
+	 Delay class>>holdingAccessProtect: raises its caller with, keeping
+	 the answer as the priority to put back.  Fails as primPriority:
+	 does for a priority that names no ready list, and for a floor that
+	 is not an Integer."
+	<primitive: 237>
+	(anInteger isInteger
+		and: [anInteger between: 1 and: Processor highestPriority])
+			ifFalse: [^self error: 'not a process priority: ', anInteger printString].
+	aFloor isInteger ifFalse: [
+		^self error: 'not a priority floor: ', aFloor printString].
+	^self primitiveFailed
 ]
 
 { #category : '*Concurrency' }

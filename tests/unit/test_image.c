@@ -1924,8 +1924,15 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  4143 -> 4144 with Bugs11 KERNA-5: Text>>emphasizeFrom:to:with:,
  *  1983's restated, which refuses a range outside the Text, where it
  *  left runs of another length than the string.
+ *
+ *  4144 -> 4146 with Bugs11 SCHED-1: Process>>primPriority:floor:, new,
+ *  the store that refuses to take a process from the timing priority to
+ *  below it, and Process>>lowerAcrossTimingPriorityTo:, new, which looks
+ *  at a refused process stopped, so that another process lowering one
+ *  inside Delay's section waits for the section to end rather than leave
+ *  the timer queue's lock held below the timing priority.
  */
-#define LIB_METHODS             4144
+#define LIB_METHODS             4146
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5805,8 +5812,14 @@ test_browsing(void)
      *  3998598 -> 4000062 with Bugs11 KERNA-5: Text>>
      *  emphasizeFrom:to:with:, which refuses a range outside the Text, and
      *  its comment that says why.
+     *
+     *  4000062 -> 4005915 with Bugs11 SCHED-1: Process>>priority: storing
+     *  a lowering of another process through the new primPriority:floor:
+     *  and the new lowerAcrossTimingPriorityTo:, Delay class>>
+     *  holdingAccessProtect: raising its caller through the first, and the
+     *  comments of the four that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4000062);
+    check_integer("(SourceFiles at: 1) contents size", 4005915);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.

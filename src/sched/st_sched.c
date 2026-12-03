@@ -4047,6 +4047,29 @@ follow_a_running_priority(st_oop process, st_int was, st_int now)
  *  receiver is waiting for the processor move it to the ready list of its
  *  new priority, under the ready lock, as one step (Bugs6 SCHED-3).
  *
+ *  And Process>>primPriority: anInteger floor: aFloor, the same store
+ *  made only if it does not take the receiver from aFloor or above to
+ *  below it, answering the priority it replaced, or false when it was
+ *  refused (Bugs11 SCHED-1).  The timer queue's lock must never be held
+ *  below the timing priority, and Delay class>>holdingAccessProtect:
+ *  raises its caller to it for that; but `p priority: 3' from a
+ *  supervisor stored the field whatever p was doing, and a p lowered
+ *  inside the section -- holding AccessProtect, or waiting for it, or
+ *  handed it -- sat at the back of the priority-3 list with every
+ *  worker busy above it, and no Delay in the image fired again (4 runs
+ *  of 6, a 1 ms sleeper lowered from 5 to 3 beside two priority-4 loops
+ *  on 3 workers).  Process>>priority: sends this form, with the timing
+ *  priority as the floor, for any process but the sender's own; the
+ *  section raises its caller with it and keeps what it answers as the
+ *  priority to go back to.  The test and the store are one step under
+ *  the ready lock, as every store of the field is, so they cannot cross
+ *  the section's own raise: a store before the raise is what the raise
+ *  answers and the section puts back when it ends, and one after it
+ *  finds the process at the floor and is refused, and priority: waits
+ *  for the section to end.  Only a lowering across the floor is
+ *  refused: a raise, a change above it, and anything for a process
+ *  below it are stored as before.
+ *
  *  1983 stored the field and left the process where it was, and Pharo
  *  re-queues; here the two have to agree, because every reader of the
  *  lists has been taught to trust the list over the field.  Published in
@@ -4058,19 +4081,27 @@ follow_a_running_priority(st_oop process, st_int was, st_int now)
  *  left it too: it goes onto the right list the next time it is queued.
  */
 int
-SCHED_primitive_set_priority(void)
+SCHED_primitive_set_priority(uint32_t argc)
 {
-    st_oop  priority = ST_stack_value(0);
-    st_oop  process  = ST_stack_value(1);
+    st_oop  lowest;
+    st_oop  priority;
+    st_oop  process;
     st_oop  list;
     st_oop  target;
     st_oop  was;
     int     requeued = 0;
 
+    if (argc != 1 && argc != 2)
+        return 0;
+    lowest   = argc == 2 ? ST_stack_value(0) : ST_NIL;
+    priority = ST_stack_value(argc - 1);
+    process  = ST_stack_value(argc);
     if (!OM_is_object(process) || !OM_pointer_bit(process)
      || OM_fetch_word_length(process) <= ST_PROCESS_MY_LIST)
         return 0;
     if (!OM_is_int(priority))
+        return 0;
+    if (argc == 2 && !OM_is_int(lowest))
         return 0;
     target = ready_list_at(OM_int_value(priority));
     if (!OM_is_present(target))
@@ -4078,6 +4109,13 @@ SCHED_primitive_set_priority(void)
     ready_lock_init();
     ST_mutex_lock(&ready_lock);
     was  = OM_fetch_pointer(ST_PROCESS_PRIORITY, process);
+    if (argc == 2 && OM_int_value(priority) < OM_int_value(lowest)
+     && OM_is_int(was) && OM_int_value(was) >= OM_int_value(lowest)) {
+        ST_mutex_unlock(&ready_lock);
+        ST_pop_n(3);
+        ST_push(ST_FALSE);      /*  refused: see above  */
+        return 1;
+    }
     list = OM_fetch_pointer(ST_PROCESS_MY_LIST, process);
     if (is_ready_list(list) && list != target) {
         st_hands   *h = my_hands();
@@ -4119,7 +4157,11 @@ SCHED_primitive_set_priority(void)
      */
     if (requeued)
         ask_a_lower_worker_to_look((int) OM_int_value(priority));
-    ST_pop_n(1);                /*  answers the receiver  */
+    if (argc == 2) {
+        ST_pop_n(3);
+        ST_push(was);           /*  the priority replaced  */
+    } else
+        ST_pop_n(1);            /*  answers the receiver  */
     return 1;
 }
 

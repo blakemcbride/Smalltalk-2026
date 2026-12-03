@@ -10251,7 +10251,7 @@ ST_primitive_dispatch(unsigned index)
     case 236: return OM_primitive_next_mourned();
     case 232: return SCHED_primitive_terminate_active();
     case 235: return SCHED_primitive_release();
-    case 237: return SCHED_primitive_set_priority();
+    case 237: return SCHED_primitive_set_priority(st_vm.argument_count);
     case 250: return primitive_full_collect();
     case 247: return primitive_context_resume();
 
@@ -10443,7 +10443,7 @@ static const unsigned char primitive_takes[256] = {
     [202] = TAKES(1), [206] = TAKES(1), [216] = TAKES(1), [222] = TAKES(1),
     [229] = TAKES(1),
     [230] = TAKES(1), [231] = TAKES(1), [235] = TAKES(1), [236] = TAKES(1),
-    [237] = TAKES(1), [246] = TAKES(1), [247] = TAKES(1), [248] = TAKES(1),
+    [246] = TAKES(1), [247] = TAKES(1), [248] = TAKES(1),
     [249] = TAKES(1), [252] = TAKES(1), [253] = TAKES(1),
 
     /*  Two.  */
@@ -10461,7 +10461,8 @@ static const unsigned char primitive_takes[256] = {
     /*  Told apart at run time.  */
     [ 81] = PRIMITIVE_ARGS_VARY, [ 83] = PRIMITIVE_ARGS_VARY,
     [132] = PRIMITIVE_ARGS_VARY, [228] = PRIMITIVE_ARGS_VARY,
-    [211] = PRIMITIVE_ARGS_VARY, [238] = PRIMITIVE_ARGS_VARY
+    [211] = PRIMITIVE_ARGS_VARY, [238] = PRIMITIVE_ARGS_VARY,
+    [237] = PRIMITIVE_ARGS_VARY
 };
 
 int
@@ -10706,7 +10707,7 @@ static const primitive_entry primitive_table[] = {
     { 231, ST_PRIM_PRESENT,  "Process primDetach: -- ours"      },
     { 232, ST_PRIM_PRESENT,  "Process primTerminateActive -- ours" },
     { 235, ST_PRIM_PRESENT,  "Process primRelease: -- ours"     },
-    { 237, ST_PRIM_PRESENT,  "Process primPriority: -- ours"    }
+    { 237, ST_PRIM_PRESENT,  "Process primPriority:(floor:) -- ours" }
 };
 
 st_primitive_status

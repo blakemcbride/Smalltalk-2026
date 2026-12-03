@@ -1036,7 +1036,21 @@ the shape of each is the argument for it:
   writing a snapshot, which holds it from before the write of the image
   to after it inside `Delay class>>holdingAccessProtectForSnapshot:thenGiveBack:`;
   a process found there is let finish the write the same way (Bugs10
-  SCHED-5). Before the
+  SCHED-5). Nor is a process lowered below the timing priority by another
+  while it is inside `Delay class>>holdingAccessProtect:` (Bugs11
+  SCHED-1): `p priority: 3` stored the field wherever `p` stood, and
+  lowered there -- holding the lock, waiting for it, or handed it -- `p`
+  sat at the back of the priority-3 list with every worker busy above it,
+  and no Delay in the image fired again. `Process>>priority:` stores a
+  lowering of another process through `primPriority:floor:` (primitive
+  237 with a second argument), which refuses, in the same step under the
+  ready lock as the store, to take a process from the timing priority to
+  below it; refused, it looks with the process stopped
+  (`lowerAcrossTimingPriorityTo:`), stores the priority if the process is
+  outside the section, and otherwise waits a millisecond and asks again,
+  as `suspend` does. The section raises its caller with the same
+  primitive, and puts back the priority it answers, so a lowering stored
+  just before the raise is the one put back. Before the
   primitive the stopper holds
   nothing and is stopped like any other process: two processes
   terminating each other must not both be let go on to do it. A stopper used to

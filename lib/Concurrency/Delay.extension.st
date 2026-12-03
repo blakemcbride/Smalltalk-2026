@@ -366,15 +366,30 @@ Delay class >> holdingAccessProtect: aBlock [
 	 is handed is checked before it gets there (delaySemaphore:); and the
 	 rest -- the arithmetic of armTimer, whose target is always in the
 	 range signal:atTime: takes, the queue's sort and search on resumption
-	 times that are integers by then -- has nothing to raise."
+	 times that are integers by then -- has nothing to raise.
+
+	 And nobody else lowers the caller while it is here (Bugs11 SCHED-1).
+	 `p priority: 3' from another process stored the field wherever p
+	 stood, and lowered inside -- holding the lock, waiting for it, or
+	 handed it -- p held it at 3, and with work at 4 to 7 on every worker
+	 no Delay in the image fired again.  Process>>priority: now stores a
+	 lowering across the timing priority only for a process found outside
+	 this section, and waits for one inside it to come out.  The raise is
+	 primPriority:floor:, which answers the priority it replaced in the
+	 same step as the store, so a priority another process stored after
+	 the look at `active priority' and before the raise -- it was then
+	 still below the timing priority, so it was stored -- is the one put
+	 back at the end, not lost under the one the look saw.  old is nil
+	 until the raise is made, and the lowering is then not made either."
 	| active old timing |
 	<primitive: 196>
 	active := Processor activeProcess.
-	old := active priority.
 	timing := Processor timingPriority.
-	old >= timing ifTrue: [^AccessProtect critical: aBlock].
-	^[active priority: timing. AccessProtect critical: aBlock] ensure: [
-		active priority = timing ifTrue: [active priority: old]]
+	active priority >= timing ifTrue: [^AccessProtect critical: aBlock].
+	^[old := active primPriority: timing floor: timing.
+	  AccessProtect critical: aBlock] ensure: [
+		(old notNil and: [active priority = timing]) ifTrue: [
+			active priority: old]]
 ]
 
 { #category : '*Concurrency' }
