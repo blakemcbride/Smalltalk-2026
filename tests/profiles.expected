@@ -583,9 +583,17 @@
 # keeps a class's methods.  pharo-collections and pharo-weak load
 # Collections-Compat-Tests, so their rows moved by six.
 #
+# HashedCollectionGrowCompatTest adds six with Bugs11 KERNA-4: a Set, a
+# Dictionary, a Bag, a WeakSet and a WeakKeyDictionary whose growth is cut
+# short by an error at one of its refill's hashes keep every element they
+# held, and compact and rehash are whole or not done, where Pharo's growth put
+# the empty table in place first and kept only what had been moved.
+# pharo-collections and pharo-weak load Collections-Compat-Tests, so their
+# rows moved by six.
+#
 # profile               run  passed
 st2026                  623  623
 pharo-announcements     688  688
 pharo-time              1248 1248
-pharo-weak              3292 3292
-pharo-collections       2370 2370
+pharo-weak              3298 3298
+pharo-collections       2376 2376

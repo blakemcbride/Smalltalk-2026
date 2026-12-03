@@ -35,7 +35,12 @@ it with `scanFor:`, so an `OutOfMemory` or `RecursionDepthExceeded` the VM raise
 one of those sends left the cluster cut and an element behind the cut unfindable.
 The replacement finds every home first, keeps `flag` for the empty slot, and leaves
 a slot the collector has emptied where it stands.  `fixCollisionsFrom:` itself is
-untouched, and is still what a subclass whose `scanFor:` is its own is given.)
+untouched, and is still what a subclass whose `scanFor:` is its own is given.
+And it replaces `WeakSet>>growTo:` (Bugs11 KERNA-4), which put a new `WeakArray`
+of flags in place and then refilled it, so an error at one of the refill's hashes
+left the set holding only what had been moved: the table is filled aside, in a
+shallow copy that has this set's flag, and put in place whole, as
+`lib/Collections-Compat` does for `HashedCollection` and `Set`.)
 
 That is the point of the directory: this package is the first real test of whether
 Pharo's source runs here *unmodified*. Anything that has to change to make it load is

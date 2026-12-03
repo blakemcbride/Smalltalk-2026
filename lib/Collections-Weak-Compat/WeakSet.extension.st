@@ -96,3 +96,22 @@ WeakSet >> homeSlotsMatchScanFor [
 	 HashedCollection>>homeSlotsMatchScanFor)."
 	^self class == WeakSet or: [super homeSlotsMatchScanFor]
 ]
+
+{ #category : '*Collections-Weak-Compat' }
+WeakSet >> growTo: anInteger [
+	"Pharo's, with the new table filled aside and put in place only when
+	 every live element is in it (Bugs11 KERNA-4; see
+	 HashedCollection>>grow in lib/Collections-Compat).  Pharo's put a new
+	 WeakArray of flags in place first and refilled it with a scanFor: --
+	 a hash and an = -- for each element, so an error at one of those
+	 sends left the WeakSet holding only what had been moved: all 18
+	 elements of one, when a hash in the refill raised.  grow sends this
+	 twice, once at the same size to drop the dead and once to double if
+	 that freed too little; each is whole or not done.  The copy's flag is
+	 mine, so its empty slots are mine too; its count is the live
+	 elements noCheckNoGrowFillFrom: moved."
+	| aside |
+	aside := self tableAside: (WeakArray new: anInteger withAll: flag) tally: 0.
+	aside noCheckNoGrowFillFrom: array.
+	aside giveTableTo: self
+]

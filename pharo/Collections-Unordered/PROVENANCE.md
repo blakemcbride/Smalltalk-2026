@@ -34,6 +34,24 @@ refuse (Knuth's Algorithm R, the layout `fixCollisionsFrom:` makes).
 `scanFor:` comes from another class than its `homeSlotOf:`.  The scores of
 the suites do not move.
 
+It replaces `HashedCollection>>grow`, `HashedCollection>>growTo:` and
+`Set>>grow` too, and `HashedCollection>>atNewIndex:put:` (Bugs11 KERNA-4).
+Pharo's growth put the new empty array in place, set the tally to 0, and
+added the old elements back one at a time -- a hash and an `=` for each --
+so an error raised at one of those sends and handled by whoever sent
+`add:` (a timeout delivered by `signalException:`, a
+`RecursionDepthExceeded`, a key's own `hash`) left the collection holding
+only the elements already moved: 95,923 of a Set's 100,000 after one
+interrupted `add:`.  The replacements fill the table of a shallow copy
+(`tableAside:tally:`, which keeps a `PluggableSet`'s blocks and a
+`WeakSet`'s flag) and put it in place with two stores at the end
+(`giveTableTo:`, `table:tally:`), so an error leaves the old table whole;
+and `atNewIndex:put:` takes the new element back out when the growth it set
+off did not finish, since a table of five to seven slots grows only when it
+is full, and a full table answers every probe for an absent element with
+an error.  `lib/Collections-Weak-Compat` does the same for
+`WeakSet>>growTo:` (see `../Collections-Weak/PROVENANCE.md`).
+
 ## Status: a working substitution
 
 `profiles/pharo-collections.profile` builds an image whose `Set`, `Dictionary`,

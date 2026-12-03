@@ -27,3 +27,17 @@ Set >> homeSlotsMatchScanFor [
 	 HashedCollection>>homeSlotsMatchScanFor)."
 	^self class == Set or: [super homeSlotsMatchScanFor]
 ]
+
+{ #category : '*Collections-Compat' }
+Set >> grow [
+	"Pharo's, with the new table filled aside and put in place only when
+	 every element is in it, as HashedCollection>>grow is (Bugs11
+	 KERNA-4): Pharo's put the empty array in place and set the tally to
+	 0 first, and an error at one of the refill's sends left the Set
+	 holding only what had been moved."
+	| aside |
+	aside := self tableAside: (Array new: (HashTableSizes atLeast: array size * 2)) tally: 0.
+	array do: [:element |
+		element ifNotNil: [aside noCheckAdd: element enclosedElement]].
+	aside giveTableTo: self
+]
