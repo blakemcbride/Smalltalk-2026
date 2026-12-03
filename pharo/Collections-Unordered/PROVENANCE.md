@@ -52,6 +52,14 @@ is full, and a full table answers every probe for an absent element with
 an error.  `lib/Collections-Weak-Compat` does the same for
 `WeakSet>>growTo:` (see `../Collections-Weak/PROVENANCE.md`).
 
+And it replaces `Bag>>add:withOccurrences:` (Bugs11 KERNA-7), which stored
+whatever count it was given: `add: #a withOccurrences: -2` made a Bag of
+size -2 whose `asArray` failed, and a count of 0 was stored, so an empty
+Bag answered true to `includes:` and `remove:` took it to size -1.  The
+replacement is `lib/Collections-Protocol`'s rule for the 1983 Bag (Bugs02),
+which the supersession took away with the class: a count below zero is
+refused and a count of zero adds nothing.
+
 ## Status: a working substitution
 
 `profiles/pharo-collections.profile` builds an image whose `Set`, `Dictionary`,

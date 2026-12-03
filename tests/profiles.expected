@@ -605,9 +605,16 @@
 # above 59, and an offset of a day or more however it is made.  Only
 # pharo-time loads Chronology-Compat-Tests, so only its row moved.
 #
+# BagCompatTest adds three with Bugs11 KERNA-7: Pharo's
+# Bag>>add:withOccurrences: stored any count, so a negative one made a Bag of
+# negative size and a zero one an empty Bag that included the element;
+# lib/Collections-Compat restates lib/Collections-Protocol's rule (Bugs02),
+# a count below zero refused and zero adding nothing.  pharo-collections and
+# pharo-weak load Collections-Compat-Tests, so their rows moved by three.
+#
 # profile               run  passed
 st2026                  623  623
 pharo-announcements     688  688
 pharo-time              1251 1251
-pharo-weak              3300 3300
-pharo-collections       2378 2378
+pharo-weak              3303 3303
+pharo-collections       2381 2381
