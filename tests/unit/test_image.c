@@ -32700,65 +32700,128 @@ test_bugs10_side(void)
      *  nothing sees held -- on a list whose model was locked did nothing
      *  and said nothing.  A desktop made by the start-up of one window, a
      *  list of four items on a model whose isUnlocked answers false, with
-     *  a LockedListController and a view whose flash the model logs; and
-     *  a process beside the desktop's that empties the log when the
-     *  pointer is at 100@5 and writes it at 200@5 and 300@5.  The pointer
-     *  goes into the list, which gives its window and the list control;
-     *  a click on `alpha', the first item; then a press and release on it
-     *  with ten slices between.  Before: `F () S (flash )true' -- the slow click
-     *  flashed, the quick one not at all.  LockedListController>>
-     *  feedbackResponseTest answers true for a click in the view no
-     *  controller has taken now, and controlActivity, having flashed,
-     *  takes it, so it flashes once; neither selects.
+     *  a LockedListController and a view whose flash the model logs (and
+     *  does not draw: below); and a process beside the desktop's that
+     *  notes how long the log is when the pointer is at 100@5 and writes
+     *  what was added to it since at 200@5 and again at 300@5.  The
+     *  pointer goes into the list, which gives its window and the list
+     *  control; a click on `alpha', the first item; then a press and
+     *  release on it with ten slices between.  Before: `F () S (flash
+     *  )true' -- the slow click flashed, the quick one not at all.
+     *  LockedListController>>feedbackResponseTest answers true for a click
+     *  in the view no controller has taken now, and controlActivity,
+     *  having flashed, takes it, so it flashes once; neither selects.
+     *
+     *  The view's flash logs and answers at once, without the flash of
+     *  the screen, because 1983's DisplayScreen>>flash: sleeps 120 ms of
+     *  the clock in two 60 ms Delays and the script is timed in slices
+     *  (Bugs11 SIDE-18).  While the desktop's process slept there, the
+     *  process beside it waiting for the pointer was all that ran, a
+     *  slice at a time, so the script went on posting into the sleep: the
+     *  quick click's flash began, the pointer went to 200@5 and back, and
+     *  the slow click was pressed and let go, all inside its 120 ms -- a
+     *  copy of this check that noted the clock at each step had that flash
+     *  run from 83 to 204 ms and the press and the release at 173 and 184
+     *  -- so nothing saw the button held, the press came up a click, and
+     *  the list flashed for it, as a click, only as the quick click's
+     *  flash ended.  So once SIDE-65 made the quick click flash, the second
+     *  half no longer tested a press held: a list that flashes for a click
+     *  and never for a press held passed it in 10 runs of 10.  And
+     *  it passed only if that flash came before the pointer reached 300@5:
+     *  a race between 120 ms of the clock and the 130 slices from the
+     *  quick click to there, which took 123 to 191 ms from the start of
+     *  its flash, 125 in the middle, so that in 80 runs of a copy that
+     *  noted the clock (sixty beside a run of this suite) the second half
+     *  was read 1 to 5 ms after the flash in 62 and 9 ms or less after it
+     *  in 72.  A flash a few ms late -- its Delays' timer woken late on a
+     *  loaded host, or the desktop's process resumed late -- left the
+     *  second half empty, `F (flash ) S ()false', which is what the gate
+     *  saw once.  A copy whose flash slept 15 ms longer answered that in 9
+     *  runs of 10; and so did the copy that noted the clock, in 20 runs of
+     *  20, with the VM's threads other than the interpreter's -- the Delay
+     *  timer's among them -- put at the lowest priority on one processor
+     *  beside two busy loops, which made that flash last 132 to 174 ms and
+     *  wrote the second half 2 to 45 ms before it.  (Pinned whole to such
+     *  a processor, interpreter and all, it passed 20 of 20: the slices
+     *  slow down with the clock there.)  With nothing here sleeping on the
+     *  clock, the run is timed by its slices alone: the press is held for
+     *  ten of them in a window that holds control, and the list flashes
+     *  while it is held, and the check passed 20 of 20 with the threads
+     *  starved as above.  The flash on the screen is the library's own
+     *  business and nothing here looks at it.
+     *
+     *  And the log is read by its length, not emptied.  The process beside
+     *  the desktop printed it and then emptied it, two steps between which
+     *  a flash could in principle have landed and been emptied with the
+     *  rest unread -- the reading first suspected for SIDE-18, and not what
+     *  happened: the copy that noted the clock printed and emptied in one
+     *  millisecond, sixty slices and some sixty ms before the press -- and
+     *  now the desktop only adds and that process only reads, so a flash
+     *  is counted in the half it came in, whenever it comes.
+     *
+     *  And the same image runs again with a list that flashes for a click
+     *  and not for a press held, which must answer `F (flash ) S ()false',
+     *  so that a second half that a click can pass is never taken for one
+     *  that passes; the 1983 list answers `F () S (flash )true' here.
      */
     {
         char        dir[64];
         char        path[128];
+        char        kept[128];
+        static char run[1024];
         static char command[4096];
         int         failed;
-        int         i;
         FILE       *f;
-        static const char *files[2][2] = {
-            { "w.st",
-              "| cls vcls m t lv |\n"
-              "cls := Object subclass: #S65Model instanceVariableNames: 'log'"
-              " classVariableNames: '' poolDictionaries: '' category: 'S65'.\n"
-              "cls compile: 'log ^log isNil ifTrue: [log := OrderedCollection"
-              " new] ifFalse: [log]' classified: 'x'.\n"
-              "cls compile: 'items ^#(''alpha'' ''beta'' ''gamma'' ''delta'')'"
-              " classified: 'x'.\n"
-              "cls compile: 'item ^nil' classified: 'x'.\n"
-              "cls compile: 'item: x self log add: x' classified: 'x'.\n"
-              "cls compile: 'isUnlocked ^false' classified: 'x'.\n"
-              "vcls := SelectionInListView subclass: #S65View"
-              " instanceVariableNames: '' classVariableNames: ''"
-              " poolDictionaries: '' category: 'S65'.\n"
-              "vcls compile: 'flash model log add: #flash. super flash'"
-              " classified: 'x'.\n"
-              "m := cls new.\n"
-              "t := StandardSystemView new. t label: 'L'. t borderWidth: 1."
-              " t model: m.\n"
-              "lv := vcls on: m printItems: false oneItem: false aspect: #item"
-              " change: #item: list: #items menu: nil initialSelection: #item.\n"
-              "lv controller: LockedListController new.\n"
-              "t addSubView: lv.\n"
-              "t window: (0@0 extent: 300@180) viewport: (40@230 extent:"
-              " 300@180).\n"
-              "Smalltalk at: #S65M put: m.\n"
-              "ScheduledControllers schedulePassive: t controller.\n"
-              "^nil\n" },
-            { "o.st",
-              "| m r at |\n"
-              "m := Smalltalk at: #S65M.\n"
-              "r := WriteStream on: String new.\n"
-              "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs <"
-              " (10@10)] whileFalse: [Processor yield]].\n"
-              "at value: 1. m log removeAll: m log copy.\n"
-              "at value: 2. r nextPutAll: 'F '; print: m log asArray. m log"
-              " removeAll: m log copy.\n"
-              "at value: 3. r nextPutAll: ' S '; print: m log asSet asArray;"
-              " print: m log size > 0.\n"
-              "r contents displayNl\n" } };
+        static const char window[] =
+            "| cls vcls m t lv |\n"
+            "cls := Object subclass: #S65Model instanceVariableNames: 'log'"
+            " classVariableNames: '' poolDictionaries: '' category: 'S65'.\n"
+            "cls compile: 'log ^log isNil ifTrue: [log := OrderedCollection"
+            " new] ifFalse: [log]' classified: 'x'.\n"
+            "cls compile: 'items ^#(''alpha'' ''beta'' ''gamma'' ''delta'')'"
+            " classified: 'x'.\n"
+            "cls compile: 'item ^nil' classified: 'x'.\n"
+            "cls compile: 'item: x self log add: x' classified: 'x'.\n"
+            "cls compile: 'isUnlocked ^false' classified: 'x'.\n"
+            "vcls := SelectionInListView subclass: #S65View"
+            " instanceVariableNames: '' classVariableNames: ''"
+            " poolDictionaries: '' category: 'S65'.\n"
+            "vcls compile: 'flash model log add: #flash' classified: 'x'.\n"
+            "m := cls new.\n"
+            "t := StandardSystemView new. t label: 'L'. t borderWidth: 1."
+            " t model: m.\n"
+            "lv := vcls on: m printItems: false oneItem: false aspect: #item"
+            " change: #item: list: #items menu: nil initialSelection: #item.\n";
+        static const char locked[] =
+            "lv controller: LockedListController new.\n";
+        /*  flashes for a click, and never while a button is held  */
+        static const char unheld[] =
+            "lv controller: (LockedListController subclass: #S65Unheld"
+            " instanceVariableNames: '' classVariableNames: ''"
+            " poolDictionaries: '' category: 'S65') new.\n"
+            "lv controller class compile: 'feedbackResponseTest ^sensor"
+            " anyButtonPressed not and: [super feedbackResponseTest]'"
+            " classified: 'x'.\n";
+        static const char shown[] =
+            "t addSubView: lv.\n"
+            "t window: (0@0 extent: 300@180) viewport: (40@230 extent:"
+            " 300@180).\n"
+            "Smalltalk at: #S65M put: m.\n"
+            "ScheduledControllers schedulePassive: t controller.\n"
+            "^nil\n";
+        static const char observer[] =
+            "| m r at a b c |\n"
+            "m := Smalltalk at: #S65M.\n"
+            "r := WriteStream on: String new.\n"
+            "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs <"
+            " (10@10)] whileFalse: [Processor yield]].\n"
+            "at value: 1. a := m log size.\n"
+            "at value: 2. b := m log size. r nextPutAll: 'F ';"
+            " print: (m log asArray copyFrom: a + 1 to: b).\n"
+            "at value: 3. c := m log size. r nextPutAll: ' S ';"
+            " print: (m log asArray copyFrom: b + 1 to: c) asSet asArray;"
+            " print: c > b.\n"
+            "r contents displayNl\n";
 
         ++st_test_checks;
         failed = 1;
@@ -32766,13 +32829,24 @@ test_bugs10_side(void)
             ++st_test_failures;
             printf("  FAIL cannot make a scratch directory for SIDE-65\n");
         } else {
-            for (i = 0; i < 2; ++i) {
-                snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
-                if ((f = fopen(path, "w")) != NULL) {
-                    fputs(files[i][1], f);
-                    fclose(f);
-                }
+            snprintf(path, sizeof path, "%s/w.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(window, f);
+                fputs(locked, f);
+                fputs(shown, f);
+                fclose(f);
             }
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(observer, f);
+                fclose(f);
+            }
+            snprintf(run, sizeof run,
+                "SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 40; m 900 600;"
+                " w 20; m 100 5; w 30; m 100 262; w 30; d 130; u 130; w 30;"
+                " m 200 5; w 30; m 100 278; w 30; d 130; w 10; u 130; w 30;"
+                " m 300 5; w 60' -run %s/s.im 40000000 2>&1", dir);
             snprintf(command, sizeof command,
                 "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
                 " -startup \"Display beDisplay. Compiler evaluate: (FileStream"
@@ -32780,21 +32854,47 @@ test_bugs10_side(void)
                 " ScheduledControllers restore. [Compiler evaluate:"
                 " (FileStream oldFileNamed: '%s/o.st') contentsOfEntireFile]"
                 " fork. [true] whileTrue: [ScheduledControllers"
-                " searchForActiveController]\" >/dev/null 2>&1 &&"
-                " SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
-                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject 'w 40; m 900 600;"
-                " w 20; m 100 5; w 30; m 100 262; w 30; d 130; u 130; w 30;"
-                " m 200 5; w 30; m 100 278; w 30; d 130; w 10; u 130; w 30;"
-                " m 300 5; w 60' -run %s/s.im 40000000 2>&1)",
-                dir, dir, dir, dir);
+                " searchForActiveController]\" >/dev/null 2>&1 && %s)",
+                dir, dir, dir, run);
             failed = !bugs5_sys_output_has(dir, command,
                                            "F (flash ) S (flash )true");
             if (failed) {
                 ++st_test_failures;
                 printf("  FAIL SIDE-65 (Bugs10): a locked list should flash for"
                        " a click made in one instant as for a slow one (output"
-                       " in %s/out.txt)\n", dir);
+                       " in %s/flashes.txt)\n", dir);
             }
+            /*  kept from the run below, which writes out.txt again  */
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/flashes.txt", dir);
+            (void) rename(path, kept);
+            /*
+             *  And the check still tells a list that does not flash for a
+             *  press held (Bugs11 SIDE-18; the comment above): the same
+             *  image, run again with the start-up's window given a locked
+             *  list whose feedbackResponseTest answers false while a button
+             *  is held.  The start-up reads w.st as it runs, so the image
+             *  is not built again.
+             */
+            ++st_test_checks;
+            snprintf(path, sizeof path, "%s/w.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(window, f);
+                fputs(unheld, f);
+                fputs(shown, f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command, "(%s)", run);
+            if (!bugs5_sys_output_has(dir, command, "F (flash ) S ()false")) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-18 (Bugs11): SIDE-65's check should tell a"
+                       " locked list that does not flash for a press held"
+                       " (output in %s/unheld.txt)\n", dir);
+            }
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/unheld.txt", dir);
+            (void) rename(path, kept);
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
         }
