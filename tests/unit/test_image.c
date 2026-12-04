@@ -33096,22 +33096,82 @@ test_bugs10_side(void)
      *  gives each a click on the bare desktop, after a wait of its own
      *  length so that the desktop's turn and the wait's fall differently,
      *  and then a slow press 300@200 further on, which ends a wait that
-     *  lost the click; the long wait after it lets fromUser's flashing
-     *  second loop see the release before the pointer moves on.  Before:
-     *  two of the nine answered the slow press in three runs of this, the
-     *  third and the sixth, `4 150@320 202@342 corner: 203@343 550@560
-     *  corner: 570@570 ...', and three and five in two runs of a probe
-     *  that differed only in writing a file after each.
+     *  lost the click.  Before: two of the nine answered the slow press in
+     *  three runs of this, the third and the sixth, `4 150@320 202@342
+     *  corner: 203@343 550@560 corner: 570@570 ...', and three and five
+     *  in two runs of a probe that differed only in writing a file after
+     *  each.
      *  The waits note the click last made whether or not a controller has
      *  taken it, and end for any made since (InputSensor>>lastClick: and
      *  newClick:since:), so each answers its click.
+     *
+     *  And the same image runs again with the desktop's loops told never
+     *  to stand aside (Bugs11 SIDE-19).  Bugs11 SIDE-11 made these waits
+     *  hold the input (ModalInput class>>holdWhile:), and the desktop's
+     *  search for a controller stands aside, a frame at a time, while
+     *  another process holds it (waitWhileHeldElsewhere), so the desktop
+     *  no longer looks at a click while a wait is up and the run above no
+     *  longer meets the fault it was written for: with the waits put back
+     *  to noting and asking pendingClick:, as they were before SIDE-69,
+     *  it answered every click in 10 runs of 10.  The second run's process
+     *  first makes waitWhileHeldElsewhere answer at once, so the desktop
+     *  looks at each click beside the wait, as it did when SIDE-69 was
+     *  found; there the waits put back as before SIDE-69 answered the
+     *  slow press for three or four of the nine in 30 runs of 30, and the
+     *  waits as they are answer every click.  The hold is SIDE-11's to
+     *  test, and its check, test_bugs11_side11, does.
+     *
+     *  And nothing here sleeps on the clock (Bugs11 SIDE-19, which
+     *  suspected that this run, like SIDE-65's, raced 120 ms of the clock
+     *  against the slices of its script).  A wait that answers its click
+     *  never flashes: copies of this run that noted the clock waited on
+     *  no Delay of 20 ms or more and flashed nothing, and passed 20 runs of
+     *  20 with the VM's threads other than the interpreter's at the lowest
+     *  priority on one processor beside two busy loops, and 10 of 10 with
+     *  DisplayScreen>>flash: sleeping ten times as long.  Only a wait that
+     *  has taken the slow press -- a failure already -- flashes, in
+     *  fromUser:'s second loop while the button is held, and flash: sleeps
+     *  120 ms in two Delays; with the desktop not standing aside the
+     *  script runs on in slices meanwhile, and a flash that outlasted the
+     *  200 and 30 slices before the pointer left the next wait's place
+     *  left the process waiting for a place it had left, so the failure
+     *  printed nothing at all (the timer starved as above made those
+     *  flashes last 1.1 to 1.3 s, and six runs of eight printed nothing).
+     *  So the process makes flash: answer at once, in this image only, and
+     *  a failure prints its nine answers whatever the clock does.
      */
     {
         char        dir[64];
         char        path[128];
+        char        kept[128];
         static char command[8192];
         static char inject[4096];
+        static char run[5120];
         static const int pause[9] = { 3, 7, 11, 5, 9, 13, 4, 8, 12 };
+        static const char want[] =
+            "4 150@320 202@342 corner: 203@343 250@360 corner: 270@370"
+            " 300@380 352@402 corner: 353@403 400@420 corner: 420@430"
+            " 450@440 502@462 corner: 503@463 550@480 corner: 570@490";
+        static const char head[] =
+            "| r at waits |\n"
+            "DisplayScreen compile: 'flash: aRectangle ^self'"
+            " classified: 'x'.\n";
+        /*  the desktop looks beside a wait, as before Bugs11 SIDE-11  */
+        static const char aside[] =
+            "ModalInput class compile: 'waitWhileHeldElsewhere ^self'"
+            " classified: 'x'.\n";
+        static const char waits[] =
+            "r := WriteStream on: String new.\n"
+            "r print: Processor activeProcess priority; space.\n"
+            "waits := {[Sensor waitButton]. [Rectangle fromUser]."
+            " [Rectangle originFromUser: 20@10 grid: 1@1]}.\n"
+            "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs"
+            " < (10@10)] whileFalse: [Processor yield]].\n"
+            "1 to: 9 do: [:i | at value: i. r print: (waits at:"
+            " i - 1 \\\\ 3 + 1) value; space].\n"
+            "at value: 10.\n"
+            "r contents displayNl.\n"
+            "Smalltalk quitPrimitive\n";
         size_t      n;
         int         failed;
         int         i;
@@ -33125,18 +33185,8 @@ test_bugs10_side(void)
         } else {
             snprintf(path, sizeof path, "%s/o.st", dir);
             if ((f = fopen(path, "w")) != NULL) {
-                fputs("| r at waits |\n"
-                      "r := WriteStream on: String new.\n"
-                      "r print: Processor activeProcess priority; space.\n"
-                      "waits := {[Sensor waitButton]. [Rectangle fromUser]."
-                      " [Rectangle originFromUser: 20@10 grid: 1@1]}.\n"
-                      "at := [:k | [(Sensor mousePoint - ((k * 100) @ 5)) abs"
-                      " < (10@10)] whileFalse: [Processor yield]].\n"
-                      "1 to: 9 do: [:i | at value: i. r print: (waits at:"
-                      " i - 1 \\\\ 3 + 1) value; space].\n"
-                      "at value: 10.\n"
-                      "r contents displayNl.\n"
-                      "Smalltalk quitPrimitive\n", f);
+                fputs(head, f);
+                fputs(waits, f);
                 fclose(f);
             }
             n = (size_t) snprintf(inject, sizeof inject, "w 100;");
@@ -33147,26 +33197,55 @@ test_bugs10_side(void)
                     i * 100, 100 + 50 * i, 300 + 20 * i, pause[i - 1],
                     400 + 50 * i, 500 + 20 * i);
             snprintf(inject + n, sizeof inject - n, " m 1000 5; w 60");
+            snprintf(run, sizeof run,
+                "SDL_VIDEODRIVER=dummy ST_DISPLAY_WINDOW=1024x768 "
+                ST_TEST_TIMEOUT " 120 \"$ST2026\" -inject '%s' -run %s/s.im"
+                " 300000000 2>&1", inject, dir);
             snprintf(command, sizeof command,
                 "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
                 " -startup \"Display beDisplay. ScheduledControllers restore."
                 " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
                 " contentsOfEntireFile] fork. [true] whileTrue:"
                 " [ScheduledControllers searchForActiveController]\""
-                " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
-                " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
-                " \"$ST2026\" -inject '%s' -run %s/s.im 300000000 2>&1)",
-                dir, dir, inject, dir);
-            failed = !bugs5_sys_output_has(dir, command,
-                "4 150@320 202@342 corner: 203@343 250@360 corner: 270@370"
-                " 300@380 352@402 corner: 353@403 400@420 corner: 420@430"
-                " 450@440 502@462 corner: 503@463 550@480 corner: 570@490");
+                " >/dev/null 2>&1 && %s)",
+                dir, dir, run);
+            failed = !bugs5_sys_output_has(dir, command, want);
             if (failed) {
                 ++st_test_failures;
                 printf("  FAIL SIDE-69 (Bugs10): a modal wait in a process"
                        " beside the desktop's should end for a click as for"
-                       " a slow press (output in %s/out.txt)\n", dir);
+                       " a slow press (output in %s/held.txt)\n", dir);
             }
+            /*  kept from the run below, which writes out.txt again  */
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/held.txt", dir);
+            (void) rename(path, kept);
+            /*
+             *  And with the desktop looking at each click beside the wait
+             *  (Bugs11 SIDE-19; the comment above): the same image, its
+             *  process told first that waitWhileHeldElsewhere answers at
+             *  once.  The start-up reads o.st as it runs, so the image is
+             *  not built again.
+             */
+            ++st_test_checks;
+            snprintf(path, sizeof path, "%s/o.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(head, f);
+                fputs(aside, f);
+                fputs(waits, f);
+                fclose(f);
+            }
+            snprintf(command, sizeof command, "(%s)", run);
+            if (!bugs5_sys_output_has(dir, command, want)) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-19 (Bugs11): SIDE-69's waits should answer"
+                       " their clicks with the desktop looking at each click"
+                       " beside them (output in %s/aside.txt)\n", dir);
+            }
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/aside.txt", dir);
+            (void) rename(path, kept);
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
         }
