@@ -1339,6 +1339,7 @@ static void
 provide_roots(om_visit_fn visit)
 {
     unsigned    i;
+    int         registered = 0;
 
     /*
      *  Every thread's active context, not just this one's.  A collection
@@ -1357,10 +1358,12 @@ provide_roots(om_visit_fn visit)
             COMPILE_visit_roots(vm->compile_roots, visit);
             /*  And whatever its C is holding across an allocation.  */
             visit_held(vm->held, visit);
+            if (vm == &st_vm)
+                registered = 1;
         }
     }
     /*
-     *  And this thread's, registered or not.
+     *  And this thread's, when it is not registered.
      *
      *  Registration happens in ST_interp_init, which the -run path calls
      *  and the -eval path does not -- so a collection during a doIt walked
@@ -1374,10 +1377,32 @@ provide_roots(om_visit_fn visit)
      *  Registering in the right places is the other half and is done; this
      *  is the half that cannot be forgotten by a future caller, because the
      *  thread doing the collecting is always the thread that is running.
+     *
+     *  Only when the loop above has not visited them already (Bugs11
+     *  SIDE-16).  Every visit is a count -- mark_visit adds one, and the
+     *  collector rebuilds every count from nothing but these visits and
+     *  the heap's own references -- so a register visited twice comes out
+     *  of the collection counted twice for the one count it holds.  These
+     *  three were visited here whether or not the loop had visited them,
+     *  and the thread that collects is nearly always registered: every
+     *  worker under -serve, the desktop's thread under -run.  So after
+     *  each collection that thread's active context was counted one above
+     *  its holders (3 for the register and one Array, in test_bootstrap's
+     *  test_bugs11_side16), and the return that let go of it took it to
+     *  one and not to nothing: the context, and through its sender field
+     *  every context below it, the whole stack the collection ran on,
+     *  stayed allocated after it had returned, until the next collection
+     *  found it unreachable.  Held variables and compile roots hold no
+     *  count of their own, and one visit gives each the one count any root
+     *  C holds is given; two gave two.  One visit for each register is
+     *  never fewer than the counts its slot holds, which is one, so no
+     *  count comes out lower than its holders for this.
      */
-    visit(st_vm.active_context);
-    COMPILE_visit_roots(st_vm.compile_roots, visit);
-    visit_held(st_vm.held, visit);
+    if (!registered) {
+        visit(st_vm.active_context);
+        COMPILE_visit_roots(st_vm.compile_roots, visit);
+        visit_held(st_vm.held, visit);
+    }
     /*
      *  And this thread's active process, when the loop above has not
      *  visited it already.  The register holds a count -- the switch in
@@ -1399,15 +1424,12 @@ provide_roots(om_visit_fn visit)
      *  the first or second of ten repetitions of the check on the tree
      *  before it (found alongside Bugs11 SCHED-1).  Visited once and not
      *  twice: a registered thread's register was counted by the loop.
+     *  And its nominee likewise, which SCHED_transfer_to counts: an
+     *  unregistered thread's is visited only here.
      */
-    {
-        int     registered = 0;
-
-        for (i = 0; i < MAX_INTERPRETERS; ++i)
-            if (ST_load_acquire(&interpreters[i]) == (uintptr_t) &st_vm)
-                registered = 1;
-        if (!registered)
-            visit(st_vm.active_process);
+    if (!registered) {
+        visit(st_vm.active_process);
+        visit(st_vm.new_process);
     }
     /*
      *  And what the last run answered.  A run that returned off the bottom
@@ -1449,7 +1471,13 @@ provide_roots(om_visit_fn visit)
     token_visitor = visit;
     NET_visit_tokens(visit_token, NULL);
     SCHED_visit_async_roots(visit);
-    visit(SCHED_pending_process());
+    /*
+     *  This thread's nominee, SCHED_pending_process, was visited here as
+     *  well as by the loop, and came out of every collection on a
+     *  registered thread counted once more than the one count its
+     *  register holds (Bugs11 SIDE-16): it is st_vm.new_process, visited
+     *  once, above, either way.
+     */
     /*
      *  And every VM-state slot, each once (Bugs08 OM-11).  These were named
      *  one by one, and the list stopped at slot 5: #corruptMethod, slot 6,

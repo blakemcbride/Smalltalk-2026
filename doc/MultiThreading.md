@@ -444,8 +444,14 @@ The roots are:
 - **every registered interpreter's active context** — not just the collecting
   thread's,
 - every registered interpreter's active and nominated process, and the
-  collecting thread's own active context and active process whether it is
-  registered or not. The register naming the active process holds a count,
+  collecting thread's own registers -- active context, active and
+  nominated process, compiles and held variables -- when it is not
+  registered. Each is visited once: every visit is a count, and the
+  collecting thread's were visited a second time when it was registered,
+  so its active context and its nominee came out of every collection one
+  count above their holders and its stack outlived the return that let go
+  of it, until the next collection (Bugs11 SIDE-16). The register naming
+  the active process holds a count,
   which the next switch away lets go of; a walk that skips it leaves the
   process one count short after the collection, and freed while it is still
   queued after the switch. test_image's doIts and the bootstrap's class
@@ -456,7 +462,6 @@ The roots are:
   `ST_interp_forget_registers`, in a heap just made or loaded, whose entries
   they do not name,
 - the display `Form` and the input `Semaphore`, which are genuinely held by C,
-- the scheduler's pending-process nomination,
 - every registered interpreter's compiles in flight (`compile_roots`) and the C
   variables its thread holds across an allocation (`held`, see `ST_hold` in
   `interp.h`), and the collecting thread's last answer (`return_value`),

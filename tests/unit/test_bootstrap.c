@@ -386,6 +386,68 @@ test_bugs11_side13_own_process(void)
 }
 
 /*
+ *  Bugs11 SIDE-16.  provide_roots visits every registered thread's
+ *  registers in its walk of the table, and then visited the collecting
+ *  thread's active context, compile roots and held variables again,
+ *  registered or not, and its nominee again as SCHED_pending_process;
+ *  every visit is a count.  So on a registered thread -- every worker,
+ *  the desktop's thread -- the active context and the nominee came out
+ *  of each collection one count above their holders.  This thread is
+ *  registered for the check, with the last doIt's context in the
+ *  active-context register and an Array standing for a process in the
+ *  nominee register, each held besides by an Array that C holds: two
+ *  holders each.  Before: 3 and 3 after a collection.
+ */
+static void
+test_bugs11_side16(void)
+{
+    st_oop      holder  = ST_NIL;
+    st_oop      context;
+    st_oop      nominee;
+    unsigned    context_count;
+    unsigned    nominee_count;
+    st_held     held;
+
+    (void) evaluate("| t | t := 3 @ 4. ^nil");
+    context = st_vm.active_context;
+    ++st_test_checks;
+    if (!OM_is_object(context)
+     || OM_fetch_class(context) != ST_CLASS_METHOD_CONTEXT) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-16: no doIt context in the register\n");
+        return;
+    }
+    ST_hold_enter(&held);
+    ST_hold(&held, &holder);
+    holder  = OM_instantiate_pointers(ST_CLASS_ARRAY, 2);
+    nominee = OM_instantiate_pointers(ST_CLASS_ARRAY, 4);
+    OM_store_pointer(0, holder, context);
+    OM_store_pointer(1, holder, nominee);
+    /*  The count SCHED_transfer_to takes for the register, and no more of
+     *  what it does: nothing is to be switched to.  */
+    OM_increase_ref(nominee);
+    st_vm.new_process = nominee;
+
+    ST_interp_register();
+    OM_collect();
+    context_count = OM_count_bits(context);
+    nominee_count = OM_count_bits(nominee);
+    /*  Each register lets go of its count, and the thread is as it was.  */
+    ST_interp_clear_registers();
+    ST_interp_unregister();
+    ST_hold_leave(&held);
+
+    ++st_test_checks;
+    if (context_count != 2 || nominee_count != 2) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-16: after a collection on a registered "
+               "thread its active context was counted %u and its nominee "
+               "%u, each held by its register and one Array (want 2, 2)\n",
+               context_count, nominee_count);
+    }
+}
+
+/*
  *  The metaclass graph closes on itself, which is what the three-pass
  *  bootstrap exists to arrange.  Walking it is the cheapest way to prove it
  *  really closed.
@@ -671,6 +733,7 @@ main(void)
     test_no_scheduler_yet();
     test_bugs11_side13();
     test_bugs11_side13_own_process();
+    test_bugs11_side16();
     test_metaclass_graph();
     test_arithmetic();
     test_booleans();
