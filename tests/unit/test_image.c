@@ -34786,17 +34786,72 @@ test_bugs10_side(void)
      *  And the desktop.  A desktop image whose start-up forks a probe at
      *  user-interrupt priority runs under -run with no limit and no
      *  script, the window open under SDL's dummy driver and nothing to do:
-     *  the probe lets it idle for two seconds, then looks five times, 100
-     *  ms apart, at whether the desktop's process waits on a Semaphore
-     *  (`waits') or stands ready to go round again (`polls') and at how
-     *  late each 100 ms Delay was, then counts a process at the
-     *  user-background priority for 100 ms and one at the desktop's own
-     *  for 100 ms (SIDE-112's do-it beside the desktop), and quits.  The
-     *  run's processor time is read from this process's children's usage
-     *  once it is reaped: about 2.8 s of wall time, 0.2 s of it the two
-     *  counters' own spinning.  Before: `SIDE-121 polls punctual starved
-     *  runs' and 2.8 s of processor; after: `SIDE-121 waits punctual runs
-     *  runs' and about 0.3 s, which is held to under half the run.
+     *  the probe lets it idle for two seconds, then five times forks a
+     *  look at the user-background priority, below the desktop's, and
+     *  waits 100 ms, noting how late each Delay was.  A look asks whether
+     *  the desktop's process waits on a Semaphore; the probe says `waits'
+     *  if all five found it so and `polls' if any did not -- a look that
+     *  never ran in its 100 ms (`s', starved) or found the process
+     *  anywhere else (`o'), which it then lists.  Then it counts a process
+     *  at the user-background priority for 100 ms and one at the desktop's
+     *  own for 100 ms (SIDE-112's do-it beside the desktop), and quits.
+     *  The run's processor time is read from this process's children's
+     *  usage once it is reaped: about 2.8 s of wall time, 0.2 s of it the
+     *  two counters' own spinning.  Before: `SIDE-121 polls punctual
+     *  starved runs' and 2.8 s of processor; after: `SIDE-121 waits
+     *  punctual runs runs' and about 0.3 s, which is held to under half
+     *  the run.
+     *
+     *  The looks are made from below because a look made from above lands
+     *  where the desktop is woken (Bugs11 SIDE-15).  The probe looked
+     *  itself, as each 100 ms Delay woke it, and said `waits' if one of
+     *  the five looks found the desktop on a Semaphore; and one run in
+     *  thirty or so of the whole suite failed with `SIDE-121 polls
+     *  punctual runs runs' and 0.35 s of processor, a desktop that waits
+     *  read as one that polls.  A waiting desktop is woken every frame by
+     *  its own 16 ms timeout (InputSensor>>waitForInputSince:), and the
+     *  timing process resumes every Delay that is due in one pass (Delay
+     *  class>>resumeWhatIsDue): when the desktop's timeout fell due in the
+     *  probe's millisecond, or in the one before with the pass run late
+     *  enough to find both due, both were readied together, and the
+     *  probe, the higher, looked first and found the desktop on the ready
+     *  list -- or found it there part-way through the pass that timeout
+     *  had begun.  A copy of the probe that read, at each look that found
+     *  the desktop off its Semaphore, the desktop's timeout out of its
+     *  stack found it so at 32 of the 390 looks after the first in ten
+     *  runs of forty, and at 58 of 600 in 120 runs of five, sixty of them
+     *  beside a run of this suite: every time with that timeout due by the
+     *  time the pass ran -- in the probe's millisecond, the one before, or
+     *  the one after where the probe's own Delay was a millisecond late,
+     *  or for a first look while the probe was being compiled -- or
+     *  part-way through the pass it began; never with it not due.  Two of
+     *  those 120 runs answered `polls', as the check had: in each a first
+     *  look made after the compile and four more on the desktop's wake,
+     *  in one of them all four with the timeout due in the probe's own
+     *  millisecond.  For the looks were not independent: a pass
+     *  that wakes both re-arms both from one millisecond, the desktop's
+     *  frame is 16 ms and what the timer and the pass add, 16.1 to 16.4
+     *  ms on average here, and 100 ms is six frames and a little, so the
+     *  nearer the frame comes to 16.7 ms -- load makes it longer -- the
+     *  likelier a look that lands on the desktop's wake brings the next
+     *  one there too.  At 97 ms apart, six frames here, forty looks found
+     *  the desktop ready up to nine times running, where at 100 ms they
+     *  came singly, five or more apart; the old probe failed 2 of 90 runs
+     *  at 97 ms here, and 0 of 150 at 100 ms, where the suite's gate had
+     *  seen 1 in 30.  The new one failed none of 120 at 100 ms (sixty
+     *  beside a run of this suite) and none of 60 at 97 ms, and every one
+     *  of 240 looks from below, forty a run 97 ms apart, found the desktop
+     *  waiting.
+     *
+     *  A look from below cannot land there: it runs only once nothing
+     *  above it is ready, the desktop included, so beside a desktop that
+     *  waits it runs as soon as the desktop's pass is over and finds it on
+     *  its Semaphore every time, and beside one that never waits it never
+     *  runs at all.  Where the looks fall no longer matters, so all five
+     *  are held to it.  And the same image is then run again with a probe
+     *  that first makes the desktop poll, which must still answer `polls'
+     *  (below), so that a look that cannot fail is never taken for one
+     *  that passes.
      */
     {
         char        dir[64];
@@ -34808,20 +34863,34 @@ test_bugs10_side(void)
         struct rusage before;
         struct rusage after;
         double      cpu;
+        char        kept[128];
+        static const char temporaries[] =
+            "| r p seen looks late t0 count looked looker |\n";
+        static const char make_it_poll[] =
+            "InputSensor compile: 'mayWaitForInput ^false'"
+            " classified: 'Bugs11 SIDE-15'.\n"
+            "(Delay forMilliseconds: 100) wait.\n";
         static const char probe[] =
-            "| r p seen late t0 count |\n"
             "r := WriteStream on: String new.\n"
             "r nextPutAll: 'SIDE-121'.\n"
-            "seen := false.\n"
+            "seen := 0.\n"
+            "looks := WriteStream on: String new.\n"
             "late := 0.\n"
             "5 timesRepeat: [\n"
-            "\tp := ScheduledControllers activeControllerProcess.\n"
-            "\t(p notNil and: [p suspendingList isKindOf: Semaphore])"
-            " ifTrue: [seen := true].\n"
+            "\tlooked := nil.\n"
+            "\tlooker := [| q |\n"
+            "\t\tq := ScheduledControllers activeControllerProcess.\n"
+            "\t\tlooked := q isNil ifTrue: [#none]"
+            " ifFalse: [q suspendingList]]\n"
+            "\t\t\tforkAt: Processor userBackgroundPriority.\n"
             "\tt0 := Time millisecondClockValue.\n"
             "\t(Delay forMilliseconds: 100) wait.\n"
-            "\tlate := late max: Time millisecondClockValue - t0 - 100].\n"
-            "r space; nextPutAll: (seen ifTrue: ['waits'] ifFalse: ['polls']).\n"
+            "\tlate := late max: Time millisecondClockValue - t0 - 100.\n"
+            "\tlooked isNil ifTrue: [looker terminate].\n"
+            "\t(looked isKindOf: Semaphore) ifTrue: [seen := seen + 1].\n"
+            "\tlooks nextPut: ((looked isKindOf: Semaphore) ifTrue: [$w]"
+            " ifFalse: [looked isNil ifTrue: [$s] ifFalse: [$o]])].\n"
+            "r space; nextPutAll: (seen = 5 ifTrue: ['waits'] ifFalse: ['polls']).\n"
             "r space; nextPutAll: (late < 100 ifTrue: ['punctual']"
             " ifFalse: ['late ', late printString]).\n"
             "count := 0.\n"
@@ -34838,6 +34907,7 @@ test_bugs10_side(void)
             "p terminate.\n"
             "r space; nextPutAll: (count > 0 ifTrue: ['runs']"
             " ifFalse: ['starved']).\n"
+            "seen = 5 ifFalse: [r space; nextPutAll: looks contents].\n"
             "r contents displayNl.\n"
             "Smalltalk quitPrimitive.\n"
             "^nil\n";
@@ -34849,6 +34919,7 @@ test_bugs10_side(void)
         } else {
             snprintf(path, sizeof path, "%s/m.st", dir);
             if ((f = fopen(path, "w")) != NULL) {
+                fputs(temporaries, f);
                 fputs(probe, f);
                 fclose(f);
             }
@@ -34876,9 +34947,13 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-121 (Bugs10): an idle -run desktop should"
                        " wait for input, Delays still on time, a process"
                        " below it and one beside it running (output in"
-                       " %s/out.txt)\n", dir);
+                       " %s/waits.txt)\n", dir);
             }
             getrusage(RUSAGE_CHILDREN, &after);
+            /*  kept from the run below, which writes out.txt again  */
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/waits.txt", dir);
+            (void) rename(path, kept);
             cpu = (double) (after.ru_utime.tv_sec - before.ru_utime.tv_sec)
                 + (double) (after.ru_utime.tv_usec - before.ru_utime.tv_usec) / 1e6
                 + (double) (after.ru_stime.tv_sec - before.ru_stime.tv_sec)
@@ -34892,6 +34967,33 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-121 (Bugs10): the run took %.2f s of"
                        " processor, want under 1.4, half its length\n", cpu);
             }
+            /*
+             *  And the probe still tells a desktop that polls (Bugs11
+             *  SIDE-15; the comment above): the same image, the same -run,
+             *  and the probe with a first step that makes InputSensor>>
+             *  mayWaitForInput answer false and lets the desktop go round
+             *  for 100 ms, so that it goes round a pass and a yield at a
+             *  time as 1983's did.  `SIDE-121 polls punctual starved runs
+             *  sssss', every look starved.
+             */
+            ++st_test_checks;
+            snprintf(path, sizeof path, "%s/m.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(temporaries, f);
+                fputs(make_it_poll, f);
+                fputs(probe, f);
+                fclose(f);
+            }
+            if (!bugs5_sys_output_has(dir, command, "SIDE-121 polls")) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-15 (Bugs11): SIDE-121's probe should"
+                       " answer polls for a desktop made to poll (output in"
+                       " %s/polls.txt)\n", dir);
+            }
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/polls.txt", dir);
+            (void) rename(path, kept);
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
         }
@@ -34911,12 +35013,27 @@ test_bugs10_side(void)
      *  a StandardSystemView's getFrame placing its origin and then dragging
      *  its corner -- the button held and let go by writing the input
      *  state's bitState, as no word comes under SDL's dummy driver -- and
-     *  looks five times at each whether its process waits on a Semaphore
-     *  (`waits') or stands ready to go round again (`polls'), then says
-     *  whether the frame was finished and quits: about 3.3 s of wall time.
-     *  Before: `SIDE-123 polls polls polls polls polls polls done' and
-     *  2.13 s of processor; after: `SIDE-123 waits waits waits waits waits
-     *  waits done' and 0.07 s, which is held to under 1.0.
+     *  looks five times at each, 50 ms apart, whether its process waits on
+     *  a Semaphore (`waits', all five) or stands ready to go round again
+     *  (`polls'), then says whether the frame was finished and quits:
+     *  about 3.3 s of wall time.  Before: `SIDE-123 polls polls polls
+     *  polls polls polls done' and 2.13 s of processor; after: `SIDE-123
+     *  waits waits waits waits waits waits done' and 0.07 s, which is held
+     *  to under 1.0.
+     *
+     *  Each look is made from below, by a process forked at the
+     *  user-background priority, as SIDE-121's are (Bugs11 SIDE-15; the
+     *  comment there has the fault).  The probe looked itself as each
+     *  50 ms Delay woke it, and these loops wait out a 16 ms frame as the
+     *  desktop's search does, so a look could land where a loop's timeout
+     *  and the probe's Delay came due in one pass of the timing process
+     *  and find it on the ready list, and five such looks read a loop that
+     *  waits as one that polls: `SIDE-123 waits waits waits waits polls
+     *  waits done' in 1 of 150 runs here, the frame being placed.  A look
+     *  from below runs only once the loop and everything above it is
+     *  waiting, and never beside a loop that never waits: none of 60
+     *  runs failed.  And the same image runs again with a probe that first
+     *  makes the loops poll, which must still answer `polls' for all six.
      */
     {
         char        dir[64];
@@ -34928,20 +35045,29 @@ test_bugs10_side(void)
         struct rusage before;
         struct rusage after;
         double      cpu;
+        char        kept[128];
+        static const char temporaries[] =
+            "| r state bits p look v done |\n";
+        static const char make_it_poll[] =
+            "InputSensor compile: 'mayWaitForInput ^false'"
+            " classified: 'Bugs11 SIDE-15'.\n"
+            "(Delay forMilliseconds: 100) wait.\n";
         static const char probe[] =
-            "| r state bits p look v done |\n"
             "r := WriteStream on: String new.\n"
             "r nextPutAll: 'SIDE-123'.\n"
             "state := InputSensor classPool at: #CurrentInputState.\n"
             "bits := state class allInstVarNames indexOf: 'bitState'.\n"
-            "look := [:proc | | seen |\n"
-            "\tseen := false.\n"
+            "look := [:proc | | seen looked looker |\n"
+            "\tseen := 0.\n"
             "\t(Delay forMilliseconds: 100) wait.\n"
             "\t5 timesRepeat: [\n"
-            "\t\t(proc suspendingList isKindOf: Semaphore)"
-            " ifTrue: [seen := true].\n"
-            "\t\t(Delay forMilliseconds: 50) wait].\n"
-            "\tr space; nextPutAll: (seen ifTrue: ['waits']"
+            "\t\tlooked := nil.\n"
+            "\t\tlooker := [looked := proc suspendingList]"
+            " forkAt: Processor userBackgroundPriority.\n"
+            "\t\t(Delay forMilliseconds: 50) wait.\n"
+            "\t\tlooked isNil ifTrue: [looker terminate].\n"
+            "\t\t(looked isKindOf: Semaphore) ifTrue: [seen := seen + 1]].\n"
+            "\tr space; nextPutAll: (seen = 5 ifTrue: ['waits']"
             " ifFalse: ['polls'])].\n"
             "p := [Sensor waitButton]"
             " forkAt: Processor userSchedulingPriority.\n"
@@ -34984,6 +35110,7 @@ test_bugs10_side(void)
         } else {
             snprintf(path, sizeof path, "%s/m.st", dir);
             if ((f = fopen(path, "w")) != NULL) {
+                fputs(temporaries, f);
                 fputs(probe, f);
                 fclose(f);
             }
@@ -35010,9 +35137,13 @@ test_bugs10_side(void)
                 ++st_test_failures;
                 printf("  FAIL SIDE-123 (Bugs10): waitButton, waitNoButton, a"
                        " menu and getFrame on an idle -run desktop should"
-                       " wait for input (output in %s/out.txt)\n", dir);
+                       " wait for input (output in %s/waits.txt)\n", dir);
             }
             getrusage(RUSAGE_CHILDREN, &after);
+            /*  kept from the run below, which writes out.txt again  */
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/waits.txt", dir);
+            (void) rename(path, kept);
             cpu = (double) (after.ru_utime.tv_sec - before.ru_utime.tv_sec)
                 + (double) (after.ru_utime.tv_usec - before.ru_utime.tv_usec) / 1e6
                 + (double) (after.ru_stime.tv_sec - before.ru_stime.tv_sec)
@@ -35026,6 +35157,32 @@ test_bugs10_side(void)
                 printf("  FAIL SIDE-123 (Bugs10): the run took %.2f s of"
                        " processor, want under 1.0\n", cpu);
             }
+            /*
+             *  And the probe still tells loops that poll (Bugs11 SIDE-15;
+             *  SIDE-121's check has the same): the probe with a first step
+             *  that makes InputSensor>>mayWaitForInput answer false, so
+             *  that every such loop's pass is the yield it was in 1983.
+             *  `SIDE-123 polls polls polls polls polls polls done'.
+             */
+            ++st_test_checks;
+            snprintf(path, sizeof path, "%s/m.st", dir);
+            if ((f = fopen(path, "w")) != NULL) {
+                fputs(temporaries, f);
+                fputs(make_it_poll, f);
+                fputs(probe, f);
+                fclose(f);
+            }
+            if (!bugs5_sys_output_has(dir, command,
+                    "SIDE-123 polls polls polls polls polls polls")) {
+                failed = 1;
+                ++st_test_failures;
+                printf("  FAIL SIDE-15 (Bugs11): SIDE-123's probe should"
+                       " answer polls for loops made to poll (output in"
+                       " %s/polls.txt)\n", dir);
+            }
+            snprintf(path, sizeof path, "%s/out.txt", dir);
+            snprintf(kept, sizeof kept, "%s/polls.txt", dir);
+            (void) rename(path, kept);
             /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
             bugs_run_dir_give_up(dir, failed);
         }
