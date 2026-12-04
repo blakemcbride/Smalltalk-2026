@@ -778,6 +778,13 @@ has been written somewhere (Bugs11 INTERP-7). Recounted at every jump, a `^'
 out of a `critical:` or an `ensure:` at every level of a recursion was
 quadratic: 20,000 levels took 8.6 s against 59 ms for the same recursion
 answering through the block's value.
+A parked process's depth is kept for its switch back in a table whose slot is
+chosen by the low ten bits of the process's oop, and a slot keeps two records
+(Bugs11 SIDE-12). It kept one, so a deep process and a waiter it woke that
+shared a slot wrote over each other's record at every park and walked their
+whole stacks at every switch: two hundred switches back to 20,000 frames
+walked 4,001,604 frames, against 2 for a waiter in a slot of its own, and about
+one fresh process in six hundred shared its waker's slot.
 `ST_OOM_MAX_UNWIND_DEPTH` -- 16M frames, where the interpreter stops rather
 than signals -- stays only as a backstop for a stack nothing could walk, and
 with the depth check on, no stack gets near it (Bugs07 X-17).

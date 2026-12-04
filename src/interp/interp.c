@@ -1969,7 +1969,7 @@ static int max_call_depth(void);
  *  process one walk; a become: of anything else is not one, which
  *  matters, because Set>>grow and its kind become their larger copies
  *  some two hundred times a second in ordinary work.  Anything else
- *  -- no entry, another process's in its slot, a context this process
+ *  -- no entry, other processes' in its slot, a context this process
  *  never parked -- walks, as every switch did.  The memo is a cache and a
  *  miss is only the old cost: the told flag, which the walk cannot always
  *  read from the stack, is kept by process as well (keep_told, Bugs11
@@ -1978,13 +1978,29 @@ static int max_call_depth(void);
  *  The walk was also where a chain that loops was found at a switch
  *  (ST_stack_depth); a loop is made only by writing a sender, which
  *  walks.
+ *
+ *  Two records to a slot (Bugs11 SIDE-12).  A slot is chosen by the low
+ *  ten bits of the process's oop, and it held one record, so two
+ *  processes that alternated and shared a slot -- a deep process and the
+ *  waiter it wakes, the pair Bugs09 INTERP-7 was about -- each wrote over
+ *  the other's record at every park, and both walked at every switch:
+ *  test_image's INTERP-7 check, two hundred switches back to 20,000
+ *  frames, walked 4,001,604 frames where it walks 2 when they do not
+ *  share, and about one fresh process in six hundred landed in its
+ *  waker's slot.  Which one did was fixed by everything allocated
+ *  before, so a change anywhere in the library could put the check's
+ *  waiter there.  A slot keeps two records now: a park writes over its
+ *  own process's record, else a free one -- the switch in frees the one
+ *  it reads -- else the one written less recently, so the pair keep
+ *  both and only a third process parking into the same slot between
+ *  them costs a walk.
  */
 #ifdef ST_OM_MT
-#define DEPTH_MEMOS     1024u   /*  a power of two  */
+#define DEPTH_SLOTS     1024u   /*  a power of two  */
+#define DEPTH_WAYS      2u      /*  records to a slot: see depth_way_for_park  */
 
 typedef struct {
-    st_atomic_int   busy;
-    st_oop          process;
+    st_oop          process;        /*  0 or ST_NIL: free  */
     st_oop          context;
     uint32_t        hash;
     unsigned        epoch;
@@ -1996,7 +2012,13 @@ typedef struct {
     unsigned        put_off_epoch;
 } depth_memo;
 
-static depth_memo   depth_memos[DEPTH_MEMOS];
+typedef struct {
+    st_atomic_int   busy;
+    unsigned        newer;          /*  the way written last  */
+    depth_memo      way[DEPTH_WAYS];
+} depth_slot;
+
+static depth_slot   depth_slots[DEPTH_SLOTS];
 #endif
 static st_atomic_uint   chain_epoch;
 
@@ -2010,24 +2032,56 @@ ST_chain_edited(void)
 }
 
 #ifdef ST_OM_MT
-static depth_memo *
-take_depth_memo(st_oop process)
+static depth_slot *
+take_depth_slot(st_oop process)
 {
-    depth_memo *m = &depth_memos[(uint32_t) (process >> 1) & (DEPTH_MEMOS - 1)];
+    depth_slot *d = &depth_slots[(uint32_t) (process >> 1) & (DEPTH_SLOTS - 1)];
     int         expected;
 
     for (;;) {
         expected = 0;
-        if (ST_cas_weak(&m->busy, &expected, 1))
-            return m;
+        if (ST_cas_weak(&d->busy, &expected, 1))
+            return d;
         ST_spin_hint();
     }
 }
 
 static void
-give_depth_memo(depth_memo *m)
+give_depth_slot(depth_slot *d)
 {
-    ST_store_release(&m->busy, 0);
+    ST_store_release(&d->busy, 0);
+}
+
+/*  Under the slot's lock: the record of `process', or NULL.  */
+static depth_memo *
+depth_way_of(depth_slot *d, st_oop process)
+{
+    unsigned    i;
+
+    for (i = 0; i < DEPTH_WAYS; ++i)
+        if (d->way[i].process == process)
+            return &d->way[i];
+    return NULL;
+}
+
+/*
+ *  Under the slot's lock: the record a park of `process' writes -- its
+ *  own, else a free one, else the one written less recently (Bugs11
+ *  SIDE-12; the comment above).  A record nobody takes, a process
+ *  dropped while parked, is given up first as it ages.
+ */
+static depth_memo *
+depth_way_for_park(depth_slot *d, st_oop process)
+{
+    depth_memo *m = depth_way_of(d, process);
+    unsigned    i;
+
+    if (m)
+        return m;
+    for (i = 0; i < DEPTH_WAYS; ++i)
+        if (d->way[i].process == 0 || d->way[i].process == ST_NIL)
+            return &d->way[i];
+    return &d->way[(d->newer + 1u) % DEPTH_WAYS];
 }
 #endif
 
@@ -2044,7 +2098,8 @@ give_depth_memo(depth_memo *m)
  *  half the allowance past the ceiling, and the depth alone reads such a
  *  stack as told.  The memo kept the flag, but the memo misses whenever
  *  another process whose oop agrees in its low ten bits parks after this
- *  one -- 1,024 slots for every process in the image -- whenever a
+ *  one -- 1,024 slots for every process in the image; two others, since
+ *  a slot keeps two records (Bugs11 SIDE-12) -- whenever a
  *  sender is written anywhere (the Debugger, the simulator, a terminate
  *  that splices a frame) and whenever the park itself recorded nothing.
  *  Then the walk read the untold stack as told, depth_stops_activation
@@ -2189,6 +2244,7 @@ void
 ST_remember_depth(st_oop process)
 {
 #ifdef ST_OM_MT
+    depth_slot *d;
     depth_memo *m;
 
     if (!OM_is_object(process) || !OM_is_object(st_vm.active_context))
@@ -2212,7 +2268,9 @@ ST_remember_depth(st_oop process)
      */
     if (st_vm.depth_epoch != (unsigned) ST_load_relaxed(&chain_epoch))
         return;
-    m = take_depth_memo(process);
+    d = take_depth_slot(process);
+    m = depth_way_for_park(d, process);
+    d->newer   = (unsigned) (m - d->way);
     m->process = process;
     m->context = st_vm.active_context;
     m->hash    = OM_head(st_vm.active_context)->hash;
@@ -2223,7 +2281,7 @@ ST_remember_depth(st_oop process)
     m->put_off_hash  = st_vm.put_off_hash;
     m->put_off_depth = st_vm.put_off_depth;
     m->put_off_epoch = st_vm.put_off_epoch;
-    give_depth_memo(m);
+    give_depth_slot(d);
 #else
     (void) process;
 #endif
@@ -2349,6 +2407,7 @@ void
 ST_switch_to_context(st_oop ctx)
 {
 #ifdef ST_OM_MT
+    depth_slot *d;
     depth_memo *m;
     int         depth = -1;
     int         known;
@@ -2363,8 +2422,9 @@ ST_switch_to_context(st_oop ctx)
      *  a park now over (Bugs11 INTERP-1; see keep_told).
      */
     known = take_told(st_vm.active_process);
-    m = take_depth_memo(st_vm.active_process);
-    if (m->process == st_vm.active_process) {
+    d = take_depth_slot(st_vm.active_process);
+    m = depth_way_of(d, st_vm.active_process);
+    if (m) {
         if (m->context == ctx && m->hash == OM_head(ctx)->hash
          && m->epoch == (unsigned) ST_load_relaxed(&chain_epoch)) {
             depth = m->depth;
@@ -2378,7 +2438,7 @@ ST_switch_to_context(st_oop ctx)
         }
         m->process = ST_NIL;        /*  used: it describes a park now over  */
     }
-    give_depth_memo(m);
+    give_depth_slot(d);
     if (depth < 0) {
         arrive_walking(ctx, known);
         return;

@@ -27832,39 +27832,32 @@ test_bugs9_low(void)
      *  switches, and the two hundred back into the deep process walked
      *  4,000,000 frames; the waiter's own stack is a frame or two.
      *
-     *  Up to three times, each with a fresh process in a slot of its own,
-     *  and passed by the first that walks under the limit.  The depth memo
-     *  is one slot for every process whose oop agrees in its low ten bits
-     *  (take_depth_memo), so a waiter that lands in the slot of the doIt's
-     *  process overwrites that process's record at every park and finds
-     *  the other's at every switch in: both walk at every switch, which is
-     *  200 * (20,004 + 4) + 4 = 4,001,604 frames.  About one fresh process
-     *  in six hundred lands so, and which one does is fixed by everything
-     *  allocated before this check: the tree of Bugs11 GUI-7 and GUI-5,
-     *  whose class and methods moved that, failed here at every run with
-     *  4,001,604, and the same doIt run again at once, with the next
-     *  process, walked 2.  A memo that keeps nothing fails all three.
+     *  One waiter again (Bugs11 SIDE-12).  The depth memo kept one record
+     *  for every process whose oop agrees in its low ten bits, so a waiter
+     *  that landed in the doIt process's slot wrote over that process's
+     *  record at every park and found the other's at every switch in: both
+     *  walked at every switch, 200 * (20,004 + 4) + 4 = 4,001,604 frames.
+     *  About one fresh process in six hundred landed so, and which one did
+     *  was fixed by everything allocated before this check -- the tree of
+     *  Bugs11 GUI-7 and GUI-5 failed here at every run -- so the check
+     *  tried up to three waiters.  A slot keeps two records now, and the
+     *  one waiter walks 2 on that tree (test_bugs11_side12 has the pair).
      */
     {
         unsigned    before;
-        unsigned    walked = 0;
-        int         attempt;
+        unsigned    walked;
 
         check_oop("^(Object compile: 'zzI7: n with: s ^n = 0 ifTrue: [200"
                   " timesRepeat: [s signal]. 0] ifFalse: [(self zzI7: n - 1"
                   " with: s) + 1]' classified: #probe) notNil",
                   ST_TRUE, "true");
-        for (attempt = 0; attempt < 3; ++attempt) {
-            before = ST_frames_walked();
-            check_integer("| s n p r | s := Semaphore new. n := 0."
-                          " p := [[s wait. n := n + 1] repeat]"
-                          " forkAt: Processor activePriority + 1."
-                          " r := 3 zzI7: 20000 with: s. p terminate."
-                          " ^r + n", 20200);
-            walked = ST_frames_walked() - before;
-            if (walked <= 100000)
-                break;
-        }
+        before = ST_frames_walked();
+        check_integer("| s n p r | s := Semaphore new. n := 0."
+                      " p := [[s wait. n := n + 1] repeat]"
+                      " forkAt: Processor activePriority + 1."
+                      " r := 3 zzI7: 20000 with: s. p terminate."
+                      " ^r + n", 20200);
+        walked = ST_frames_walked() - before;
         ++st_test_checks;
         if (walked > 100000) {
             ++st_test_failures;
@@ -35215,6 +35208,50 @@ test_bugs11_files5(void)
 }
 
 /*
+ *  Bugs11 SIDE-12.  The interpreter keeps a parked process's depth for its
+ *  switch back in a table whose slot is chosen by the low ten bits of the
+ *  process's oop, and a slot kept one record, so a deep process and a
+ *  waiter it woke that shared a slot each wrote over the other's record
+ *  at every park, and both walked their whole stacks at every switch --
+ *  which INTERP-7's check met when allocation before it put its waiter in
+ *  the doIt process's slot, about one fresh process in six hundred doing
+ *  so.  A slot keeps two records now.  At the bottom of 20,000 frames,
+ *  three thousand fresh waiters, each forked above the deep process and
+ *  woken ten times: a waiter's first switch in walks its own frame, and a
+ *  waiter sharing the deep process's slot cost 20,000 frames at each of
+ *  its ten switches back.  Before, in three runs of this doIt: 663,354,
+ *  443,233 and 2,204,161 frames; after, 3,006, 3,001 and 3,001.
+ */
+static void
+test_bugs11_side12(void)
+{
+    unsigned    before;
+    unsigned    walked;
+    int         saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    check_oop("^(Object compile: 'zzS12: n do: aBlock ^n = 0 ifTrue: [aBlock"
+              " value. 0] ifFalse: [(self zzS12: n - 1 do: aBlock) + 1]'"
+              " classified: #probe) notNil",
+              ST_TRUE, "true");
+    before = ST_frames_walked();
+    check_integer("| n | n := 0. 3 zzS12: 20000 do: [1 to: 3000 do: [:i | | s |"
+                  " s := Semaphore new. [[s wait. n := n + 1] repeat]"
+                  " forkAt: Processor activePriority + 1."
+                  " 10 timesRepeat: [s signal]]]. ^n", 30000);
+    walked = ST_frames_walked() - before;
+    ++st_test_checks;
+    if (walked > 100000) {
+        ++st_test_failures;
+        printf("  FAIL SIDE-12 (Bugs11): three thousand waiters woken ten"
+               " times each from the bottom of 20,000 frames walked %u"
+               " frames, want under 100,000\n", walked);
+    }
+    evaluate("Object removeSelector: #zzS12:do:. ^nil");
+    test_dialect = saved;
+}
+
+/*
  *  Found alongside Bugs11 SCHED-1.  A collection rebuilds every count from
  *  the root walk, and the walk gave nothing for the interpreter register
  *  that names the active process of a thread that is not registered --
@@ -36637,6 +36674,7 @@ main(void)
     test_bugs9_medium();
     test_bugs9_lowmed();
     test_bugs9_low();
+    test_bugs11_side12();
     test_bugs10_critical();
     test_bugs10_lib();
     test_bugs10_high();
