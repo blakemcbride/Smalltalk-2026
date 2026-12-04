@@ -23,6 +23,7 @@
 #include "interp.h"
 #include "compiler.h"
 #include "bootstrap.h"
+#include "st_sched.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -288,6 +289,27 @@ test_fixed_pointers(void)
     CHECK_EQ_INT(OM_fetch_class(ST_NIL),   BOOT_global("UndefinedObject"));
     CHECK_EQ_INT(OM_fetch_class(ST_TRUE),  BOOT_global("True"));
     CHECK_EQ_INT(OM_fetch_class(ST_FALSE), BOOT_global("False"));
+}
+
+/*
+ *  Bugs11 SIDE-5.  This build makes no Processor -- that is the class
+ *  initializers' and BOOT_install_scheduler's -- so the scheduler
+ *  association holds nil, as it does in -bootstrap until the initializers
+ *  run, and SCHED_active_process, which every return off the bottom of a
+ *  doIt here asks through do_return, read its activeProcess field from
+ *  nil: one word past nil's body, which valgrind reported as an invalid
+ *  read, answered as the active process.  It answers nil until there is
+ *  a scheduler with the field.  Before: 94, the word past nil's body read
+ *  as an oop.
+ */
+static void
+test_no_scheduler_yet(void)
+{
+    st_oop  scheduler = OM_fetch_pointer(ST_ASSOCIATION_VALUE,
+                                         ST_SCHEDULER_ASSOCIATION);
+
+    CHECK_EQ_INT(scheduler, ST_NIL);
+    CHECK_EQ_INT(SCHED_active_process(), ST_NIL);
 }
 
 /*
@@ -573,6 +595,7 @@ main(void)
         return ST_TEST_END();
 
     test_fixed_pointers();
+    test_no_scheduler_yet();
     test_metaclass_graph();
     test_arithmetic();
     test_booleans();

@@ -1605,10 +1605,30 @@ SCHED_active_process(void)
      *  before any worker has switched, and what a snapshot carries -- and
      *  the authoritative answer is per-thread.  The single-threaded path
      *  reaches the same value by the same route it always did.
+     *
+     *  And nil while there is no scheduler to have the field (Bugs11
+     *  SIDE-5).  Until install_processor_object makes Processor, the
+     *  scheduler association holds nil, which has no fields, and the
+     *  bootstrap's runs before that -- the ones that build Smalltalk's
+     *  dictionary and the class organizations -- reach here at every
+     *  return off the bottom of a doIt, through do_return's
+     *  bottom_is_not_the_runs_own: the read went past nil's body into
+     *  whatever lay after it on the heap, which valgrind reported as an
+     *  invalid read, and answered that word as the active process.
+     *  Nothing used the answer, since no run of the bootstrap names a
+     *  process of its own, but the field is read only from an object that
+     *  has one.
      */
     if (OM_is_present(st_vm.active_process))
         return st_vm.active_process;
-    return OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler());
+    {
+        st_oop  scheduler = SCHED_scheduler();
+
+        if (!OM_is_present(scheduler) || !OM_pointer_bit(scheduler)
+         || OM_fetch_word_length(scheduler) <= ST_SCHEDULER_ACTIVE_PROCESS)
+            return ST_NIL;
+        return OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, scheduler);
+    }
 }
 
 /*  ----------  Linked lists  ----------  */
