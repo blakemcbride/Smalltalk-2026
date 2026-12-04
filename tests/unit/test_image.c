@@ -2369,6 +2369,46 @@ unwind_abandoned(void)
         printf("  and its unwind blocks did not finish either\n");
 }
 
+/*
+ *  Clear the interpreter's registers for a fresh doIt, letting go of the
+ *  counts three of them hold.
+ *
+ *  This was a memset of st_vm, which left the active context, the active
+ *  process and the nominated process -- each of them counted for as long
+ *  as a register names it (ST_set_active_context, and the switch in
+ *  SCHED_check_process_switch, which lets go of the process it switches
+ *  away from) -- a count higher than their references, with nothing left
+ *  to give it back but the next collection (Bugs11 SIDE-7).  No run of
+ *  the interpreter makes that state: whatever empties a register releases
+ *  what it held (do_return, the switch, ST_interp_drop_context).  And a
+ *  count too high hides, for as long as it lasts, a count lost elsewhere,
+ *  the kind of fault Bugs11 SIDE-4 was.  So the three are released, after
+ *  the memset that clears everything else.  The rest are
+ *  not counted registers: the chains of what C holds are empty between
+ *  doIts, and the return value is set by do_return with no count of its
+ *  own -- a collection visits it as a root, so it has one only from the
+ *  last collection to the next, and releasing it here would free the
+ *  answer a caller is still reading.  Called after evaluate's collection,
+ *  so every count is the one a collection rebuilds, and that answer keeps
+ *  the count the collection gave it when the context it was answered from
+ *  is released.
+ */
+static void
+reset_registers(void)
+{
+    st_oop  context = st_vm.active_context;
+    st_oop  process = st_vm.active_process;
+    st_oop  nominee = st_vm.new_process;
+
+    memset(&st_vm, 0, sizeof st_vm);
+    st_vm.active_context = ST_NIL;
+    st_vm.active_process = ST_NIL;
+    st_vm.new_process    = ST_NIL;
+    OM_decrease_ref(context);
+    OM_decrease_ref(process);
+    OM_decrease_ref(nominee);
+}
+
 static st_oop
 evaluate(const char *expression)
 {
@@ -2434,8 +2474,7 @@ evaluate(const char *expression)
                      OM_int_oop((st_int) ST_header_temporary_count(
                                     OM_fetch_pointer(0, res.method))));
 
-    memset(&st_vm, 0, sizeof st_vm);
-    st_vm.active_context = ST_NIL;
+    reset_registers();
     ST_set_active_context(context);
     st_vm.running      = 1;
     st_vm.return_value = ST_NIL;
@@ -35473,9 +35512,9 @@ test_bugs11_side11(void)
  *  three full runs in four).  Here a doIt waits on a Semaphore a forked
  *  process signals, so that it comes back to the processor through the
  *  register, asks for a collection and returns; the active process is
- *  then held by Processor's field and by the register, which evaluate's
- *  memset of st_vm has not yet cleared, so its count is at least two.
- *  Before: 1.
+ *  then held by Processor's field and by the register, which the next
+ *  evaluate's reset_registers has not yet released (Bugs11 SIDE-7), so
+ *  its count is at least two.  Before: 1.
  */
 static void
 test_bugs11_unregistered_active_process(void)
@@ -35495,6 +35534,47 @@ test_bugs11_unregistered_active_process(void)
                " a doIt the active process should be counted for Processor"
                " and for the register: got a count of %u, want at least 2\n",
                count);
+    }
+}
+
+/*
+ *  Bugs11 SIDE-7.  evaluate() cleared st_vm with memset before each doIt,
+ *  and three of its registers hold a count -- the active context, the
+ *  active process and the nominated one -- which the memset dropped
+ *  without releasing: the objects they named were left a count higher
+ *  than their references until the next collection rebuilt it, a state
+ *  the interpreter never makes, and one that would hide a count lost
+ *  elsewhere, SIDE-4's kind of fault, for as long as it lasted.  The
+ *  registers are released now (reset_registers).  Here a doIt is switched away
+ *  from and back, as SIDE-4's check does, so that the register names
+ *  its process; the next doIt switches nothing; and the process's count
+ *  then is held to the one a collection rebuilds from what refers to it.
+ *  Before: 2 against 1.
+ */
+static void
+test_bugs11_side7(void)
+{
+    st_oop      process;
+    unsigned    kept;
+    unsigned    rebuilt;
+
+    (void) evaluate("| s | s := Semaphore new. [s signal] fork. s wait. ^nil");
+    (void) evaluate("nil");
+    process = OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler());
+    ++st_test_checks;
+    if (!OM_is_object(process)) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-7: Processor has no active process\n");
+        return;
+    }
+    kept = (unsigned) ST_load_relaxed(OM_refcount_of(process));
+    OM_collect();
+    rebuilt = (unsigned) ST_load_relaxed(OM_refcount_of(process));
+    if (kept != rebuilt) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-7: after a doIt the active process's count"
+               " should be what a collection rebuilds: got %u, rebuilt %u\n",
+               kept, rebuilt);
     }
 }
 
@@ -36999,6 +37079,7 @@ main(void)
     test_bugs11_side10();
     test_bugs11_side11();
     test_bugs11_unregistered_active_process();
+    test_bugs11_side7();
     bugs9_cleanup();
     test_bugs10_side41();
     test_bugs10_side44();
