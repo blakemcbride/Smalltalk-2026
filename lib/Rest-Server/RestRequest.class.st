@@ -9,7 +9,7 @@ forgotten when the response is written.
 Class {
 	#name : 'RestRequest',
 	#superclass : 'Object',
-	#instVars : [ 'server', 'httpRequest', 'injson', 'outjson', 'db', 'userData', 'binaryData', 'connectionReleased' ],
+	#instVars : [ 'server', 'httpRequest', 'injson', 'outjson', 'db', 'userData', 'binaryData', 'connectionReleased', 'service' ],
 	#category : 'Rest-Server'
 }
 
@@ -30,6 +30,14 @@ RestRequest >> setServer: aServer httpRequest: anHttpRequest injson: in outjson:
 { #category : 'private' }
 RestRequest >> db: aConnection [
 	db := aConnection
+]
+
+{ #category : 'private' }
+RestRequest >> service: aRestService [
+	"The service this request's connection was lent to, as its db:
+	 RestService>>setInjson:outjson:db:request: says so.  closeConnection:
+	 takes the connection back from it as well as from me (Bugs11 SIDE-8)."
+	service := aRestService
 ]
 
 { #category : 'private' }
@@ -169,11 +177,28 @@ RestRequest >> isBinaryReturn [
 RestRequest >> closeConnection: success [
 	"Finish with the database before the method returns: commit (true) or
 	 roll back (false), and hand the connection back to the pool.  The
-	 dispatcher then commits nothing."
+	 dispatcher then commits nothing.
+
+	 And the service's own db is cleared with mine (Bugs11 SIDE-8).  The
+	 dispatcher sets both before the service's method runs, and this
+	 cleared only mine: a service that went on after handing its
+	 connection back still had it in db, which it reads as a variable, and
+	 the pool may already have lent it to another request -- so a later
+	 `db execute:' in the same method wrote inside somebody else's
+	 transaction, which that request then committed or rolled back as its
+	 own, and two processes used one connection at once, which
+	 lib/Database does not allow.  The docs asked the service to set db to
+	 nil itself, as the demo's OllamaQuery>>releaseDatabase did; one that
+	 forgot was the fault.  Now a use of db after this is a
+	 MessageNotUnderstood sent to nil, inside the service's own request,
+	 and the connection is out of its reach."
+	| connection |
 	db isNil ifTrue: [^self].
 	success ifTrue: [db commit] ifFalse: [db rollback].
-	server releaseConnection: db.
+	connection := db.
+	server releaseConnection: connection.
 	db := nil.
+	service isNil ifFalse: [service connectionHandedBack: connection].
 	connectionReleased := true
 ]
 
@@ -192,10 +217,9 @@ RestRequest >> closeConnection [
 	 comes back (RestConnectionPool>>readyToLend:), and this says so
 	 itself, the way that undoes nothing a request did not mean to lose:
 	 work it meant to keep it commits first, or sends closeConnection:
-	 true.  The service's own db, set before its method ran, still names
-	 the connection; one that goes on after this sets it to nil, as the
-	 demo's OllamaQuery>>releaseDatabase does, since the pool may already
-	 have lent the connection to another request."
+	 true.  The service's own db is nil afterwards, as mine is, since the
+	 pool may already have lent the connection to another request (Bugs11
+	 SIDE-8; see closeConnection:)."
 	^self closeConnection: false
 ]
 

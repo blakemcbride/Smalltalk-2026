@@ -1997,8 +1997,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  process other than the desktop's waiting for no button down before it
  *  takes the input; takeFor: became takeFor:waitingForNoButton:, one
  *  method for one.
+ *
+ *  4172 -> 4174 with Bugs11 SIDE-8: RestRequest>>service: and RestService>>
+ *  connectionHandedBack:, new, through which closeConnection: clears the
+ *  service's db as well as the request's, so that a service cannot reach
+ *  a connection the pool may have lent to another request.
  */
-#define LIB_METHODS             4172
+#define LIB_METHODS             4174
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5990,8 +5995,14 @@ test_browsing(void)
      *  Rectangle class>>fromUser:, fromUserAspectRatio: and originFromUser:
      *  grid: holding the input, ModalInput's Lingering, and the comments
      *  that say why.
+     *
+     *  4056263 -> 4058302 with Bugs11 SIDE-8: RestRequest's service
+     *  variable and service:, RestService>>connectionHandedBack:, both
+     *  new, closeConnection: and setInjson:outjson:db:request: using them,
+     *  and the comments, RestService's class comment among them, that say
+     *  why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4056263);
+    check_integer("(SourceFiles at: 1) contents size", 4058302);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -36135,6 +36146,60 @@ test_bugs11_net5(void)
 }
 
 /*
+ *  Bugs11 SIDE-8.  RestRequest>>closeConnection: handed the connection
+ *  back and cleared the request's db, and the service's own db, which the
+ *  dispatcher set beside it and which a service method reads as a
+ *  variable, went on naming a connection the pool may already have lent
+ *  to another request: a `db execute:' after it wrote inside that
+ *  request's transaction.  The request is told its service now, and
+ *  clears that db too.  A service of the test's own hands its connection
+ *  back, as the dispatcher sets them up, with closeConnection and with
+ *  closeConnection: true, and answers what its db names before and after;
+ *  the server is a RestServer that has not started, which closes what is
+ *  handed back to it, and the connection a stand-in that counts what is
+ *  done to it.  No database is needed.  Before: `(true a Bugs11S8Conn
+ *  true a Bugs11S8Conn (1 1 2 ) )'.
+ */
+static void
+test_bugs11_side8(void)
+{
+    int saved = test_dialect;
+
+    test_dialect = ST_DIALECT_CLOSURES;
+    check_string("| k c srv run r out | c := Object subclass: #Bugs11S8Conn"
+                 "  instanceVariableNames: 'log' classVariableNames: ''"
+                 "  poolDictionaries: '' category: 'Bugs11-Probe'."
+                 " c compile: 'log log isNil ifTrue: [log := Bag new]. ^log'"
+                 "  classified: 'x' notifying: nil."
+                 " #('commit' 'rollback' 'close') do: [:s | c compile: s,"
+                 "  ' self log add: #', s classified: 'x' notifying: nil]."
+                 " k := RestService subclass: #Bugs11S8Service"
+                 "  instanceVariableNames: '' classVariableNames: ''"
+                 "  poolDictionaries: '' category: 'Bugs11-Probe'."
+                 " k compile: 'drop | had | had := db notNil."
+                 "  request closeConnection. ^{had. db}'"
+                 "  classified: 'x' notifying: nil."
+                 " k compile: 'keep | had | had := db notNil."
+                 "  request closeConnection: true. ^{had. db}'"
+                 "  classified: 'x' notifying: nil."
+                 " srv := RestServer new. c := c new."
+                 " run := [:s | | rq | rq := RestRequest server: srv"
+                 "  httpRequest: nil injson: JSONObject new outjson:"
+                 "  JSONObject new. rq db: c. (k new setInjson: rq injson"
+                 "  outjson: rq outjson db: c request: rq; yourself)"
+                 "  perform: s]."
+                 " r := (run value: #drop), (run value: #keep),"
+                 "  {{c log occurrencesOf: #rollback."
+                 "  c log occurrencesOf: #commit."
+                 "  c log occurrencesOf: #close}}. out := r printString."
+                 " Smalltalk removeClassNamed: #Bugs11S8Service."
+                 " Smalltalk removeClassNamed: #Bugs11S8Conn."
+                 " ^out",
+                 "(true nil true nil (1 1 2 ) )");
+    test_dialect = saved;
+}
+
+/*
  *  The eleventh audit's critical finding (.blake/Bugs10.md).
  */
 static void
@@ -36869,6 +36934,7 @@ main(void)
     test_bugs10_side();
     test_bugs11_kernb1();
     test_bugs11_net5();
+    test_bugs11_side8();
     test_bugs11_net2();
     test_bugs11_net4();
     test_bugs11_files3();

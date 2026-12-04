@@ -45,9 +45,9 @@ OllamaQuery >> ollama [
 OllamaQuery >> releaseDatabase [
 	"Give the pooled connection back before waiting on Ollama, which this
 	 service never needs it for: see the class comment (Bugs10 NET-12).
-	 Rolled back, as nothing was done in it."
-	request closeConnection: false.
-	db := nil
+	 Rolled back, as nothing was done in it.  db is nil afterwards
+	 (Bugs11 SIDE-8)."
+	request closeConnection: false
 ]
 
 { #category : 'services' }

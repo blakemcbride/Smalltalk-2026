@@ -257,9 +257,12 @@ database refuses is an error reply carrying the driver's message, with the
 transaction rolled back (`DbConnection>>commit` raises), never a success the
 database did not keep. A service that
 wants the connection gone sooner sends `request closeConnection: aBoolean`
-(`closeConnection`, with none, rolls back), and then no longer uses `db`,
-which still names a connection the pool may have lent to another request:
-the demo's `OllamaQuery>>releaseDatabase` sets it to `nil`. Every connection
+(`closeConnection`, with none, rolls back), which sets the service's `db` to
+`nil` as well as the request's, since the pool may lend the connection to
+another request at once (Bugs11 SIDE-8): a `db` used after it is a
+`MessageNotUnderstood` sent to `nil` in the service's own request, never a
+write inside another request's transaction. It once cleared only the
+request's, and a service had to set its own `db` to `nil`. Every connection
 goes back into the pool with no transaction open: `RestConnectionPool>>release:`
 rolls back what is left before it asks whether the connection is alive, so
 no path a connection comes back by hands one request's transaction to the next

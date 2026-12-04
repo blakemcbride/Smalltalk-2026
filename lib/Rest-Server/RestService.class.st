@@ -20,7 +20,8 @@ class, with these four instance variables already set:
     outjson   the reply, an empty JSONObject the method fills in
     db        the request's DbConnection, in a transaction that is committed
               when the method returns and rolled back if it raises; nil when
-              the server has no database
+              the server has no database, and nil once the method has handed
+              it back with request closeConnection or closeConnection:
     request   the RestRequest: the user, uploads, returnBinary:, and the rest
 
 Kiss hands the same four to a Java method as parameters; Smalltalk hands them
@@ -41,10 +42,27 @@ Class {
 
 { #category : 'private' }
 RestService >> setInjson: in outjson: out db: aConnection request: aRestRequest [
+	"The request is told which service holds its connection, so that
+	 handing the connection back takes it out of my db as well as its own
+	 (Bugs11 SIDE-8; see RestRequest>>closeConnection:).  A request may be
+	 nil: a test, or a caller running a service's method outside a
+	 server."
 	injson := in.
 	outjson := out.
 	db := aConnection.
-	request := aRestRequest
+	request := aRestRequest.
+	aRestRequest isNil ifFalse: [aRestRequest service: self]
+]
+
+{ #category : 'private' }
+RestService >> connectionHandedBack: aConnection [
+	"My request has handed aConnection back to the pool, which may lend it
+	 to another request at once: db no longer names it (Bugs11 SIDE-8; see
+	 RestRequest>>closeConnection:).  Only if db still does -- a service
+	 that put a connection of its own there keeps it.  Not a method a
+	 request can name: it takes an argument and is defined here
+	 (RestDispatcher>>selectorFor:on:)."
+	db == aConnection ifTrue: [db := nil]
 ]
 
 { #category : 'accessing' }
