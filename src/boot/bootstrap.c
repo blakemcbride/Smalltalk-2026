@@ -7346,7 +7346,21 @@ repoint_to_pools(int settled)
                 unsigned    count;
                 unsigned    i;
 
-                if (!OM_is_object(method))
+                /*
+                 *  A CompiledMethod with the literal frame its header
+                 *  states, or nothing to look at (Bugs11 SIDE-6).  An
+                 *  empty slot of the dictionary answers nil, which this
+                 *  took for a method: it read a header from the one word
+                 *  nil's body has, which counted a literal, and then that
+                 *  literal from the word past the body -- an invalid read
+                 *  under valgrind in each of the passes of a -bootstrap of
+                 *  the st2026 profile, and whatever the heap held there
+                 *  looked at as an Association to repoint.
+                 *  ST_method_shaped is the interpreter's own test of what
+                 *  a send may run: the class, and room for the literal
+                 *  frame the header states.
+                 */
+                if (!ST_method_shaped(method))
                     continue;
                 count = ST_header_literal_count(OM_fetch_pointer(0, method));
                 for (i = 1; i <= count; ++i) {
