@@ -170,6 +170,13 @@ Smalltalk `Process` objects remain green and cheap, multiplexed M:N over the
 worker pool from one set of ready lists: Processor's own
 `quiescentProcessLists`, under one lock (`ready_lock` in
 `src/sched/st_sched.c`), which every worker takes its next process from.
+The variable is the image's to write, and the VM reads it only as what it
+must be: a pointer object, each of whose elements is read as a list only
+where it has a `firstLink` and a `lastLink` (`ready_lists` and
+`is_list_shaped`). Anything else -- `Processor instVarAt: 1 put: (ByteArray
+new: 8)` -- is no ready lists: a process made ready is queued nowhere, as
+one at a priority past the last list is, and the image can schedule
+nothing more, but nothing is read past an object's body (Bugs11 SIDE-14).
 There are no per-worker queues and no work stealing; "Phase H4 was measured,
 and deferred" below says why. `Processor activeProcess` is per-worker state.
 

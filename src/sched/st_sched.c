@@ -1593,6 +1593,97 @@ SCHED_scheduler(void)
     return OM_fetch_pointer(ST_ASSOCIATION_VALUE, ST_SCHEDULER_ASSOCIATION);
 }
 
+/*
+ *  The scheduler, when the association holds one whose fields C may read
+ *  and write: a pointer object with quiescentProcessLists and
+ *  activeProcess, the two fields the VM uses.  Nil otherwise (Bugs11
+ *  SIDE-14).
+ *
+ *  SIDE-5 gave SCHED_active_process this test, for the bootstrap's runs
+ *  before install_processor_object makes Processor, while the
+ *  association holds nil; the other readers of the two fields, and every
+ *  writer of activeProcess, ask it here too.  Nothing in a running image
+ *  can put anything else there: the association C reads is a guaranteed
+ *  pointer with no key and no class, not the binding the Processor
+ *  global has (install_processor_object stores the scheduler in both),
+ *  and become: is refused for the scheduler (Bugs08 OM-9).  So this is
+ *  for the bootstrap's placeholder and an image file written otherwise,
+ *  and costs one test of a header; the field Smalltalk CAN write is the
+ *  scheduler's own first one -- see ready_lists.
+ */
+static st_oop
+scheduler_with_fields(void)
+{
+    st_oop  scheduler = SCHED_scheduler();
+
+    if (!OM_is_present(scheduler) || !OM_pointer_bit(scheduler)
+     || OM_fetch_word_length(scheduler) <= ST_SCHEDULER_ACTIVE_PROCESS)
+        return ST_NIL;
+    return scheduler;
+}
+
+/*
+ *  The scheduler's ready lists, or nil when its quiescentProcessLists is
+ *  not an object the readers below may index as an Array of lists
+ *  (Bugs11 SIDE-14).
+ *
+ *  They read its fields as oops up to its length, and the field is an
+ *  instance variable like any other: `Processor instVarAt: 1 put:
+ *  (ByteArray new: 8)' is plain Smalltalk, and a ByteArray's length is
+ *  its count of bytes, eight times its body.  SCHED_sleep, the wake,
+ *  ready_above, highest_ready_priority, ready_list_at and the yield then
+ *  read the ByteArray's bytes as lists and went on to read seven words
+ *  past it; is_ready_list alone asked for a pointer object.  A pointer
+ *  object, then, and each list in it is asked in turn for the two fields
+ *  a list has (is_list_shaped) before its firstLink is read.  An image
+ *  whose ready lists are something else has no ready lists: a process
+ *  made ready is queued on nothing, as one at a priority past the last
+ *  list always was (SCHED_sleep answers 0), nothing is found to run, and
+ *  the scheduler says so when every process is blocked -- an image that
+ *  cannot schedule, which is what that store makes of it, without C
+ *  reading memory that is not the object's.  Refusing the store instead
+ *  would not do: a method compiled into ProcessorScheduler assigns the
+ *  variable with no primitive to refuse it.
+ */
+static st_oop
+ready_lists(void)
+{
+    st_oop  scheduler = scheduler_with_fields();
+    st_oop  lists;
+
+    if (scheduler == ST_NIL)
+        return ST_NIL;
+    lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, scheduler);
+    if (!OM_is_present(lists) || !OM_pointer_bit(lists))
+        return ST_NIL;
+    return lists;
+}
+
+/*  The image's activeProcess field, or nil with no scheduler to have it. */
+st_oop
+SCHED_image_active_process(void)
+{
+    st_oop  scheduler = scheduler_with_fields();
+
+    if (scheduler == ST_NIL)
+        return ST_NIL;
+    return OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, scheduler);
+}
+
+/*
+ *  And written: exchanged, so that the process it evicts is released once
+ *  by one storer (see OM_exchange_pointer), and only into a scheduler
+ *  that has the field.  With none, nothing is written and no count moves.
+ */
+void
+SCHED_set_image_active_process(st_oop process)
+{
+    st_oop  scheduler = scheduler_with_fields();
+
+    if (scheduler != ST_NIL)
+        OM_exchange_pointer(ST_SCHEDULER_ACTIVE_PROCESS, scheduler, process);
+}
+
 st_oop
 SCHED_active_process(void)
 {
@@ -1617,18 +1708,11 @@ SCHED_active_process(void)
      *  invalid read, and answered that word as the active process.
      *  Nothing used the answer, since no run of the bootstrap names a
      *  process of its own, but the field is read only from an object that
-     *  has one.
+     *  has one -- the test every reader of it now makes (SIDE-14).
      */
     if (OM_is_present(st_vm.active_process))
         return st_vm.active_process;
-    {
-        st_oop  scheduler = SCHED_scheduler();
-
-        if (!OM_is_present(scheduler) || !OM_pointer_bit(scheduler)
-         || OM_fetch_word_length(scheduler) <= ST_SCHEDULER_ACTIVE_PROCESS)
-            return ST_NIL;
-        return OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, scheduler);
-    }
+    return SCHED_image_active_process();
 }
 
 /*  ----------  Linked lists  ----------  */
@@ -1936,7 +2020,7 @@ SCHED_sleep(st_oop process)
     ready_lock_init();
     ST_mutex_lock(&ready_lock);
     priority = OM_fetch_pointer(ST_PROCESS_PRIORITY, process);
-    lists    = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, SCHED_scheduler());
+    lists    = ready_lists();
     /*
      *  Compared whole, then narrowed: `(uint32_t)' first queued a process
      *  of priority 2^32 + 5 on list 5, and one of 2^32 on list 0 - 1, 32 GB
@@ -1950,6 +2034,17 @@ SCHED_sleep(st_oop process)
     }
     at   = (int) OM_int_value(priority);
     list = OM_fetch_pointer((uint32_t) at - 1, lists);
+    /*
+     *  And a list at that priority, or the process is not queued, as at a
+     *  priority past the last list (Bugs11 SIDE-14; see ready_lists).
+     *  SCHED_add_last_link refuses anything else, and this answered the
+     *  priority all the same, so its callers took a process left on no
+     *  list for one queued.
+     */
+    if (!is_list_shaped(list)) {
+        ST_mutex_unlock(&ready_lock);
+        return 0;
+    }
     SCHED_add_last_link(process, list);
     /*
      *  Landed: the list holds it, and only now does this worker stop
@@ -2021,8 +2116,7 @@ SCHED_pending_process(void)
 st_oop
 SCHED_wake_highest_priority(void)
 {
-    st_oop      lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS,
-                                         SCHED_scheduler());
+    st_oop      lists = ready_lists();
     st_oop      found = ST_NIL;
     uint32_t    count;
     uint32_t    i;
@@ -2048,7 +2142,7 @@ SCHED_wake_highest_priority(void)
     for (i = count; i > 0; --i) {
         st_oop  list = OM_fetch_pointer(i - 1, lists);
 
-        if (OM_is_object(list) && !SCHED_is_empty_list(list)) {
+        if (is_list_shaped(list) && !SCHED_is_empty_list(list)) {
             /*
              *  A list whose only occupants are being detached answers
              *  nil, and the search goes on to the next priority down
@@ -3300,8 +3394,7 @@ SCHED_release_nomination(void)
 static int
 ready_above(intptr_t priority)
 {
-    st_oop      lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS,
-                                         SCHED_scheduler());
+    st_oop      lists = ready_lists();
     uint32_t    i;
 
     if (!OM_is_present(lists) || priority < 0)
@@ -3309,7 +3402,7 @@ ready_above(intptr_t priority)
     for (i = OM_fetch_word_length(lists); i > (uint64_t) priority; --i) {
         st_oop  list = OM_fetch_pointer(i - 1, lists);
 
-        if (OM_is_object(list) && !SCHED_is_empty_list(list))
+        if (is_list_shaped(list) && !SCHED_is_empty_list(list))
             return 1;
     }
     return 0;
@@ -3322,8 +3415,7 @@ ready_above(intptr_t priority)
 static intptr_t
 highest_ready_priority(void)
 {
-    st_oop      lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS,
-                                         SCHED_scheduler());
+    st_oop      lists = ready_lists();
     uint32_t    i;
 
     if (!OM_is_present(lists))
@@ -3331,7 +3423,7 @@ highest_ready_priority(void)
     for (i = OM_fetch_word_length(lists); i > 0; --i) {
         st_oop  list = OM_fetch_pointer(i - 1, lists);
 
-        if (OM_is_object(list) && !SCHED_is_empty_list(list))
+        if (is_list_shaped(list) && !SCHED_is_empty_list(list))
             return (intptr_t) i;
     }
     return 0;
@@ -3755,9 +3847,10 @@ SCHED_check_process_switch(void)
              *  One slot, written by every worker on every switch:
              *  exchanged, not stored, so the process this evicts is
              *  released once and by one worker.  See OM_exchange_pointer.
+             *  Into a scheduler with the field (Bugs11 SIDE-14; see
+             *  scheduler_with_fields).
              */
-            OM_exchange_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler(),
-                                st_vm.active_process);
+            SCHED_set_image_active_process(st_vm.active_process);
             /*  The context the guard above approved, not another look;
              *  its depth from the memo when it holds (Bugs09 INTERP-7). */
             ST_switch_to_context(incoming);
@@ -3865,24 +3958,21 @@ remove_link_from_list(st_oop link, st_oop list)
  *  it -- before Processor's association holds a ProcessorScheduler: its
  *  value is still nil, an object with no fields, and "nil's field 0" was
  *  read from the next allocation.  Under ASAN every bootstrap stopped
- *  there; without it the answer rested on whatever that word held.
+ *  there; without it the answer rested on whatever that word held.  The
+ *  test this made is ready_lists's now, which every reader of the lists
+ *  asks (Bugs11 SIDE-14).
  */
 static int
 is_ready_list(st_oop list)
 {
-    st_oop      scheduler;
     st_oop      lists;
     uint32_t    n;
     uint32_t    i;
 
     if (!OM_is_present(list))
         return 0;
-    scheduler = SCHED_scheduler();
-    if (!OM_is_present(scheduler) || !OM_pointer_bit(scheduler)
-     || OM_fetch_word_length(scheduler) <= ST_SCHEDULER_PROCESS_LISTS)
-        return 0;
-    lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, scheduler);
-    if (!OM_is_present(lists) || !OM_pointer_bit(lists))
+    lists = ready_lists();
+    if (lists == ST_NIL)
         return 0;
     n = OM_fetch_word_length(lists);
     for (i = 0; i < n; ++i)
@@ -3891,17 +3981,23 @@ is_ready_list(st_oop list)
     return 0;
 }
 
-/*  The ready list a process of this priority waits on, or nil.  */
+/*
+ *  The ready list a process of this priority waits on, or nil -- nil too
+ *  where the Array holds something with no firstLink and lastLink to read
+ *  (Bugs11 SIDE-14): SCHED_first_ready_process_at read field 0 of
+ *  whatever it held, past the body of nil or of an object with no fields.
+ */
 static st_oop
 ready_list_at(st_int priority)
 {
-    st_oop  lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS,
-                                     SCHED_scheduler());
+    st_oop  lists = ready_lists();
+    st_oop  list;
 
     if (!OM_is_present(lists) || priority < 1
      || (uint64_t) priority > OM_fetch_word_length(lists))
         return ST_NIL;                  /*  whole, not narrowed: INTERP-1  */
-    return OM_fetch_pointer((uint32_t) priority - 1, lists);
+    list = OM_fetch_pointer((uint32_t) priority - 1, lists);
+    return is_list_shaped(list) ? list : ST_NIL;
 }
 
 /*
@@ -4301,7 +4397,7 @@ SCHED_primitive_yield(void)
     if (!OM_is_object(active))
         return 0;
     priority = OM_fetch_pointer(ST_PROCESS_PRIORITY, active);
-    lists    = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, SCHED_scheduler());
+    lists    = ready_lists();
     if (!OM_is_int(priority) || !OM_is_present(lists)
      || OM_int_value(priority) < 1
      || (uint64_t) OM_int_value(priority) > OM_fetch_word_length(lists))
@@ -4318,7 +4414,7 @@ SCHED_primitive_yield(void)
         someone_waiting = 0;
         for (i = OM_fetch_word_length(lists); i >= (uint32_t) OM_int_value(priority); --i) {
             list = OM_fetch_pointer(i - 1, lists);
-            if (OM_is_object(list) && !SCHED_is_empty_list(list)) {
+            if (is_list_shaped(list) && !SCHED_is_empty_list(list)) {
                 someone_waiting = 1;
                 break;
             }

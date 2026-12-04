@@ -2134,8 +2134,7 @@ do_run(const char *path, uint64_t max_cycles)
     }
     run_thread = ST_thread_self();
     /*  The desktop's process is the run's own (Bugs10 INTERP-6).  */
-    ST_interp_set_own_process(OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS,
-                                               SCHED_scheduler()));
+    ST_interp_set_own_process(SCHED_image_active_process());
     SCHED_set_idle_hook(pump_while_idle);
     SCHED_set_window_wait_hook(window_can_end_a_wait);
     /*  Timed in bytecodes, or not (Bugs10 SIDE-121; run_may_wait).  */
@@ -2253,12 +2252,10 @@ do_run(const char *path, uint64_t max_cycles)
 
         /*  And how many contexts are reachable from the scheduler?  */
         {
-            st_oop      scheduler = OM_fetch_pointer(ST_ASSOCIATION_VALUE,
-                                        ST_SCHEDULER_ASSOCIATION);
-            st_oop      active;
+            /*  From a scheduler with the field (Bugs11 SIDE-14).  */
+            st_oop      active = SCHED_image_active_process();
 
-            if (OM_is_present(scheduler)) {
-                active = OM_fetch_pointer(1, scheduler);
+            if (OM_is_present(active)) {
                 OM_class_name_of(OM_fetch_class(active), name, sizeof name);
                 fprintf(stderr, "  active process is a%s\n", name);
                 ctx = OM_fetch_pointer(1, active);
@@ -2443,8 +2440,7 @@ serve_worker(st_worker *self, void *user)
          *  The count is the one a running process's worker holds for it,
          *  which the switch releases when it moves on.
          */
-        st_vm.active_process =
-            OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler());
+        st_vm.active_process = SCHED_image_active_process();
         OM_increase_ref(st_vm.active_process);
         /*
          *  And say so where the other workers can see it, since a process
@@ -3070,16 +3066,17 @@ evaluate_with(const char *expression, st_oop receiver,
      *  A switch during the run (a Delay, a fork) writes the field too, so
      *  this also stops an -eval that waited from leaving its own finished
      *  process there for the image to resume.
+     *
+     *  Read and written through the scheduler's checked accessors, which
+     *  touch the field only in a scheduler that has it (Bugs11 SIDE-14).
      */
     ST_hold_enter(&kept);
     ST_hold(&kept, &image_active);
     ST_hold_n(&kept, notifier_methods, NOTIFIER_OPENERS);
     if (OM_is_object(st_vm.active_process)) {
-        image_active = OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS,
-                                        SCHED_scheduler());
+        image_active = SCHED_image_active_process();
         OM_increase_ref(image_active);
-        OM_exchange_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler(),
-                            st_vm.active_process);
+        SCHED_set_image_active_process(st_vm.active_process);
     }
     /*
      *  Which is what lets a 1983 notifier get as far as its suspend; the
@@ -3130,8 +3127,7 @@ evaluate_with(const char *expression, st_oop receiver,
             notifier_methods[k] = ST_NIL;
     }
     if (OM_is_object(image_active)) {
-        OM_exchange_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler(),
-                            image_active);
+        SCHED_set_image_active_process(image_active);
         OM_decrease_ref(image_active);
     }
     ST_hold_leave(&kept);

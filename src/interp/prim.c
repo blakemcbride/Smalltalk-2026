@@ -5049,8 +5049,8 @@ primitive_snapshot(void)
         if (OM_is_object(self)) {
             OM_store_pointer(ST_PROCESS_SUSPENDED_CONTEXT, self,
                              st_vm.active_context);
-            OM_exchange_pointer(ST_SCHEDULER_ACTIVE_PROCESS, SCHED_scheduler(),
-                                self);
+            /*  Into a scheduler with the field (Bugs11 SIDE-14).  */
+            SCHED_set_image_active_process(self);
         }
     }
     /*

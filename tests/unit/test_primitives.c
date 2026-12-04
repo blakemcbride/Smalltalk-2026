@@ -698,6 +698,98 @@ test_bugs8_vm(void)
     CHECK(!bugs8_call(73, point, 1, args, NULL));
     CHECK(SCHED_first_ready_process_at(BUGS8_2_32) == ST_NIL);
 }
+
+/*
+ *  Bugs11 SIDE-14.  The scheduler's quiescentProcessLists is an instance
+ *  variable like any other, and `Processor instVarAt: 1 put: (ByteArray
+ *  new: 8)' is plain Smalltalk; every reader of the ready lists but
+ *  is_ready_list took whatever the field held for an Array of lists, and
+ *  read its fields as oops up to its length -- a ByteArray's count of
+ *  bytes, eight words where its body has one.  Here, in bugs8_world's
+ *  scheduler, the ByteArray's eight bytes are the oop of a list with a
+ *  process on it, so the readers that start at priority 1 read inside
+ *  the body and say what they found: the look answered that process and
+ *  the sleep queued another behind it, at 1.  The scans from the top,
+ *  the wake's and the yield's, read past the body, and are not run here.
+ *  Then an Array whose first list is an object of one field, holding the
+ *  process there: the look read it as the firstLink (past the body of
+ *  nil, or of an object of no fields, in the same place), and the sleep
+ *  answered 1 for a process SCHED_add_last_link had refused to queue.
+ *  After: nil and 0 for both, the process put to sleep on no list.
+ */
+static void
+test_bugs11_side14(void)
+{
+    st_oop      scheduler = SCHED_scheduler();
+    st_oop      lists;
+    st_oop      list;
+    st_oop      waiting;
+    st_oop      sleeper;
+    st_oop      bytes;
+    st_oop      stub;
+    st_oop      one;
+    st_oop      looked;
+    int         at;
+
+    printf("  Bugs11 SIDE-14: the ready lists are read only from an Array "
+           "of lists\n");
+    if (!OM_is_present(scheduler)) {
+        CHECK(0);
+        return;
+    }
+    lists = OM_fetch_pointer(ST_SCHEDULER_PROCESS_LISTS, scheduler);
+    OM_increase_ref(lists);             /*  kept across the stores below  */
+    list = OM_instantiate_pointers(ST_NIL, 2);
+    OM_increase_ref(list);
+    waiting = bugs8_process(1);
+    SCHED_add_last_link(waiting, list);
+    CHECK(OM_fetch_pointer(ST_PROCESS_MY_LIST, waiting) == list);
+
+    /*  A ByteArray whose bytes name the list, whatever the byte order.  */
+    bytes = OM_instantiate_bytes(ST_CLASS_STRING, (uint32_t) sizeof(st_oop));
+    OM_increase_ref(bytes);
+    memcpy(OM_body(bytes), &list, sizeof list);
+    OM_store_pointer(ST_SCHEDULER_PROCESS_LISTS, scheduler, bytes);
+    looked  = SCHED_first_ready_process_at(1);
+    sleeper = bugs8_process(1);
+    at      = SCHED_sleep(sleeper);
+    ++st_test_checks;
+    if (looked != ST_NIL || at != 0
+     || OM_fetch_pointer(ST_PROCESS_MY_LIST, sleeper) != ST_NIL) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-14: a ByteArray as the ready lists was "
+               "read as lists: the look at 1 answered %s, the sleep queued "
+               "at %d (want nil, 0)\n",
+               looked == waiting ? "the process its bytes name"
+                                 : looked == ST_NIL ? "nil" : "something",
+               at);
+    }
+
+    /*  An Array of lists whose first is an object of one field.  */
+    stub = OM_instantiate_pointers(ST_NIL, 1);
+    OM_store_pointer(0, stub, waiting);
+    one = OM_instantiate_pointers(ST_NIL, 1);
+    OM_store_pointer(0, one, stub);
+    OM_store_pointer(ST_SCHEDULER_PROCESS_LISTS, scheduler, one);
+    looked  = SCHED_first_ready_process_at(1);
+    sleeper = bugs8_process(1);
+    at      = SCHED_sleep(sleeper);
+    ++st_test_checks;
+    if (looked != ST_NIL || at != 0) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-14: a one-field object as a ready list "
+               "was read as one: the look at 1 answered %s, the sleep "
+               "answered %d for a process on no list (want nil, 0)\n",
+               looked == waiting ? "the process in its field"
+                                 : looked == ST_NIL ? "nil" : "something",
+               at);
+    }
+    CHECK(OM_fetch_pointer(ST_PROCESS_MY_LIST, sleeper) == ST_NIL);
+
+    /*  The world as it was, for whatever runs after.  */
+    OM_store_pointer(ST_SCHEDULER_PROCESS_LISTS, scheduler, lists);
+    OM_decrease_ref(lists);
+}
 #endif
 
 #ifdef ST_OM_BB
@@ -907,6 +999,7 @@ main(void)
     test_bugs7g_kern();
 #ifdef ST_OM_MT
     test_bugs8_vm();
+    test_bugs11_side14();               /*  in bugs8_world's scheduler  */
 #endif
 #ifdef ST_OM_BB
     test_bugs8l_bb9();

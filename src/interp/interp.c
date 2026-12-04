@@ -1728,8 +1728,7 @@ context_on_chain(st_oop top, st_oop context)
 static int
 reserve_still_spent(st_oop process, st_oop context)
 {
-    st_oop      image_active = OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS,
-                                                SCHED_scheduler());
+    st_oop      image_active = SCHED_image_active_process();
     unsigned    i;
 
     if (st_vm.active_process == process)
@@ -1790,8 +1789,7 @@ visit_chain(st_oop top, om_frame_visitor visit, void *arg)
 ST_COLD static void
 process_frames(st_oop process, om_frame_visitor visit, void *arg)
 {
-    st_oop      image_active = OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS,
-                                                SCHED_scheduler());
+    st_oop      image_active = SCHED_image_active_process();
     unsigned    i;
 
     if (st_vm.active_process == process) {
@@ -5861,8 +5859,15 @@ ST_interp_init(char *errbuf, size_t errlen)
      */
     ST_interp_forget_registers();
 
+    /*
+     *  A scheduler with the two fields the VM reads, and not only an object
+     *  (Bugs11 SIDE-14): activeProcess, below, is read out of it, and a
+     *  file whose association held something else had it read out of a
+     *  String's bytes or past a one-field object's body.
+     */
     scheduler = OM_fetch_pointer(ST_ASSOCIATION_VALUE, ST_SCHEDULER_ASSOCIATION);
-    if (!OM_is_present(scheduler)) {
+    if (!OM_is_present(scheduler) || !OM_pointer_bit(scheduler)
+     || OM_fetch_word_length(scheduler) <= ST_SCHEDULER_ACTIVE_PROCESS) {
         if (errbuf)
             snprintf(errbuf, errlen, "scheduler association holds no scheduler");
         return -1;
@@ -5899,7 +5904,7 @@ ST_interp_init(char *errbuf, size_t errlen)
         SCHED_set_input_semaphore(st_om_vm_state[ST_VM_INPUT_SEMAPHORE]);
 
     /*  ProcessorScheduler: activeProcess is its second instance variable.  */
-    process = OM_fetch_pointer(1, scheduler);
+    process = OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS, scheduler);
     if (!OM_is_present(process)) {
         if (errbuf)
             snprintf(errbuf, errlen, "no active process in the scheduler");

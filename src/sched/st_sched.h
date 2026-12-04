@@ -51,6 +51,14 @@ extern "C" {
 /*  The scheduler object itself, from the guaranteed association.  */
 st_oop      SCHED_scheduler(void);
 st_oop      SCHED_active_process(void);
+/*
+ *  The image's activeProcess field, read and written only in a scheduler
+ *  that has it, and nil, or no write, otherwise -- before the bootstrap
+ *  makes Processor, or in an image file written otherwise (Bugs11
+ *  SIDE-14).
+ */
+st_oop      SCHED_image_active_process(void);
+void        SCHED_set_image_active_process(st_oop process);
 
 /*  Blue Book list operations.  */
 int         SCHED_is_empty_list(st_oop list);
