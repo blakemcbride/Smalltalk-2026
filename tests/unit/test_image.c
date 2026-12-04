@@ -5985,8 +5985,13 @@ test_browsing(void)
      *  which the prompt and the yes or no hold with and which waits for no
      *  button down in a process other than the desktop's, and the comments
      *  that say why.
+     *
+     *  4053253 -> 4056263 with Bugs11 SIDE-11: InputSensor>>waitButton and
+     *  Rectangle class>>fromUser:, fromUserAspectRatio: and originFromUser:
+     *  grid: holding the input, ModalInput's Lingering, and the comments
+     *  that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4053253);
+    check_integer("(SourceFiles at: 1) contents size", 4056263);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35350,6 +35355,90 @@ test_bugs11_side10(void)
 }
 
 /*
+ *  Bugs11 SIDE-11.  Sensor waitButton and Rectangle fromUser:, sent from
+ *  a process beside the desktop, read the mouse beside the desktop's
+ *  loops, so one press was both their answer and a press in the window
+ *  under the pointer: a selection there collapsed to a caret, or was
+ *  dragged out again with the rectangle.  They hold the input now, and a
+ *  wait that ends with the button still down leaves the desktop standing
+ *  aside until it comes up.  A workspace holding `aa bb', all of it
+ *  selected; a process beside the desktop asks Sensor waitButton and is
+ *  answered by a slow press on the workspace's text, then asks Rectangle
+ *  fromUser: and is answered by a drag across it; then each answer and
+ *  the workspace's selection before each question and at the end.
+ *  Before: `... SIDE-11 ('aa bb' '' 'a bb' )', the selection collapsed by
+ *  the press and dragged out again by the rectangle.
+ */
+static void
+test_bugs11_side11(void)
+{
+    char        dir[64];
+    char        path[128];
+    static char command[4096];
+    int         failed;
+    FILE       *f;
+
+    ++st_test_checks;
+    if (!bugs_tmp_dir(dir, sizeof dir, "side11")) {
+        ++st_test_failures;
+        printf("  FAIL cannot make a scratch directory for SIDE-11\n");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/o.st", dir);
+    if ((f = fopen(path, "w")) != NULL) {
+        fputs("| r at ws pane sel |\n"
+              "r := WriteStream on: String new. sel := OrderedCollection new.\n"
+              "at := [:p | [Sensor mousePoint = p] whileFalse:"
+              " [(Delay forMilliseconds: 10) wait]].\n"
+              "ws := [ScheduledControllers scheduledControllers detect: [:c |"
+              " c view notNil and: [(c view isKindOf: StandardSystemView) and:"
+              " [c view label = 'Workspace']]] ifNone: [nil]].\n"
+              "pane := [ws value isNil ifTrue: [nil] ifFalse:"
+              " [ws value view subViews first controller]].\n"
+              "[at value: 520@420. sel add: pane value selection asString."
+              " r print: Sensor waitButton; space.\n"
+              "  at value: 530@410. sel add: pane value selection asString."
+              " r print: (Rectangle fromUser: 1@1); space] fork.\n"
+              "at value: 1000@5.\n"
+              "(Delay forMilliseconds: 300) wait.\n"
+              "sel add: pane value selection asString.\n"
+              "r nextPutAll: 'SIDE-11 '; print: sel asArray.\n"
+              "r contents displayNl.\n"
+              "Smalltalk quitPrimitive\n", f);
+        fclose(f);
+    }
+    snprintf(command, sizeof command,
+        "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+        " -startup \"Display beDisplay. ScheduledControllers restore."
+        " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+        " contentsOfEntireFile] fork. [true] whileTrue:"
+        " [ScheduledControllers searchForActiveController]\""
+        " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+        " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+        " \"$ST2026\" -inject 'w 100;"
+        " m 900 60; w 10; d 129; w 30; m 900 190; w 30; u 129; w 60;"
+        " m 300 300; w 20; d 130; w 20; m 700 500; w 30; u 130; w 80;"
+        " m 500 400; w 10; d 130; w 10; u 130; w 20;"
+        " k 97; w 3; k 97; w 3; k 32; w 3; k 98; w 3; k 98; w 3;"
+        " m 304 326; w 10; d 130; w 10; m 690 490; w 20; u 130; w 30;"
+        " m 520 420; w 600; m 330 326; w 100; d 130; w 150; u 130; w 400;"
+        " m 530 410; w 600; m 320 326; w 100; d 130; w 50; m 400 360;"
+        " w 100; u 130; w 400;"
+        " m 1000 5; w 60' -run %s/s.im 300000000 2>&1)",
+        dir, dir, dir);
+    failed = !bugs5_sys_output_has(dir, command,
+        "330@326 322@328 corner: 414@374 SIDE-11 ('aa bb' 'aa bb' 'aa bb' )");
+    if (failed) {
+        ++st_test_failures;
+        printf("  FAIL SIDE-11 (Bugs11): a press answering a background"
+               " Sensor waitButton or Rectangle fromUser: should leave the"
+               " workspace's selection alone (output in %s/out.txt)\n", dir);
+    }
+    /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+    bugs_run_dir_give_up(dir, failed);
+}
+
+/*
  *  Found alongside Bugs11 SCHED-1.  A collection rebuilds every count from
  *  the root walk, and the walk gave nothing for the interpreter register
  *  that names the active process of a thread that is not registered --
@@ -36790,6 +36879,7 @@ main(void)
     test_bugs11_gui1();
     test_bugs11_gui2();
     test_bugs11_side10();
+    test_bugs11_side11();
     test_bugs11_unregistered_active_process();
     bugs9_cleanup();
     test_bugs10_side41();

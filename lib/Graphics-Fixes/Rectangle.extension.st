@@ -93,44 +93,50 @@ Rectangle class >> fromUser: gridPoint [
 	 the origin goes, where the loop went round as fast as the processor
 	 would let it (Bugs10 SIDE-123; InputSensor's comment in this
 	 package).  The second loop flashes the rectangle each pass, which
-	 sleeps 120 ms in DisplayScreen>>flash:, and is left as it was."
+	 sleeps 120 ms in DisplayScreen>>flash:, and is left as it was.
+
+	 And the input is held while the person answers (Bugs11 SIDE-11;
+	 ModalInput's comment): sent from a process beside the desktop it read
+	 the mouse beside the desktop's loops, and the window under the pointer
+	 took the same press and drag for a selection of its own."
 
 	| originPoint newSelf minCorner oldCursor place start click mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: fromUser would wait forever for a rectangle nobody can drag out'].
-	Finalizer handOverBeforeWaiting.
-	oldCursor := Sensor currentCursor.
-	Cursor cursorLink: false.
-	originPoint := Sensor cursorPoint grid: gridPoint.
-	start := Sensor lastClick: #redButton.
-	[Sensor redButtonPressed
-		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
-			mark := Sensor yieldUntilInputSince: mark.
-			Cursor origin showGridded: gridPoint.
-			originPoint := Sensor cursorPoint grid: gridPoint].
-	"A click is a press at its own place and a release where it came up,
-	 which the second loop then finds already made (Bugs10 SIDE-64; the
-	 comment above)."
-	click isNil
-		ifTrue: [place := Sensor buttonEdgePoint]
-		ifFalse: [
-			Sensor pressTaken: click.
-			place := click key copy].
-	place isNil ifFalse: [originPoint := place grid: gridPoint].
-	newSelf := self new origin: originPoint.
-	minCorner := originPoint + gridPoint.
-	Sensor cursorPoint: minCorner.
-	[Sensor redButtonPressed] whileTrue: [
-		Processor yield.
-		Cursor corner showGridded: gridPoint.
-		newSelf corner: ((Sensor cursorPoint grid: gridPoint) max: minCorner).
-		Display flash: newSelf].
-	place := Sensor buttonEdgePoint.
-	place isNil ifFalse: [newSelf corner: ((place grid: gridPoint) max: minCorner)].
-	Cursor cursorLink: true.
-	oldCursor show.
-	^newSelf
+	^ModalInput holdWhile: [
+		Finalizer handOverBeforeWaiting.
+		oldCursor := Sensor currentCursor.
+		Cursor cursorLink: false.
+		originPoint := Sensor cursorPoint grid: gridPoint.
+		start := Sensor lastClick: #redButton.
+		[Sensor redButtonPressed
+			or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse: [
+				mark := Sensor yieldUntilInputSince: mark.
+				Cursor origin showGridded: gridPoint.
+				originPoint := Sensor cursorPoint grid: gridPoint].
+		"A click is a press at its own place and a release where it came up,
+		 which the second loop then finds already made (Bugs10 SIDE-64; the
+		 comment above)."
+		click isNil
+			ifTrue: [place := Sensor buttonEdgePoint]
+			ifFalse: [
+				Sensor pressTaken: click.
+				place := click key copy].
+		place isNil ifFalse: [originPoint := place grid: gridPoint].
+		newSelf := self new origin: originPoint.
+		minCorner := originPoint + gridPoint.
+		Sensor cursorPoint: minCorner.
+		[Sensor redButtonPressed] whileTrue: [
+			Processor yield.
+			Cursor corner showGridded: gridPoint.
+			newSelf corner: ((Sensor cursorPoint grid: gridPoint) max: minCorner).
+			Display flash: newSelf].
+		place := Sensor buttonEdgePoint.
+		place isNil ifFalse: [newSelf corner: ((place grid: gridPoint) max: minCorner)].
+		Cursor cursorLink: true.
+		oldCursor show.
+		newSelf]
 ]
 
 { #category : '*Graphics-Fixes' }
@@ -147,27 +153,33 @@ Rectangle class >> fromUserAspectRatio: aspectPoint [
 	 which answers the place of the press.  And the loop that follows the
 	 corner yields at the end of each pass, as fromUser:'s do, so that a
 	 process beside this one at its priority runs while the button is
-	 held (Bugs10 SIDE-112; Controller's comment in this package)."
+	 held (Bugs10 SIDE-112; Controller's comment in this package).
+
+	 And the input is held while the person answers (Bugs11 SIDE-11;
+	 ModalInput's comment): sent from a process beside the desktop it read
+	 the mouse beside the desktop's loops, and the window under the pointer
+	 took the same press and drag for a selection of its own."
 
 	| rectangle ratio place constrainTo |
-	Cursor origin showWhile:
-		[rectangle := Sensor waitButton extent: 1@1].
-	ratio := aspectPoint y / aspectPoint x.
-	constrainTo := [:point | | extent |
-		extent := point - rectangle origin max: 1@1.
-		(extent y * aspectPoint x) > (aspectPoint y * extent x)
-			ifTrue: [extent x: (extent y / ratio) rounded]		"constrain width"
-			ifFalse: [extent y: (extent x * ratio) rounded].	"constrain height"
-		rectangle extent: extent].
-	Cursor corner showWhile:
-		[Sensor cursorPoint: rectangle corner.
-		[Sensor anyButtonPressed] whileTrue:
-			[constrainTo value: Sensor cursorPoint.
-			Display flash: rectangle.
-			Processor yield].
-		place := Sensor buttonEdgePoint.
-		place isNil ifFalse: [constrainTo value: place]].
-	^rectangle
+	^ModalInput holdWhile: [
+		Cursor origin showWhile:
+			[rectangle := Sensor waitButton extent: 1@1].
+		ratio := aspectPoint y / aspectPoint x.
+		constrainTo := [:point | | extent |
+			extent := point - rectangle origin max: 1@1.
+			(extent y * aspectPoint x) > (aspectPoint y * extent x)
+				ifTrue: [extent x: (extent y / ratio) rounded]		"constrain width"
+				ifFalse: [extent y: (extent x * ratio) rounded].	"constrain height"
+			rectangle extent: extent].
+		Cursor corner showWhile:
+			[Sensor cursorPoint: rectangle corner.
+			[Sensor anyButtonPressed] whileTrue:
+				[constrainTo value: Sensor cursorPoint.
+				Display flash: rectangle.
+				Processor yield].
+			place := Sensor buttonEdgePoint.
+			place isNil ifFalse: [constrainTo value: place]].
+		rectangle]
 
 	"Rectangle fromUserAspectRatio: Sensor waitButton"
 ]
@@ -202,28 +214,34 @@ Rectangle class >> originFromUser: extentPoint grid: scaleFactor [
 	 yieldUntilInputSince:, which waits for the next input word, or a
 	 frame, between passes, where a yield let the loop go round as fast as
 	 the processor would let it (Bugs10 SIDE-123; InputSensor's comment
-	 in this package)."
+	 in this package).
+
+	 And the input is held while the person answers (Bugs11 SIDE-11;
+	 ModalInput's comment): sent from a process beside the desktop it read
+	 the mouse beside the desktop's loops, and the window under the pointer
+	 took the same press and drag for a selection of its own."
 
 	| tempRect place start click mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: originFromUser would wait forever for a place nobody can click'].
-	Finalizer handOverBeforeWaiting.
-	tempRect :=(Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
-	start := Sensor lastClick: #redButton.
-	[Sensor redButtonPressed
-		or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse:
-			[mark := Sensor yieldUntilInputSince: mark.
-			Display reverse: tempRect.
-			Display reverse: tempRect.
-			tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint].
-	"A click is a press at its own place (Bugs10 SIDE-64; the comment
-	 above)."
-	click isNil
-		ifTrue: [place := Sensor buttonEdgePoint]
-		ifFalse: [
-			Sensor pressTaken: click.
-			place := click key copy].
-	place isNil ifFalse: [tempRect := (place grid: scaleFactor) extent: extentPoint].
-	^tempRect
+	^ModalInput holdWhile: [
+		Finalizer handOverBeforeWaiting.
+		tempRect :=(Sensor cursorPoint grid: scaleFactor) extent: extentPoint.
+		start := Sensor lastClick: #redButton.
+		[Sensor redButtonPressed
+			or: [(click := Sensor newClick: #redButton since: start) notNil]] whileFalse:
+				[mark := Sensor yieldUntilInputSince: mark.
+				Display reverse: tempRect.
+				Display reverse: tempRect.
+				tempRect := (Sensor cursorPoint grid: scaleFactor) extent: extentPoint].
+		"A click is a press at its own place (Bugs10 SIDE-64; the comment
+		 above)."
+		click isNil
+			ifTrue: [place := Sensor buttonEdgePoint]
+			ifFalse: [
+				Sensor pressTaken: click.
+				place := click key copy].
+		place isNil ifFalse: [tempRect := (place grid: scaleFactor) extent: extentPoint].
+		tempRect]
 ]

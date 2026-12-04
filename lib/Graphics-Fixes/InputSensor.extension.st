@@ -645,28 +645,35 @@ InputSensor >> waitButton [
 	 -run it waits before the desktop has started too (Bugs10 SIDE-113;
 	 Object>>canAskUser).  And it waits for the next input word, or a
 	 frame, between looks, where it went round as fast as the processor
-	 would let it (Bugs10 SIDE-123; yieldUntilInputSince:)."
+	 would let it (Bugs10 SIDE-123; yieldUntilInputSince:).
+
+	 And the input is held while it waits (Bugs11 SIDE-11; ModalInput's
+	 comment): sent from a process beside the desktop it read the mouse
+	 beside the desktop's loops, and the press it answered was a press in
+	 the window under the pointer too.  A press still down when it answers
+	 leaves the desktop standing aside until it comes up."
 
 	| last place start click mark |
 	self canAskUser ifFalse: [
 		^Error new signal:
 			'no display: waitButton would wait forever for a mouse button nothing can press'].
-	Finalizer handOverBeforeWaiting.
-	last := CurrentInputState buttonEdgePoint.
-	start := self lastClick: #anyButton.
-	[self anyButtonPressed
-		or: [(click := self newClick: #anyButton since: start) notNil]]
-			whileFalse: [mark := self yieldUntilInputSince: mark].
-	"A click made while this waited is a press at its own place, and is
-	 taken here so that no controller acts on it after (Bugs10 SIDE-64;
-	 the comment above)."
-	click isNil ifFalse: [
-		self pressTaken: click.
-		^click key copy].
-	place := CurrentInputState buttonEdgePoint == last
-		ifTrue: [nil]
-		ifFalse: [self buttonEdgePoint].
-	^place isNil ifTrue: [self cursorPoint] ifFalse: [place]
+	^ModalInput holdWhile: [
+		Finalizer handOverBeforeWaiting.
+		last := CurrentInputState buttonEdgePoint.
+		start := self lastClick: #anyButton.
+		[self anyButtonPressed
+			or: [(click := self newClick: #anyButton since: start) notNil]]
+				whileFalse: [mark := self yieldUntilInputSince: mark].
+		"A click made while this waited is a press at its own place, and is
+		 taken here so that no controller acts on it after (Bugs10 SIDE-64;
+		 the comment above)."
+		click isNil ifFalse: [
+			self pressTaken: click.
+			^click key copy].
+		place := CurrentInputState buttonEdgePoint == last
+			ifTrue: [nil]
+			ifFalse: [self buttonEdgePoint].
+		place isNil ifTrue: [self cursorPoint] ifFalse: [place]]
 ]
 
 { #category : '*Graphics-Fixes' }

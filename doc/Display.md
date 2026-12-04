@@ -516,6 +516,18 @@ controller's activity that does not ask about the hold. Only a question: a menu
 or a wait for a button that such a process opens while a button is down is
 opened for that press (Bugs10 SIDE-52 and SIDE-54) and takes the hold at once.
 
+A background process's own wait for the mouse holds the input too (Bugs11
+SIDE-11): `Sensor waitButton`, and `Rectangle class>>fromUser:`,
+`fromUserAspectRatio:` and `originFromUser:grid:`, which every other `fromUser`
+in the library comes to. Sent from a forked process they read the mouse beside
+the desktop's loops, and one press was both their answer and a press in the
+window under the pointer: a selection there collapsed to a caret, or was dragged
+out again along with the rectangle. And since `waitButton` answers at the press,
+a wait from a process other than the desktop's that ends with a button still
+down leaves the desktop's loops standing aside until the button comes up
+(`ModalInput`'s `Lingering`): the rest of that press is the waiting process's,
+and the window under it would take it for a press of its own.
+
 ## The rubber band is a flash, not a drawing
 
 Dragging out a new window's size runs this, once per turn of the tracking loop:

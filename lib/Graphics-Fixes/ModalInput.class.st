@@ -84,11 +84,24 @@ activity that asks nothing about the hold.  Only a question: a menu, or
 a wait for a button, that such a process opens while a button is down
 is opened for that press (Bugs10 SIDE-52 and SIDE-54), and takes the
 hold at once.
+
+A process beside the desktop in a wait of its own for the person holds
+the input too (Bugs11 SIDE-11): Sensor waitButton, and Rectangle class>>
+fromUser:, fromUserAspectRatio: and originFromUser:grid:, which every
+other fromUser in the library comes to.  Sent from a forked process they
+read the mouse beside the desktop's loops, and one press was both the
+answer and a press in the window under the pointer: a selection there
+collapsed to a caret, or was dragged out again with the rectangle.  And
+such a wait that ends with a button still down -- waitButton answers at
+the press -- leaves the desktop's loops standing aside until the button
+comes up (Lingering, asked by waitWhileHeldElsewhere), since the press is
+the waiting process's and the window under it would take the rest of it
+for a press of its own.
 "
 Class {
 	#name : 'ModalInput',
 	#superclass : 'Object',
-	#classVars : [ 'Holder' ],
+	#classVars : [ 'Holder', 'Lingering' ],
 	#category : 'Interface-Framework'
 }
 
@@ -108,7 +121,12 @@ ModalInput class >> holdWhile: aBlock [
 	 the ensure:, so that a process ended while it waits, or between
 	 taking the hold and running aBlock, leaves no hold behind; the give
 	 back is a compare-and-swap from this process, and so takes nothing
-	 from a process that holds it since."
+	 from a process that holds it since.
+
+	 A process other than the desktop's that gives the hold back with a
+	 mouse button still down leaves it lingering, noted before the hold
+	 goes, so that the desktop's loops stand aside until the button comes
+	 up (Bugs11 SIDE-11; the class comment)."
 
 	^self holdWhile: aBlock waitingForNoButton: false
 ]
@@ -125,7 +143,10 @@ ModalInput class >> holdWhile: aBlock waitingForNoButton: aBoolean [
 	Finalizer handOverBeforeWaiting.
 	^[self takeFor: me waitingForNoButton: aBoolean.
 	  aBlock value]
-		ensure: [self giveBackFrom: me]
+		ensure: [
+			(Holder == me and: [(self isDesktop: me) not and: [Sensor anyButtonPressed]])
+				ifTrue: [Lingering := me].
+			self giveBackFrom: me]
 ]
 
 { #category : 'holding' }
@@ -150,13 +171,23 @@ ModalInput class >> waitWhileHeldElsewhere [
 	 of ControlManager>>searchForActiveController, before the pass asks
 	 about a button or reads a key (Bugs11 GUI-7 and GUI-5; the class
 	 comment): the desktop's loop, and any controller's loop in a process
-	 that is not answering the question up, stands aside for it.  One
-	 read of a class variable when nothing holds the input."
+	 that is not answering the question up, stands aside for it.  And
+	 while a button another process's wait ended with is still down
+	 (Bugs11 SIDE-11; the class comment), the first pass to find it up
+	 forgetting it.  Two reads of class variables when nothing holds the
+	 input."
 
-	| holder me |
+	| holder lingering me |
 	me := Processor activeProcess.
 	[holder := Holder.
-	 holder isNil or: [holder == me]] whileFalse: [self waitAFrame]
+	 (holder notNil and: [holder ~~ me])
+		or: [(lingering := Lingering) notNil
+			and: [lingering ~~ me
+			and: [Sensor anyButtonPressed
+				or: [(self classPool associationAt: #Lingering)
+						compareAndSwapSlot: 2 from: lingering to: nil.
+					false]]]]]
+		whileTrue: [self waitAFrame]
 ]
 
 { #category : 'holding' }
@@ -223,7 +254,8 @@ ModalInput class >> giveBackFrom: aProcess [
 ModalInput class >> isDesktop: aProcess [
 	"Answer whether aProcess is the desktop's, whose questions are asked
 	 from its own gestures and so do not wait for a button to come up
-	 (Bugs11 SIDE-10; holdQuestionWhile:)."
+	 (Bugs11 SIDE-10; holdQuestionWhile:), and whose waits that end with a
+	 button down leave nothing lingering (Bugs11 SIDE-11; holdWhile:)."
 
 	^ScheduledControllers notNil
 		and: [ScheduledControllers activeControllerProcess == aProcess]
