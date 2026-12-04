@@ -67,10 +67,23 @@ waits a frame at a time: a waiter needs no count of wake-ups, one
 interrupted or ended in its wait leaves nothing behind, and a frame is the
 longest a pass of the desktop waits for anything (Bugs10 SIDE-121).
 
-What is left: the desktop's process inside a wait of its own when a
-question opens -- a menu or a selection followed with a button held, a
-window being framed -- reads the mouse in that wait until the button comes
-up; the hold is asked between passes, not inside them.
+The desktop's own waits for the person are held too (Bugs11 SIDE-10).
+The hold is asked between passes, not inside them, and a wait the
+desktop's process was already in when a background question opened -- a
+window being framed or moved, a menu up, a selection followed with a
+button held -- went on reading the mouse beside the question: one click
+both answered the question and placed the window being framed.  So
+StandardSystemView>>getFrame, StandardSystemController>>move and the
+menus' startUp: hold the input as a question does, in whatever process
+they run, and a question waits for them.  And a question -- a prompt or
+a yes or no, which hold with holdQuestionWhile: -- asked by a process
+other than the desktop's takes the hold only while no mouse button is
+down: a button held is a gesture the desktop's process is in the middle
+of, and a selection being dragged is a loop inside a controller's
+activity that asks nothing about the hold.  Only a question: a menu, or
+a wait for a button, that such a process opens while a button is down
+is opened for that press (Bugs10 SIDE-52 and SIDE-54), and takes the
+hold at once.
 "
 Class {
 	#name : 'ModalInput',
@@ -97,13 +110,37 @@ ModalInput class >> holdWhile: aBlock [
 	 back is a compare-and-swap from this process, and so takes nothing
 	 from a process that holds it since."
 
+	^self holdWhile: aBlock waitingForNoButton: false
+]
+
+{ #category : 'private' }
+ModalInput class >> holdWhile: aBlock waitingForNoButton: aBoolean [
+	"holdWhile:, and holdQuestionWhile: if aBoolean, which then takes the
+	 hold in a process other than the desktop's only while no mouse button
+	 is down (Bugs11 SIDE-10; holdQuestionWhile:)."
+
 	| me |
 	me := Processor activeProcess.
 	Holder == me ifTrue: [^aBlock value].
 	Finalizer handOverBeforeWaiting.
-	^[self takeFor: me.
+	^[self takeFor: me waitingForNoButton: aBoolean.
 	  aBlock value]
 		ensure: [self giveBackFrom: me]
+]
+
+{ #category : 'holding' }
+ModalInput class >> holdQuestionWhile: aBlock [
+	"Evaluate aBlock as holdWhile: does, but in a process other than the
+	 desktop's take the hold only while no mouse button is down (Bugs11
+	 SIDE-10; the class comment).  For a question -- a prompt, a yes or no
+	 -- which a press already down cannot be meant for: that press is the
+	 desktop's, a selection being dragged or a scroll bar held, whose loop
+	 reads the mouse until the button comes up and does not ask about the
+	 hold, so a question drawn then shared the mouse with it.  The
+	 desktop's own questions are asked from its own gestures and are taken
+	 at once."
+
+	^self holdWhile: aBlock waitingForNoButton: true
 ]
 
 { #category : 'holding' }
@@ -154,17 +191,22 @@ ModalInput class >> takeBackAfterWaiting: wasHolding [
 	 answering, or whose action failed, is still up and reads the input
 	 again."
 
-	wasHolding == true ifTrue: [self takeFor: Processor activeProcess]
+	wasHolding == true ifTrue: [
+		self takeFor: Processor activeProcess waitingForNoButton: false]
 ]
 
 { #category : 'private' }
-ModalInput class >> takeFor: aProcess [
-	"Make aProcess the holder once nobody holds the input."
+ModalInput class >> takeFor: aProcess waitingForNoButton: aBoolean [
+	"Make aProcess the holder once nobody holds the input and, if
+	 aBoolean and aProcess is not the desktop's, no mouse button is down
+	 (Bugs11 SIDE-10; holdQuestionWhile:)."
 
-	| binding |
+	| binding buttons |
 	binding := self classPool associationAt: #Holder.
-	[binding compareAndSwapSlot: 2 from: nil to: aProcess]
-		whileFalse: [self waitAFrame]
+	buttons := aBoolean and: [(self isDesktop: aProcess) not].
+	[(buttons not or: [Sensor anyButtonPressed not])
+		and: [binding compareAndSwapSlot: 2 from: nil to: aProcess]]
+			whileFalse: [self waitAFrame]
 ]
 
 { #category : 'holding' }
@@ -175,6 +217,16 @@ ModalInput class >> giveBackFrom: aProcess [
 
 	(self classPool associationAt: #Holder)
 		compareAndSwapSlot: 2 from: aProcess to: nil
+]
+
+{ #category : 'private' }
+ModalInput class >> isDesktop: aProcess [
+	"Answer whether aProcess is the desktop's, whose questions are asked
+	 from its own gestures and so do not wait for a button to come up
+	 (Bugs11 SIDE-10; holdQuestionWhile:)."
+
+	^ScheduledControllers notNil
+		and: [ScheduledControllers activeControllerProcess == aProcess]
 ]
 
 { #category : 'private' }

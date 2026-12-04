@@ -1991,8 +1991,14 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  new, the lock a process other than the desktop's holds while it
  *  schedules and draws a window, so that notifiers opened by several
  *  processes at once are drawn whole in the order they are scheduled.
+ *
+ *  4169 -> 4172 with Bugs11 SIDE-10: ModalInput class>>holdQuestionWhile:,
+ *  holdWhile:waitingForNoButton: and isDesktop:, new, a question from a
+ *  process other than the desktop's waiting for no button down before it
+ *  takes the input; takeFor: became takeFor:waitingForNoButton:, one
+ *  method for one.
  */
-#define LIB_METHODS             4169
+#define LIB_METHODS             4172
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -5972,8 +5978,15 @@ test_browsing(void)
      *  4048611 -> 4048661 with Bugs11 DOCS-1: five comments in Monitor and
      *  Process naming Process>>deliver:stoppedAt: by its whole selector,
      *  where they named a deliver: no class implements.
+     *
+     *  4048661 -> 4053253 with Bugs11 SIDE-10: StandardSystemView>>
+     *  getFrame, StandardSystemController>>move and PopUpMenu's three
+     *  startUps holding the input, ModalInput class>>holdQuestionWhile:,
+     *  which the prompt and the yes or no hold with and which waits for no
+     *  button down in a process other than the desktop's, and the comments
+     *  that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4048661);
+    check_integer("(SourceFiles at: 1) contents size", 4053253);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -35252,6 +35265,91 @@ test_bugs11_side12(void)
 }
 
 /*
+ *  Bugs11 SIDE-10.  GUI-7 and GUI-5 made a question asked beside the
+ *  desktop hold the mouse and the keyboard, and made the desktop's loops
+ *  stand aside between passes; but a wait the desktop's process was
+ *  already in when the question opened -- a window being framed or moved,
+ *  a menu up, a selection followed with a button held -- asked nothing
+ *  about the hold and read the mouse beside the question, so the click
+ *  meant for `yes' on a dialog drawn over a window being framed placed
+ *  the window instead.  getFrame, move and the menus now hold the input
+ *  too, and a question from another process waits for them, and for any
+ *  button held, before it draws.  The workspace from the screen menu,
+ *  being framed, while a process beside the desktop asks confirm: at
+ *  500@400; a slow click 62 pixels left of there, where yes is drawn,
+ *  and then one 63 pixels right, on no; then the order in which the
+ *  question came up (its process holding the input), the window came up
+ *  and the question was answered, the answer, and the window's box.
+ *  Before: `SIDE-10 (opened framed answered ) false (438@400 corner:
+ *  638@550 )', the dialog up while the window was framed.
+ */
+static void
+test_bugs11_side10(void)
+{
+    char        dir[64];
+    char        path[128];
+    static char command[4096];
+    int         failed;
+    FILE       *f;
+
+    ++st_test_checks;
+    if (!bugs_tmp_dir(dir, sizeof dir, "side10")) {
+        ++st_test_failures;
+        printf("  FAIL cannot make a scratch directory for SIDE-10\n");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/o.st", dir);
+    if ((f = fopen(path, "w")) != NULL) {
+        fputs("| r at ans ws log asker isWs |\n"
+              "r := WriteStream on: String new. log := OrderedCollection new.\n"
+              "at := [:p | [Sensor mousePoint = p] whileFalse:"
+              " [(Delay forMilliseconds: 10) wait]].\n"
+              "isWs := [:c | c view notNil and: [(c view isKindOf:"
+              " StandardSystemView) and: [c view label = 'Workspace']]].\n"
+              "asker := [at value: 500@400. ans := nil confirm: 'Do you want"
+              " to go on with all of this now?'. log add: #answered] fork.\n"
+              "[[ModalInput holder == asker] whileFalse: [(Delay"
+              " forMilliseconds: 5) wait]. log add: #opened] fork.\n"
+              "[[ScheduledControllers scheduledControllers anySatisfy: isWs]"
+              " whileFalse: [(Delay forMilliseconds: 5) wait]."
+              " log add: #framed] fork.\n"
+              "at value: 1000@5.\n"
+              "(Delay forMilliseconds: 300) wait.\n"
+              "ws := ScheduledControllers scheduledControllers select: isWs.\n"
+              "r nextPutAll: 'SIDE-10 '; print: log asArray; space;"
+              " print: ans; space;"
+              " print: (ws collect: [:c | c view displayBox]) asArray.\n"
+              "r contents displayNl.\n"
+              "Smalltalk quitPrimitive\n", f);
+        fclose(f);
+    }
+    snprintf(command, sizeof command,
+        "(\"$ST2026\" -bootstrap -profile " PROFILE " -o %s/s.im"
+        " -startup \"Display beDisplay. ScheduledControllers restore."
+        " [Compiler evaluate: (FileStream oldFileNamed: '%s/o.st')"
+        " contentsOfEntireFile] fork. [true] whileTrue:"
+        " [ScheduledControllers searchForActiveController]\""
+        " >/dev/null 2>&1 && SDL_VIDEODRIVER=dummy"
+        " ST_DISPLAY_WINDOW=1024x768 " ST_TEST_TIMEOUT " 120"
+        " \"$ST2026\" -inject 'w 100;"
+        " m 900 60; w 10; d 129; w 30; m 900 190; w 30; u 129; w 60;"
+        " m 500 400; w 200; m 438 400; w 100; d 130; w 150; u 130; w 400;"
+        " m 563 400; w 100; d 130; u 130; w 400;"
+        " m 1000 5; w 60' -run %s/s.im 300000000 2>&1)",
+        dir, dir, dir);
+    failed = !bugs5_sys_output_has(dir, command,
+        "SIDE-10 (framed opened answered ) false (440@402 corner: 640@552 )");
+    if (failed) {
+        ++st_test_failures;
+        printf("  FAIL SIDE-10 (Bugs11): a question asked beside the desktop"
+               " should wait for a window being framed (output in"
+               " %s/out.txt)\n", dir);
+    }
+    /*  printed if it failed, and gone either way (Bugs10 SIDE-44)  */
+    bugs_run_dir_give_up(dir, failed);
+}
+
+/*
  *  Found alongside Bugs11 SCHED-1.  A collection rebuilds every count from
  *  the root walk, and the walk gave nothing for the interpreter register
  *  that names the active process of a thread that is not registered --
@@ -36691,6 +36789,7 @@ main(void)
     test_bugs11_gui3();
     test_bugs11_gui1();
     test_bugs11_gui2();
+    test_bugs11_side10();
     test_bugs11_unregistered_active_process();
     bugs9_cleanup();
     test_bugs10_side41();

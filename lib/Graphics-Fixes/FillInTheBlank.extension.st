@@ -55,7 +55,11 @@ FillInTheBlank class >> request: messageString displayAt: aPoint centered: cente
 	 drawn, run and put away holding the mouse and the keyboard (Bugs11
 	 GUI-7; ModalInput's comment): asked by a process beside the
 	 desktop's, the keys typed for it were dealt out between it and the
-	 window under it, whose loop read the same queue."
+	 window under it, whose loop read the same queue.
+
+	 A question, so asked beside the desktop it waits for any button held
+	 to come up before it draws (Bugs11 SIDE-10; ModalInput class>>
+	 holdQuestionWhile:)."
 
 	| newBlank fillInView savedArea |
 	self canAskUser ifFalse: [
@@ -70,7 +74,7 @@ FillInTheBlank class >> request: messageString displayAt: aPoint centered: cente
 			displayAt: aPoint
 			centered: centered
 			useCRController: useCRController.
-	ModalInput holdWhile: [
+	ModalInput holdQuestionWhile: [
 		savedArea := Form fromDisplay: fillInView displayBox.
 		fillInView display.
 		fillInView controller centerCursorInView.

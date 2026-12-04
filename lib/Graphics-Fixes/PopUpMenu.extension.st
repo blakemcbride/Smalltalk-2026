@@ -143,26 +143,33 @@ PopUpMenu >> startUp: aSymbol [
 	 With no desktop it is asked as confirm: asks, and its loops yield
 	 (Bugs10 SIDE-107; the comment above); a window open for -run is a
 	 desktop to ask on, started or not (Bugs10 SIDE-113).  Its loops wait
-	 for input between passes (Bugs10 SIDE-123; the comment above)."
+	 for input between passes (Bugs10 SIDE-123; the comment above).
+
+	 And the input is held while the menu is up (Bugs11 SIDE-10;
+	 ModalInput's comment): a question asked beside the desktop while the
+	 desktop's menu was up read the mouse beside the menu's loops until the
+	 button came up, and a menu a process beside the desktop opens is a
+	 wait for the person as a question is."
 
 	| start click mark |
 	self canAskUser ifFalse: [^self selectionWithoutUser: nil].
-	Finalizer handOverBeforeWaiting.
-	click := Sensor clickActedOn: aSymbol.
-	start := Sensor lastClick: aSymbol.
-	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
-		during: [Sensor cursorPoint: marker center.
-				click isNil ifTrue: [
-					[(self buttonPressed: aSymbol)
-						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
-							whileFalse: [mark := Sensor yieldUntilInputSince: mark].
-					[self buttonPressed: aSymbol]
-						whileTrue: [
-							mark := Sensor yieldUntilInputSince: mark.
-							self manageMarker]].
-				Sensor pressTaken: click.
-				self markAtButtonEdge].
-	^selection
+	^ModalInput holdWhile: [
+		Finalizer handOverBeforeWaiting.
+		click := Sensor clickActedOn: aSymbol.
+		start := Sensor lastClick: aSymbol.
+		self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
+			during: [Sensor cursorPoint: marker center.
+					click isNil ifTrue: [
+						[(self buttonPressed: aSymbol)
+							or: [(click := Sensor newClick: aSymbol since: start) notNil]]
+								whileFalse: [mark := Sensor yieldUntilInputSince: mark].
+						[self buttonPressed: aSymbol]
+							whileTrue: [
+								mark := Sensor yieldUntilInputSince: mark.
+								self manageMarker]].
+					Sensor pressTaken: click.
+					self markAtButtonEdge].
+		selection]
 ]
 
 { #category : '*Graphics-Fixes' }
@@ -179,29 +186,36 @@ PopUpMenu >> startUp: aSymbol withHeading: aText [
 	 (Bugs10 SIDE-104), and with no desktop it is asked as startUp: asks
 	 it, the heading saying what (Bugs10 SIDE-107 and SIDE-113).  Its
 	 loops wait for input between passes as startUp:'s do (Bugs10
-	 SIDE-123; the comment above)."
+	 SIDE-123; the comment above).
+
+	 And the input is held while the menu is up (Bugs11 SIDE-10;
+	 ModalInput's comment): a question asked beside the desktop while the
+	 desktop's menu was up read the mouse beside the menu's loops until the
+	 button came up, and a menu a process beside the desktop opens is a
+	 wait for the person as a question is."
 
 	| start click mark |
 	self canAskUser ifFalse: [^self selectionWithoutUser: aText].
-	Finalizer handOverBeforeWaiting.
-	click := Sensor clickActedOn: aSymbol.
-	start := Sensor lastClick: aSymbol.
-	self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
-		withHeading: aText
-		during: [Sensor cursorPoint: marker center.
-				click isNil ifTrue: [
-					[(self buttonPressed: aSymbol)
-						or: [(click := Sensor newClick: aSymbol since: start) notNil]]
-							whileFalse: [
+	^ModalInput holdWhile: [
+		Finalizer handOverBeforeWaiting.
+		click := Sensor clickActedOn: aSymbol.
+		start := Sensor lastClick: aSymbol.
+		self displayAt: (click isNil ifTrue: [self openingPointFor: aSymbol] ifFalse: [click key copy])
+			withHeading: aText
+			during: [Sensor cursorPoint: marker center.
+					click isNil ifTrue: [
+						[(self buttonPressed: aSymbol)
+							or: [(click := Sensor newClick: aSymbol since: start) notNil]]
+								whileFalse: [
+									mark := Sensor yieldUntilInputSince: mark.
+									(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
+						[self buttonPressed: aSymbol]
+							whileTrue: [
 								mark := Sensor yieldUntilInputSince: mark.
-								(frame containsPoint: Sensor cursorPoint) ifFalse: [Display flash: frame]].
-					[self buttonPressed: aSymbol]
-						whileTrue: [
-							mark := Sensor yieldUntilInputSince: mark.
-							self manageMarker]].
-				Sensor pressTaken: click.
-				self markAtButtonEdge].
-	^selection
+								self manageMarker]].
+					Sensor pressTaken: click.
+					self markAtButtonEdge].
+		selection]
 ]
 
 { #category : '*Graphics-Fixes' }
@@ -215,25 +229,32 @@ PopUpMenu >> startUpAndWaitForSelectionAt: aPoint [
 	 does (Bugs10 SIDE-104), and with no desktop it is asked as startUp:
 	 asks it (Bugs10 SIDE-107 and SIDE-113).  Its loops wait for input
 	 between passes as startUp:'s do (Bugs10 SIDE-123; the comment
-	 above)."
+	 above).
+
+	 And the input is held while the menu is up (Bugs11 SIDE-10;
+	 ModalInput's comment): a question asked beside the desktop while the
+	 desktop's menu was up read the mouse beside the menu's loops until the
+	 button came up, and a menu a process beside the desktop opens is a
+	 wait for the person as a question is."
 
 	| start click mark |
 	self canAskUser ifFalse: [^self selectionWithoutUser: nil].
-	Finalizer handOverBeforeWaiting.
-	start := Sensor lastClick: #anyButton.
-	self displayAt: aPoint
-		during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])
-					or: [(click := Sensor newClick: #anyButton since: start) notNil
-						and: [frame inside containsPoint: click key]]]
-					whileFalse: [mark := Sensor yieldUntilInputSince: mark].
-				[self buttonPressed: #anyButton]
-					whileTrue: [
-						mark := Sensor yieldUntilInputSince: mark.
-						self manageMarker].
-				(click notNil and: [frame inside containsPoint: click key])
-					ifTrue: [Sensor pressTaken: click].
-				self markAtButtonEdge].
-	^selection
+	^ModalInput holdWhile: [
+		Finalizer handOverBeforeWaiting.
+		start := Sensor lastClick: #anyButton.
+		self displayAt: aPoint
+			during: [[(Sensor anyButtonPressed and: [frame inside containsPoint: Sensor cursorPoint])
+						or: [(click := Sensor newClick: #anyButton since: start) notNil
+							and: [frame inside containsPoint: click key]]]
+						whileFalse: [mark := Sensor yieldUntilInputSince: mark].
+					[self buttonPressed: #anyButton]
+						whileTrue: [
+							mark := Sensor yieldUntilInputSince: mark.
+							self manageMarker].
+					(click notNil and: [frame inside containsPoint: click key])
+						ifTrue: [Sensor pressTaken: click].
+					self markAtButtonEdge].
+		selection]
 ]
 
 { #category : '*Graphics-Fixes' }

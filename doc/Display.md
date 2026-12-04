@@ -499,10 +499,22 @@ background question is up, stops the process that asked it, the one the person
 is answering, as 1983's stopped the desktop's process that was running its
 question (`ControlManager>>interruptName:`).
 
-The hold is asked between passes, not inside them: a desktop already inside a
-wait of its own when a question opens -- a menu or a selection following a held
-button, a window being framed -- reads the mouse in that wait until the button
-comes up.
+The hold is asked between passes, not inside them, so the desktop's own waits
+for the person hold it too (Bugs11 SIDE-10): a desktop already inside a wait of
+its own when a background question opened -- a window being framed or moved, a
+menu up, a selection following a held button -- read the mouse in that wait
+beside the question, and the click meant for `yes` on a dialog drawn over a
+window being framed placed the window instead. `StandardSystemView>>getFrame`,
+`StandardSystemController>>move` and `PopUpMenu>>startUp:` (with
+`startUp:withHeading:` and `startUpAndWaitForSelectionAt:`) hold the input as a
+question does, in whatever process they run, and a question waits for them to
+end before it draws. And a question asked by a process other than the
+desktop's takes the hold only while no mouse button is down
+(`ModalInput class>>holdQuestionWhile:`): a button held is a gesture the
+desktop is in the middle of, and a selection being dragged is a loop inside a
+controller's activity that does not ask about the hold. Only a question: a menu
+or a wait for a button that such a process opens while a button is down is
+opened for that press (Bugs10 SIDE-52 and SIDE-54) and takes the hold at once.
 
 ## The rubber band is a flash, not a drawing
 

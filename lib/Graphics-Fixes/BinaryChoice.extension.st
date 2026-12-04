@@ -41,7 +41,11 @@ BinaryChoice class >> message: messageString displayAt: aPoint centered: centere
 	 keyboard (Bugs11 GUI-5; ModalInput's comment): asked by a process
 	 beside the desktop's, a click made in one instant on yes or no was
 	 taken by the desktop's search as a click no window wanted, and a slow
-	 one reached the window under the choice as well."
+	 one reached the window under the choice as well.
+
+	 A question, so asked beside the desktop it waits for any button held
+	 to come up before it draws (Bugs11 SIDE-10; ModalInput class>>
+	 holdQuestionWhile:)."
 
 	| newChoice |
 	newChoice := self new initialize.
@@ -52,6 +56,6 @@ BinaryChoice class >> message: messageString displayAt: aPoint centered: centere
 			ifTrue: [newChoice selectTrue]
 			ifFalse: [newChoice selectFalse].
 		^self].
-	ModalInput holdWhile: [
+	ModalInput holdQuestionWhile: [
 		BinaryChoiceView openOn: newChoice message: messageString displayAt: aPoint centered: centered]
 ]

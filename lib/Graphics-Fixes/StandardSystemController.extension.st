@@ -141,25 +141,31 @@ StandardSystemController >> move [
 
 	 1983's, but aligned with the place of the press rather than the
 	 pointer as it is once the press has been seen (see the comment
-	 above), and put down by a click as by a press (Bugs10 SIDE-64)."
+	 above), and put down by a click as by a press (Bugs10 SIDE-64).
+
+	 And the input is held while the window follows the pointer (Bugs11
+	 SIDE-10; ModalInput's comment), so that a question a process beside the
+	 desktop asks meanwhile waits until the window is put down, rather than
+	 reading the click that puts it down beside this loop."
 
 	| form place start click |
-	Sensor cursorPoint: view labelDisplayBox origin.
-	view deEmphasize.
-	form := Form fromDisplay: (view labelDisplayBox).
-	view erase.
-	start := sensor lastClick: #anyButton.
-	Cursor origin showWhile:
-		[form follow: [Sensor cursorPoint] while: [Sensor noButtonPressed
-			and: [(click := sensor newClick: #anyButton since: start) isNil]]].
-	click isNil
-		ifTrue: [place := sensor buttonEdgePoint]
-		ifFalse: [
-			sensor pressTaken: click.
-			place := click key copy].
-	view align: view labelDisplayBox origin
-		with: (place isNil ifTrue: [sensor cursorPoint] ifFalse: [place]).
-	view displayEmphasized
+	ModalInput holdWhile: [
+		Sensor cursorPoint: view labelDisplayBox origin.
+		view deEmphasize.
+		form := Form fromDisplay: (view labelDisplayBox).
+		view erase.
+		start := sensor lastClick: #anyButton.
+		Cursor origin showWhile:
+			[form follow: [Sensor cursorPoint] while: [Sensor noButtonPressed
+				and: [(click := sensor newClick: #anyButton since: start) isNil]]].
+		click isNil
+			ifTrue: [place := sensor buttonEdgePoint]
+			ifFalse: [
+				sensor pressTaken: click.
+				place := click key copy].
+		view align: view labelDisplayBox origin
+			with: (place isNil ifTrue: [sensor cursorPoint] ifFalse: [place]).
+		view displayEmphasized]
 ]
 
 { #category : '*Graphics-Fixes' }

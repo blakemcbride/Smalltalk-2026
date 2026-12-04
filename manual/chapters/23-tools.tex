@@ -106,7 +106,9 @@ whether or not a window has control at that moment. A question a background
 process asks --- \ct{confirm:}, a \ct{FillInTheBlank} prompt --- has the
 mouse and the keyboard to itself while it is up: every key typed and every
 click made goes to it and not to the window under it, and a second question
-waits until the first is answered. The interrupt key, pressed while such a
+waits until the first is answered. A question asked while a window is being
+framed or moved, while a menu is up or while a mouse button is held waits
+until that is done before it appears. The interrupt key, pressed while such a
 question is up, stops the process that asked it. Several processes that
 fail together each get a notifier of their own, each drawn whole, the last to
 open on top, which is the one a click there goes to. A process other than the

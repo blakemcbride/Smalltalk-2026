@@ -66,50 +66,58 @@ StandardSystemView >> getFrame [
 	 wherever the next slow press was made.  The click is taken here and
 	 is the origin; the corner loop then finds the button up and builds
 	 the frame from the place it came up, which is the minimum size from
-	 there, as fromUser: gives its minimum for a click."
+	 there, as fromUser: gives its minimum for a click.
+
+	 And the input is held while the frame is chosen (Bugs11 SIDE-10;
+	 ModalInput's comment): a prompt or a yes or no that a process beside
+	 the desktop asked meanwhile drew itself over the window being framed
+	 and read the mouse beside these loops, so that one click both answered
+	 it and placed the window.  The question waits until the frame is
+	 chosen."
 
 	| origin minimumCorner maximumCorner frame corner place mark start click |
 	self canOpenUserInterface ifFalse: [
 		^Error new signal:
 			'no display: getFrame would wait forever for a frame nobody can drag out'].
-	Sensor waitNoButton.
-	Cursor origin
-		showWhile:
-			[origin := Sensor cursorPoint.
-			start := Sensor lastClick: #redButton.
-			[Sensor redButtonPressed
-				or: [(click := Sensor newClick: #redButton since: start) notNil]]
-				whileFalse: [mark := Sensor yieldUntilInputSince: mark.
-							 origin := Sensor cursorPoint].
-			click isNil
-				ifTrue: [place := Sensor buttonEdgePoint]
-				ifFalse: [
-					Sensor pressTaken: click.
-					place := click key copy].
-			place isNil ifFalse: [origin := place]].
-	minimumCorner := origin + self minimumSize.
-	maximumCorner := origin + self maximumSize.
-	frame := origin corner: minimumCorner.
-	Display fill: frame rule: Form reverse mask: Form gray.
-	Display fill: frame rule: Form reverse mask: Form gray.
-	minimumCorner = maximumCorner
-		ifFalse:
-			[Sensor cursorPoint: minimumCorner.
-			Cursor corner
-				showWhile:
-					[corner := Sensor cursorPoint.
-					[Sensor redButtonPressed]
-						whileTrue:
-							[mark := Sensor yieldUntilInputSince: mark.
-							frame := origin corner:
-										((corner max: minimumCorner)
-											min: maximumCorner).
-							Display fill: frame rule: Form reverse mask: Form gray.
-							Display fill: frame rule: Form reverse mask: Form gray.
-							corner := Sensor cursorPoint].
-					place := Sensor buttonEdgePoint.
-					place isNil ifFalse:
-						[frame := origin corner:
-									((place max: minimumCorner) min: maximumCorner)]]].
-	^frame
+	^ModalInput holdWhile: [
+		Sensor waitNoButton.
+		Cursor origin
+			showWhile:
+				[origin := Sensor cursorPoint.
+				start := Sensor lastClick: #redButton.
+				[Sensor redButtonPressed
+					or: [(click := Sensor newClick: #redButton since: start) notNil]]
+					whileFalse: [mark := Sensor yieldUntilInputSince: mark.
+								 origin := Sensor cursorPoint].
+				click isNil
+					ifTrue: [place := Sensor buttonEdgePoint]
+					ifFalse: [
+						Sensor pressTaken: click.
+						place := click key copy].
+				place isNil ifFalse: [origin := place]].
+		minimumCorner := origin + self minimumSize.
+		maximumCorner := origin + self maximumSize.
+		frame := origin corner: minimumCorner.
+		Display fill: frame rule: Form reverse mask: Form gray.
+		Display fill: frame rule: Form reverse mask: Form gray.
+		minimumCorner = maximumCorner
+			ifFalse:
+				[Sensor cursorPoint: minimumCorner.
+				Cursor corner
+					showWhile:
+						[corner := Sensor cursorPoint.
+						[Sensor redButtonPressed]
+							whileTrue:
+								[mark := Sensor yieldUntilInputSince: mark.
+								frame := origin corner:
+											((corner max: minimumCorner)
+												min: maximumCorner).
+								Display fill: frame rule: Form reverse mask: Form gray.
+								Display fill: frame rule: Form reverse mask: Form gray.
+								corner := Sensor cursorPoint].
+						place := Sensor buttonEdgePoint.
+						place isNil ifFalse:
+							[frame := origin corner:
+										((place max: minimumCorner) min: maximumCorner)]]].
+		frame]
 ]
