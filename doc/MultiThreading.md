@@ -449,12 +449,25 @@ The roots are:
   which the next switch away lets go of; a walk that skips it leaves the
   process one count short after the collection, and freed while it is still
   queued after the switch. test_image's doIts and the bootstrap's class
-  initializers run on a thread that is not registered,
+  initializers run on a thread that is not registered. The three counted
+  registers are let go of between runs in one heap by
+  `ST_interp_clear_registers` (the bootstrap's `run_method_with`, `-eval`'s
+  driver, the test harnesses), and only forgotten, by
+  `ST_interp_forget_registers`, in a heap just made or loaded, whose entries
+  they do not name,
 - the display `Form` and the input `Semaphore`, which are genuinely held by C,
 - the scheduler's pending-process nomination,
 - every registered interpreter's compiles in flight (`compile_roots`) and the C
   variables its thread holds across an allocation (`held`, see `ST_hold` in
   `interp.h`), and the collecting thread's last answer (`return_value`),
+  which holds no count of its own, as `held` does not: the clear between
+  runs gives the answer the count this visit would, so that letting go of
+  the context it was answered from cannot free it while C still reads it,
+  and leaves that count for the next collection to settle,
+- the run's own process (`ST_interp_set_own_process`: `-eval`'s expression,
+  the desktop's process), which its name counts; a walk that skips it drops
+  that count at every collection, and naming another process then gives
+  back one the process no longer has,
 - the VM-state slots carried in the snapshot -- every one of them in the
   collection the loader makes before the interpreter has installed its
   provider, the display `Form` and input `Semaphore` among them: a screen or

@@ -1245,7 +1245,7 @@ forward_held(st_held *chain, om_forward_fn target, const void *forward)
 }
 
 void
-ST_interp_clear_registers(void)
+ST_interp_forget_registers(void)
 {
     st_held                    *held    = st_vm.held;
     struct st_compile_roots    *compile = st_vm.compile_roots;
@@ -1265,6 +1265,75 @@ ST_interp_clear_registers(void)
      */
     st_vm.hands_slot    = hands;
 }
+
+/*
+ *  The same between two runs in one heap, letting go of the counts the
+ *  registers hold (Bugs11 SIDE-13).
+ *
+ *  Three registers hold a count for as long as they name something: the
+ *  active context (ST_set_active_context), the active process (the switch
+ *  in SCHED_check_process_switch lets go of the one it leaves) and the
+ *  nominated process (SCHED_transfer_to).  Every run of the interpreter
+ *  that empties one releases what it held -- do_return, the switch,
+ *  ST_interp_drop_context -- and the collector counts all three as roots.
+ *  The bootstrap's run_method_with and -eval's driver cleared them with
+ *  the memset above between runs, which gave none of the counts back: the
+ *  last run's context, and everything only it held, stayed allocated and
+ *  counted until the next collection found it unreachable -- at every one
+ *  of the bootstrap's runs, ten thousand classify:under: sends among
+ *  them, and at every doctest -- a state no run of the interpreter makes,
+ *  and one that would hide a count lost elsewhere for as long as it
+ *  lasted (SIDE-7, which test_image's harness had for the same reason).
+ *
+ *  Less the answer.  The last run's answer is st_vm.return_value, which
+ *  do_return sets with no count of its own -- a root, like the variables
+ *  C holds with ST_hold, which the collector counts and nothing releases
+ *  -- and the context it was answered from is very often the only
+ *  object counting it (the slot it was popped from).  The callers read
+ *  it into a C variable and go on running sends before they store it:
+ *  the bootstrap's workspace and organization, -eval's answer asked for
+ *  its printString, a test's value.  Released with that context, it
+ *  would be freed under them, since with no workers a count that reaches
+ *  zero frees at once.  So it is given the count the collector's root
+ *  visit gives it, first: it stays allocated until a collection, which
+ *  sees whatever C still holds, settles it -- one count too high where
+ *  nothing reads it any more, the state a collection leaves every root C
+ *  holds in, and never one too low.  Giving the register a count of its
+ *  own instead would have to be given back when the register is emptied,
+ *  at the start of the next run, which is where the callers are still
+ *  reading the answer.
+ *
+ *  Not for a heap that has just been made or loaded: there the registers
+ *  name entries of the heap that was, and releasing them would take a
+ *  count from whatever the new heap keeps at those entries -- test_trace
+ *  loads the Xerox image twice in one process, test_bootstrap builds
+ *  twice.  ST_interp_init and BOOT_build forget them instead.
+ */
+void
+ST_interp_clear_registers(void)
+{
+    st_oop  context = st_vm.active_context;
+    st_oop  process = st_vm.active_process;
+    st_oop  nominee = st_vm.new_process;
+    st_oop  answer  = st_vm.return_value;
+
+    ST_interp_forget_registers();
+    OM_increase_ref(answer);
+    OM_decrease_ref(context);
+    OM_decrease_ref(process);
+    OM_decrease_ref(nominee);
+}
+
+/*
+ *  The run's own process (Bugs10 INTERP-6): the one process whose return
+ *  off the bottom of its stack is the end of the run rather than of a
+ *  process.  See do_return.  Named by the driver that made or adopted it,
+ *  and counted while named, so that its oop cannot be some later
+ *  process's.  Written by one thread before the others run anything, or
+ *  with none running; read by every worker on a return off a bottom.
+ *  Declared here, above provide_roots, which visits it (Bugs11 SIDE-13).
+ */
+static st_atomic_ptr    own_process;
 
 static void
 provide_roots(om_visit_fn visit)
@@ -1349,6 +1418,23 @@ provide_roots(om_visit_fn visit)
      *  in a variable of its own, because the next run clears this.
      */
     visit(st_vm.return_value);
+    /*
+     *  And the run's own process, whose count ST_interp_set_own_process
+     *  takes and gives back (Bugs11 SIDE-13).  It was not visited, so
+     *  every collection while a process was named dropped that count, and
+     *  naming another -- or none, as -eval's driver does after the run --
+     *  then gave back one the process no longer had: after `Smalltalk
+     *  garbageCollect' in an -eval the expression's own Process was
+     *  counted 2 for its three holders, and was freed when the driver
+     *  put the image's active process back, while the active-process
+     *  register still named it; the next evaluation's compiled method
+     *  took its entry, and the register clear that lets go of the
+     *  process's count (see ST_interp_clear_registers) freed the method
+     *  in the middle of the answer's printString.  The count it said
+     *  kept the oop from being some later process's kept it only until
+     *  the first collection.
+     */
+    visit((st_oop) ST_load_acquire(&own_process));
     visit(GFX_display_form());
     visit(SCHED_input_semaphore());
     visit(SCHED_timer_semaphore());
@@ -2901,15 +2987,9 @@ ST_interp_set_max_call_depth(int depth)
 }
 
 /*
- *  The run's own process (Bugs10 INTERP-6): the one process whose return
- *  off the bottom of its stack is the end of the run rather than of a
- *  process.  See do_return.  Named by the driver that made or adopted it,
- *  and counted while named, so that its oop cannot be some later
- *  process's.  Written by one thread before the others run anything, or
- *  with none running; read by every worker on a return off a bottom.
+ *  The run's own process: own_process, declared above provide_roots,
+ *  which counts it as a root (Bugs11 SIDE-13).
  */
-static st_atomic_ptr    own_process;
-
 void
 ST_interp_set_own_process(st_oop process)
 {
@@ -5774,7 +5854,12 @@ ST_interp_init(char *errbuf, size_t errlen)
     st_oop  process;
     st_oop  context;
 
-    ST_interp_clear_registers();
+    /*
+     *  Forgotten and not released: the image was loaded since they were
+     *  set, if they were, and what they named is not in it (Bugs11
+     *  SIDE-13; see ST_interp_clear_registers).
+     */
+    ST_interp_forget_registers();
 
     scheduler = OM_fetch_pointer(ST_ASSOCIATION_VALUE, ST_SCHEDULER_ASSOCIATION);
     if (!OM_is_present(scheduler)) {

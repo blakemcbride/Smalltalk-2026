@@ -626,8 +626,15 @@ void        ST_hold_leave(st_held *held);
  *  belong to C frames that are still running: run_method_with is called
  *  from the middle of a function holding what the method is to be sent
  *  to, and a memset of st_vm there unlinked them.
+ *
+ *  ST_interp_clear_registers is for another run in the same heap: it lets
+ *  go of the counts the active context, active process and nominated
+ *  process hold, and keeps the last answer (return_value) allocated until
+ *  a collection (Bugs11 SIDE-13).  ST_interp_forget_registers is for a
+ *  heap just made or loaded, whose entries the registers do not name.
  */
 void        ST_interp_clear_registers(void);
+void        ST_interp_forget_registers(void);
 
 /*  ----------  API  ----------  */
 

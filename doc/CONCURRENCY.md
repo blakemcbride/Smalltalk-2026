@@ -341,9 +341,13 @@ frame that has returned. The collecting thread's `return_value` is a root as
 well, since the bootstrap reads it after each run and allocates before
 storing it. `ST_interp_clear_registers` replaces the `memset` of the
 interpreter's registers, which unlinked both chains in the middle of the
-functions that hold them. With every window held, the bootstrap answers the
-same under `ST_GC_AT_CLASS` at MethodDictionary, Array, String, Point and
-Process as it does with no collection at all.
+functions that hold them. It also lets go of the counts the active context
+and the active and nominated processes hold, and gives the last answer the
+count the walk would give it, since a caller may still be reading it; a heap
+just made or loaded is not one the registers name, and there they are only
+forgotten (`ST_interp_forget_registers`). With every window held, the
+bootstrap answers the same under `ST_GC_AT_CLASS` at MethodDictionary, Array,
+String, Point and Process as it does with no collection at all.
 
 The same rule reaches into every primitive that makes more than one object,
 because an allocation can run a full collection — the table fills, or another

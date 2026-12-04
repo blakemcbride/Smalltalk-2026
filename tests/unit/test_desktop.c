@@ -1109,6 +1109,17 @@ test_no_button_is_left_held(void)
  *  is what running on after a yield that should have switched looks like.
  *  Run last: the doIt takes the place of the desktop's own process, and the
  *  forked loop is left on the ready list when it returns.
+ *
+ *  The desktop's registers are cleared for the doIt by
+ *  ST_interp_clear_registers, which lets go of the counts the active
+ *  context, active process and nominated process hold, and keeps this
+ *  registered thread's scheduler row.  It was a memset of st_vm, which
+ *  dropped the three counts without giving them back, so what they named
+ *  was left a count higher than its references until the next
+ *  collection, a state no run of the interpreter makes (Bugs11 SIDE-13,
+ *  as SIDE-7 was in test_image); here the desktop's process, still held
+ *  by Processor's activeProcess field, is held to the count a collection
+ *  rebuilds once the registers are cleared.  Before: one more.
  */
 static void
 test_a_switch_at_the_end_of_a_slice_is_kept(void)
@@ -1124,10 +1135,20 @@ test_a_switch_at_the_end_of_a_slice_is_kept(void)
     st_compile_context  ctx;
     st_compile_result   res;
     st_oop              context;
+    st_oop              desktop;
     uint64_t            slices = 0;
 
     printf("---- a switch at the end of a slice is kept ----\n");
 
+    /*
+     *  Every count as a collection rebuilds it, so that the check after the
+     *  clear below is of the clear alone: the desktop's run before this
+     *  leaves its process counted far above its references -- 8096
+     *  against the 2 a collection rebuilds, when this was written, which
+     *  is a drift of its own and not the clear's -- and only the next
+     *  collection settles it.
+     */
+    OM_collect();
     memset(&ctx, 0, sizeof ctx);
     ctx.intern_symbol      = BOOT_intern_symbol;
     ctx.make_string        = BOOT_make_string;
@@ -1157,11 +1178,30 @@ test_a_switch_at_the_end_of_a_slice_is_kept(void)
     OM_store_pointer(ST_CTX_SP, context,
                      OM_int_oop((st_int) ST_header_temporary_count(
                                     OM_fetch_pointer(0, res.method))));
-    memset(&st_vm, 0, sizeof st_vm);
+    desktop = st_vm.active_process;
+    ST_interp_clear_registers();
     st_vm.active_context = ST_NIL;
     ST_set_active_context(context);
     st_vm.running      = 1;
     st_vm.return_value = ST_NIL;
+    if (OM_is_present(desktop)
+     && desktop == OM_fetch_pointer(ST_SCHEDULER_ACTIVE_PROCESS,
+                                    SCHED_scheduler())) {
+        unsigned    kept = OM_count_bits(desktop);
+        unsigned    rebuilt;
+
+        OM_collect();
+        rebuilt = OM_count_bits(desktop);
+        ++st_test_checks;
+        if (kept != rebuilt) {
+            ++st_test_failures;
+            printf("  FAIL Bugs11 SIDE-13: once the registers are cleared "
+                   "the desktop's process should be counted as a collection "
+                   "rebuilds it: got %u, rebuilt %u\n", kept, rebuilt);
+        }
+    }  else
+        printf("  (the desktop's process is not Processor's active one; "
+               "its count is not looked at)\n");
     while (st_vm.running && slices < 2000000) {
         ST_interp_run(1);
         ++slices;

@@ -4402,6 +4402,16 @@ boot_build_locked(const char *const *paths, const int *dialects,
     reserved_class_count = 0;
     global_count = 0;
 
+    /*
+     *  A heap of its own: whatever this thread's registers name -- a build
+     *  before this one in the same process, and the runs on it -- is in
+     *  the heap OM_init replaces, so they are forgotten, not released.
+     *  run_method_with's clear lets go of what they hold (Bugs11
+     *  SIDE-13), and released in the new heap they would take a count
+     *  from whatever it keeps at the entries they name; test_bootstrap
+     *  builds twice.
+     */
+    ST_interp_forget_registers();
     if (OM_init() != 0) {
         boot_fail("cannot initialize the object memory");
         return -1;
@@ -4993,7 +5003,9 @@ run_method_with(st_oop method, st_oop receiver, st_oop *args,
     /*
      *  Every register, but not the chains of what C holds: the caller is
      *  in the middle of a function and may be holding the very objects it
-     *  sends this to (see ST_interp_clear_registers).
+     *  sends this to (see ST_interp_clear_registers).  And the last run's
+     *  context and processes let go of, its answer kept until a
+     *  collection: a caller may still be reading it (Bugs11 SIDE-13).
      */
     ST_interp_clear_registers();
     st_vm.active_context = ST_NIL;

@@ -145,7 +145,13 @@ evaluate(const char *expression)
                      OM_int_oop((st_int) ST_header_temporary_count(
                                     OM_fetch_pointer(0, res.method))));
 
-    memset(&st_vm, 0, sizeof st_vm);
+    /*
+     *  Cleared as the bootstrap clears them between its runs, letting go of
+     *  what the registers counted, and not by a memset of st_vm, which left
+     *  the last doIt's context counted by nothing that would ever give the
+     *  count back (Bugs11 SIDE-13, as SIDE-7 was in test_image).
+     */
+    ST_interp_clear_registers();
     st_vm.active_context = ST_NIL;
     ST_set_active_context(context);
     st_vm.running      = 1;
@@ -310,6 +316,73 @@ test_no_scheduler_yet(void)
 
     CHECK_EQ_INT(scheduler, ST_NIL);
     CHECK_EQ_INT(SCHED_active_process(), ST_NIL);
+}
+
+/*
+ *  Bugs11 SIDE-13.  The registers were cleared between runs -- here by a
+ *  memset of st_vm, in the bootstrap's run_method_with and -eval's
+ *  driver by ST_interp_clear_registers -- without letting go of the
+ *  count the active context register holds, so each run's context was
+ *  left counted by nothing that would give the count back: allocated,
+ *  with everything it held, until a collection found it unreachable, a
+ *  state no run of the interpreter makes.  evaluate() clears through
+ *  ST_interp_clear_registers, which lets go of it.  Here a doIt's
+ *  context, which nothing refers to once the doIt has answered, is
+ *  looked at after the next doIt, which allocates nothing once its
+ *  registers are cleared.  Before: still a MethodContext, counted 1.
+ */
+static void
+test_bugs11_side13(void)
+{
+    st_oop  context;
+
+    (void) evaluate("| t | t := 3 @ 4. ^nil");
+    context = st_vm.active_context;
+    (void) evaluate("nil");
+    ++st_test_checks;
+    if (context != st_vm.active_context && OM_is_object(context)
+     && OM_fetch_class(context) == ST_CLASS_METHOD_CONTEXT) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-13: the doIt before still has its context,"
+               " counted %u, which nothing refers to\n",
+               OM_count_bits(context));
+    }
+}
+
+/*
+ *  Found with SIDE-13.  ST_interp_set_own_process counts the process it
+ *  names, and the collector did not visit the name, so a collection while
+ *  one was named dropped the count and naming another -- or none -- gave
+ *  back a count the process no longer had: it was freed while what held
+ *  it still did.  -eval's expression process went that way after a
+ *  `Smalltalk garbageCollect' (see provide_roots).  Here an Array held by
+ *  another stands for the process.  Before: freed when it stopped being
+ *  the own process, still held.
+ */
+static void
+test_bugs11_side13_own_process(void)
+{
+    st_oop      holder = ST_NIL;
+    st_oop      own;
+    st_held     held;
+
+    /*  The holder a root, the own one held by the holder and its name.  */
+    ST_hold_enter(&held);
+    ST_hold(&held, &holder);
+    holder = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+    own    = OM_instantiate_pointers(ST_CLASS_ARRAY, 2);
+    OM_store_pointer(0, holder, own);
+    ST_interp_set_own_process(own);
+    OM_collect();
+    ST_interp_set_own_process(ST_OOP_INVALID);
+    ++st_test_checks;
+    if (!OM_is_object(own) || OM_fetch_class(own) != ST_CLASS_ARRAY) {
+        ++st_test_failures;
+        printf("  FAIL Bugs11 SIDE-13: the run's own process was freed when "
+               "it was named no longer, after a collection, while an Array "
+               "still held it\n");
+    }
+    ST_hold_leave(&held);
 }
 
 /*
@@ -596,6 +669,8 @@ main(void)
 
     test_fixed_pointers();
     test_no_scheduler_yet();
+    test_bugs11_side13();
+    test_bugs11_side13_own_process();
     test_metaclass_graph();
     test_arithmetic();
     test_booleans();
