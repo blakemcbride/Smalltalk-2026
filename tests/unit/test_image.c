@@ -2002,8 +2002,13 @@ static void bugs_run_dir_give_up(const char *dir, int failed);
  *  connectionHandedBack:, new, through which closeConnection: clears the
  *  service's db as well as the request's, so that a service cannot reach
  *  a connection the pool may have lent to another request.
+ *
+ *  4174 -> 4175 with Bugs11 SIDE-9: ContextPart>>return:to:, 1983's
+ *  restated, which makes only the sender and pc of the frame it leaves
+ *  nil, as do_return does, where 1983's nilled every slot of every frame
+ *  down to the one it returned to.
  */
-#define LIB_METHODS             4174
+#define LIB_METHODS             4175
 /*
  *  The extension packages define no CLASSES, and a category is a property
  *  of a class definition, so Kernel-Methods-Fixes adds none.
@@ -6001,8 +6006,13 @@ test_browsing(void)
      *  new, closeConnection: and setInjson:outjson:db:request: using them,
      *  and the comments, RestService's class comment among them, that say
      *  why.
+     *
+     *  4058302 -> 4059641 with Bugs11 SIDE-9: ContextPart>>return:to:,
+     *  simulateJumpTo:answering:resuming: and simulateRestartOf: leaving
+     *  the frames they leave as do_return and leave_for leave them, and
+     *  the comments, the extension's own among them, that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4058302);
+    check_integer("(SourceFiles at: 1) contents size", 4059641);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -36593,6 +36603,48 @@ test_bugs11_interp(void)
                  "((120 (2 (4 6 ) 8 ) false 'The block needs more or fewer"
                  " arguments defined' 6 ) (120 (2 (4 6 ) 8 ) false 'The block"
                  " needs more or fewer arguments defined' 6 ) )");
+
+    /*
+     *  Bugs11 SIDE-9.  The interpreter's do_return, and leave_for under a
+     *  jump, make the sender and pc of the frame left nil and nothing
+     *  else; the simulator's return: value to: and its cut-back for 246,
+     *  247 and 251 sent 1983's releaseTo:, which nilled every slot of
+     *  every frame down to the one reached.  A Blue Book block reads its
+     *  home's temporaries in the home, so one whose home had been left
+     *  read their last values run and nil simulated.  Four homes left
+     *  four ways -- returned from, unwound through by a block's `^',
+     *  jumped over by a resume: and by a retry -- each made in a method
+     *  compiled in the Blue Book dialect, run and then simulated.
+     *  Before, simulated: `('Message not understood: + ...' 'Message not
+     *  understood: * ...' 'Message not understood: + ...' 'Message not
+     *  understood: + ...' )'.
+     */
+    check_string("| cls r run sim sels |"
+                 " cls := Object subclass: #Bugs11S9 instanceVariableNames:"
+                 "  'box n' classVariableNames: '' poolDictionaries: ''"
+                 "  category: 'Bugs11'."
+                 " #('make | t | t := 5. ^[t + 1]'"
+                 "   'returned ^self make value'"
+                 "   'keep | t | t := 7. box := [t * 2]. #(1) do: [:e | ^e]. ^0'"
+                 "   'jumped self keep. ^box value'"
+                 "   'stash: e | t | t := 9. box := [t + 1]. e resume: 1'"
+                 "   'resumed [Warning signal: ''w''] on: Warning do:"
+                 "    [:e | self stash: e]. ^box value'"
+                 "   'again: e | t | t := 11. box := [t + 1]. e retry'"
+                 "   'retried n := 0. [n := n + 1. n < 2 ifTrue: [1/0]] on:"
+                 "    ZeroDivide do: [:e | self again: e]. ^box value')"
+                 "  do: [:s | | a | a := Compiler compileBlueBookSource: s for: cls."
+                 "   cls addSelector: (a at: 2) withMethod: (a at: 1)]."
+                 " sels := #(returned jumped resumed retried)."
+                 " run := [:s | [cls new perform: s] on: Error do: [:e |"
+                 "  e messageText]]."
+                 " sim := [:s | [ContextPart runSimulated: [run value: s]]"
+                 "  on: Error do: [:e | e messageText]]."
+                 " r := Array with: (sels collect: [:s | run value: s])"
+                 "  with: (sels collect: [:s | sim value: s])."
+                 " Smalltalk removeClassNamed: #Bugs11S9."
+                 " ^r printString",
+                 "((6 14 10 12 ) (6 14 10 12 ) )");
     test_dialect = saved;
 }
 

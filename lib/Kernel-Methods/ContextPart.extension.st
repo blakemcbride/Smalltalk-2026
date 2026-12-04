@@ -93,6 +93,21 @@ simulation, `a primitive has failed' (Bugs07 X-26).  Here it cuts the
 simulated stack back to the frame and restarts it as MethodContext>>
 restart does, temporaries nil.
 
+What a frame keeps when it is left (Bugs11 SIDE-9).  The interpreter's
+do_return, and leave_for under a jump, make the sender and pc of the frame
+being left nil -- the Blue Book's nilContextFields -- and touch nothing
+else: its arguments, temporaries and stack stay as they were, and so do
+the frames a ^ or a jump unwinds through.  1983's return: value to:, and
+the cut-back of 246, 247 and 251 above, sent releaseTo:, which nilled
+every slot of every frame from the one left down to the one reached.  A
+Blue Book block reads its home's temporaries in the home itself, so one
+whose home had returned read their last values run and nil simulated:
+for `make | t | t := 5. ^[t + 1]', `make value' answers 6 run and was
+`+' not understood by nil under runSimulated: and the Debugger's step.
+return:to: is restated to clear what do_return clears, and the three
+jumps what leave_for clears.  A closure copies what it reads or reads it
+through a vector the frame points at, and was never affected.
+
 What is still run for real is what 1983 ran for real: every other
 primitive.  A process primitive (a Semaphore's wait, a Process's suspend)
 therefore acts on the process doing the simulating, as it does in 1983
@@ -457,7 +472,12 @@ ContextPart >> simulateJumpTo: aContext answering: value resuming: resuming [
 	(aContext isKindOf: ContextPart) ifFalse: [^#primitiveFail].
 	(self == aContext or: [self hasSender: aContext]) ifFalse: [^#primitiveFail].
 	resuming ifTrue: [
-		self releaseTo: aContext.
+		"The frame left loses its sender and pc, as leave_for makes it,
+		 and nothing else; 1983's releaseTo: nilled every slot of every
+		 frame down to aContext (Bugs11 SIDE-9; see the comment above)."
+		self == aContext ifFalse: [
+			sender := nil.
+			pc := nil].
 		^aContext push: value].
 	target := aContext sender.
 	target isNil ifTrue: [^#primitiveFail].
@@ -580,6 +600,28 @@ ContextPart >> returnFromMethod: value [
 ]
 
 { #category : '*Kernel-Methods-Fixes' }
+ContextPart >> return: value to: sendr [
+	"Simulate the return of value to sendr as the interpreter's do_return
+	 makes it: my sender and pc are made nil, the Blue Book's
+	 nilContextFields, and nothing else is touched -- not my arguments,
+	 temporaries or stack, and not the frames between me and sendr that a
+	 ^ out of a block leaves.
+
+	 1983's sent releaseTo: sendr, whose singleRelease nilled every slot
+	 of me and of every frame down to sendr, to break the reference
+	 counter's cycles.  A Blue Book block reads its home's temporaries in
+	 the home, so one whose home had returned read their last values run
+	 and nil simulated: for `make | t | t := 5. ^[t + 1]', `make value'
+	 answered 6 run and raised `+' not understood by nil under
+	 runSimulated: and the Debugger's step (Bugs11 SIDE-9; see the
+	 comment above).  The marking collector reclaims cycles here, and the
+	 interpreter leaves them for it."
+	sender := nil.
+	pc := nil.
+	^sendr push: value
+]
+
+{ #category : '*Kernel-Methods-Fixes' }
 ContextPart >> runSimulated: aBlock contextAtEachStep: block2 [
 	"Simulate the execution of aBlock until it ends.  aBlock MUST NOT
 	 contain an ^.  Evaluate block2 with current context prior each
@@ -624,7 +666,11 @@ ContextPart >> simulateRestartOf: aContext [
 	 Fails, as it does, unless aContext is a frame on my stack."
 	(aContext isKindOf: MethodContext) ifFalse: [^#primitiveFail].
 	(self == aContext or: [self hasSender: aContext]) ifFalse: [^#primitiveFail].
-	self releaseTo: aContext.
+	"The frame left loses its sender and pc, as leave_for makes it, and
+	 nothing else (Bugs11 SIDE-9; see the comment above)."
+	self == aContext ifFalse: [
+		sender := nil.
+		pc := nil].
 	aContext restart.
 	^aContext
 ]
