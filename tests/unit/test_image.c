@@ -35678,11 +35678,39 @@ test_bugs11_side12(void)
  *  button held, before it draws.  The workspace from the screen menu,
  *  being framed, while a process beside the desktop asks confirm: at
  *  500@400; a slow click 62 pixels left of there, where yes is drawn,
- *  and then one 63 pixels right, on no; then the order in which the
- *  question came up (its process holding the input), the window came up
- *  and the question was answered, the answer, and the window's box.
- *  Before: `SIDE-10 (opened framed answered ) false (438@400 corner:
- *  638@550 )', the dialog up while the window was framed.
+ *  and then one 63 pixels right, on no; then whether the window's frame
+ *  was still being chosen when the question came up (its process holding
+ *  the input), that the question was answered, the answer, and the
+ *  window's box.  Before, with getFrame's hold taken out: `SIDE-10
+ *  (openedOverFrame answered ) false (438@400 corner: 638@550 )', the
+ *  dialog up while the window was framed.
+ *
+ *  Nothing here is timed by the clock (Bugs11 SIDE-19).  The check had
+ *  two processes poll every 5 ms, one noting `framed' when the workspace
+ *  was scheduled and one `opened' when the question held the input, and
+ *  wanted `framed' first; but the question takes the input when the
+ *  frame Delay it waits in (ModalInput class>>waitAFrame, 16 ms) next
+ *  ends after getFrame gives the input back, and the window is
+ *  scheduled about then too: pollers of 1 ms saw the question hold the
+ *  input from 1 ms before the window was scheduled to 19 ms after it, so
+ *  the two pollers of 5 ms reported them in either order, and the check
+ *  printed the fault's `(opened framed answered )' for a tree without
+ *  it in 4 runs of 30.  And the asking process waited for 500@400 by a
+ *  poll of 10 ms where the script leaves the pointer there for 200
+ *  slices, about 190 ms: with the VM's threads other than the
+ *  interpreter's at the lowest priority on one processor beside two busy
+ *  loops it missed the place and never asked in 6 runs of 15, and the
+ *  other 9 printed either order.  Now the asking process and the one
+ *  watching it yield instead of sleeping, so each sees what it waits for
+ *  within a pass of the desktop's loop, and the watcher notes, when the
+ *  question first holds the input, whether the desktop's process is
+ *  still in StandardSystemView>>getFrame, which with the hold it can
+ *  never be: getFrame gives the input back only as it returns.  The new
+ *  check passed 60 runs of 60, 20 of them starved as above, and with
+ *  ModalInput class>>holdWhile: made to hold nothing in the desktop's
+ *  process, as getFrame was before SIDE-10, answered the Before above in
+ *  20 of 20, 10 of them starved (the old check answered the audit's
+ *  `(opened framed answered )' there).
  */
 static void
 test_bugs11_side10(void)
@@ -35701,19 +35729,23 @@ test_bugs11_side10(void)
     }
     snprintf(path, sizeof path, "%s/o.st", dir);
     if ((f = fopen(path, "w")) != NULL) {
-        fputs("| r at ans ws log asker isWs |\n"
+        fputs("| r at ans ws log asker isWs getFrame framing |\n"
               "r := WriteStream on: String new. log := OrderedCollection new.\n"
               "at := [:p | [Sensor mousePoint = p] whileFalse:"
               " [(Delay forMilliseconds: 10) wait]].\n"
               "isWs := [:c | c view notNil and: [(c view isKindOf:"
               " StandardSystemView) and: [c view label = 'Workspace']]].\n"
-              "asker := [at value: 500@400. ans := nil confirm: 'Do you want"
+              "getFrame := StandardSystemView compiledMethodAt: #getFrame.\n"
+              "framing := [| ctx in | in := false. ctx := ScheduledControllers"
+              " activeControllerProcess suspendedContext. [ctx notNil]"
+              " whileTrue: [ctx method == getFrame ifTrue: [in := true]."
+              " ctx := ctx sender]. in].\n"
+              "asker := [[Sensor mousePoint = (500@400)] whileFalse:"
+              " [Processor yield]. ans := nil confirm: 'Do you want"
               " to go on with all of this now?'. log add: #answered] fork.\n"
-              "[[ModalInput holder == asker] whileFalse: [(Delay"
-              " forMilliseconds: 5) wait]. log add: #opened] fork.\n"
-              "[[ScheduledControllers scheduledControllers anySatisfy: isWs]"
-              " whileFalse: [(Delay forMilliseconds: 5) wait]."
-              " log add: #framed] fork.\n"
+              "[[ModalInput holder == asker] whileFalse: [Processor yield]."
+              " log add: (framing value ifTrue: [#openedOverFrame]"
+              " ifFalse: [#openedAfterFrame])] fork.\n"
               "at value: 1000@5.\n"
               "(Delay forMilliseconds: 300) wait.\n"
               "ws := ScheduledControllers scheduledControllers select: isWs.\n"
@@ -35739,7 +35771,8 @@ test_bugs11_side10(void)
         " m 1000 5; w 60' -run %s/s.im 300000000 2>&1)",
         dir, dir, dir);
     failed = !bugs5_sys_output_has(dir, command,
-        "SIDE-10 (framed opened answered ) false (440@402 corner: 640@552 )");
+        "SIDE-10 (openedAfterFrame answered ) false"
+        " (440@402 corner: 640@552 )");
     if (failed) {
         ++st_test_failures;
         printf("  FAIL SIDE-10 (Bugs11): a question asked beside the desktop"
