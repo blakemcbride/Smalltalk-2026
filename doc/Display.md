@@ -814,7 +814,10 @@ scroll bar scrolls (`ScrollController>>scroll`, `scrollDown`, `scrollUp`,
 `scrollAbsolute`), a bit editor paints, and a list whose model is locked
 flashes, as it does while a button is held, and takes the click so that it
 flashes once (`LockedListController>>feedbackResponseTest` and
-`controlActivity`, Bugs10 SIDE-65). A press that anything sees held --
+`controlActivity`, Bugs10 SIDE-65), reading the click to take only once
+the test has answered, so that the click taken is the one the test flashed
+for, whatever bytecode the input process took it at (Bugs11 SIDE-21). A
+press that anything sees held --
 a controller, a modal wait such as `Sensor waitButton`, a do-it asking `Sensor
 buttons` -- is not a click when it comes up (`EdgeInputState>>mouseButtons`),
 and each controller marks the press or the click it acts on as it does, so

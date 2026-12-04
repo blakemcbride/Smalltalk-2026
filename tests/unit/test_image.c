@@ -6050,8 +6050,13 @@ test_browsing(void)
      *  simulateJumpTo:answering:resuming: and simulateRestartOf: leaving
      *  the frames they leave as do_return and leave_for leave them, and
      *  the comments, the extension's own among them, that say why.
+     *
+     *  4059641 -> 4059843 with Bugs11 SIDE-21: LockedListController>>
+     *  controlActivity reading the click it marks taken once
+     *  feedbackResponseTest has answered, and the comments, the
+     *  extension's own among them, that say why.
      */
-    check_integer("(SourceFiles at: 1) contents size", 4059641);
+    check_integer("(SourceFiles at: 1) contents size", 4059843);
 
     /*
      *  What TonelWriter writes, src/compiler/tonel.c reads.
@@ -32763,6 +32768,51 @@ test_bugs10_side(void)
      *  and not for a press held, which must answer `F (flash ) S ()false',
      *  so that a second half that a click can pass is never taken for one
      *  that passes; the 1983 list answers `F () S (flash )true' here.
+     *
+     *  That list read the button twice (Bugs11 SIDE-21): its
+     *  feedbackResponseTest answered `sensor anyButtonPressed not and:
+     *  [super feedbackResponseTest]', and the inherited test reads the
+     *  button again, so a press that came in between the two reads -- the
+     *  script's held press, posted between slices, arriving at whatever
+     *  bytecode the list's activity had reached -- was not held for the
+     *  first read and held for the second, and the list flashed for the
+     *  press itself, the one thing it was written never to do, and the
+     *  run answered `F (flash ) S (flash )true'.  Which bytecode the
+     *  activity has reached when a slice ends depends on everything that
+     *  ran before it, so on where the image's objects lie, and the scratch
+     *  directory's name, which holds this suite's pid, moves them: copies
+     *  of this check built in directories whose names differed only in
+     *  length, twenty lengths with five runs at each, answered that in 9
+     *  runs of 100, 4 of 5 at two lengths, 1 at a third and none at the
+     *  other seventeen.  A copy whose list noted both reads when it
+     *  flashed noted, in its one failure in 48 runs, the button not held
+     *  at the first read and held when the test answered; and in each
+     *  failure of a copy that noted the input's state, the desktop had
+     *  taken the press, as a press held, in the millisecond it came in,
+     *  and made no click of it.  So ten slices are a press held here, and
+     *  nothing in the run waits on the clock.  The list now reads the
+     *  click pending and then the button, once each, and flashes only for
+     *  a click with no button held: a press that comes in after its read
+     *  of the button is held at the next pass, and one that comes in
+     *  before it is held for it, so it can flash for the held press only
+     *  if the desktop made a click of it, which is what this half is here
+     *  to catch: with the script's held press let go in the slice it was
+     *  pressed, a click, the list answered `F (flash ) S (flash )true' in
+     *  20 runs of 20 at four lengths, as the first half's list, which
+     *  flashes for a held press, does here.
+     *
+     *  And the first half's list flashed twice for one click, `F (flash
+     *  flash ) S (flash )true', in 6 runs of the same 100, at three
+     *  lengths, and the second half's in 4, from the same kind of race in
+     *  LockedListController>>controlActivity, which read the click and
+     *  then asked feedbackResponseTest, which read it again: a click that
+     *  came in between was flashed for and not marked taken, and flashed
+     *  for again at the next pass.  The activity now reads the click after
+     *  the test (Bugs11 SIDE-21; the comment in
+     *  lib/Graphics-Fixes/LockedListController.extension.st), and
+     *  test_bugs11_side21 puts a click before each read in turn.  With
+     *  both changes the copies answered both halves' wants in 100 runs of
+     *  100 at the same twenty lengths.
      */
     {
         char        dir[64];
@@ -32794,14 +32844,18 @@ test_bugs10_side(void)
             " change: #item: list: #items menu: nil initialSelection: #item.\n";
         static const char locked[] =
             "lv controller: LockedListController new.\n";
-        /*  flashes for a click, and never while a button is held  */
+        /*
+         *  flashes for a click, and never while a button is held: the
+         *  button read once, after the click (Bugs11 SIDE-21)
+         */
         static const char unheld[] =
             "lv controller: (LockedListController subclass: #S65Unheld"
             " instanceVariableNames: '' classVariableNames: ''"
             " poolDictionaries: '' category: 'S65') new.\n"
-            "lv controller class compile: 'feedbackResponseTest ^sensor"
-            " anyButtonPressed not and: [super feedbackResponseTest]'"
-            " classified: 'x'.\n";
+            "lv controller class compile: 'feedbackResponseTest | click |"
+            " click := sensor pendingClick: #anyButton. ^sensor"
+            " anyButtonPressed not and: [click notNil and: [view"
+            " containsPoint: click key]]' classified: 'x'.\n";
         static const char shown[] =
             "t addSubView: lv.\n"
             "t window: (0@0 extent: 300@180) viewport: (40@230 extent:"
@@ -35948,6 +36002,59 @@ test_bugs11_side7(void)
 }
 
 /*
+ *  Bugs11 SIDE-21.  LockedListController>>controlActivity read the click
+ *  pending and then asked feedbackResponseTest, which read it again, so a
+ *  click that the input process took between the two reads was flashed
+ *  for by the test and not marked taken by the activity, which held the
+ *  nil it had read first, and the next pass flashed for it again: twice
+ *  for one click, which SIDE-65's check in test_bugs10_side answered on
+ *  some layouts of its image.  Here the list's sensor is a stand-in that
+ *  answers no click pending for its first k looks and the click from
+ *  then on until it is marked taken, so that for k from 0 to 3 the click
+ *  comes in before each read in turn, and the activity runs six times on
+ *  a stand-in view that contains every point and counts its flashes.
+ *  Before: (1 2 1 2 ) -- a click that came in after the activity's read
+ *  and before the test's was flashed for twice.  After, the activity
+ *  reads the click once the test has answered, the one it flashed for.
+ */
+static void
+test_bugs11_side21(void)
+{
+    check_string("| vc sc mc |"
+                 " vc := Object subclass: #Side21View instanceVariableNames:"
+                 " 'flashes' classVariableNames: '' poolDictionaries: ''"
+                 " category: 'Bugs11'."
+                 " vc compile: 'flash flashes := self flashes + 1'"
+                 " classified: 'x'."
+                 " vc compile: 'flashes ^flashes isNil ifTrue: [0] ifFalse:"
+                 " [flashes]' classified: 'x'."
+                 " vc compile: 'containsPoint: aPoint ^true' classified: 'x'."
+                 " sc := Object subclass: #Side21Sensor instanceVariableNames:"
+                 " 'click after looks' classVariableNames: ''"
+                 " poolDictionaries: '' category: 'Bugs11'."
+                 " sc compile: 'click: aClick after: n click := aClick."
+                 " after := n. looks := 0' classified: 'x'."
+                 " sc compile: 'pendingClick: aMask looks := looks + 1."
+                 " ^(looks > after and: [click value not]) ifTrue: [click]"
+                 " ifFalse: [nil]' classified: 'x'."
+                 " sc compile: 'anyButtonPressed ^false' classified: 'x'."
+                 " sc compile: 'pressTaken: aPress aPress isNil ifFalse:"
+                 " [aPress value: true]' classified: 'x'."
+                 " sc compile: 'controlPoint ^-1000 @ -1000' classified: 'x'."
+                 " mc := Object subclass: #Side21Model instanceVariableNames:"
+                 " '' classVariableNames: '' poolDictionaries: ''"
+                 " category: 'Bugs11'."
+                 " mc compile: 'isUnlocked ^false' classified: 'x'."
+                 " ^((0 to: 3) collect: [:k | | c v |"
+                 " v := vc new. c := LockedListController new."
+                 " c model: mc new; view: v; sensor: (sc new click:"
+                 " (100 @ 100) -> false after: k)."
+                 " 6 timesRepeat: [c controlActivity]."
+                 " v flashes]) printString",
+                 "(1 1 1 1 )");
+}
+
+/*
  *  Bugs11 FILES-3.  A cursor a DbCommand made does not own its statement,
  *  and closing it only told the command, so the result set stayed open
  *  until the command ran again: after fetchOne:with:, a detect: that
@@ -37454,6 +37561,7 @@ main(void)
     ST_TEST_RUN(test_bugs11_side11);
     ST_TEST_RUN(test_bugs11_unregistered_active_process);
     ST_TEST_RUN(test_bugs11_side7);
+    ST_TEST_RUN(test_bugs11_side21);
     bugs9_cleanup();
     ST_TEST_RUN(test_bugs10_side41);
     ST_TEST_RUN(test_bugs10_side44);
