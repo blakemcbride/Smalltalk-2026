@@ -188,6 +188,41 @@ typedef struct {
 extern st_atomic_uint  *st_om_refcounts;
 
 /*
+ *  Where a count sticks, as the Blue Book memory's eight-bit count does
+ *  at 255 (see OM_increase_ref and OM_decrease_ref in om_bb.c).
+ *
+ *  A count is thirty-two bits, and every count is exact: it is the
+ *  number of slots, stack slots among them, and registers that name the
+ *  object, so it can pass four billion only when four billion slots name
+ *  one object -- 32 GiB of them, one `Array new: 4294967295' filled with
+ *  the object, which `new:' allows and which a machine with the memory
+ *  can make.  Without a ceiling the increment that came to 2^32 wrapped
+ *  the count to zero, and a release after the next increment freed an
+ *  object four billion slots still named (Bugs11 SIDE-17).  Garbage that counts
+ *  cannot free -- a returned context whose dead stack slot holds a block
+ *  that points back at it, which every Mutex>>critical: leaves -- is not
+ *  the way there: each such cycle is bytes and an entry the collector's
+ *  bounds count, so it is collected long before then, and it is still a
+ *  slot that names the object; what it makes is a count well above the
+ *  one a collection rebuilds, and that is the count being exact.
+ *
+ *  Two thresholds, so that a count that has stopped counting can never
+ *  start again.  At OM_COUNT_RELEASES_STOP and above a release is put
+ *  back, so the count can only rise: too high, which frees nothing early.
+ *  At OM_COUNT_CEILING and above an increment is taken back too, so the
+ *  count no longer says how many slots name the object -- and to fall
+ *  from there to where releases count again it would have to lose a
+ *  billion, while every release it sees is put back.  Each thread puts
+ *  back what it took, so a count above either threshold moves only by
+ *  the operations in flight at that moment, a few dozen at most.  Only a
+ *  collection makes the count exact again, from zero.  Both are tested
+ *  on the value the atomic operation answers, so the path below them
+ *  costs a comparison of a register and nothing more.
+ */
+#define OM_COUNT_RELEASES_STOP  0x80000000u
+#define OM_COUNT_CEILING        0xC0000000u
+
+/*
  *  Beside each count, how many times it has risen from zero less how many
  *  of the object's retirements have been released (Bugs08 OM-17; see
  *  bucket_release in om_mt.c).  Kept only while workers run; zero, or

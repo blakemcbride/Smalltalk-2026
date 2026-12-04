@@ -625,6 +625,87 @@ test_full_table_collects(void)
 }
 
 /*
+ *  Bugs11 SIDE-17: a count that came to 2^32 wrapped to zero, and the
+ *  release after the next increment freed an object four billion slots
+ *  still named.  Four billion slots are 32 GiB, more than a test may take, so
+ *  the count they would make is written into the count, and the
+ *  increments and releases after it are the real ones.  The numbers are
+ *  written out rather than taken from om_mt.h so that the same test runs
+ *  against a memory with no ceiling: 0xC0000000 is OM_COUNT_CEILING,
+ *  0x80000000 OM_COUNT_RELEASES_STOP.
+ */
+static st_oop   side17_root;
+
+static void
+side17_provide_root(om_visit_fn visit)
+{
+    visit(side17_root);
+}
+
+static void
+test_bugs11_side17(void)
+{
+    st_oop      held = OM_instantiate_bytes(ST_CLASS_STRING, 4);
+    int         alive;
+
+    /*
+     *  Two short of 2^32, then three slots more and one let go: the
+     *  count wrapped to 0 at the second and stood at 1 after the third,
+     *  so the release freed it.
+     */
+    ST_store_relaxed(OM_refcount_of(held), 0xFFFFFFFEu);
+    OM_increase_ref(held);
+    OM_increase_ref(held);
+    OM_increase_ref(held);
+    OM_decrease_ref(held);
+    alive = OM_is_object(held);
+    CHECK(alive);
+    if (alive) {
+        CHECK(OM_count_bits(held) >= 0x80000000u);
+        ST_store_relaxed(OM_refcount_of(held), 1);
+        OM_decrease_ref(held);
+    }
+
+    /*  Two below the ceiling: two increments count, the rest do not.  */
+    held = OM_instantiate_bytes(ST_CLASS_STRING, 4);
+    ST_store_relaxed(OM_refcount_of(held), 0xBFFFFFFEu);
+    OM_increase_ref(held);
+    OM_increase_ref(held);
+    OM_increase_ref(held);
+    OM_increase_ref(held);
+    CHECK_EQ_INT(OM_count_bits(held), 0xC0000000u);
+    OM_decrease_ref(held);
+    OM_decrease_ref(held);
+    OM_decrease_ref(held);
+    OM_decrease_ref(held);
+    CHECK_EQ_INT(OM_count_bits(held), 0xC0000000u);
+
+    /*  Releases stop counting at the lower threshold, increments not.  */
+    ST_store_relaxed(OM_refcount_of(held), 0x80000001u);
+    OM_decrease_ref(held);
+    CHECK_EQ_INT(OM_count_bits(held), 0x80000001u);
+    OM_increase_ref(held);
+    CHECK_EQ_INT(OM_count_bits(held), 0x80000002u);
+
+    /*
+     *  Only a collection makes a stuck count exact again: held from one
+     *  slot of a root, it is counted 1 after one and freed by the store
+     *  that lets go of it.
+     */
+    side17_root = OM_instantiate_pointers(ST_CLASS_ARRAY, 1);
+    OM_increase_ref(side17_root);
+    OM_store_pointer(0, side17_root, held);
+    ST_store_relaxed(OM_refcount_of(held), 0xC0000000u);
+    OM_set_root_provider(side17_provide_root);
+    OM_collect();
+    OM_set_root_provider(NULL);
+    CHECK_EQ_INT(OM_count_bits(held), 1);
+    OM_store_pointer(0, side17_root, ST_NIL);
+    CHECK(!OM_is_object(held));
+    OM_decrease_ref(side17_root);
+}
+
+/*
  *  Bugs3 B8: dropping a long chain of objects must not recurse.
  *
  *  Releasing an object released its fields, and a field that reached zero
@@ -2226,6 +2307,7 @@ main(void)
     test_bugs8_om4();
     test_bugs8l_om();
     test_full_table_collects();
+    test_bugs11_side17();
 
     printf("  table holds %u entries, %u free\n", st_om_table_limit,
            OM_oops_left());

@@ -915,6 +915,80 @@ test_the_editing_keys(void)
 }
 
 /*
+ *  How many slots in the heap name an object: every field of every
+ *  pointer object, a context's dead stack slots above its stack pointer
+ *  among them, since a pop leaves the count where it was.
+ */
+#ifdef ST_OM_MT
+static unsigned long long
+slots_naming(st_oop target)
+{
+    unsigned long long  n = 0;
+    uint32_t            limit = (uint32_t) ST_load_relaxed(&st_om_table_limit);
+    uint32_t            index;
+
+    for (index = 1; index < limit; ++index) {
+        st_oop      p = (st_oop) index << 1;
+        uint32_t    i;
+        uint32_t    length;
+
+        if (!OM_is_object(p) || !OM_pointer_bit(p))
+            continue;
+        length = OM_fetch_word_length(p);
+        for (i = 0; i < length; ++i)
+            if (OM_fetch_pointer(i, p) == target)
+                ++n;
+    }
+    return n;
+}
+#endif
+
+/*
+ *  Bugs11 SIDE-17: after the editing keys the active process was counted
+ *  9870 against the 3 a collection rebuilds, and the audit took it for an
+ *  increment some input path made with no release.  There is none.  The
+ *  count was exactly the slots that named the process and the register:
+ *  9,515 of them were the one-slot and two-slot Arrays in which
+ *  Mutex>>critical: and Monitor>>critical: keep `me', each held by a
+ *  returned context and by the ensure: block that context's dead stack
+ *  slot still holds, which points back at it -- a cycle counts cannot
+ *  free, the shape test_om_mt's test_collects_cycles is about, which the
+ *  collector frees and so leaves out of what it rebuilds.  Every pass of
+ *  a workspace's control loop takes such a lock, so it climbs while the
+ *  window is open and idle too; before the workspace there was nothing
+ *  to climb.  So what is held here is that the counts are exact: the
+ *  active process's and the active context's are the slots naming them
+ *  and the registers that hold one, which an increment with no release
+ *  on any path the keys took would make one too many.  The count that
+ *  could not stay exact was the one that came to 2^32, which wrapped
+ *  (see OM_COUNT_CEILING and test_om_mt's test_bugs11_side17).
+ */
+static void
+test_the_counts_name_their_holders(void)
+{
+    st_oop              process = st_vm.active_process;
+    st_oop              context = st_vm.active_context;
+    unsigned long long  want;
+
+    printf("---- the counts name their holders ----\n");
+#ifdef ST_OM_MT
+    want = slots_naming(process) + (st_vm.new_process == process);
+    want += 1;                  /*  the active-process register  */
+    printf("  the active process: counted %u, %llu holders\n",
+           OM_count_bits(process), want);
+    CHECK_EQ_INT(OM_count_bits(process), want);
+    want = slots_naming(context) + 1;   /*  and its register  */
+    printf("  the active context: counted %u, %llu holders\n",
+           OM_count_bits(context), want);
+    CHECK_EQ_INT(OM_count_bits(context), want);
+#else
+    (void) process;
+    (void) context;
+    (void) want;
+#endif
+}
+
+/*
  *  The Browser is the largest thing the interface builds, and the one whose
  *  failure was reported as "I tried to bring a browser up and nothing
  *  happened for a long time" -- which was not slowness but a missing
@@ -1143,10 +1217,12 @@ test_a_switch_at_the_end_of_a_slice_is_kept(void)
     /*
      *  Every count as a collection rebuilds it, so that the check after the
      *  clear below is of the clear alone: the desktop's run before this
-     *  leaves its process counted far above its references -- 8096
-     *  against the 2 a collection rebuilds, when this was written, which
-     *  is a drift of its own and not the clear's -- and only the next
-     *  collection settles it.
+     *  leaves its process counted far above what a collection rebuilds --
+     *  8096 against 2 when this was written -- every one of them a slot
+     *  in garbage only the collector frees, the cycles a returned
+     *  Mutex>>critical: leaves (Bugs11 SIDE-17; see
+     *  test_the_counts_name_their_holders), and only the next collection
+     *  settles it.
      */
     OM_collect();
     memset(&ctx, 0, sizeof ctx);
@@ -2541,6 +2617,7 @@ main(void)
     test_typing_reaches_the_window();
     test_the_cursor_keys_move_the_caret();
     test_the_editing_keys();
+    test_the_counts_name_their_holders();
     test_a_browser_opens();
     test_the_wheel_scrolls_the_view_under_the_pointer();
     test_the_window_menu_closes_a_window();

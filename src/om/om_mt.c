@@ -4429,6 +4429,8 @@ OM_forward_identity(st_oop from, st_oop to)
 void
 OM_increase_ref_object(st_oop p)
 {
+    unsigned    old;
+
     if (!OM_is_object(p))
         return;
     /*
@@ -4441,8 +4443,17 @@ OM_increase_ref_object(st_oop p)
      *  The first store into a new object is a rise too; its retirement is
      *  released against it.  Without workers nothing is retired, and an
      *  object whose rises were not noted is left to the collector.
+     *
+     *  At the ceiling the increment is taken back: a count that has come
+     *  that far no longer counts, and the collector is what frees the
+     *  object (see OM_COUNT_CEILING; Bugs11 SIDE-17).
      */
-    if (ST_fetch_add_relaxed(OM_refcount_of(p), 1) == 0 && WORKER_count() > 0)
+    old = (unsigned) ST_fetch_add_relaxed(OM_refcount_of(p), 1);
+    if (old >= OM_COUNT_CEILING) {
+        ST_fetch_sub_relaxed(OM_refcount_of(p), 1);
+        return;
+    }
+    if (old == 0 && WORKER_count() > 0)
         ST_fetch_add_acq_rel(&st_om_rises[p >> 1], 1);
 }
 
@@ -4505,8 +4516,14 @@ OM_decrease_ref_object(st_oop p)
      *  thread made before releasing its own reference.
      */
     before = (unsigned) ST_fetch_sub_acq_rel(OM_refcount_of(p), 1);
-    if (before == 0) {
-        /*  Already zero; put it back rather than wrap to four billion.  */
+    if (before == 0 || before >= OM_COUNT_RELEASES_STOP) {
+        /*
+         *  Already zero; put it back rather than wrap to four billion.
+         *  Or past the point where a release counts, where it is put back
+         *  so that a count that stopped counting at the ceiling can never
+         *  come down to zero while the slots it stopped counting still
+         *  name the object (see OM_COUNT_CEILING; Bugs11 SIDE-17).
+         */
         ST_fetch_add_relaxed(OM_refcount_of(p), 1);
         return;
     }
@@ -4841,7 +4858,14 @@ mark_visit(st_oop p)
 
     if (!OM_is_object(p))
         return;
-    ST_fetch_add_relaxed(OM_refcount_of(p), 1);
+    /*
+     *  Each visit is a count, and four billion slots naming one object
+     *  would wrap it here as at OM_increase_ref_object: the same ceiling
+     *  (Bugs11 SIDE-17).
+     */
+    if ((unsigned) ST_fetch_add_relaxed(OM_refcount_of(p), 1)
+            >= OM_COUNT_CEILING)
+        ST_fetch_sub_relaxed(OM_refcount_of(p), 1);
     index = (uint32_t) (p >> 1);
     if (index >= mark_capacity || marked[index])
         return;

@@ -174,6 +174,17 @@ is reused in place, so a walk cannot read one while another worker refills
 it. That makes \ct{allInstances} stop the world once per instance under
 \ct{-serve}; it is a tool, not a path.
 
+Between collections a count is exact: the slots that name the object, a
+context's dead stack slots among them, and the registers. Garbage that
+counts cannot free waits for the collector, and what it names is counted
+above what a collection rebuilds until then; the commonest is the context
+of a returned \ct{Mutex>>critical:}, whose stack still holds the \ct{ensure:}
+block that points back at it. A count is 32 bits and sticks, as the Blue
+Book memory's does at 255: from $2^{31}$ up a release is put back, and from
+$3\cdot2^{30}$ up an increment is taken back too, so an object named by
+that many slots is freed only by the collector, which rebuilds its count
+from zero.
+
 \section{The bootstrap}
 
 There is no chicken-and-egg problem, because the compiler is in C. Building an
