@@ -35,6 +35,15 @@ make build/mt/tests/test_parallel_json   # build/<variant>/tests/<name of a test
 ST2026_BIN=build/mt/st2026 ST_TEST_DIR=build/mt/tests build/mt/tests/test_parallel_json
 ```
 
+test_image takes tens of minutes whole; `ST_TEST_ONLY` runs only its tests
+whose function names contain one of the comma-separated words (seconds, and
+it says the run was partial; see `tests/st_test.h`):
+
+```sh
+ST_TEST_ONLY=bugs11_kerna,test_bugs10_side41 ST2026_BIN=build/mt/st2026 \
+    ST_TEST_DIR=build/mt/tests build/mt/tests/test_image
+```
+
 One SUnit class, or all of them, with no window:
 
 ```sh

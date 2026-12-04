@@ -361,6 +361,95 @@ st_test_sweep_dead_runs(void)
  */
 #define ST_TEST_TIMEOUT     "sh tools/timeout.sh"
 
+/*
+ *  ST_TEST_ONLY: run some of a suite's tests rather than all of them.
+ *
+ *  test_image is one binary of about 2,460 checks that runs for tens of
+ *  minutes, so seeing one check fail before a fix and pass after it meant
+ *  running the whole of it, or writing a harness of its own for the one
+ *  check.  A suite that calls its test functions through ST_TEST_RUN runs
+ *  only those whose name contains one of the comma-separated words in
+ *  ST_TEST_ONLY:
+ *
+ *      ST_TEST_ONLY=bugs11_side13,test_bugs10_side41 build/mt/tests/test_image
+ *
+ *  With it unset or empty every test runs, as under `make test'.  The
+ *  setup a suite does before its list still runs; a test chosen alone runs
+ *  on the image that setup left, so one that passes only after another
+ *  ran first fails alone, which is a fault of its own (Bugs09 TESTS-2).  A
+ *  run that chose no test fails, so a mistyped name is not a quiet green
+ *  run, and ST_TEST_END says how many of the suite's tests ran, so a
+ *  partial run is never taken for a whole one.  A suite whose tests do
+ *  not go through ST_TEST_RUN ignores the variable.
+ */
+static int      st_test_offered_  ST_TEST_UNUSED;
+static int      st_test_chosen_   ST_TEST_UNUSED;
+
+ST_TEST_UNUSED static const char *
+st_test_only_(void)
+{
+    const char *only = getenv("ST_TEST_ONLY");
+
+    return (only && *only) ? only : NULL;
+}
+
+ST_TEST_UNUSED static int
+st_test_selected(const char *name)
+{
+    const char *only = st_test_only_();
+    const char *word;
+    size_t      len = strlen(name);
+
+    ++st_test_offered_;
+    if (!only) {
+        ++st_test_chosen_;
+        return 1;
+    }
+    for (word = only; *word; ) {
+        const char *comma = strchr(word, ',');
+        size_t      n = comma ? (size_t) (comma - word) : strlen(word);
+        size_t      i;
+
+        for (i = 0; n > 0 && i + n <= len; ++i)
+            if (strncmp(name + i, word, n) == 0) {
+                ++st_test_chosen_;
+                return 1;
+            }
+        if (!comma)
+            break;
+        word = comma + 1;
+    }
+    return 0;
+}
+
+#define ST_TEST_RUN(fn)                                                 \
+    do {                                                                \
+        if (st_test_selected(#fn))                                      \
+            fn();                                                       \
+    } while (0)
+
+ST_TEST_UNUSED static int
+st_test_end_(void)
+{
+    const char *only = st_test_only_();
+
+    if (only && st_test_offered_ > 0) {
+        if (st_test_chosen_ == 0) {
+            ++st_test_checks;
+            ++st_test_failures;
+            printf("  FAIL ST_TEST_ONLY=%s chose none of this suite's %d"
+                   " tests\n", only, st_test_offered_);
+        }
+        printf("  a partial run: ST_TEST_ONLY=%s ran %d of %d tests\n",
+               only, st_test_chosen_, st_test_offered_);
+    }
+    printf("%s: %d checks, %d failure%s\n",
+           st_test_failures ? "FAIL" : "ok",
+           st_test_checks, st_test_failures,
+           st_test_failures == 1 ? "" : "s");
+    return st_test_failures ? 1 : 0;
+}
+
 #define ST_TEST_BEGIN(name)                                             \
     do {                                                                \
         st_test_checks   = 0;                                           \
@@ -368,12 +457,7 @@ st_test_sweep_dead_runs(void)
         printf("---- %s ----\n", (name));                               \
     } while (0)
 
-#define ST_TEST_END()                                                   \
-    (printf("%s: %d checks, %d failure%s\n",                            \
-            st_test_failures ? "FAIL" : "ok",                           \
-            st_test_checks, st_test_failures,                           \
-            st_test_failures == 1 ? "" : "s"),                          \
-     st_test_failures ? 1 : 0)
+#define ST_TEST_END()   st_test_end_()
 
 #define CHECK(cond)                                                     \
     do {                                                                \
