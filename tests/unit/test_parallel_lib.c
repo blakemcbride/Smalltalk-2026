@@ -273,7 +273,6 @@ static const char *const print_source =
     "            ifTrue: [n := n + 1]]."
     " ^n";
 
-static st_oop           setup_method;
 static st_oop           probe_method;
 static st_oop           read_count_method;
 static st_oop           read_size_method;
@@ -294,13 +293,6 @@ static void
 provide_lib_roots(om_visit_fn visit)
 {
     BOOT_provide_roots(visit);
-    /*
-     *  Including the one-off setup method: it is running while it
-     *  allocates, so a collection that did not know about it would free
-     *  the method out from under its own activation.
-     */
-    if (OM_is_object(setup_method))
-        visit(setup_method);
     if (OM_is_object(probe_method))
         visit(probe_method);
     if (OM_is_object(read_count_method))
@@ -331,6 +323,7 @@ lib_worker(st_worker *self, void *user)
 {
     st_oop  value;
 
+    (void) self;
     (void) user;
     ST_interp_register();
     /*
@@ -346,9 +339,6 @@ lib_worker(st_worker *self, void *user)
     ST_interp_unregister();
 }
 
-/*
- *  Evaluate one expression on this thread, for setting the globals up.
- */
 /*
  *  The index kernel's worker: files the three numbers under the slot the
  *  VM gave this thread, so that the check afterwards can compare what
@@ -374,19 +364,6 @@ index_worker(st_worker *self, void *user)
         ST_fetch_add_relaxed(&wrong_answers, 1);
     }
     ST_interp_unregister();
-}
-
-static st_oop
-evaluate(const char *expression)
-{
-    st_oop  answer;
-
-    setup_method = compile_expression(expression);
-    if (setup_method == ST_OOP_INVALID)
-        return ST_OOP_INVALID;
-    answer = run_method(setup_method);
-    setup_method = ST_OOP_INVALID;
-    return answer;
 }
 
 int
